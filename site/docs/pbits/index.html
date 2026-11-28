@@ -86,6 +86,16 @@ Enterprise".</li>
 2017) show "a 4-bit multiplier which in inverted mode functions as a factorizer", and that "p-bits
 need not be magnet-based". Borders et al. (Nature 573, 390, 2019) factored integers with p-bits
 made from magnetic tunnel junctions.</li>
+<li><strong>p-bits and MRAM share a device</strong> (read 2026-11-28; <a href="../prior-art/index.html"><code>prior-art.md</code></a>, "MRAM beside p-bits"). A
+magnetic tunnel junction is the bit cell of magnetic RAM (MRAM). arXiv 2604.14446's p-bit, on
+130 nm CMOS, uses "superparamagnetic" ones instead, whose "drastically reduced energy barriers"
+let thermal fluctuations change their state "on a nanosecond timescale". A memory's own
+junctions make p-bits too, since they "exhibit stochastic switching behaviour with appropriate
+input pulses": arXiv 2506.14590 runs 250 of them from an FPGA as an Ising machine. A
+random-number generator built into a commercial 28 nm MRAM "adds only 180μm2 to a standard MRAM
+array" (Yang et al., 2018). A review says one process can serve MRAM and such p-bits, "enabling
+both to coexist on the same chip" (arXiv 2509.13469). No p-bit network with its weights in MRAM
+on one die turned up.</li>
 <li><strong>In Rust,</strong> ferrotherm (Apache-2.0) does thermodynamic computing in software, with an invertible
 multiplier its README calls "shipped, verified", and has layers of its own that emit FPGA
 bitstreams for the iCE40-HX8K and Artix-7. It has no ECP5 layer, and "Still not done: binding a
@@ -132,6 +142,16 @@ verifier runs that model.</li>
 <li><strong>Loading the i9</strong> follows the lab-target rules, as project #3's board runs do (<a href="../littlebit/index.html"><code>littlebit.md</code></a>).
 Steps 1 to 4 handle no chemicals, heat, high voltage, vacuum or pressure; step 5's own process
 is the fab's, under its safety rules (<a href="../fab/index.html"><code>fab.md</code></a>, "Safety first").</li>
+<li><strong>Memory beside step 5's p-bits</strong> (2026-11-28). The 180 nm p-computing chip's p-bits are built
+on "180 nm CMOS technology and BEOL HfO2 RRAM", and are "compatible with computing-in-memory
+schemes" (arXiv 2503.20254, its abstract); where it keeps its weights was not read. SkyWater
+publishes an open ReRAM library for SKY130 (google/skywater-pdk-libs-sky130_fd_pr_reram,
+Apache-2.0); whether a shuttle offers its layer is <code>unknown</code>, and no open process kit was
+searched for MTJs. In our own process an MTJ is a sputtered stack: arXiv 2604.14446's has ten
+layers, one of them 0.9 nm thick, and arXiv 2506.14590 sputtered its stack at a base pressure
+below 2 × 10⁻⁸ Torr and drew pillars of about 80 nm by e-beam lithography, where Hacker Fab's
+stepper resolves under 2 µm (<a href="../fab/index.html"><code>fab.md</code></a>). Whether the fab's sputter tool could make one is
+<code>unknown</code>.</li>
 <li><strong>Later, a dev kit:</strong> the i9, its extension board, the core and the golden model, published
 together, as the session recommends ("Where this came from").</li>
 </ul>
@@ -167,6 +187,27 @@ shortages". The physics card and the neural-physics plugin are CortenForge's, or
 not Tentzhen's. The resistor scanner fits project #5's intake as a parts sorter, once the stores
 exist.</li>
 </ul>
+<p>A second session, whose summary Jon brought on 2026-11-28, asked whether p-bits and MRAM can share
+a chip. Kept: that they share a device and a process ("What already exists"); its update rule,
+<code>m_i = sgn(tanh(β·I_i) − r)</code> with r uniform on (−1, 1), which is CortenForge's, since
+<code>P(m_i = +1) = (1 + tanh βI_i)/2 = sigmoid(2βI_i)</code> with β = 1/kT (algebra; no test holds it yet);
+and its "model temperature drift as a variation in effective β", for step 1's golden model.
+Changed here:</p>
+<ul>
+<li><strong>"typically a low-barrier magnetic tunnel junction (MTJ), energy barrier ~1 kT":</strong> one of two
+routes. A memory's own junction, switched at random by a write pulse, is the other (arXiv
+2506.14590).</li>
+<li><strong>"Temperature is the biggest issue":</strong> arXiv 2506.14590 says it of the low-barrier route, whose
+switching "makes the system susceptible to environmental changes". For the write-pulse route it
+is <code>unknown</code>.</li>
+<li><strong>"Main competitor: a rad-hard FPGA emulating p-bits digitally":</strong> that is steps 1 to 3 here.</li>
+<li><strong>Its open question, physical against emulated p-bits in "energy per sample/flip and solution
+quality":</strong> kept, <code>unknown</code>. What was read on it: Extropic's measured cell (above), and arXiv
+2304.05949's "two orders of magnitude less energy", from "detailed transistor-level
+comparisons".</li>
+<li><strong>Left out, with no source read:</strong> MRAM's "~40–60 kT", radiation tolerance, and that "strong
+magnetic fields kill it". Space and gyrotrons are not among the six projects.</li>
+</ul>
 <h2 id="what-was-searched">What was searched</h2>
 <p>On 2026-11-27, one search agent and my own reads. Searched: 156 queries in the agent's log (68
 GitHub repository searches, 44 on arXiv, 10 GitHub code searches, 14 on Gitee, 14 on OSHWHub, 5 on
@@ -177,6 +218,11 @@ CN101), about 30 READMEs, NIST SP 800-90B, and Tiny Tapeout's project index. The
 IEEE and ACM papers, any FPGA p-bit code that is not public, and Hacker Fab's sources, which were
 not searched for p-bits. arXiv's search matches abstracts and GitHub's repository search matches
 names, descriptions and topics, so this shows what was found, not that nothing closer exists.</p>
+<p>On 2026-11-28, for MRAM beside p-bits, my own reads: two web searches; arXiv's API for the
+abstracts of the four MTJ and RRAM papers <a href="../prior-art/index.html"><code>prior-art.md</code></a> cites; in the PDFs of arXiv 2506.14590,
+2604.14446 and 2509.13469, the passages a search for barrier, MRAM, retention and integration
+terms found; Yang et al.'s abstract, on bibbase.org; and the README of SkyWater's ReRAM library.
+Not read: Yang et al.'s paper, any other IEEE paper, or any open process kit's list of devices.</p>
 </div>
 <p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/pbits.md">docs/pbits.md</a>, on main; this page is made from it.</p>
 </main>
