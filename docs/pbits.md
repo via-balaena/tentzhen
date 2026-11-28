@@ -53,6 +53,16 @@ The sources are in `prior-art.md`, "p-bits and thermodynamic computing".
   2017) show "a 4-bit multiplier which in inverted mode functions as a factorizer", and that "p-bits
   need not be magnet-based". Borders et al. (Nature 573, 390, 2019) factored integers with p-bits
   made from magnetic tunnel junctions.
+- **p-bits and MRAM share a device** (read 2026-11-28; `prior-art.md`, "MRAM beside p-bits"). A
+  magnetic tunnel junction is the bit cell of magnetic RAM (MRAM). arXiv 2604.14446's p-bit, on
+  130 nm CMOS, uses "superparamagnetic" ones instead, whose "drastically reduced energy barriers"
+  let thermal fluctuations change their state "on a nanosecond timescale". A memory's own
+  junctions make p-bits too, since they "exhibit stochastic switching behaviour with appropriate
+  input pulses": arXiv 2506.14590 runs 250 of them from an FPGA as an Ising machine. A
+  random-number generator built into a commercial 28 nm MRAM "adds only 180μm2 to a standard MRAM
+  array" (Yang et al., 2018). A review says one process can serve MRAM and such p-bits, "enabling
+  both to coexist on the same chip" (arXiv 2509.13469). No p-bit network with its weights in MRAM
+  on one die turned up.
 - **In Rust,** ferrotherm (Apache-2.0) does thermodynamic computing in software, with an invertible
   multiplier its README calls "shipped, verified", and has layers of its own that emit FPGA
   bitstreams for the iCE40-HX8K and Artix-7. It has no ECP5 layer, and "Still not done: binding a
@@ -102,6 +112,16 @@ Each is a proposal, `unknown` until it earns a grade.
 - **Loading the i9** follows the lab-target rules, as project #3's board runs do (`littlebit.md`).
   Steps 1 to 4 handle no chemicals, heat, high voltage, vacuum or pressure; step 5's own process
   is the fab's, under its safety rules (`fab.md`, "Safety first").
+- **Memory beside step 5's p-bits** (2026-11-28). The 180 nm p-computing chip's p-bits are built
+  on "180 nm CMOS technology and BEOL HfO2 RRAM", and are "compatible with computing-in-memory
+  schemes" (arXiv 2503.20254, its abstract); where it keeps its weights was not read. SkyWater
+  publishes an open ReRAM library for SKY130 (google/skywater-pdk-libs-sky130_fd_pr_reram,
+  Apache-2.0); whether a shuttle offers its layer is `unknown`, and no open process kit was
+  searched for MTJs. In our own process an MTJ is a sputtered stack: arXiv 2604.14446's has ten
+  layers, one of them 0.9 nm thick, and arXiv 2506.14590 sputtered its stack at a base pressure
+  below 2 × 10⁻⁸ Torr and drew pillars of about 80 nm by e-beam lithography, where Hacker Fab's
+  stepper resolves under 2 µm (`fab.md`). Whether the fab's sputter tool could make one is
+  `unknown`.
 - **Later, a dev kit:** the i9, its extension board, the core and the golden model, published
   together, as the session recommends ("Where this came from").
 
@@ -140,6 +160,27 @@ and the dev kit. Changed here:
   not Tentzhen's. The resistor scanner fits project #5's intake as a parts sorter, once the stores
   exist.
 
+A second session, whose summary Jon brought on 2026-11-28, asked whether p-bits and MRAM can share
+a chip. Kept: that they share a device and a process ("What already exists"); its update rule,
+`m_i = sgn(tanh(β·I_i) − r)` with r uniform on (−1, 1), which is CortenForge's, since
+`P(m_i = +1) = (1 + tanh βI_i)/2 = sigmoid(2βI_i)` with β = 1/kT (algebra; no test holds it yet);
+and its "model temperature drift as a variation in effective β", for step 1's golden model.
+Changed here:
+
+- **"typically a low-barrier magnetic tunnel junction (MTJ), energy barrier ~1 kT":** one of two
+  routes. A memory's own junction, switched at random by a write pulse, is the other (arXiv
+  2506.14590).
+- **"Temperature is the biggest issue":** arXiv 2506.14590 says it of the low-barrier route, whose
+  switching "makes the system susceptible to environmental changes". For the write-pulse route it
+  is `unknown`.
+- **"Main competitor: a rad-hard FPGA emulating p-bits digitally":** that is steps 1 to 3 here.
+- **Its open question, physical against emulated p-bits in "energy per sample/flip and solution
+  quality":** kept, `unknown`. What was read on it: Extropic's measured cell (above), and arXiv
+  2304.05949's "two orders of magnitude less energy", from "detailed transistor-level
+  comparisons".
+- **Left out, with no source read:** MRAM's "~40–60 kT", radiation tolerance, and that "strong
+  magnetic fields kill it". Space and gyrotrons are not among the six projects.
+
 ## What was searched
 
 On 2026-11-27, one search agent and my own reads. Searched: 156 queries in the agent's log (68
@@ -151,3 +192,9 @@ CN101), about 30 READMEs, NIST SP 800-90B, and Tiny Tapeout's project index. The
 IEEE and ACM papers, any FPGA p-bit code that is not public, and Hacker Fab's sources, which were
 not searched for p-bits. arXiv's search matches abstracts and GitHub's repository search matches
 names, descriptions and topics, so this shows what was found, not that nothing closer exists.
+
+On 2026-11-28, for MRAM beside p-bits, my own reads: two web searches; arXiv's API for the
+abstracts of the four MTJ and RRAM papers `prior-art.md` cites; in the PDFs of arXiv 2506.14590,
+2604.14446 and 2509.13469, the passages a search for barrier, MRAM, retention and integration
+terms found; Yang et al.'s abstract, on bibbase.org; and the README of SkyWater's ReRAM library.
+Not read: Yang et al.'s paper, any other IEEE paper, or any open process kit's list of devices.
