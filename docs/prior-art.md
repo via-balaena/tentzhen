@@ -602,11 +602,32 @@ XTR-0 and Z1 (404; its hardware page was read), and silicon results from any Tin
 | krishkc5/trng-ring-oscillator | "8 ring oscillators (3-11 inverters each)" for the ULX3S, a Lattice ECP5 board | no licence | at 446dcd05, README, **re-read** |
 | NIST SP 800-90B (January 2018) | health tests "shall include both continuous and start-up tests"; start-up tests over "at least 1024" samples; "on-demand testing"; tests on the noise "before any conditioning is done"; on a persistent failure, "the entropy source shall not produce any outputs" | a recommendation for entropy sources, with its own estimators | nvlpubs.nist.gov, NIST.SP.800-90B.pdf, sha256 `9b0dd77131ad…`, §4.3–4.4, **re-read** |
 
+**MRAM beside p-bits.** Searched 2026-11-28, for step 5 of `pbits.md`: two web searches, one for MTJ
+p-bits and MRAM on one die and one for Yang et al.'s paper, which arXiv 2506.14590 cites; the
+abstracts of the four papers in the row on MTJs and RRAM above, from arXiv's API; and in three PDFs,
+the passages a search for barrier, MRAM, retention and integration terms found. Opened in review:
+the searches' other hits on arXiv (2012.06950, 2412.10317, 2104.00198, 2204.14204) and in PubMed
+Central (an on-chip p-bit of sMTJs and MoS2 transistors, and 2304.05949's published version), and
+two of the five arXiv papers by Camsari whose abstracts say "embedded". Not read: Yang et al.'s
+paper; "Implementing p-bits With Embedded MTJ" (Camsari, Salahuddin and Datta, IEEE Electron Device
+Letters 38, 1767, 2017), which the review cites and for which Crossref gives no abstract; any other
+IEEE paper; and the second search's other hits.
+
+| work | closest part | different | source |
+|---|---|---|---|
+| Camsari, Sutton and Datta, "p-Bits for Probabilistic Spin Logic" (Appl. Phys. Rev. 6, 011305, 2019) | its p-bit, an MTJ beside a transistor, "looks just like the 1T/MTJ device used in embedded MRAM technology, with only one difference: the use of an LBM for the MTJ free layer" | the concept, in its abstract; no device measured there | arXiv 1809.04028, its abstract |
+| Yang et al., "A 28nm Integrated True Random Number Generator Harvesting Entropy from MRAM" (VLSI 2018) | "the random switching behavior of Magnetic Tunnel Junctions (MTJs) under low write current", in "an existing embedded MRAM in 28nm CMOS": it "adds only 180μm2 to a standard MRAM array", and "passes all NIST randomness tests across -25 to 100°C" | random numbers, not p-bits; "commercial STT-MRAM technology" | DOI 10.1109/VLSIC.2018.8502431; its abstract, on bibbase.org |
+| "3T-1R Analog Write and Digital Read of MRAM for RNG and Low Power Memory Application" | "integration of MTJ with 30nm FinFET" for "the p-bit or true random number generator (TRNG)", by its title also a memory; "stochastic, independent after calibrating at the desired working point against the factors, which can induce the signal deviations, e.g. temperature" | whether it was made or simulated is not in its abstract | arXiv 2204.14204, its abstract |
+| "250 Magnetic Tunnel Junctions-Based Probabilistic Ising Machine" | STT-MTJs, "key elements of magnetic random-access memory (MRAM) technology", as an Ising machine's p-bits, since they "exhibit stochastic switching behaviour with appropriate input pulses"; the low-barrier kind's switching "makes the system susceptible to environmental changes" | interfaced with an FPGA, not on one die; pillars of "~80 nm" drawn "by using e-beam lithography" | arXiv 2506.14590, its PDF, sha256 `f7a8d7241a4b…` |
+| "CMOS-integrated superparamagnetic tunnel junction-based p-bit" | an sMTJ stack sputtered "above the CMOS circuits", on 130 nm CMOS; unlike memory's MTJs, sMTJs have "drastically reduced energy barriers" | a p-bit unit cell, not a network | arXiv 2604.14446, its PDF, sha256 `6903363e76e0…` |
+| Sun, Safranski, Koswata, Hashemi and Kent (IBM, NYU), a review of MTJ random-number sources | one MTJ process shared by MRAM and p-bits switched by a write pulse, "enabling both to coexist on the same chip" | a review; in the passages read, p-bits beside MRAM are argued, not shown, and it cites Yang et al.'s chip (above) | arXiv 2509.13469, its PDF, sha256 `4a67230109af…` |
+
 Nothing we found puts p-bits on an ECP5, writes them in Amaranth or builds them with Yosys,
 nextpnr and Trellis, checks a p-bit core bit for bit against an open Rust model, or feeds p-bits
 from an on-chip entropy source whose SP 800-90B health tests run in the same gateware. No p-bit
 chip was found in a process older than 180 nm, or from an open fab, and no Wave Function Collapse
-on p-bits or Ising machines.
+on p-bits or Ising machines. Of the hits opened on 2026-11-28, none
+is a die holding both a p-bit network and MRAM.
 
 ## Attesting a fab's computers
 
