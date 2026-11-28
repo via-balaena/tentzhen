@@ -578,22 +578,30 @@ XTR-0 and Z1 (404; its hardware page was read), and silicon results from any Tin
 <tr><td>krishkc5/trng-ring-oscillator</td><td>"8 ring oscillators (3-11 inverters each)" for the ULX3S, a Lattice ECP5 board</td><td>no licence</td><td>at 446dcd05, README, <strong>re-read</strong></td></tr>
 <tr><td>NIST SP 800-90B (January 2018)</td><td>health tests "shall include both continuous and start-up tests"; start-up tests over "at least 1024" samples; "on-demand testing"; tests on the noise "before any conditioning is done"; on a persistent failure, "the entropy source shall not produce any outputs"</td><td>a recommendation for entropy sources, with its own estimators</td><td>nvlpubs.nist.gov, NIST.SP.800-90B.pdf, sha256 <code>9b0dd77131ad…</code>, §4.3–4.4, <strong>re-read</strong></td></tr>
 </tbody></table>
-<p><strong>MRAM beside p-bits.</strong> Searched 2026-11-28, for step 5 of <a href="../pbits/index.html"><code>pbits.md</code></a>: two web searches, one for
-MTJ p-bits and MRAM on one die and one for Yang et al.'s paper, which arXiv 2506.14590 cites; the
-abstracts of the four papers in the row on MTJs and RRAM above, from arXiv's API; and in three
-PDFs, the passages a search for barrier, MRAM, retention and integration terms found. Not read:
-Yang et al.'s paper, or any other IEEE paper.</p>
+<p><strong>MRAM beside p-bits.</strong> Searched 2026-11-28, for step 5 of <a href="../pbits/index.html"><code>pbits.md</code></a>: two web searches, one for MTJ
+p-bits and MRAM on one die and one for Yang et al.'s paper, which arXiv 2506.14590 cites; the
+abstracts of the four papers in the row on MTJs and RRAM above, from arXiv's API; and in three PDFs,
+the passages a search for barrier, MRAM, retention and integration terms found. Opened in review:
+the searches' other hits on arXiv (2012.06950, 2412.10317, 2104.00198, 2204.14204) and in PubMed
+Central (an on-chip p-bit of sMTJs and MoS2 transistors, and 2304.05949's published version), and
+two of the five arXiv papers by Camsari whose abstracts say "embedded". Not read: Yang et al.'s
+paper; "Implementing p-bits With Embedded MTJ" (Camsari, Salahuddin and Datta, IEEE Electron Device
+Letters 38, 1767, 2017), which the review cites and for which Crossref gives no abstract; any other
+IEEE paper; and the second search's other hits.</p>
 <table><thead><tr><th>work</th><th>closest part</th><th>different</th><th>source</th></tr></thead><tbody>
+<tr><td>Camsari, Sutton and Datta, "p-Bits for Probabilistic Spin Logic" (Appl. Phys. Rev. 6, 011305, 2019)</td><td>its p-bit, an MTJ beside a transistor, "looks just like the 1T/MTJ device used in embedded MRAM technology, with only one difference: the use of an LBM for the MTJ free layer"</td><td>the concept, in its abstract; no device measured there</td><td>arXiv 1809.04028, its abstract</td></tr>
 <tr><td>Yang et al., "A 28nm Integrated True Random Number Generator Harvesting Entropy from MRAM" (VLSI 2018)</td><td>"the random switching behavior of Magnetic Tunnel Junctions (MTJs) under low write current", in "an existing embedded MRAM in 28nm CMOS": it "adds only 180μm2 to a standard MRAM array", and "passes all NIST randomness tests across -25 to 100°C"</td><td>random numbers, not p-bits; "commercial STT-MRAM technology"</td><td>DOI 10.1109/VLSIC.2018.8502431; its abstract, on bibbase.org</td></tr>
+<tr><td>"3T-1R Analog Write and Digital Read of MRAM for RNG and Low Power Memory Application"</td><td>"integration of MTJ with 30nm FinFET" for "the p-bit or true random number generator (TRNG)", by its title also a memory; "stochastic, independent after calibrating at the desired working point against the factors, which can induce the signal deviations, e.g. temperature"</td><td>whether it was made or simulated is not in its abstract</td><td>arXiv 2204.14204, its abstract</td></tr>
 <tr><td>"250 Magnetic Tunnel Junctions-Based Probabilistic Ising Machine"</td><td>STT-MTJs, "key elements of magnetic random-access memory (MRAM) technology", as an Ising machine's p-bits, since they "exhibit stochastic switching behaviour with appropriate input pulses"; the low-barrier kind's switching "makes the system susceptible to environmental changes"</td><td>interfaced with an FPGA, not on one die; pillars of "~80 nm" drawn "by using e-beam lithography"</td><td>arXiv 2506.14590, its PDF, sha256 <code>f7a8d7241a4b…</code></td></tr>
 <tr><td>"CMOS-integrated superparamagnetic tunnel junction-based p-bit"</td><td>an sMTJ stack sputtered "above the CMOS circuits", on 130 nm CMOS; unlike memory's MTJs, sMTJs have "drastically reduced energy barriers"</td><td>a p-bit unit cell, not a network</td><td>arXiv 2604.14446, its PDF, sha256 <code>6903363e76e0…</code></td></tr>
-<tr><td>Sun, Safranski, Koswata, Hashemi and Kent (IBM, NYU), a review of MTJ random-number sources</td><td>one MTJ process shared by MRAM and p-bits switched by a write pulse, "enabling both to coexist on the same chip"</td><td>a review; it shows no chip with both</td><td>arXiv 2509.13469, its PDF, sha256 <code>4a67230109af…</code></td></tr>
+<tr><td>Sun, Safranski, Koswata, Hashemi and Kent (IBM, NYU), a review of MTJ random-number sources</td><td>one MTJ process shared by MRAM and p-bits switched by a write pulse, "enabling both to coexist on the same chip"</td><td>a review; in the passages read, p-bits beside MRAM are argued, not shown, and it cites Yang et al.'s chip (above)</td><td>arXiv 2509.13469, its PDF, sha256 <code>4a67230109af…</code></td></tr>
 </tbody></table>
 <p>Nothing we found puts p-bits on an ECP5, writes them in Amaranth or builds them with Yosys,
 nextpnr and Trellis, checks a p-bit core bit for bit against an open Rust model, or feeds p-bits
 from an on-chip entropy source whose SP 800-90B health tests run in the same gateware. No p-bit
 chip was found in a process older than 180 nm, or from an open fab, and no Wave Function Collapse
-on p-bits or Ising machines. No die holding both a p-bit network and MRAM turned up (2026-11-28).</p>
+on p-bits or Ising machines. Of the hits opened on 2026-11-28, none
+is a die holding both a p-bit network and MRAM.</p>
 <h2 id="attesting-a-fabs-computers">Attesting a fab's computers</h2>
 <p>Searched 2026-11-27, for <a href="../fab/index.html"><code>fab.md</code></a>, "Security": a device someone carries that checks TPM quotes for
 its owner, and the open tools around it. Two web searches, then GitHub's API for seven candidates'
