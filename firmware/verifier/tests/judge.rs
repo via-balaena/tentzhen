@@ -1,7 +1,8 @@
 //! The verifier's rules (`src/lib.rs`) held on real quotes from swtpm, made by
 //! `examples/swtpm_quotes.rs` and committed as `tests/swtpm_quotes.txt`, on the event log of the
 //! boot those quotes followed (`tests/boot/mod.rs`), and on quotes and logs changed the ways a hub
-//! or a look-alike computer could change them.
+//! or a look-alike computer could change them; and, for a computer that is off while no one is
+//! there, on quotes the same example took across power cycles, `tests/swtpm_power.txt`.
 
 mod boot;
 
@@ -11,8 +12,8 @@ use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 use tentzhen_verifier::{
-    Answer, BOOT_PCRS, Digest, Enrolled, PCRS, Quoted, Red, Reference, Refused, Verdict, check_in,
-    check_log, check_quote, judge,
+    Answer, BOOT_PCRS, Digest, Enrolled, Mode, PCRS, Quoted, Red, Reference, Refused, Verdict,
+    check_in, check_log, check_quote, judge, judge_power_on,
 };
 
 /// The quotes file's names, all of them and no others.
@@ -66,9 +67,23 @@ fn key(xy: &[u8]) -> VerifyingKey {
     VerifyingKey::from_sec1_bytes(&[&[0x04], xy].concat()).unwrap()
 }
 
-/// Loads `tests/swtpm_quotes.txt`, refusing a name it doesn't know and a name missing.
+/// Loads `tests/swtpm_quotes.txt`.
 fn quotes() -> Quotes {
-    let text = include_str!("swtpm_quotes.txt");
+    let (found, q) = load(include_str!("swtpm_quotes.txt"), &NAMES, &QUOTES);
+    Quotes {
+        ak_a: key(&found["ak_a"]),
+        ak_b: key(&found["ak_b"]),
+        q,
+    }
+}
+
+/// Reads a quotes file: its `names`, and each of `quotes` in its four parts, refusing a name it
+/// doesn't know and a name missing.
+fn load(
+    text: &str,
+    names: &[&str],
+    quotes: &[&str],
+) -> (BTreeMap<String, Vec<u8>>, BTreeMap<String, Quote>) {
     let mut found: BTreeMap<String, Vec<u8>> = BTreeMap::new();
     for line in text.lines() {
         if line.starts_with('#') || line.trim().is_empty() {
@@ -80,8 +95,8 @@ fn quotes() -> Quotes {
             "{name} twice"
         );
     }
-    let mut expected: Vec<String> = NAMES.iter().map(|n| (*n).to_string()).collect();
-    for q in QUOTES {
+    let mut expected: Vec<String> = names.iter().map(|n| (*n).to_string()).collect();
+    for q in quotes {
         for p in PARTS {
             expected.push(format!("{q}.{p}"));
         }
@@ -89,7 +104,7 @@ fn quotes() -> Quotes {
     expected.sort();
     assert_eq!(found.keys().cloned().collect::<Vec<_>>(), expected);
     let mut q = BTreeMap::new();
-    for name in QUOTES {
+    for name in quotes {
         let part = |p: &str| found[&format!("{name}.{p}")].clone();
         q.insert(
             name.to_string(),
@@ -104,9 +119,35 @@ fn quotes() -> Quotes {
             },
         );
     }
-    Quotes {
-        ak_a: key(&found["ak_a"]),
-        ak_b: key(&found["ak_b"]),
+    (found, q)
+}
+
+/// The power file's names (`examples/swtpm_quotes.rs`, `power`), all of them and no others.
+const POWER_NAMES: [&str; 2] = ["ak_c", "ak_c_cleared"];
+const POWER_QUOTES: [&str; 6] = ["left", "back", "away", "pulled", "resumed", "cleared"];
+
+struct Power {
+    ak_c: VerifyingKey,
+    ak_c_cleared: VerifyingKey,
+    q: BTreeMap<String, Quote>,
+}
+
+impl Power {
+    fn get(&self, name: &str) -> &Quote {
+        &self.q[name]
+    }
+    /// The quote `name`, checked under TPM C's enrolled key.
+    fn checked(&self, name: &str) -> Quoted {
+        checked(&self.ak_c, self.get(name)).unwrap()
+    }
+}
+
+/// Loads `tests/swtpm_power.txt`.
+fn power() -> Power {
+    let (found, q) = load(include_str!("swtpm_power.txt"), &POWER_NAMES, &POWER_QUOTES);
+    Power {
+        ak_c: key(&found["ak_c"]),
+        ak_c_cleared: key(&found["ak_c_cleared"]),
         q,
     }
 }
@@ -802,6 +843,7 @@ fn enrolled<'a>(t: &Quotes, r: &'a [Vec<Digest>]) -> [Enrolled<'a>; 2] {
             snapshot: checked(&t.ak_a, t.get("out")).unwrap(),
             reference: held(r),
             challenge: t.get("in").challenge,
+            mode: Mode::OnWhileAway,
         },
         Enrolled {
             id: 2,
@@ -809,6 +851,7 @@ fn enrolled<'a>(t: &Quotes, r: &'a [Vec<Digest>]) -> [Enrolled<'a>; 2] {
             snapshot: checked(&t.ak_b, t.get("other")).unwrap(),
             reference: held(r),
             challenge: t.get("other").challenge,
+            mode: Mode::OnWhileAway,
         },
     ]
 }
@@ -900,4 +943,187 @@ fn every_enrolled_computer_is_judged_from_the_verifier_s_own_list() {
         ],
         "a log that doesn't replay to its quote"
     );
+}
+
+/// Whether Clock is safe in a quote's TPMS_ATTEST: after magic, type, qualifiedSigner and
+/// extraData, clockInfo's clock, resetCount and restartCount, then safe.
+fn safe(q: &Quote) -> bool {
+    let tpm2b = |at: usize| 2 + usize::from(u16::from_be_bytes([q.attest[at], q.attest[at + 1]]));
+    let signer = 6;
+    let extra = signer + tpm2b(signer);
+    match q.attest[extra + tpm2b(extra) + 8 + 4 + 4] {
+        0 => false,
+        1 => true,
+        other => panic!("safe is {other}"),
+    }
+}
+
+/// Each power event of `tests/swtpm_power.txt`, as swtpm 0.10.2 kept the counts and Clock. One
+/// orderly power cycle is one more reset and no restart, and Clock counts none of its 3 s off.
+#[test]
+fn a_power_cycle_is_one_more_reset_and_clock_counts_none_of_the_time_off() {
+    let t = power();
+    let (left, back) = (t.checked("left"), t.checked("back"));
+    assert_eq!(back.reset_count, left.reset_count + 1);
+    assert_eq!(back.restart_count, 0);
+    assert!(
+        back.clock - left.clock < 3000,
+        "{}",
+        back.clock - left.clock
+    );
+}
+
+/// A boot by someone else between, run for 2 s, is one more reset, and its time is in Clock.
+#[test]
+fn a_boot_while_no_one_is_there_is_a_reset_more_and_its_time_in_clock() {
+    let t = power();
+    let (back, away) = (t.checked("back"), t.checked("away"));
+    assert_eq!(away.reset_count, back.reset_count + 2);
+    assert!(away.clock - back.clock >= 2000);
+}
+
+/// Power cut with no shutdown is one more reset; in this run Clock came back 1 ms behind the
+/// last quote's, and not safe (TPM 2.0 Part 1, Revision 01.59, §36.3: safe is clear after a
+/// non-orderly shutdown).
+#[test]
+fn power_cut_with_no_shutdown_left_clock_behind_and_not_safe() {
+    let t = power();
+    let (away, pulled) = (t.checked("away"), t.checked("pulled"));
+    assert_eq!(pulled.reset_count, away.reset_count + 1);
+    assert_eq!(away.clock - pulled.clock, 1);
+    assert!(safe(t.get("away")) && !safe(t.get("pulled")));
+}
+
+/// A suspend and resume (TPM2_Shutdown(STATE), then TPM2_Startup(STATE)) is a restart, not a
+/// reset.
+#[test]
+fn a_suspend_and_resume_is_a_restart_not_a_reset() {
+    let t = power();
+    let (pulled, resumed) = (t.checked("pulled"), t.checked("resumed"));
+    assert_eq!(resumed.reset_count, pulled.reset_count);
+    assert_eq!(resumed.restart_count, pulled.restart_count + 1);
+}
+
+/// After a TPM2_Clear, the same template makes the same key, so the key the verifier enrolled
+/// still signs; and boots after the Clear bring the reset count back to one past the snapshot's.
+/// Only Clock, which a Clear doesn't set back, holds their time.
+#[test]
+fn after_a_clear_the_same_key_signs_and_boots_bring_the_count_back_but_not_clock() {
+    let t = power();
+    assert_eq!(t.ak_c, t.ak_c_cleared);
+    for name in POWER_QUOTES {
+        t.checked(name);
+    }
+    let (resumed, cleared) = (t.checked("resumed"), t.checked("cleared"));
+    assert_eq!(cleared.reset_count, resumed.reset_count + 1);
+    assert_eq!(cleared.restart_count, 0);
+    assert!(cleared.clock - resumed.clock >= 2000);
+}
+
+/// The most TPM C may be powered from a snapshot to the next boot's quote. A shutdown and the next
+/// boot, `left` to `back`, took 102 ms of Clock here; a boot by someone else ran 2 s.
+const POWERED_MS: u64 = 1000;
+
+/// The power-on table on each power event, a quote's snapshot the quote before it.
+#[test]
+fn the_power_on_table_on_real_power_events() {
+    let t = power();
+    let red = Verdict::Red;
+    for (snapshot, now, verdict) in [
+        ("left", "back", Verdict::Green),
+        ("back", "away", red(Red::RanWhileAway)),
+        ("away", "pulled", Verdict::Amber),
+        ("pulled", "resumed", red(Red::RanWhileAway)),
+        ("resumed", "cleared", red(Red::RanWhileAway)),
+    ] {
+        let (s, n) = (t.checked(snapshot), t.checked(now));
+        assert_eq!(judge_power_on(&s, &n, true, POWERED_MS), verdict, "{now}");
+    }
+    // The Clear's boots pass the reset count; Clock is what finds them.
+    let (s, n) = (t.checked("resumed"), t.checked("cleared"));
+    assert_eq!(judge_power_on(&s, &n, true, u64::MAX), Verdict::Green);
+    // A boot chain other than the reference's, after one boot.
+    let (s, n) = (t.checked("left"), t.checked("back"));
+    assert_eq!(
+        judge_power_on(&s, &n, false, POWERED_MS),
+        red(Red::BootChainChanged)
+    );
+}
+
+/// The power-on table in its order, on values made up for it.
+#[test]
+fn the_power_on_table_in_its_order() {
+    let left = quoted(5, 0, 1000, 7, 0);
+    let red = Verdict::Red;
+    let (ours, not) = (true, false);
+    for (now, boot, verdict) in [
+        (quoted(6, 0, 1100, 7, 0), ours, Verdict::Green),
+        (quoted(6, 0, 1100, 7, 1), ours, Verdict::Green),
+        (quoted(6, 0, 2000, 7, 0), ours, Verdict::Green),
+        (quoted(5, 0, 1100, 7, 0), ours, red(Red::RanWhileAway)),
+        (quoted(7, 0, 1100, 7, 0), ours, red(Red::RanWhileAway)),
+        (quoted(6, 1, 1100, 7, 0), ours, red(Red::RanWhileAway)),
+        (quoted(6, 0, 2001, 7, 0), ours, red(Red::RanWhileAway)),
+        (quoted(6, 0, 1100, 7, 0), not, red(Red::BootChainChanged)),
+        (quoted(6, 0, 1100, 8, 0), ours, red(Red::TpmFirmwareChanged)),
+        (quoted(6, 0, 999, 7, 0), ours, Verdict::Amber),
+        (quoted(7, 0, 999, 8, 0), not, red(Red::RanWhileAway)),
+        (quoted(6, 0, 999, 8, 0), not, red(Red::BootChainChanged)),
+        (quoted(6, 0, 999, 8, 0), ours, red(Red::TpmFirmwareChanged)),
+    ] {
+        assert_eq!(
+            judge_power_on(&left, &now, boot, 1000),
+            verdict,
+            "{now:?}, ours: {boot}"
+        );
+    }
+    // A reset count at its largest has no one more.
+    let top = quoted(u32::MAX, 0, 1000, 7, 0);
+    assert_eq!(
+        judge_power_on(&top, &quoted(0, 0, 1100, 7, 0), ours, 1000),
+        red(Red::RanWhileAway)
+    );
+}
+
+/// The verifier judges each computer by its own mode: TPM C, off while no one was there, is green
+/// after its one boot, and the same answer from a computer that is to stay on is a restart.
+#[test]
+fn each_computer_is_judged_by_its_mode() {
+    let t = power();
+    let entries = boot::boot();
+    let r = reference(&entries);
+    let log = log(&entries);
+    let back = t.get("back");
+    let computer = |mode| Enrolled {
+        id: 3,
+        key: t.ak_c,
+        snapshot: t.checked("left"),
+        reference: held(&r),
+        challenge: back.challenge,
+        mode,
+    };
+    let answer = Answer {
+        id: 3,
+        attest: &back.attest,
+        signature: &back.signature,
+        pcrs: back.pcrs(),
+        log: &log,
+    };
+    for (mode, verdict) in [
+        (
+            Mode::OffWhileAway {
+                powered_ms: POWERED_MS,
+            },
+            Verdict::Green,
+        ),
+        (Mode::OnWhileAway, Verdict::Red(Red::Restarted)),
+    ] {
+        let mut verdicts = [Verdict::Green];
+        check_in(
+            &[computer(mode)],
+            std::slice::from_ref(&answer),
+            &mut verdicts,
+        );
+        assert_eq!(verdicts, [verdict], "{mode:?}");
+    }
 }

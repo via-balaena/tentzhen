@@ -672,6 +672,26 @@ gives (`lib/tpm2_eventlog.c` at 915443b3, lines 88-89 and 485-498). None of thes
 in a log it is handed, without the standard library or a heap, so the verifier's parser is our own,
 for step 2 to check with Kani.
 
+**A computer that is off while no one is there.** Searched 2026-11-29, for `fab-security.md`, "Off
+while no one is there": two web searches, one for a TPM's reset count or Clock used to find a boot
+while the owner was away, one for anti-evil-maid tools checked by a phone; then three tools'
+documents read in their own text through `gh`, and TPM 2.0 Library Part 1, Revision 01.59, §31.3
+and §36.3 to §36.7, through `curl` and `pdftotext`. Not opened: two papers the second search
+returned (Kirchner, SSTIC 2013, a phone that checks a PC over USB; McCune et al., HotSec 2007),
+and anything behind a paywall.
+
+| work | closest part | different | source |
+|---|---|---|---|
+| Anti Evil Maid (QubesOS/qubes-antievilmaid) | for "dracut/initramfs-based OSes (Fedora, Qubes, etc.)": a secret, text or a TOTP seed, shown at boot ("Sealed ... using --pcr 13 --pcr 17 --pcr 18 --pcr 19"); a "freshness token" kept in the TPM; where RAM isn't protected while suspended, "make sure it is completely shut down any time an attacker might gain physical access" | "Only TPM version 1.2 is currently supported"; "AEM is not compatible with (U)EFI boot"; it needs Intel TXT | README at c085d776 |
+| tpm2-totp (tpm2-software, BSD-3-Clause) | "During boot the OS sends the current time to the TPM. The TPM checks that the correct PCR values are present and calculates the HMAC of the time input", which the person compares with a phone's | a person judges one computer at its own boot | README.md at 33e1986c |
+| Heads (linuxboot/heads, GPL-2.0) | TOTP and reverse HOTP from one secret "sealed to PCRs 0,1,2,3,4,7"; a "rollback counter" in TPM NVRAM binding the TPM and /boot | its HOTP counter is "a plain file, not in TPM NVRAM"; it is the firmware's payload | `doc/security-model.md` at 5f835ca4 |
+
+Each shows the person a secret that the TPM gives up only when the PCRs match. None of the three, as
+read, checks the TPM's reset count or its Clock, which Part 1 puts in every attestation (§36.7) so
+that a verifier can tell "how many times the TPM was reset or restarted between the attestations"
+(§31.3). So the off mode's power-on table is our own: a fresh quote, on the verifier's screen,
+of one boot since the snapshot.
+
 ## What we take from it
 
 Each is a candidate, to be proposed where it lands:

@@ -3,7 +3,11 @@
 //!
 //! ```text
 //! cargo run -p tentzhen-verifier --example swtpm_quotes -- <an empty scratch directory>
+//! cargo run -p tentzhen-verifier --example swtpm_quotes -- <an empty scratch directory> power
 //! ```
+//!
+//! The second writes `firmware/verifier/tests/swtpm_power.txt` instead: a computer that is off
+//! while no one is there, as `power` below says.
 //!
 //! It needs `swtpm` on the PATH (Homebrew's swtpm 0.10.2 made the committed file). It writes each
 //! TPM command byte by byte and reads each response the same way, refusing any response code but
@@ -54,6 +58,12 @@ const CC_CREATE_PRIMARY: u32 = 0x0000_0131;
 const CC_PCR_EXTEND: u32 = 0x0000_0182;
 const CC_PCR_READ: u32 = 0x0000_017E;
 const CC_QUOTE: u32 = 0x0000_0158;
+const CC_STARTUP: u32 = 0x0000_0144;
+const CC_SHUTDOWN: u32 = 0x0000_0145;
+const CC_CLEAR: u32 = 0x0000_0126;
+const RH_LOCKOUT: u32 = 0x4000_000A;
+const SU_CLEAR: u16 = 0x0000;
+const SU_STATE: u16 = 0x0001;
 const ALG_ECC: u16 = 0x0023;
 const ALG_SHA1: u16 = 0x0004;
 const ALG_SHA256: u16 = 0x000B;
@@ -69,14 +79,19 @@ struct Swtpm {
 }
 
 impl Swtpm {
+    /// Powers the TPM on, and swtpm sends it TPM2_Startup(CLEAR), as firmware does on a boot.
     fn start(state: &Path, port: u16) -> Swtpm {
+        Swtpm::start_with(state, port, "not-need-init,startup-clear")
+    }
+
+    fn start_with(state: &Path, port: u16, flags: &str) -> Swtpm {
         std::fs::create_dir_all(state).unwrap();
         let child = Command::new("swtpm")
             .args(["socket", "--tpm2", "--tpmstate"])
             .arg(format!("dir={}", state.display()))
             .args(["--server", &format!("type=tcp,port={port}")])
             .args(["--ctrl", &format!("type=tcp,port={}", port + 1)])
-            .args(["--flags", "not-need-init,startup-clear"])
+            .args(["--flags", flags])
             .spawn()
             .expect("swtpm is on the PATH");
         let tpm = Swtpm { child, port };
@@ -90,6 +105,7 @@ impl Swtpm {
         panic!("swtpm did not open port {port}");
     }
 
+    /// Cuts the TPM's power: swtpm is killed, and keeps only what it had written to its state.
     fn stop(mut self) {
         self.child.kill().unwrap();
         self.child.wait().unwrap();
@@ -326,6 +342,25 @@ fn quote_banks(tpm: &Swtpm, ak: u32, challenge: [u8; 32], banks: &[u16], last: u
     }
 }
 
+fn shutdown(tpm: &Swtpm, kind: u16) {
+    tpm.send(&command(CC_SHUTDOWN, &[], false, &kind.to_be_bytes()));
+}
+
+fn startup(tpm: &Swtpm, kind: u16) {
+    tpm.send(&command(CC_STARTUP, &[], false, &kind.to_be_bytes()));
+}
+
+/// The quote's resetCount, read from its TPMS_ATTEST: magic, type, qualifiedSigner, extraData,
+/// then clockInfo's clock and resetCount.
+fn reset_count(q: &Quote) -> u32 {
+    let mut r = Reader(&q.attest);
+    r.take(4 + 2);
+    r.tpm2b();
+    r.tpm2b();
+    r.take(8);
+    r.u32()
+}
+
 fn hex(bytes: &[u8]) -> String {
     bytes.iter().fold(String::new(), |mut s, b| {
         write!(s, "{b:02x}").unwrap();
@@ -334,11 +369,29 @@ fn hex(bytes: &[u8]) -> String {
 }
 
 fn main() {
-    let scratch = PathBuf::from(std::env::args().nth(1).expect("a scratch directory"));
+    let mut args = std::env::args().skip(1);
+    let scratch = PathBuf::from(args.next().expect("a scratch directory"));
     assert!(
         !scratch.exists() || std::fs::read_dir(&scratch).unwrap().next().is_none(),
         "the scratch directory is empty"
     );
+    match args.next().as_deref() {
+        None => quotes(&scratch),
+        Some("power") => power(&scratch),
+        Some(other) => panic!("no mode {other:?}: none, or `power`"),
+    }
+}
+
+fn write_quotes(text: &mut String, quotes: &[(&str, &Quote)]) {
+    for (name, q) in quotes {
+        writeln!(text, "{name}.challenge = {}", hex(&q.challenge)).unwrap();
+        writeln!(text, "{name}.attest = {}", hex(&q.attest)).unwrap();
+        writeln!(text, "{name}.signature = {}", hex(&q.signature)).unwrap();
+        writeln!(text, "{name}.pcrs = {}", hex(&q.pcrs.concat())).unwrap();
+    }
+}
+
+fn quotes(scratch: &Path) {
     let state_a = scratch.join("tpm-a");
     let state_b = scratch.join("tpm-b");
 
@@ -376,22 +429,127 @@ fn main() {
     );
     writeln!(text, "ak_a = {}", hex(&ak_a)).unwrap();
     writeln!(text, "ak_b = {}", hex(&ak_b)).unwrap();
-    for (name, q) in [
-        ("out", &out),
-        ("in", &in_),
-        ("extended", &extended),
-        ("restarted", &restarted),
-        ("eight", &eight),
-        ("sha1", &sha1),
-        ("two", &two),
-        ("other", &other),
-    ] {
-        writeln!(text, "{name}.challenge = {}", hex(&q.challenge)).unwrap();
-        writeln!(text, "{name}.attest = {}", hex(&q.attest)).unwrap();
-        writeln!(text, "{name}.signature = {}", hex(&q.signature)).unwrap();
-        writeln!(text, "{name}.pcrs = {}", hex(&q.pcrs.concat())).unwrap();
-    }
+    write_quotes(
+        &mut text,
+        &[
+            ("out", &out),
+            ("in", &in_),
+            ("extended", &extended),
+            ("restarted", &restarted),
+            ("eight", &eight),
+            ("sha1", &sha1),
+            ("two", &two),
+            ("other", &other),
+        ],
+    );
     let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/swtpm_quotes.txt");
+    std::fs::write(&at, text).unwrap();
+    println!("wrote {}", at.display());
+}
+
+/// How long the TPM is off between boots, and how long a boot by someone else runs.
+const OFF: Duration = Duration::from_secs(3);
+const AWAY_BOOT: Duration = Duration::from_secs(2);
+
+/// A computer that is off while no one is there, on TPM C: each quote is taken in a boot, and
+/// each next quote's boot follows it as named.
+/// - `left`: the boot before leaving; an orderly shutdown (TPM2_Shutdown(CLEAR)) follows, then
+///   power off;
+/// - `back`: the next boot, the only one since `left`; then an orderly shutdown and power off;
+/// - `away`: a boot by someone else, run for `AWAY_BOOT` and shut down, then the boot this quote
+///   is in;
+/// - `pulled`: after `away`, the power cut with no shutdown, then the next boot;
+/// - `resumed`: after `pulled`, TPM2_Shutdown(STATE), power off, and TPM2_Startup(STATE), as a
+///   suspend and resume do, with the PCRs kept;
+/// - `cleared`: after `resumed`, TPM2_Clear by the lockout hierarchy (its auth empty, as swtpm
+///   starts), then boots by someone else, each run for `AWAY_BOOT`, until the next is one past
+///   `resumed`'s resetCount, then that boot.
+///
+/// Every boot is the same boot (`boot_up`). `ak_c` is TPM C's attestation key, made in each boot
+/// from the same template; `ak_c_cleared` is the key that template makes after the Clear.
+fn power(scratch: &Path) {
+    let state = scratch.join("tpm-c");
+    let port = 23230;
+    let boot = |state: &Path| {
+        let tpm = Swtpm::start(state, port);
+        boot_up(&tpm);
+        tpm
+    };
+    let off = |tpm: Swtpm| {
+        tpm.stop();
+        sleep(OFF);
+    };
+
+    let tpm = Swtpm::start(&state, port);
+    let (ak, ak_c) = create_ak(&tpm);
+    boot_up(&tpm);
+    let left = quote(&tpm, ak, [0x11; 32], 10);
+    shutdown(&tpm, SU_CLEAR);
+    off(tpm);
+
+    let tpm = boot(&state);
+    let (ak, again) = create_ak(&tpm);
+    assert_eq!(again, ak_c);
+    let back = quote(&tpm, ak, [0x12; 32], 10);
+    shutdown(&tpm, SU_CLEAR);
+    off(tpm);
+
+    let tpm = boot(&state);
+    sleep(AWAY_BOOT);
+    shutdown(&tpm, SU_CLEAR);
+    off(tpm);
+    let tpm = boot(&state);
+    let (ak, _) = create_ak(&tpm);
+    let away = quote(&tpm, ak, [0x13; 32], 10);
+    off(tpm);
+
+    let tpm = boot(&state);
+    let (ak, _) = create_ak(&tpm);
+    let pulled = quote(&tpm, ak, [0x14; 32], 10);
+    shutdown(&tpm, SU_STATE);
+    off(tpm);
+
+    let tpm = Swtpm::start_with(&state, port, "not-need-init");
+    startup(&tpm, SU_STATE);
+    let (ak, _) = create_ak(&tpm);
+    let resumed = quote(&tpm, ak, [0x15; 32], 10);
+
+    tpm.send(&command(CC_CLEAR, &[RH_LOCKOUT], true, &[]));
+    let (ak, _) = create_ak(&tpm);
+    let mut count = reset_count(&quote(&tpm, ak, [0x16; 32], 10));
+    shutdown(&tpm, SU_CLEAR);
+    off(tpm);
+    while count + 2 <= reset_count(&resumed) + 1 {
+        let tpm = boot(&state);
+        sleep(AWAY_BOOT);
+        shutdown(&tpm, SU_CLEAR);
+        off(tpm);
+        count += 1;
+    }
+    let tpm = boot(&state);
+    let (ak, ak_c_cleared) = create_ak(&tpm);
+    let cleared = quote(&tpm, ak, [0x17; 32], 10);
+    assert_eq!(reset_count(&cleared), reset_count(&resumed) + 1);
+    tpm.stop();
+
+    let mut text = String::from(
+        "# Made by `cargo run -p tentzhen-verifier --example swtpm_quotes -- <dir> power`, from\n\
+         # swtpm 0.10.2. One `name = hex` per line; see that example for what each quote is.\n",
+    );
+    writeln!(text, "ak_c = {}", hex(&ak_c)).unwrap();
+    writeln!(text, "ak_c_cleared = {}", hex(&ak_c_cleared)).unwrap();
+    write_quotes(
+        &mut text,
+        &[
+            ("left", &left),
+            ("back", &back),
+            ("away", &away),
+            ("pulled", &pulled),
+            ("resumed", &resumed),
+            ("cleared", &cleared),
+        ],
+    );
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/swtpm_power.txt");
     std::fs::write(&at, text).unwrap();
     println!("wrote {}", at.display());
 }

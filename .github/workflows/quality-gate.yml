@@ -142,8 +142,8 @@ jobs:
       - name: Kani checks the fab verifier's log reader and findings table
         # Kani passes a harness whose kani::cover! is never satisfied, so this step fails on one:
         # each harness covers a case it must reach, so that none passes by reaching nothing. The
-        # three took 105 s in all on an arm64 Mac and 3 min 20 s on the runner (2026-11-29); a run
-        # past 30 minutes fails.
+        # four took 102 s in all on an arm64 Mac, and the first three 3 min 20 s on the runner
+        # (2026-11-29); a run past 30 minutes fails.
         timeout-minutes: 30
         run: |
           set -o pipefail
