@@ -139,6 +139,16 @@ jobs:
           cargo install --locked kani-verifier --version 0.68.0
           cargo kani setup
           cargo kani -p tentzhen-enforcer
+      - name: Kani checks the fab verifier's log reader and findings table
+        # Kani passes a harness whose kani::cover! is never satisfied, so this step fails on one:
+        # each harness covers a case it must reach, so that none passes by reaching nothing. The
+        # three took 105 s in all on an arm64 Mac (2026-11-29); a run past 30 minutes fails.
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          cargo kani -p tentzhen-verifier | tee "$RUNNER_TEMP/kani.txt"
+          awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
+               END { if (bad || n == 0) exit 1 }' "$RUNNER_TEMP/kani.txt"
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.14.7'

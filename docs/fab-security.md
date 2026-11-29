@@ -32,7 +32,7 @@ its bootc image.
 | enrollment: credential activation, and the fingerprint compared | not started | — |
 | how the verifier is given its reference values | not started | — |
 | the hub's messages: CBOR in frames with a length and a CRC32 | not started | — |
-| 2: Kani on the parsers and the findings table | not started | — |
+| 2: Kani on the parsers and the findings table | partly: the event log's reader never panics, up to a bound, and the rows of the findings table `judge` decides; not yet what a log reads as, the reference's list, the signature's reader, the verifier's own list, or the hub's messages, which aren't built | `any_spec_id_event_is_read_or_refused_without_a_panic`, `any_entries_after_a_spec_id_event_are_read_or_refused_without_a_panic`, `each_verdict_is_the_first_row_of_the_findings_table_that_holds` |
 | 3: virtual machines | partly: Fedora's Cloud image, not yet its bootc image, Keylime, IMA entries per day or the staged attacks | `boots_before_the_flag_is_set_are_the_same_boot`, `the_boot_success_flag_changes_pcrs_8_and_9` |
 | 4: the Pico 2 W (a P-256 check's time; the raw ring oscillator and its health tests) | not started | — |
 | 5: an attack read by someone else | not started | — |
@@ -134,12 +134,15 @@ are `tested` on those quotes with the event log of a made-up boot that swtpm was
 entry, on logs changed as a hub could change them, and on the logs of seven real boots (step 3's
 first slice, below). The rows for the TPM's firmware and for
 the clock are `tested` on values made up for the test (`firmware/verifier`; `architecture.md`,
-"Rules"). Check 6 is not built yet, nor how the verifier is given its reference values.
+"Rules"). That the event log's reader never panics is also `checked` by Kani, up to the bounds
+step 2 states ("Getting to v1.0"), and so are the rows of the table `judge` decides, for any
+snapshot and quote.
+Check 6 is not built yet, nor how the verifier is given its reference values.
 
 | finding | result |
 |---|---|
 | the reset or restart count changed | red: restarted |
-| a PCR from 0 to 9, or an event log entry, isn't the reference | red: boot chain isn't ours |
+| a PCR changed since the snapshot, or a PCR from 0 to 9 or an event log entry isn't the reference | red: boot chain isn't ours |
 | a new IMA entry isn't a file in the image | red: something new ran |
 | the TPM's firmware version changed | red: TPM firmware changed |
 | no valid answer | red: missing |
@@ -360,6 +363,35 @@ PCRs.
 | 3 | **Virtual machines:** Fedora's bootc image under QEMU, with a software TPM and UEFI measured boot, and Keylime's push model between them | nothing bought; whether this Mac runs it, or the x86 desktop is needed, is `unknown` |
 | 4 | **A Pico 2 W already on hand:** how long a P-256 check takes; the raw ring oscillator with the health tests | Jon's approval to flash it, since it isn't a lab target; no OTP step; waits until Jon can reach the board (2026-11-27) |
 | 5 | **An attack read by someone else:** a reviewer given only this section and Sperrle's security analysis, not the reviews before | nothing |
+
+- **Step 2** (2026-11-29): Kani 0.68.0 checks, in the Quality Gate's step "Kani checks the fab
+  verifier's log reader and findings table" (`firmware/verifier`, its `proofs`):
+  - that the boot event log's reader, which reads what the hub passes on before any check, never
+    panics on any bytes up to a bound, in its two parts. Any first entry and Spec ID event of up to
+    128 bytes is read or refused, and, read, holds its list of algorithms, and is followed by the
+    rest of the log, at the offsets the tests' own reader of the real boots uses, in
+    `tests/qemu_boots.rs` (`any_spec_id_event_is_read_or_refused_without_a_panic`). Any entries of
+    up to 100 bytes, room for two whole entries of the smallest kind, after a Spec ID event listing
+    two banks of any algorithms and 20 to 64 bytes each, are read or refused, and each PCR the
+    reader gives is from 0 to 9
+    (`any_entries_after_a_spec_id_event_are_read_or_refused_without_a_panic`);
+  - that for any snapshot, quote and answer from the log, the verdict is the first of the rows
+    `judge` decides that holds, in the findings table's order
+    (`each_verdict_is_the_first_row_of_the_findings_table_that_holds`).
+
+  Tried and not kept, each `unknown` past what was measured on 2026-11-29: a harness that writes a
+  log apart from the reader and checks it is read as its entries didn't finish in 5 minutes, even
+  for one entry, uncut; one for whether a PCR's digests are the reference's list failed on inputs
+  that pass when run outside Kani (Kani's own playback of them), and why is not known; and one for
+  the quote's signature, which tpm2-protocol reads, didn't finish in 4 minutes at 41 bytes. So what
+  a log reads as, the reference's list, and the signature's reader stay `tested`, not `checked`.
+
+  Not checked by Kani: logs past these bounds, and entries after a Spec ID event listing other than
+  two banks of 20 to 64 bytes; SHA-256, which is sha2's, and the PCR extend, both of which the real
+  boots test; P-256; checks 1 to 4; the verifier's own list, and with it the row for no valid answer; and
+  the hub's messages, which aren't built. Kani 0.67.0 couldn't build the verifier: tpm2-protocol
+  1.2.4 declares Rust 1.95, past 0.67.0's compiler, so the Quality Gate moved to 0.68.0, and the
+  enforcer's harnesses with it.
 
 - **Step 3 answers,** in a virtual machine, whether Fedora's GRUB measures into PCRs 8 and 9,
   whether a boot's entries for PCRs 0 to 9 are the same from one boot to the next, how many IMA
