@@ -21,8 +21,8 @@ As of 2026-11-29: each step of "Getting to v1.0" (below), then parts of the desi
 with what holds each. An item is done or partly done only with the tests that hold it, named here;
 `crates/repo` fails if a named test doesn't exist (`the_fab_security_status_names_real_tests`). It
 can't see a row the work left behind, such as one still "not started" after its code is written. Of
-the ten items of "Before anything is bought", one is answered, for Fedora's Cloud image and not yet
-its bootc image.
+the eleven items of "Before anything is bought", one is answered, for Fedora's Cloud image and not
+yet its bootc image.
 
 | item | status | held by |
 |---|---|---|
@@ -83,7 +83,7 @@ still to write.
 
 | threat | what shows it |
 |---|---|
-| someone changes the firmware, bootloader or disk, then puts things back | a restart, or a boot measurement that isn't ours |
+| someone changes the firmware, bootloader or disk, then puts things back | a restart, or a boot measurement that isn't ours; firmware rewritten in its flash while the computer is off can hide both, unless hardware measures it ("The computers the verifier checks") |
 | a look-alike computer replaces a real one | it can't sign with the enrolled key |
 | a compromised system reports "all clear" | the TPM signs the quote, not the system |
 | an old clean answer, sent again | every challenge is new |
@@ -343,8 +343,23 @@ the TPM unseals only when the PCRs match, none of them, as read, checking the re
     and its docs give a building manual, so we build it.
   - **Not TrustRoot.** It checks firmware "against a specific private key managed by the device
     vendor", so "neither adversaries nor the device owners themselves can change the firmware" to
-    one that key didn't sign (Dasharo's glossary). That rules out our own builds, and measured
-    boot already turns a firmware change red.
+    one that key didn't sign (Dasharo's glossary). That rules out our own builds.
+  - **So nothing in hardware checks our firmware.** Of measured boot's chain of trust, Dasharo's
+    glossary says "it's only as good as its root", and without TrustRoot the root is the firmware's
+    own first stage: "only the bootblock is intended to be locked to form Static Root of Trust for
+    Measurement" (Dasharo's docs for the KGPE-D16). With Intel Boot Guard, "a static hardware-based
+    Core Root of Trust for Measurement", the "CPU validates firmware and extends PCRs in the
+    process" (Dasharo's knowledge base, "PCR measurements"). So a firmware change that needs a
+    restart shows red on a computer on while no one is there, but firmware rewritten in its flash
+    while the computer is off can report the old measurements, and the off mode's first boot would
+    read them as ours. What stands against that: the seals and the intrusion latch ("The room"); a
+    bootblock held by the flash's write protection, though how far that holds with the case open is
+    `unknown`; or a hardware root, Boot Guard's, which on these boards means TrustRoot and its
+    vendor's key. A Boot Guard log also starts from "non-default startup locality" (the same
+    knowledge base page), which the verifier refuses today
+    (`a_pcr_0_started_from_locality_3_is_refused`), so a Boot Guard computer needs the verifier to
+    read the Startup Locality event first. Whether reading the flash as data, from the check stick,
+    would show a rewrite is `unknown`.
   - Dasharo lists a known issue on the H4: "TPM is cleared after HAP disabling and then
     reenabling ME". Whether the fTPM works with Intel's ME disabled is `unknown`.
 - **Not fully open:** Dasharo carries Intel's binary firmware, and its openness charts measure how
@@ -455,6 +470,8 @@ Left out: the plan's prices, which were estimates, and its computers that aren't
   read yet, so it refuses that computer's log (step 1b).
 - Whether the H5's TPM counts Clock while the computer is off, and how long its shutdown and boot
   take: the power-on table's bound ("Off while no one is there").
+- Whether the H5's firmware has a hardware root that measures it (Boot Guard), and whether we can
+  use one without its vendor's key ("The computers the verifier checks").
 - Prices for everything but the board.
 
 ## Getting to v1.0
