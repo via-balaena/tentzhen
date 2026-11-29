@@ -221,7 +221,10 @@ anti-evil-maid program keeps one. Each computer is enrolled in one of the two (`
 So the disk's passphrase goes only to a boot shown to be ours, as Qubes's Anti Evil Maid shows its
 secret "*before* you enter your LUKS disk encryption or key file passphrase" (its README); and the
 computer's own boot chain, unchecked, never runs before the check. What PCRs don't measure, the disk
-check reads; what the screen could fake, the verifier shows.
+check reads; what the screen could fake, the verifier shows. The check alone can't catch firmware
+rewritten in its flash while the computer is off: that firmware can report the old measurements, and
+this first boot would read them as ours. What stands against it is in "The computers the verifier
+checks".
 
 It rests on what a TPM counts across power (TPM 2.0 Library Part 1, Revision 01.59, read
 2026-11-29). resetCount goes up by one on each TPM Reset and "is set to zero in TPM2_Clear()"
