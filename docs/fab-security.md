@@ -220,8 +220,11 @@ anti-evil-maid program keeps one. Each computer is enrolled in one of the two (`
 
 So the disk's passphrase goes only to a boot shown to be ours, as Qubes's Anti Evil Maid shows its
 secret "*before* you enter your LUKS disk encryption or key file passphrase" (its README); and the
-computer's own boot chain, unchecked, never runs before the check. What PCRs don't measure, the disk
-check reads; what the screen could fake, the verifier shows.
+boot chain on the computer's own disk, unchecked, never runs before the check. What PCRs don't
+measure, the disk check reads; what the screen could fake, the verifier shows. But firmware
+rewritten in its flash while the computer is off can report the old measurements, which the power-on
+table would take as ours; whether reading the flash as data, from the check stick, would show the
+rewrite is `unknown`. What stands against it is in "The computers the verifier checks".
 
 It rests on what a TPM counts across power (TPM 2.0 Library Part 1, Revision 01.59, read
 2026-11-29). resetCount goes up by one on each TPM Reset and "is set to zero in TPM2_Clear()"
@@ -355,7 +358,7 @@ the TPM unseals only when the PCRs match, none of them, as read, checking the re
     boot approach is the one used by the majority of OEMs" (a 2016 UEFI Forum paper by two Intel
     engineers, "Establishing the Root of Trust"). So a firmware change that needs a restart shows
     red on a computer on while no one is there, but firmware rewritten in its flash while the
-    computer is off can report the old measurements, and the off mode's first boot would read them
+    computer is off can report the old measurements, which the off mode's power-on table would take
     as ours. What stands against that: the seals and the intrusion latch ("The room"); a bootblock
     held by the flash's write protection, though how far that holds with the case open is `unknown`;
     or a hardware root, Boot Guard's, "designed to prevent malware and other unauthorized software
