@@ -603,7 +603,7 @@ chip was found in a process older than 180 nm, or from an open fab, and no Wave 
 on p-bits or Ising machines. Of the hits opened on 2026-11-28, none
 is a die holding both a p-bit network and MRAM.</p>
 <h2 id="attesting-a-fabs-computers">Attesting a fab's computers</h2>
-<p>Searched 2026-11-27, for <a href="../fab/index.html"><code>fab.md</code></a>, "Security": a device someone carries that checks TPM quotes for
+<p>Searched 2026-11-27, for <a href="../fab-security/index.html"><code>fab-security.md</code></a>: a device someone carries that checks TPM quotes for
 its owner, and the open tools around it. Two web searches, then GitHub's API for seven candidates'
 repositories, and the sources below read in their own text, through <code>gh</code> and <code>curl</code>. Not seen: the
 patents the web searches returned (unread), papers behind paywalls, and Chinese-language sources.
@@ -621,11 +621,11 @@ What it can show is what these searches found, not that nothing closer exists.</
 any of them restarted, booted something other than our build, or ran something new. Sperrle's
 token is the closest: the same delegation, for servers behind a data diode.</p>
 <p><strong>A parser for the boot event log, with no standard library.</strong> Searched 2026-11-27, for step 1b of
-<a href="../fab/index.html"><code>fab.md</code></a>, "Getting to v1.0": crates.io's API for "tcg event log", "event log tpm", "eventlog",
-"measured boot", "tcg_pcr_event2", "crypto agile log", "uefi event log", "tpm2 eventlog", "ccel"
-and "pcr replay"; GitHub's code search, in Rust, for <code>TCG_PCR_EVENT2</code> and "Spec ID Event03", the
-first 30 results of each, from 30 repositories. Looked at: each crate's <code>Cargo.toml</code> and source,
-and in six of the repositories the file the search found. Not looked at: the other 24.</p>
+<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Getting to v1.0": crates.io's API for "tcg event log", "event log tpm",
+"eventlog", "measured boot", "tcg_pcr_event2", "crypto agile log", "uefi event log", "tpm2
+eventlog", "ccel" and "pcr replay"; GitHub's code search, in Rust, for <code>TCG_PCR_EVENT2</code> and "Spec ID
+Event03", the first 30 results of each, from 30 repositories. Looked at: each crate's <code>Cargo.toml</code>
+and source, and in six of the repositories the file the search found. Not looked at: the other 24.</p>
 <table><thead><tr><th>work</th><th>closest part</th><th>different</th><th>source</th></tr></thead><tbody>
 <tr><td><code>uefi</code> 0.41.0 (rust-osdev, MIT OR Apache-2.0)</td><td><code>no_std</code>; walks a crypto-agile log's entries and their digests</td><td>reads only the log its own firmware hands it, through raw pointers, and "the size of the last event is taken from the log without a check"</td><td>the crate's <code>src/proto/tcg/v2.rs</code></td></tr>
 <tr><td>eventlog-rs 0.1.8, uefi-eventlog 0.3.0, tcg-log-core-rs 0.1.2, tcglog_parser</td><td>parse a TCG event log</td><td>each needs the standard library: <code>use std::</code> in the first three's source, and serde_json with its default features in tcglog_parser's</td><td>each one's <code>Cargo.toml</code>, and the crates' source; tcglog_parser's at 8a403d05</td></tr>
@@ -697,7 +697,7 @@ gateware, as WobblyBits ported them to SKY130 without the tests.</li>
 <li><strong>Compare our p-bit core with ferrotherm's,</strong> whose rule, "software model == emulator ==
 emitted configuration", is the one project #6 follows.</li>
 <li><strong>Read Sperrle's thesis before writing the fab's verifier,</strong> for its security analysis and its
-use of MakeCredential (<a href="../fab/index.html"><code>fab.md</code></a>, "Security").</li>
+use of MakeCredential (<a href="../fab-security/index.html"><code>fab-security.md</code></a>).</li>
 <li><strong>Use Keylime as the alarm while no one is there,</strong> not as the judgement, and Dasharo built
 from its public source as the fab computers' firmware.</li>
 </ol>
@@ -717,7 +717,7 @@ from its public source as the fab computers' firmware.</li>
 <tr><td>Red Pitaya's equalizer and decimation, Haasoscope Pro's FIR calibration, ngscopeclient's de-embed filter</td><td>equalizing and averaging each unit</td><td><a href="../scope/index.html"><code>scope.md</code></a> (planned)</td></tr>
 <tr><td>WLED's JSON API; WLEDger, or InvenTree if WLEDger fails a measure</td><td>the parts wall's gateway answers the API; the store drives it</td><td><a href="../makerspace/index.html"><code>makerspace.md</code></a> (planned)</td></tr>
 <tr><td><code>cortenforge-sim-thermostat</code> 0.9.0; neoTRNG (BSD-3-Clause)</td><td>the p-bits' exact distribution; ring oscillators for true randomness</td><td><a href="../pbits/index.html"><code>pbits.md</code></a> (planned)</td></tr>
-<tr><td>Keylime; Dasharo; Tock; tpm2-protocol; swtpm</td><td>the alarm while no one is there; the fab computers' firmware; the verifier's OS; reading quotes on the verifier; a software TPM for the tests</td><td><a href="../fab/index.html"><code>fab.md</code></a>, "Security" (planned)</td></tr>
+<tr><td>Keylime; Dasharo; Tock; tpm2-protocol; swtpm</td><td>the alarm while no one is there; the fab computers' firmware; the verifier's OS; reading quotes on the verifier; a software TPM for the tests</td><td><a href="../fab-security/index.html"><code>fab-security.md</code></a> (planned)</td></tr>
 </tbody></table>
 <h2 id="people-worth-writing-to">People worth writing to</h2>
 <p>The authors of the closest work: agentic-hil and LabMCP (agents on benches), Duke's ARTIQ group and
