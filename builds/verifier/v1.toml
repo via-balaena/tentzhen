@@ -6,19 +6,25 @@ does = "The fab verifier you carry (docs/fab-security.md, \"The verifier\"): it 
 never_a_lab_target = "It holds the snapshots and judges every computer: an agent that can flash it can change what it judges. Its firmware is flashed only on a person's approval, logged with approved_by (lab/targets.toml)."
 
 # The circuit, until a schematic exists: the blocks a KiCad schematic starts from. A draft; the
-# display, the cell and the series resistors' value are choices still open.
+# display, the cell and the series resistors' value are choices still open. The Pico 2 datasheet
+# quoted below is the build of 03/07/2026, read 2026-11-29.
 #
 #   1. The board: a Pico 2 (an RP2350, no radio), soldered to the carrier by its castellated
-#      edges. Its USB port is left unconnected, so nothing reaches the RP2350's USB stack.
+#      edges. Its USB port is left unconnected, so nothing reaches the RP2350's USB stack; and as
+#      the datasheet says, "There are SMT pads underneath the USB connector and BOOTSEL button,
+#      which allow these signals to be accessed if used as a reflow-soldered SMT module", so the
+#      carrier has no pads under them.
 #   2. The display: a small SPI TFT module (one choice: an ST7789, 240 x 240) on SPI0, with its
-#      data/command, reset and backlight on three GPIOs, powered from 3V3(OUT).
+#      data/command, reset and backlight on three GPIOs, powered from 3V3(OUT), whose load the
+#      datasheet recommends keeping "less than 300 mA".
 #   3. Two buttons, accept and cancel, each from a GPIO to GND, pulled up by the RP2350.
 #   4. The hub link: a three-pin connector, UART1's TX and RX and GND, a series resistor on each
 #      signal. No pin of it is the verifier's power or its reset (RUN). Whether a line the hub
 #      holds high can feed the verifier's rail through the RP2350's pad while the verifier is off
 #      is `unknown`; the series resistor limits what it could.
-#   5. Power: its own cell into VSYS through a switch, never the hub's. Which cell, and the Pico
-#      2's VSYS range for it, are to read from the Pico 2 datasheet.
+#   5. Power: its own cell into VSYS through a switch, never the hub's. VSYS takes "1.8 V to
+#      5.5 V", "such as a single Lithium-ion cell, or 3× AA cells in series" (the datasheet);
+#      which cell is still open.
 #   6. Debug: SWD on pads, for bring-up; secure boot and a locked debug port come later, each
 #      irreversible and each a person's approval (docs/fab-security.md, "The verifier").
 #   7. Mechanical: mounting holes; a case later.
@@ -58,7 +64,8 @@ commodity = "switch, slide, power"
 class = "S"
 qty = 1
 
-# The Pico's pins, from the Pico 2 datasheet's pinout (the same figure builds/enforcer cites).
+# The Pico's pins, from the Pico 2 datasheet (build date 03/07/2026), Figure 2, "The pinout of the
+# Raspberry Pi Pico 2 board", read 2026-11-29, as builds/enforcer cites it.
 # UART0 on GP0 and GP1 stays free for upstream Tock's console on the Pico 2, as in
 # builds/enforcer.
 
