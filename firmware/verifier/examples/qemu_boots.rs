@@ -16,10 +16,10 @@
 //! The computer is one virtual machine kept between boots, as a real one is: the same disk, the
 //! same UEFI variables, and swtpm on the same state, started for each boot and stopped with it. It
 //! has no network. cloud-init, from a seed QEMU serves as a FAT drive labelled CIDATA, installs a
-//! script that runs at the end of every boot: it writes the PCRs, in both banks, and the boot event
-//! log, as the kernel holds them, to the second serial port, and powers off. Boot 5's seed also
-//! holds `set-boot-success`, so that boot's script then runs `grub2-set-bootflag boot_success`, as
-//! Fedora does after a login. Boots 6 and 7 follow it.
+//! script that runs at the end of every boot: it writes PCRs 0 to 10 of the SHA-1 and SHA-256
+//! banks, and the boot event log, as the kernel holds them, to the second serial port, and powers
+//! off. Boot 5's seed also holds `set-boot-success`, so that boot's script then runs
+//! `grub2-set-bootflag boot_success`, as Fedora does after a login. Boots 6 and 7 follow it.
 //!
 //! Every run differs (each boot has a new boot id), so the committed file is kept, not regenerated
 //! by the Quality Gate.
