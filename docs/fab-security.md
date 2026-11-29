@@ -226,9 +226,9 @@ check reads; what the screen could fake, the verifier shows.
 It rests on what a TPM counts across power (TPM 2.0 Library Part 1, Revision 01.59, read
 2026-11-29). resetCount goes up by one on each TPM Reset and "is set to zero in TPM2_Clear()"
 (§36.4). restartCount goes up on a TPM Resume or Restart, as after a suspend, and goes back to zero
-on a TPM Reset (§36.5). The TPM won't set Clock backward "except for changes in ownership
-(TPM2_Clear())" (§36.3): "When the owner of the platform changes (new SPS generated) Clock is
-reset to zero" (§36.6). Clock is also "reloaded from the NV Clock on each _TPM_Init", so it can
+on a TPM Reset (§36.5). The TPM lets no software set Clock backward, "except for changes in
+ownership (TPM2_Clear())" (§36.3): "When the owner of the platform changes (new SPS generated) Clock
+is reset to zero" (§36.6). Clock is also "reloaded from the NV Clock on each _TPM_Init", so it can
 come back behind a value reported before a power cut (§36.4, NOTE 2), and its flag safe "is CLEAR
 after a non-orderly shutdown" (§36.3). A key in the Endorsement hierarchy signs the counts as they
 are; a key in another has "a key-specific value added", which keeps their differences (§36.7).
@@ -261,10 +261,11 @@ TPM2_Clear), all `tested` in `firmware/verifier`:
   (`a_power_cycle_is_one_more_reset_and_clock_counts_none_of_the_time_off`);
 - a boot by someone else, run for 2 s, before the one on return: two more, and its time in Clock
   (`a_boot_while_no_one_is_there_is_a_reset_more_and_its_time_in_clock`);
-- power cut with no shutdown: one more, and Clock not safe, so that boot shows amber
-  (`power_cut_with_no_shutdown_left_clock_behind_and_not_safe`). In this run Clock also came back
-  1 ms behind the last quote's; in a second run, not committed, it came 2 ms ahead, and safe was
-  clear in both;
+- power cut with no shutdown: one more, and Clock not safe
+  (`power_cut_with_no_shutdown_left_clock_behind_and_not_safe`), so that boot shows amber
+  (`the_power_on_table_on_real_power_events`; not safe alone, `the_power_on_table_in_its_order`).
+  In this run Clock also came back 1 ms behind the last quote's; in a second run, not committed,
+  it came 2 ms ahead, and safe was clear in both;
 - a suspend and resume: a restart, not a reset (`a_suspend_and_resume_is_a_restart_not_a_reset`);
 - TPM2_Clear, with the Endorsement-hierarchy key: the template makes the same key after it, so the
   enrolled key still checks the quote, and five boots bring the count back to one past the
@@ -285,8 +286,8 @@ TPM2_Clear), all `tested` in `firmware/verifier`:
   (`each_power_on_verdict_is_the_first_row_of_its_table_that_holds`).
 
 Not built: the check stick and its code, the disk check, the verdict's PCR (the quote covers PCRs 0
-to 10 only), the quote by a storage-hierarchy key in enrollment, and reading the restart count at
-boot. `unknown` until a real computer is measured: whether its TPM's Clock counts time while the
+to 10 only), and enrollment, with its key in the storage hierarchy and the restart count it reads
+at boot. `unknown` until a real computer is measured: whether its TPM's Clock counts time while the
 computer is off, which on swtpm it doesn't, and which would leave the cap unable to tell time off
 from a boot; and how long its shutdown and boot take, which sets the cap. What already exists is in
 `prior-art.md` ("Attesting a fab's computers"): anti-evil-maid tools that show the person a secret

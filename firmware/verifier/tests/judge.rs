@@ -1081,9 +1081,9 @@ fn the_power_on_table_on_real_power_events() {
         assert_eq!(judge_power_on(&s, &n, true, &OFF), verdict, "{now}");
     }
     // The Clear's boots pass the reset count. Clock caught them here only because the snapshot's,
-    // 2.5 s, was below the 10.6 s the boots took after the Clear set it back near zero; from a
-    // snapshot powered for weeks, Clock goes back, which is amber, not red. So the attestation key
-    // is to be one a Clear makes anew
+    // 2.5 s, was below the 10.6 s Clock read at that boot, which a Clear sets back near zero
+    // (`a_clear_set_clock_back_near_zero`); from a snapshot powered for weeks, Clock goes back,
+    // which is amber, not red. So the attestation key is to be one a Clear makes anew
     // (`a_clear_makes_a_storage_key_anew_and_not_an_endorsement_key`).
     let (s, n) = (t.checked("resumed"), t.checked("cleared"));
     assert_eq!(
