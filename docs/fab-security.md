@@ -17,10 +17,12 @@ time and money in them. It doesn't make the fab safe. That is the interlocks' jo
 
 ## Where it stands
 
-Each item of "Getting to v1.0" (below), and each part of the design with no code yet. An item is
-done or partly done only with the tests that hold it, named here; `crates/repo` fails if a named
-test doesn't exist (`the_fab_security_status_names_real_tests`). Of the nine items of "Before
-anything is bought", one is answered, for Fedora's Cloud image and not yet its bootc image.
+As of 2026-11-29: each step of "Getting to v1.0" (below), then parts of the design still to build,
+with what holds each. An item is done or partly done only with the tests that hold it, named here;
+`crates/repo` fails if a named test doesn't exist (`the_fab_security_status_names_real_tests`). It
+can't see a row the work left behind, such as one still "not started" after its code is written. Of
+the nine items of "Before anything is bought", one is answered, for Fedora's Cloud image and not yet
+its bootc image.
 
 | item | status | held by |
 |---|---|---|
@@ -34,8 +36,12 @@ anything is bought", one is answered, for Fedora's Cloud image and not yet its b
 | 3: virtual machines | partly: Fedora's Cloud image, not yet its bootc image, Keylime, IMA entries per day or the staged attacks | `boots_before_the_flag_is_set_are_the_same_boot`, `the_boot_success_flag_changes_pcrs_8_and_9` |
 | 4: the Pico 2 W (a P-256 check's time; the raw ring oscillator and its health tests) | not started | — |
 | 5: an attack read by someone else | not started | — |
-| the verifier's firmware on Tock | not started | — |
-| every computer in the building in a class | not started | — |
+| the verifier's firmware on Tock: its processes, drivers, display and stored state, secure boot, and a second verifier | not started | — |
+| disk unlock: the TPM and a PIN, and a signed policy on PCR 11 once the image boots unified kernel images | not started | — |
+| the network: its zones, the router, and Keylime's agents pushing to the hub | not started | — |
+| the room: the cabinet, the UPS read by NUT, intrusion switches, seals, cameras and sensors | not started | — |
+| our own microcontrollers' identity, derived from their firmware as DICE does | not started | — |
+| the list of the building's computers, each in a class | not started | — |
 
 ## The goal
 
@@ -143,9 +149,9 @@ the clock are `tested` on values made up for the test (`firmware/verifier`; `arc
 **Why PCRs 0 to 10.** GRUB puts the kernel command line in PCR 8, and every file it reads, the
 kernel and initramfs included, in PCR 9 (GRUB 2.16's manual, "Measured Boot", read 2026-11-27). IMA
 measures into PCR 10 by default (`IMA_MEASURE_PCR_IDX`, "default 10", in Linux's
-`security/integrity/ima/Kconfig` at f4585067). Fedora 45's Cloud image, booted under QEMU, measures
-GRUB's commands and the kernel command line into PCR 8, and nothing else there, and the files GRUB
-reads, the kernel and initramfs among them, into PCR 9 (`tested`:
+`security/integrity/ima/Kconfig` at f4585067). Fedora 45's Cloud image, booted under QEMU on
+2026-11-28, measures GRUB's commands and the kernel command line into PCR 8, and nothing else there,
+and the files GRUB reads, the kernel and initramfs among them, into PCR 9 (`tested`:
 `fedora_s_grub_measures_its_commands_into_pcr_8_and_the_files_it_reads_into_pcr_9`, step 3's first
 slice, below). Fedora's bootc image is not yet run.
 

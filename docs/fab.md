@@ -459,8 +459,7 @@ read.
 
 ## Security
 
-Checking that every computer in the fab's building is as it was left, from a verifier someone
-carries, has its own spec: `fab-security.md`.
+The fab's security, for every computer in its building, has its own spec: `fab-security.md`.
 
 ## Later: a gradiometer, engineered with CortenForge
 

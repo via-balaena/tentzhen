@@ -7,8 +7,8 @@ its instrument #1 is a Red Pitaya-class two-channel digitizer and signal generat
 a LoRa mesh (`docs/mesh.md`). Project #3 is LittleBit × Taalas, a small neural network with its
 weights hardwired into the i9, a first step toward a chip that runs SocialJax and Concordia
 (`docs/littlebit.md`). Project #4 is an open-source fab, and the town around it, to make those
-chips; the town's safety comes first (`docs/fab.md`), and its security covers every computer in
-its building (`docs/fab-security.md`). Project #5 is a makerspace's stores, with a wired
+chips; the town's safety comes first (`docs/fab.md`), and its security is to cover every computer
+in its building (`docs/fab-security.md`). Project #5 is a makerspace's stores, with a wired
 pick-to-light of our own, growing toward the fab's lot records (`docs/makerspace.md`).
 Project #6 is p-bits: a small thermodynamic computer, on the i9 first, checked against
 CortenForge's thermostat sims, toward a p-bit chip (`docs/pbits.md`). Over time Tentzhen is to
