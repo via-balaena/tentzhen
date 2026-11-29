@@ -19,9 +19,9 @@
 //! - Every computer the verifier enrolled is judged, from its own list, whatever the hub sends: one
 //!   with no answer is red, and so is one with more than one ([`check_in`]).
 //!
-//! Kani checks (`proofs`) that the boot event log's reader, which reads what the hub passes on, reads
-//! any bytes up to a bound without a panic, and the findings table's order, for any snapshot and
-//! any quote (step 2).
+//! Kani checks (`proofs`) that the boot event log's reader, which reads the log as the hub passes
+//! it on, never panics within its harnesses' bounds, and the findings table's order, for any
+//! snapshot and any quote (step 2).
 //!
 //! IMA (step 1c) is not here yet.
 
@@ -199,8 +199,8 @@ fn replay(log: &[u8], reference: &Reference) -> Option<([Digest; BOOT_PCRS], boo
 }
 
 /// Reads the log, giving `extend` each PCR from 0 to 9 that an entry extends and the entry's
-/// SHA-256 digest, in the log's order; `None` if the log can't be read. Kani checks its two parts
-/// on any bytes up to a bound (`proofs`, below).
+/// SHA-256 digest, in the log's order; `None` if the log can't be read. Kani checks its two parts,
+/// within the bounds their harnesses state (`proofs`, below).
 fn read(log: &[u8], extend: impl FnMut(usize, &Digest)) -> Option<()> {
     let mut log = Bytes(log);
     let sizes = spec_id(&mut log)?;
@@ -416,9 +416,10 @@ mod proofs {
         let bytes: [u8; FIRST] = kani::any();
         let len: usize = kani::any_where(|n| *n <= FIRST);
         let mut log = Bytes(&bytes[..len]);
-        // Read, it is as §10.4.5.1 lays it out, after the first entry's PCR, type and SHA-1 digest:
-        // its size, the signature, 8 bytes, the number of algorithms, their list; the log goes on
-        // after it.
+        // Read, it is at the offsets the qemu tests' own reader uses on real logs
+        // (`tests/qemu_boots.rs`): after the first entry's PCR, type and SHA-1 digest, its size,
+        // the signature, 8 bytes, the number of algorithms and their list; the log goes on after
+        // it.
         if let Some(sizes) = spec_id(&mut log) {
             let u32_at = |at: usize| {
                 u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
