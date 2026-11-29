@@ -296,7 +296,9 @@ the TPM unseals only when the PCRs match, none of them, as read, checking the re
 ## The verifier
 
 - **Hardware:** a Pico 2 (not the W, which has a radio), a small SPI display, two buttons
-  (accept, cancel), and a USB-to-UART adapter on the hub. Two verifiers, enrolled together and
+  (accept, cancel), and a USB-to-UART adapter on the hub. Its carrier board is a draft build,
+  `builds/verifier`: the blocks a schematic starts from, its pins, and a hub link of TX, RX and
+  ground only, none of them its power or its reset. Two verifiers, enrolled together and
   kept apart. GrapheneOS's Auditor is not a backup: its verifier is "another Android device
   running the app in the Auditor mode", or its attestation.app service (attestation.app/about,
   read 2026-11-27).
