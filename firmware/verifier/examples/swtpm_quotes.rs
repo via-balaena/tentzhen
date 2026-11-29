@@ -4,10 +4,13 @@
 //! ```text
 //! cargo run -p tentzhen-verifier --example swtpm_quotes -- <an empty scratch directory>
 //! cargo run -p tentzhen-verifier --example swtpm_quotes -- <an empty scratch directory> power
+//! cargo run -p tentzhen-verifier --example swtpm_quotes -- <an empty scratch directory> clear
 //! ```
 //!
 //! The second writes `firmware/verifier/tests/swtpm_power.txt` instead: a computer that is off
-//! while no one is there, as `power` below says.
+//! while no one is there, as `power` below says. The third writes
+//! `firmware/verifier/tests/swtpm_clear.txt`: an attestation key in the storage hierarchy beside
+//! one in the Endorsement hierarchy, across a power cycle and a TPM2_Clear, as `clear` below says.
 //!
 //! It needs `swtpm` on the PATH (Homebrew's swtpm 0.10.2 made the committed file). It writes each
 //! TPM command byte by byte and reads each response the same way, refusing any response code but
@@ -54,6 +57,7 @@ const ST_NO_SESSIONS: u16 = 0x8001;
 const ST_SESSIONS: u16 = 0x8002;
 const RS_PW: u32 = 0x4000_0009;
 const RH_ENDORSEMENT: u32 = 0x4000_000B;
+const RH_OWNER: u32 = 0x4000_0001;
 const CC_CREATE_PRIMARY: u32 = 0x0000_0131;
 const CC_PCR_EXTEND: u32 = 0x0000_0182;
 const CC_PCR_READ: u32 = 0x0000_017E;
@@ -212,6 +216,11 @@ impl<'a> Reader<'a> {
 
 /// Makes the attestation key and returns its handle and its public point, x || y.
 fn create_ak(tpm: &Swtpm) -> (u32, Vec<u8>) {
+    create_ak_in(tpm, RH_ENDORSEMENT)
+}
+
+/// Makes an attestation key from the same template as a primary in `hierarchy`.
+fn create_ak_in(tpm: &Swtpm, hierarchy: u32) -> (u32, Vec<u8>) {
     let mut public = Vec::new();
     u16b(&mut public, ALG_ECC);
     u16b(&mut public, ALG_SHA256);
@@ -229,7 +238,7 @@ fn create_ak(tpm: &Swtpm) -> (u32, Vec<u8>) {
     tpm2b(&mut p, &public);
     tpm2b(&mut p, &[]); // outsideInfo
     u32b(&mut p, 0); // creationPCR: none
-    let body = tpm.send(&command(CC_CREATE_PRIMARY, &[RH_ENDORSEMENT], true, &p));
+    let body = tpm.send(&command(CC_CREATE_PRIMARY, &[hierarchy], true, &p));
     let mut r = Reader(&body);
     let handle = r.u32();
     let _parameter_size = r.u32();
@@ -378,7 +387,8 @@ fn main() {
     match args.next().as_deref() {
         None => quotes(&scratch),
         Some("power") => power(&scratch),
-        Some(other) => panic!("no mode {other:?}: none, or `power`"),
+        Some("clear") => clear(&scratch),
+        Some(other) => panic!("no mode {other:?}: none, `power` or `clear`"),
     }
 }
 
@@ -550,6 +560,70 @@ fn power(scratch: &Path) {
         ],
     );
     let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/swtpm_power.txt");
+    std::fs::write(&at, text).unwrap();
+    println!("wrote {}", at.display());
+}
+
+/// An attestation key in the storage hierarchy beside one in the Endorsement hierarchy, on TPM D,
+/// both made from the same template:
+/// - `e1` and `o1`: a quote by each, in one boot;
+/// - `e2` and `o2`: after an orderly shutdown and power off, a quote by each in the next boot;
+/// - `o3`: in that boot, after TPM2_Clear by the lockout hierarchy (its auth empty, as swtpm
+///   starts), a quote by the storage hierarchy's key made again from the template.
+///
+/// `ak_e` and `ak_o` are the two keys; `ak_e_cleared` and `ak_o_cleared` are what the template
+/// makes in each hierarchy after the Clear.
+fn clear(scratch: &Path) {
+    let state = scratch.join("tpm-d");
+    let port = 23240;
+
+    let tpm = Swtpm::start(&state, port);
+    let (e, ak_e) = create_ak_in(&tpm, RH_ENDORSEMENT);
+    let (o, ak_o) = create_ak_in(&tpm, RH_OWNER);
+    boot_up(&tpm);
+    let e1 = quote(&tpm, e, [0x21; 32], 10);
+    let o1 = quote(&tpm, o, [0x22; 32], 10);
+    shutdown(&tpm, SU_CLEAR);
+    tpm.stop();
+    sleep(OFF);
+
+    let tpm = Swtpm::start(&state, port);
+    let (e, again_e) = create_ak_in(&tpm, RH_ENDORSEMENT);
+    let (o, again_o) = create_ak_in(&tpm, RH_OWNER);
+    assert_eq!((again_e, again_o), (ak_e.clone(), ak_o.clone()));
+    boot_up(&tpm);
+    let e2 = quote(&tpm, e, [0x23; 32], 10);
+    let o2 = quote(&tpm, o, [0x24; 32], 10);
+
+    tpm.send(&command(CC_CLEAR, &[RH_LOCKOUT], true, &[]));
+    let (_, ak_e_cleared) = create_ak_in(&tpm, RH_ENDORSEMENT);
+    let (o, ak_o_cleared) = create_ak_in(&tpm, RH_OWNER);
+    let o3 = quote(&tpm, o, [0x25; 32], 10);
+    tpm.stop();
+
+    let mut text = String::from(
+        "# Made by `cargo run -p tentzhen-verifier --example swtpm_quotes -- <dir> clear`, from\n\
+         # swtpm 0.10.2. One `name = hex` per line; see that example for what each quote is.\n",
+    );
+    for (name, key) in [
+        ("ak_e", &ak_e),
+        ("ak_o", &ak_o),
+        ("ak_e_cleared", &ak_e_cleared),
+        ("ak_o_cleared", &ak_o_cleared),
+    ] {
+        writeln!(text, "{name} = {}", hex(key)).unwrap();
+    }
+    write_quotes(
+        &mut text,
+        &[
+            ("e1", &e1),
+            ("o1", &o1),
+            ("e2", &e2),
+            ("o2", &o2),
+            ("o3", &o3),
+        ],
+    );
+    let at = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/swtpm_clear.txt");
     std::fs::write(&at, text).unwrap();
     println!("wrote {}", at.display());
 }

@@ -17,10 +17,11 @@
 //!   is red, a changed TPM firmware version is red, a clock gone backwards is amber, and anything
 //!   else is green ([`judge`]).
 //! - A computer that is off while no one is there is judged at its first boot since the snapshot
-//!   by the power-on table, in its order: a reset count other than one more, a restart, or a
-//!   Clock advanced past the time its shutdown and that boot may take is red, a PCR from 0 to 9
+//!   by the power-on table, in its order: a reset count other than one more, a restart count
+//!   other than its key's at boot, or a Clock advanced past the time its shutdown and that boot
+//!   may take is red, a PCR from 0 to 9
 //!   that isn't the reference's is red, a changed TPM firmware version is red, a clock gone
-//!   backwards is amber, and anything else is green ([`judge_power_on`]).
+//!   backwards, or not safe, is amber, and anything else is green ([`judge_power_on`]).
 //! - Every computer the verifier enrolled is judged, from its own list, whatever the hub sends: one
 //!   with no answer is red, and so is one with more than one ([`check_in`]).
 //!
@@ -75,6 +76,9 @@ pub struct Quoted {
     pub restart_count: u32,
     /// Milliseconds the TPM has been powered, as it counts them.
     pub clock: u64,
+    /// Whether Clock is safe: it is clear after a non-orderly shutdown, until Clock is next saved
+    /// (TPM 2.0 Library Part 1, Revision 01.59, §36.3).
+    pub safe: bool,
     pub firmware_version: u64,
     pub pcrs: [Digest; PCRS],
 }
@@ -128,6 +132,7 @@ pub fn check_quote(
         reset_count: clock.reset_count.into(),
         restart_count: clock.restart_count.into(),
         clock: clock.clock.into(),
+        safe: clock.safe.into(),
         firmware_version: attest.firmware_version.into(),
         pcrs: *pcrs,
     })
@@ -358,26 +363,41 @@ pub fn judge(snapshot: &Quoted, now: &Quoted, ours: bool) -> Verdict {
     }
 }
 
+/// What the verifier holds for a computer that is off while no one is there.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
+pub struct Off {
+    /// The longest its TPM may be powered from the snapshot to the next boot's quote: the
+    /// shutdown after the snapshot, and that boot up to its quote.
+    pub powered_ms: u64,
+    /// The restart count its attestation key signs in a boot with no resume since it started:
+    /// zero for a key in the Endorsement hierarchy, and the key's own offset for one in the
+    /// storage hierarchy (Part 1, §36.7), read at enrollment from such a boot.
+    pub restart_at_boot: u32,
+}
+
 /// Judges the first boot of a computer that was off while no one was there against the snapshot
 /// taken before it was shut down, and `ours`, whether [`check_log`] found PCRs 0 to 9 the
-/// reference's, by the power-on findings table in its order. `powered_ms` is the longest the TPM
-/// may have been powered between the two quotes: the shutdown after the snapshot, and this boot
-/// up to its quote. Clock advances while the TPM is powered, so a boot while no one was there adds
-/// its time to it, even after a TPM2_Clear set the reset count back (`tests/swtpm_power.txt`).
+/// reference's, by the power-on findings table in its order. Clock advances while the TPM is
+/// powered, so a boot while no one was there adds its time to it (`tests/swtpm_power.txt`). A
+/// TPM2_Clear sets the reset count and Clock back to zero (Part 1, §36.4 and §36.6), so a Clear
+/// is caught by the attestation key instead: one in the storage hierarchy is made anew by a
+/// Clear, and the enrolled key no longer checks the quote (`tests/swtpm_clear.txt`).
 ///
+/// The counts a storage-hierarchy key signs carry its offset, so "one more" wraps at the top.
 /// PCRs aren't compared with the snapshot's: a new boot extends PCR 10 anew.
 #[must_use]
-pub fn judge_power_on(snapshot: &Quoted, now: &Quoted, ours: bool, powered_ms: u64) -> Verdict {
-    let one_boot = snapshot.reset_count.checked_add(1) == Some(now.reset_count)
-        && now.restart_count == 0
-        && now.clock.saturating_sub(snapshot.clock) <= powered_ms;
+pub fn judge_power_on(snapshot: &Quoted, now: &Quoted, ours: bool, off: &Off) -> Verdict {
+    let one_boot = now.reset_count == snapshot.reset_count.wrapping_add(1)
+        && now.restart_count == off.restart_at_boot
+        && now.clock.saturating_sub(snapshot.clock) <= off.powered_ms;
     if !one_boot {
         Verdict::Red(Red::RanWhileAway)
     } else if !ours {
         Verdict::Red(Red::BootChainChanged)
     } else if now.firmware_version != snapshot.firmware_version {
         Verdict::Red(Red::TpmFirmwareChanged)
-    } else if now.clock < snapshot.clock {
+    } else if now.clock < snapshot.clock || !now.safe {
         Verdict::Amber
     } else {
         Verdict::Green
@@ -389,8 +409,8 @@ pub fn judge_power_on(snapshot: &Quoted, now: &Quoted, ours: bool, powered_ms: u
 pub enum Mode {
     /// Judged by [`judge`]: any restart since the snapshot is red.
     OnWhileAway,
-    /// Judged by [`judge_power_on`], with its `powered_ms`.
-    OffWhileAway { powered_ms: u64 },
+    /// Judged by [`judge_power_on`], with what it holds for the computer.
+    OffWhileAway(Off),
 }
 
 /// A computer the verifier enrolled, with what it held when the fab was left.
@@ -438,9 +458,7 @@ pub fn check_in(enrolled: &[Enrolled], answers: &[Answer], verdicts: &mut [Verdi
             }) {
                 Ok((now, ours)) => match computer.mode {
                     Mode::OnWhileAway => judge(&computer.snapshot, &now, ours),
-                    Mode::OffWhileAway { powered_ms } => {
-                        judge_power_on(&computer.snapshot, &now, ours, powered_ms)
-                    }
+                    Mode::OffWhileAway(off) => judge_power_on(&computer.snapshot, &now, ours, &off),
                 },
                 Err(why) => Verdict::Red(Red::Missing(Some(why))),
             },
@@ -543,13 +561,16 @@ mod proofs {
     #[kani::proof]
     fn each_power_on_verdict_is_the_first_row_of_its_table_that_holds() {
         let (snapshot, now): (Quoted, Quoted) = (kani::any(), kani::any());
-        let (ours, powered_ms): (bool, u64) = (kani::any(), kani::any());
-        let one_more =
-            snapshot.reset_count < u32::MAX && now.reset_count == snapshot.reset_count + 1;
-        let powered = now.clock > snapshot.clock && now.clock - snapshot.clock > powered_ms;
+        let (ours, off): (bool, Off) = (kani::any(), kani::any());
+        let one_more = if snapshot.reset_count == u32::MAX {
+            now.reset_count == 0
+        } else {
+            now.reset_count == snapshot.reset_count + 1
+        };
+        let powered = now.clock > snapshot.clock && now.clock - snapshot.clock > off.powered_ms;
         let rows = [
             (
-                !one_more || now.restart_count != 0 || powered,
+                !one_more || now.restart_count != off.restart_at_boot || powered,
                 Verdict::Red(Red::RanWhileAway),
             ),
             (!ours, Verdict::Red(Red::BootChainChanged)),
@@ -557,11 +578,11 @@ mod proofs {
                 now.firmware_version != snapshot.firmware_version,
                 Verdict::Red(Red::TpmFirmwareChanged),
             ),
-            (now.clock < snapshot.clock, Verdict::Amber),
+            (now.clock < snapshot.clock || !now.safe, Verdict::Amber),
             (true, Verdict::Green),
         ];
         let first = rows.iter().find(|(holds, _)| *holds).unwrap().1;
-        assert!(judge_power_on(&snapshot, &now, ours, powered_ms) == first);
+        assert!(judge_power_on(&snapshot, &now, ours, &off) == first);
         kani::cover!(first == Verdict::Green);
     }
 }
