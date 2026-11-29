@@ -209,27 +209,27 @@ expect = "OUT+ returns once SUPPLY falls back below the cut, and falls to 0 V wh
 [[claim]]
 id = "sends-within-limits"
 says = "Its limit logic sends the DPS5005 a setpoint and current limit only when both are within [supply.dps]'s, as asked, and refuses any others rather than clamping them"
-check = "tentzhen-enforcer nothing_above_the_limits_reaches_the_dps; Kani 0.67.0; one input from any state"
+check = "tentzhen-enforcer nothing_above_the_limits_reaches_the_dps; Kani 0.68.0; one input from any state"
 
 [[claim]]
 id = "refusals-change-nothing"
 says = "An input its limit logic refuses changes nothing"
-check = "tentzhen-enforcer a_refused_input_changes_nothing; Kani 0.67.0; one input from any state"
+check = "tentzhen-enforcer a_refused_input_changes_nothing; Kani 0.68.0; one input from any state"
 
 [[claim]]
 id = "trips-at-once"
 says = "Its limit logic opens the switch at a reading above [supply]'s ceilings, a failed read, or a tick with no reading since the tick before, in any state"
-check = "tentzhen-enforcer a_bad_reading_or_a_silent_tick_trips_the_output_at_once; Kani 0.67.0; one input from any state"
+check = "tentzhen-enforcer a_bad_reading_or_a_silent_tick_trips_the_output_at_once; Kani 0.68.0; one input from any state"
 
 [[claim]]
 id = "turns-on-only-by-on"
 says = "Its limit logic closes the switch only on the host's On, from off, once a setpoint has been sent"
-check = "tentzhen-enforcer the_output_turns_on_only_by_on_from_off_with_a_setpoint; Kani 0.67.0; one input from any state"
+check = "tentzhen-enforcer the_output_turns_on_only_by_on_from_off_with_a_setpoint; Kani 0.68.0; one input from any state"
 
 [[claim]]
 id = "trips-end-only-by"
 says = "In its limit logic a trip ends only by the button or, under reenable = \"agent\", the host's clear, and either leaves the switch open"
-check = "tentzhen-enforcer only_the_button_or_an_agent_s_clear_ends_a_trip; Kani 0.67.0; one input from any state"
+check = "tentzhen-enforcer only_the_button_or_an_agent_s_clear_ends_a_trip; Kani 0.68.0; one input from any state"
 
 [[claim]]
 # From TLV3011B#reference, #offset, #common-mode and #hysteresis, the divider's resistors, and the
