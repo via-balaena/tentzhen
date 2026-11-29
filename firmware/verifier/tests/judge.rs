@@ -12,7 +12,7 @@ use p256::ecdsa::{Signature, SigningKey, VerifyingKey};
 use sha2::{Digest as _, Sha256};
 use std::collections::BTreeMap;
 use tentzhen_verifier::{
-    Answer, BOOT_PCRS, Digest, Enrolled, Mode, PCRS, Quoted, Red, Reference, Refused, Verdict,
+    Answer, BOOT_PCRS, Digest, Enrolled, Mode, Off, PCRS, Quoted, Red, Reference, Refused, Verdict,
     check_in, check_log, check_quote, judge, judge_power_on,
 };
 
@@ -150,6 +150,34 @@ fn power() -> Power {
         ak_c_cleared: key(&found["ak_c_cleared"]),
         q,
     }
+}
+
+/// The clear file's names (`examples/swtpm_quotes.rs`, `clear`), all of them and no others.
+const CLEAR_NAMES: [&str; 4] = ["ak_e", "ak_o", "ak_e_cleared", "ak_o_cleared"];
+const CLEAR_QUOTES: [&str; 5] = ["e1", "o1", "e2", "o2", "o3"];
+
+struct Cleared {
+    keys: BTreeMap<String, VerifyingKey>,
+    q: BTreeMap<String, Quote>,
+}
+
+impl Cleared {
+    fn key(&self, name: &str) -> &VerifyingKey {
+        &self.keys[name]
+    }
+    fn get(&self, name: &str) -> &Quote {
+        &self.q[name]
+    }
+}
+
+/// Loads `tests/swtpm_clear.txt`.
+fn cleared() -> Cleared {
+    let (found, q) = load(include_str!("swtpm_clear.txt"), &CLEAR_NAMES, &CLEAR_QUOTES);
+    let keys = CLEAR_NAMES
+        .iter()
+        .map(|n| ((*n).to_string(), key(&found[*n])))
+        .collect();
+    Cleared { keys, q }
 }
 
 /// The banks the boot's log lists in its Spec ID event, with their digest sizes.
@@ -805,6 +833,7 @@ fn quoted(reset: u32, restart: u32, clock: u64, firmware: u64, pcr9: u8) -> Quot
         reset_count: reset,
         restart_count: restart,
         clock,
+        safe: true,
         firmware_version: firmware,
         pcrs,
     }
@@ -992,6 +1021,10 @@ fn power_cut_with_no_shutdown_left_clock_behind_and_not_safe() {
     assert_eq!(pulled.reset_count, away.reset_count + 1);
     assert_eq!(away.clock - pulled.clock, 1);
     assert!(safe(t.get("away")) && !safe(t.get("pulled")));
+    // The verifier reads safe as this file's own reader does, from the quote it checked.
+    for name in POWER_QUOTES {
+        assert_eq!(t.checked(name).safe, safe(t.get(name)), "{name}");
+    }
 }
 
 /// A suspend and resume (TPM2_Shutdown(STATE), then TPM2_Startup(STATE)) is a restart, not a
@@ -1004,11 +1037,12 @@ fn a_suspend_and_resume_is_a_restart_not_a_reset() {
     assert_eq!(resumed.restart_count, pulled.restart_count + 1);
 }
 
-/// After a TPM2_Clear, the same template makes the same key, so the key the verifier enrolled
-/// still signs; and boots after the Clear bring the reset count back to one past the snapshot's.
-/// Only Clock, which a Clear doesn't set back, holds their time.
+/// After a TPM2_Clear, the same template makes the same Endorsement-hierarchy key, so the key the
+/// verifier enrolled still signs; and boots after the Clear bring the reset count back to one past
+/// the snapshot's. Clock, which a Clear sets back to near zero (`tests/swtpm_clear.txt`), holds at
+/// least the five boots' 2 s each.
 #[test]
-fn after_a_clear_the_same_key_signs_and_boots_bring_the_count_back_but_not_clock() {
+fn after_a_clear_the_same_endorsement_key_signs_and_boots_bring_the_count_back() {
     let t = power();
     assert_eq!(t.ak_c, t.ak_c_cleared);
     for name in POWER_QUOTES {
@@ -1017,12 +1051,19 @@ fn after_a_clear_the_same_key_signs_and_boots_bring_the_count_back_but_not_clock
     let (resumed, cleared) = (t.checked("resumed"), t.checked("cleared"));
     assert_eq!(cleared.reset_count, resumed.reset_count + 1);
     assert_eq!(cleared.restart_count, 0);
-    assert!(cleared.clock - resumed.clock >= 2000);
+    assert!(cleared.clock >= 5 * 2000, "{}", cleared.clock);
 }
 
 /// The most TPM C may be powered from a snapshot to the next boot's quote. A shutdown and the next
 /// boot, `left` to `back`, took 102 ms of Clock here; a boot by someone else ran 2 s.
 const POWERED_MS: u64 = 1000;
+
+/// What the verifier holds for TPM C, its key in the Endorsement hierarchy: a restart count of
+/// zero at boot.
+const OFF: Off = Off {
+    powered_ms: POWERED_MS,
+    restart_at_boot: 0,
+};
 
 /// The power-on table on each power event, a quote's snapshot the quote before it.
 #[test]
@@ -1037,15 +1078,35 @@ fn the_power_on_table_on_real_power_events() {
         ("resumed", "cleared", red(Red::RanWhileAway)),
     ] {
         let (s, n) = (t.checked(snapshot), t.checked(now));
-        assert_eq!(judge_power_on(&s, &n, true, POWERED_MS), verdict, "{now}");
+        assert_eq!(judge_power_on(&s, &n, true, &OFF), verdict, "{now}");
     }
-    // The Clear's boots pass the reset count; Clock is what finds them.
+    // The Clear's boots pass the reset count. Clock caught them here only because the snapshot's,
+    // 2.5 s, was below the 10.6 s the boots took after the Clear set it back near zero; from a
+    // snapshot powered for weeks, Clock goes back, which is amber, not red. So the attestation key
+    // is to be one a Clear makes anew
+    // (`a_clear_makes_a_storage_key_anew_and_not_an_endorsement_key`).
     let (s, n) = (t.checked("resumed"), t.checked("cleared"));
-    assert_eq!(judge_power_on(&s, &n, true, u64::MAX), Verdict::Green);
+    assert_eq!(
+        judge_power_on(
+            &s,
+            &n,
+            true,
+            &Off {
+                powered_ms: u64::MAX,
+                ..OFF
+            }
+        ),
+        Verdict::Green
+    );
+    let weeks = Quoted {
+        clock: 21 * 24 * 3_600_000,
+        ..s
+    };
+    assert_eq!(judge_power_on(&weeks, &n, true, &OFF), Verdict::Amber);
     // A boot chain other than the reference's, after one boot.
     let (s, n) = (t.checked("left"), t.checked("back"));
     assert_eq!(
-        judge_power_on(&s, &n, false, POWERED_MS),
+        judge_power_on(&s, &n, false, &OFF),
         red(Red::BootChainChanged)
     );
 }
@@ -1054,6 +1115,11 @@ fn the_power_on_table_on_real_power_events() {
 #[test]
 fn the_power_on_table_in_its_order() {
     let left = quoted(5, 0, 1000, 7, 0);
+    let off = Off {
+        powered_ms: 1000,
+        restart_at_boot: 0,
+    };
+    let not_safe = |q: Quoted| Quoted { safe: false, ..q };
     let red = Verdict::Red;
     let (ours, not) = (true, false);
     for (now, boot, verdict) in [
@@ -1067,22 +1133,47 @@ fn the_power_on_table_in_its_order() {
         (quoted(6, 0, 1100, 7, 0), not, red(Red::BootChainChanged)),
         (quoted(6, 0, 1100, 8, 0), ours, red(Red::TpmFirmwareChanged)),
         (quoted(6, 0, 999, 7, 0), ours, Verdict::Amber),
+        (not_safe(quoted(6, 0, 1100, 7, 0)), ours, Verdict::Amber),
+        (
+            not_safe(quoted(6, 0, 1100, 8, 0)),
+            ours,
+            red(Red::TpmFirmwareChanged),
+        ),
+        (
+            not_safe(quoted(6, 0, 1100, 7, 0)),
+            not,
+            red(Red::BootChainChanged),
+        ),
+        (
+            not_safe(quoted(6, 1, 1100, 7, 0)),
+            ours,
+            red(Red::RanWhileAway),
+        ),
         (quoted(7, 0, 999, 8, 0), not, red(Red::RanWhileAway)),
         (quoted(6, 0, 999, 8, 0), not, red(Red::BootChainChanged)),
         (quoted(6, 0, 999, 8, 0), ours, red(Red::TpmFirmwareChanged)),
     ] {
         assert_eq!(
-            judge_power_on(&left, &now, boot, 1000),
+            judge_power_on(&left, &now, boot, &off),
             verdict,
             "{now:?}, ours: {boot}"
         );
     }
-    // A reset count at its largest has no one more.
-    let top = quoted(u32::MAX, 0, 1000, 7, 0);
-    assert_eq!(
-        judge_power_on(&top, &quoted(0, 0, 1100, 7, 0), ours, 1000),
-        red(Red::RanWhileAway)
-    );
+    // A count a storage-hierarchy key signs carries its offset, so one more can wrap at the top,
+    // and its restart count at boot is its own.
+    let top = quoted(u32::MAX, 0x10, 1000, 7, 0);
+    let keyed = Off {
+        restart_at_boot: 0x10,
+        ..off
+    };
+    for (now, verdict) in [
+        (quoted(0, 0x10, 1100, 7, 0), Verdict::Green),
+        (quoted(0, 0x11, 1100, 7, 0), red(Red::RanWhileAway)),
+        (quoted(0, 0, 1100, 7, 0), red(Red::RanWhileAway)),
+        (quoted(1, 0x10, 1100, 7, 0), red(Red::RanWhileAway)),
+    ] {
+        assert_eq!(judge_power_on(&top, &now, ours, &keyed), verdict, "{now:?}");
+    }
 }
 
 /// The verifier judges each computer by its own mode: TPM C, off while no one was there, is green
@@ -1110,12 +1201,7 @@ fn each_computer_is_judged_by_its_mode() {
         log: &log,
     };
     for (mode, verdict) in [
-        (
-            Mode::OffWhileAway {
-                powered_ms: POWERED_MS,
-            },
-            Verdict::Green,
-        ),
+        (Mode::OffWhileAway(OFF), Verdict::Green),
         (Mode::OnWhileAway, Verdict::Red(Red::Restarted)),
     ] {
         let mut verdicts = [Verdict::Green];
@@ -1125,5 +1211,104 @@ fn each_computer_is_judged_by_its_mode() {
             &mut verdicts,
         );
         assert_eq!(verdicts, [verdict], "{mode:?}");
+    }
+}
+
+/// TPM D, `tests/swtpm_clear.txt`: a TPM2_Clear makes the storage hierarchy's key anew from the
+/// same template, and leaves the Endorsement hierarchy's as it was. So a quote by the key made
+/// after the Clear fails under the key the verifier enrolled.
+#[test]
+fn a_clear_makes_a_storage_key_anew_and_not_an_endorsement_key() {
+    let t = cleared();
+    assert_eq!(t.key("ak_e"), t.key("ak_e_cleared"));
+    assert_ne!(t.key("ak_o"), t.key("ak_o_cleared"));
+    let o3 = t.get("o3");
+    assert_eq!(checked(t.key("ak_o"), o3), Err(Refused::Signature));
+    checked(t.key("ak_o_cleared"), o3).unwrap();
+}
+
+/// A storage-hierarchy key signs the reset count, the restart count and the firmware version with
+/// a value of its own added (Part 1, §36.7), so they aren't the Endorsement key's; their changes
+/// across a power cycle are, and the power-on table reads them as one boot.
+#[test]
+fn a_storage_key_s_counts_carry_an_offset_and_keep_their_changes() {
+    let t = cleared();
+    let q = |key: &str, name: &str| checked(t.key(key), t.get(name)).unwrap();
+    let (e1, e2, o1, o2) = (
+        q("ak_e", "e1"),
+        q("ak_e", "e2"),
+        q("ak_o", "o1"),
+        q("ak_o", "o2"),
+    );
+    assert_ne!(o1.reset_count, e1.reset_count);
+    assert_ne!(o1.firmware_version, e1.firmware_version);
+    assert_eq!(e2.reset_count - e1.reset_count, 1);
+    assert_eq!(o2.reset_count.wrapping_sub(o1.reset_count), 1);
+    assert_eq!(
+        (o2.restart_count, o2.firmware_version),
+        (o1.restart_count, o1.firmware_version)
+    );
+    // Read at enrollment from a boot with no resume since it started, as o1's is.
+    let off = Off {
+        powered_ms: POWERED_MS,
+        restart_at_boot: o1.restart_count,
+    };
+    assert_eq!(judge_power_on(&o1, &o2, true, &off), Verdict::Green);
+    assert_eq!(
+        judge_power_on(&o1, &o2, true, &OFF),
+        Verdict::Red(Red::RanWhileAway)
+    );
+}
+
+/// A TPM2_Clear set Clock back near zero: from about 0.2 s to a few milliseconds, in one boot
+/// (Part 1, §36.6: "When the owner of the platform changes (new SPS generated) Clock is reset to
+/// zero").
+#[test]
+fn a_clear_set_clock_back_near_zero() {
+    let t = cleared();
+    let o2 = checked(t.key("ak_o"), t.get("o2")).unwrap();
+    let o3 = checked(t.key("ak_o_cleared"), t.get("o3")).unwrap();
+    assert!(
+        o3.clock < 100 && o3.clock < o2.clock,
+        "{} then {}",
+        o2.clock,
+        o3.clock
+    );
+}
+
+/// TPM D enrolled with its storage-hierarchy key, off while no one is there: green after its one
+/// boot, and red, its answer refused, after a TPM2_Clear.
+#[test]
+fn an_off_computer_with_a_storage_key_is_red_after_a_clear() {
+    let t = cleared();
+    let entries = boot::boot();
+    let r = reference(&entries);
+    let log = log(&entries);
+    for (name, verdict) in [
+        ("o2", Verdict::Green),
+        ("o3", Verdict::Red(Red::Missing(Some(Refused::Signature)))),
+    ] {
+        let q = t.get(name);
+        let computer = Enrolled {
+            id: 4,
+            key: *t.key("ak_o"),
+            snapshot: checked(t.key("ak_o"), t.get("o1")).unwrap(),
+            reference: held(&r),
+            challenge: q.challenge,
+            mode: Mode::OffWhileAway(Off {
+                powered_ms: POWERED_MS,
+                restart_at_boot: checked(t.key("ak_o"), t.get("o1")).unwrap().restart_count,
+            }),
+        };
+        let answer = Answer {
+            id: 4,
+            attest: &q.attest,
+            signature: &q.signature,
+            pcrs: q.pcrs(),
+            log: &log,
+        };
+        let mut verdicts = [Verdict::Green];
+        check_in(&[computer], &[answer], &mut verdicts);
+        assert_eq!(verdicts, [verdict], "{name}");
     }
 }

@@ -34,7 +34,7 @@ its bootc image.
 | the hub's messages: CBOR in frames with a length and a CRC32 | not started | — |
 | 2: Kani on the parsers and the findings table | partly: the event log's reader never panics, up to a bound, and the rows of the findings table `judge` decides; not yet what a log reads as, the reference's list, the signature's reader, the verifier's own list, or the hub's messages, which aren't built | `any_spec_id_event_is_read_or_refused_without_a_panic`, `any_entries_after_a_spec_id_event_are_read_or_refused_without_a_panic`, `each_verdict_is_the_first_row_of_the_findings_table_that_holds` |
 | 3: virtual machines | partly: Fedora's Cloud image, not yet its bootc image, Keylime, IMA entries per day or the staged attacks | `boots_before_the_flag_is_set_are_the_same_boot`, `the_boot_success_flag_changes_pcrs_8_and_9` |
-| a computer off while no one is there: the power-on table | partly: on swtpm's power cycles, and checked by Kani; not yet a real computer's bound, the check before the disk's PIN, or its intrusion switch | `the_power_on_table_on_real_power_events`, `each_computer_is_judged_by_its_mode`, `each_power_on_verdict_is_the_first_row_of_its_table_that_holds` |
+| a computer off while no one is there: the power-on table and the check stick | partly: the power-on table, on swtpm's power events and a TPM2_Clear under both hierarchies' keys, and checked by Kani; not yet the check stick, its disk check or the verdict's PCR, the storage-hierarchy key in enrollment, a real computer's cap, or its intrusion switch | `the_power_on_table_on_real_power_events`, `an_off_computer_with_a_storage_key_is_red_after_a_clear`, `each_computer_is_judged_by_its_mode`, `each_power_on_verdict_is_the_first_row_of_its_table_that_holds` |
 | 4: the Pico 2 W (a P-256 check's time; the raw ring oscillator and its health tests) | not started | — |
 | 5: an attack read by someone else | not started | — |
 | the verifier's firmware on Tock: its processes, drivers, display and stored state, secure boot, and a second verifier | not started | — |
@@ -98,7 +98,8 @@ measures is set by its policy, which is still to write.
 ## Enrolling a computer
 
 Once, when the computer is known to be clean:
-1. The computer makes an attestation key in its TPM.
+1. The computer makes an attestation key in its TPM, in the storage hierarchy, so that a
+   TPM2_Clear makes it anew ("Off while no one is there").
 2. The verifier proves that key is in that TPM, by credential activation against the TPM's
    endorsement key. It makes the challenge itself (MakeCredential). Checked against the TPM
    maker's certificate, the endorsement key puts the verifier's trust in the TPM, not in the
@@ -107,6 +108,8 @@ Once, when the computer is known to be clean:
    `unknown`.
 3. The computer shows the key's fingerprint on its own screen and the verifier on its own, and a
    person compares at least 80 bits of it before pressing accept.
+4. For a computer off while no one is there, the verifier records the restart count the key signs
+   in a boot with no resume since it started (`Off`, in `firmware/verifier`).
 
 ## Each check, leaving and coming back
 
@@ -189,62 +192,103 @@ anti-evil-maid program keeps one. Each computer is enrolled in one of the two (`
 `firmware/verifier`):
 - **on while no one is there,** as above: Keylime keeps attesting it, and any restart since the
   snapshot is red;
-- **off while no one is there:** shut down after the snapshot, and judged at its first boot on
-  return by the power-on table, below. Which computers can be off is decided with the list of the
-  building's computers.
+- **off while no one is there:** shut down after the snapshot, and on return judged before its own
+  disk runs at all. Which computers can be off is decided with the list of the building's
+  computers.
+
+**The return, in order.** It is a proposal, built only where a test is named below.
+1. **Leaving:** the verifier takes the snapshot quote; the computer is shut down.
+2. **Coming back,** it is booted from its check stick: a USB stick of our own, whose boot is pinned
+   (its shim, boot loader, kernel and initramfs, and the check's own code, which the boot measures
+   into PCR 9), never from the computer's own disk. That is the first boot since the snapshot.
+3. **The stick's code answers the verifier's challenge** with a quote of that boot by the
+   computer's attestation key, and the verifier judges it by the power-on table, below, against a
+   reference for this computer booting this stick, PCRs 0 to 9.
+4. **Then the stick reads the computer's disk as data, never running it:** every file of the EFI
+   system partition and of /boot, as they are and as the next boot will leave them; the partition
+   table and the space after it; each encrypted volume's header and key slots; the Secure Boot
+   keys, the boot entries and the names of every EFI variable; the ACPI tables, less the fields the
+   firmware fills in at every start; the firmware's and the hardware's identity. It compares them
+   with a baseline the same stick recorded when the computer was known good, kept authenticated so
+   that a stolen stick can't rewrite it. The verdict's digest is extended into a PCR the stick's
+   boot leaves alone, and quoted, so the verdict the verifier shows is the one the attested boot
+   reached, on the verifier's own screen. How the stick's session reaches the verifier, through
+   the hub or by cable, is not designed yet.
+5. **Only on green** is the disk's passphrase typed, into the stick's session, which then reads the
+   computer's root filesystem as data in the same way; then the computer is shut down, and booted
+   from its own disk.
+
+So the disk's passphrase goes only to a boot shown to be ours, as Qubes's Anti Evil Maid shows its
+secret "*before* you enter your LUKS disk encryption or key file passphrase" (its README); and the
+computer's own boot chain, unchecked, never runs before the check. What PCRs don't measure, the disk
+check reads; what the screen could fake, the verifier shows.
 
 It rests on what a TPM counts across power (TPM 2.0 Library Part 1, Revision 01.59, read
 2026-11-29). resetCount goes up by one on each TPM Reset and "is set to zero in TPM2_Clear()"
 (§36.4). restartCount goes up on a TPM Resume or Restart, as after a suspend, and goes back to zero
-on a TPM Reset (§36.5). Clock "can be advanced but never rolled back", and its flag safe "is CLEAR
-after a non-orderly shutdown" (§36.3); but it is "reloaded from the NV Clock on each _TPM_Init", so
-it can come back behind a value reported before a power cut (§36.4, NOTE 2). A key in the
-Endorsement hierarchy, as the attestation key is, signs them as they are; a key in another has "a
-key-specific value added", which keeps their differences (§36.7).
+on a TPM Reset (§36.5). The TPM won't set Clock backward "except for changes in ownership
+(TPM2_Clear())" (§36.3): "When the owner of the platform changes (new SPS generated) Clock is
+reset to zero" (§36.6). Clock is also "reloaded from the NV Clock on each _TPM_Init", so it can
+come back behind a value reported before a power cut (§36.4, NOTE 2), and its flag safe "is CLEAR
+after a non-orderly shutdown" (§36.3). A key in the Endorsement hierarchy signs the counts as they
+are; a key in another has "a key-specific value added", which keeps their differences (§36.7).
+
+**The attestation key is to be in the storage hierarchy,** so that a TPM2_Clear, which gives the
+platform a new owner, makes it anew and the enrolled key no longer checks the quote: "Using Clock to
+do time stamping with a non-duplicable key does not constitute a vulnerability because the signing
+key also becomes inaccessible when the owner changes" (§36.6). Its counts then carry its offset, so
+enrollment records the restart count it signs in a boot with no resume since it started
+(`Off`, `restart_at_boot`), and "one more" wraps at the top.
 
 | finding, at the first boot since the snapshot | result |
 |---|---|
-| the reset count isn't one more, the restart count isn't zero, or Clock advanced more than the computer's shutdown and one boot take | red: it ran while no one was there |
-| a PCR from 0 to 9, or an event log entry, isn't the reference | red: boot chain isn't ours |
-| a new IMA entry isn't a file in the image | red: something new ran |
+| the reset count isn't one more, the restart count isn't the key's at boot, or Clock advanced more than the computer's shutdown and one boot take | red: it ran while no one was there |
+| a PCR from 0 to 9, or an event log entry, isn't the reference for this computer booting its stick | red: boot chain isn't ours |
+| the stick's check of the disk found a change it can't name, or didn't run (not built) | red: the disk was changed |
 | the TPM's firmware version changed | red: TPM firmware changed |
-| no valid answer | red: missing |
-| the clock went backwards | amber: look into it |
+| no valid answer, as after a TPM2_Clear made the key anew | red: missing |
+| the clock went backwards, or isn't safe | amber: look into it |
 | everything matches | green |
 
-PCRs aren't compared with the snapshot's, since a new boot extends PCR 10 anew; its IMA entries are
-all of that boot's (check 6, not built). The check is read before the disk's PIN is typed, as
-Qubes's Anti Evil Maid shows its secret "*before* you enter your LUKS disk encryption or key file
-passphrase" (its README), so the PIN goes only to a boot chain shown to be ours. So the quote comes
-from the initramfs, and how the initramfs reaches the hub is not designed yet.
+PCRs aren't compared with the snapshot's, since a new boot extends them anew.
 
-Measured on swtpm 0.10.2 (2026-11-29), across power cycles of one TPM, made by
-`examples/swtpm_quotes.rs` (`power`) and committed as `tests/swtpm_power.txt`, all `tested` in
-`firmware/verifier`:
+Measured on swtpm 0.10.2 (2026-11-29), made by `examples/swtpm_quotes.rs` and committed as
+`tests/swtpm_power.txt` (`power`: one TPM across power events) and `tests/swtpm_clear.txt`
+(`clear`: a storage-hierarchy key beside an Endorsement one, across a power cycle and a
+TPM2_Clear), all `tested` in `firmware/verifier`:
 - an orderly shutdown, 3 s off, and one boot: the reset count one more, no restart, and 102 ms
   more Clock, none of it the time off
   (`a_power_cycle_is_one_more_reset_and_clock_counts_none_of_the_time_off`);
 - a boot by someone else, run for 2 s, before the one on return: two more, and its time in Clock
   (`a_boot_while_no_one_is_there_is_a_reset_more_and_its_time_in_clock`);
-- power cut with no shutdown: one more, and Clock not safe. In this run Clock also came back 1 ms
-  behind the last quote's, so that boot shows amber
-  (`power_cut_with_no_shutdown_left_clock_behind_and_not_safe`); in a second run, not committed,
-  it came 2 ms ahead, which shows green. safe was clear in both, and the judge doesn't read it yet;
+- power cut with no shutdown: one more, and Clock not safe, so that boot shows amber
+  (`power_cut_with_no_shutdown_left_clock_behind_and_not_safe`). In this run Clock also came back
+  1 ms behind the last quote's; in a second run, not committed, it came 2 ms ahead, and safe was
+  clear in both;
 - a suspend and resume: a restart, not a reset (`a_suspend_and_resume_is_a_restart_not_a_reset`);
-- TPM2_Clear, then boots until the next is one past the snapshot's count: the same template makes
-  the same attestation key after the Clear, so the enrolled key still checks the quote, and the
-  count shows one boot. Clock, 8.1 s more after five boots of 2 s each, is what shows them, so the
-  table's first row bounds it
-  (`after_a_clear_the_same_key_signs_and_boots_bring_the_count_back_but_not_clock`). Why 8.1 s and
-  not 10 s is `unknown`;
-- the table on each of these (`the_power_on_table_on_real_power_events`), and in its order on
-  values made up for it (`the_power_on_table_in_its_order`); each computer judged by its own mode
-  (`each_computer_is_judged_by_its_mode`); and the table's order, for any snapshot, quote, answer
-  and bound, `checked` by Kani (`each_power_on_verdict_is_the_first_row_of_its_table_that_holds`).
+- TPM2_Clear, with the Endorsement-hierarchy key: the template makes the same key after it, so the
+  enrolled key still checks the quote, and five boots bring the count back to one past the
+  snapshot's (`after_a_clear_the_same_endorsement_key_signs_and_boots_bring_the_count_back`).
+  Clock read 10.6 s at that boot, at least the five boots' 2 s each, where a Clear sets it back
+  near zero (next); the cap caught them only because the snapshot's Clock was 2.5 s, and from a
+  snapshot powered for weeks the same boots show amber (`the_power_on_table_on_real_power_events`);
+- TPM2_Clear, with the storage-hierarchy key: the template makes another key after it, so its
+  quote is refused under the enrolled key, red: missing
+  (`a_clear_makes_a_storage_key_anew_and_not_an_endorsement_key`,
+  `an_off_computer_with_a_storage_key_is_red_after_a_clear`); Clock read 3 ms just after it
+  (`a_clear_set_clock_back_near_zero`); the key's counts carry its offset and keep their changes,
+  and the table reads them as one boot by the restart count at boot
+  (`a_storage_key_s_counts_carry_an_offset_and_keep_their_changes`);
+- the table in its order on values made up for it (`the_power_on_table_in_its_order`); each
+  computer judged by its own mode (`each_computer_is_judged_by_its_mode`); and the table's order,
+  for any snapshot, quote, answer and what the verifier holds for the computer, `checked` by Kani
+  (`each_power_on_verdict_is_the_first_row_of_its_table_that_holds`).
 
-`unknown` until a real computer is measured: whether its TPM's Clock counts time while the computer
-is off, which on swtpm it doesn't, and which would leave the bound unable to tell time off from a
-boot; and how long its shutdown and boot take, which sets the bound. What already exists is in
+Not built: the check stick and its code, the disk check, the verdict's PCR (the quote covers PCRs 0
+to 10 only), the quote by a storage-hierarchy key in enrollment, and reading the restart count at
+boot. `unknown` until a real computer is measured: whether its TPM's Clock counts time while the
+computer is off, which on swtpm it doesn't, and which would leave the cap unable to tell time off
+from a boot; and how long its shutdown and boot take, which sets the cap. What already exists is in
 `prior-art.md` ("Attesting a fab's computers"): anti-evil-maid tools that show the person a secret
 the TPM unseals only when the PCRs match, none of them, as read, checking the reset count or Clock.
 
@@ -368,7 +412,8 @@ the TPM unseals only when the PCRs match, none of them, as read, checking the re
   never the hub's; then the sensors' events. On any red, type no password on that computer until
   it has been looked at.
 - **A computer off while no one is there:** leaving, its snapshot is taken, then it is shut down.
-  Coming back, it is powered on, and its result is read before its disk's PIN is typed.
+  Coming back, it is booted from its check stick, and its result is read on the verifier before
+  its disk's passphrase is typed ("Off while no one is there").
 
 ## Where this came from
 
@@ -390,8 +435,8 @@ Jon's plan, drafted with Claude on 2026-11-27. Changed here:
 11. The verifier challenges the computers it enrolled, not the list the hub sends.
 12. Every computer in the building, not only the fab's (Jon, 2026-11-29), each in a class by what
     can show it was changed ("Every computer in the building").
-13. A computer can be off while no one is there (Jon, 2026-11-29), judged at its first boot on
-    return ("Off while no one is there").
+13. A computer can be off while no one is there (Jon, 2026-11-29), judged on return from a check
+    stick, before its own disk runs ("Off while no one is there").
 
 Left out: the plan's prices, which were estimates, and its computers that aren't the fab's.
 
