@@ -5,8 +5,8 @@
 //!
 //! It is made up: each entry's name stands for a part of a boot through shim and GRUB, each SHA-256
 //! digest is of that name, not of a file, and the SHA-1 digests are 20 made-up bytes (the verifier
-//! judges by SHA-256 alone). Which PCRs a real boot uses, and a real firmware's log, come in step
-//! 3, from OVMF under QEMU.
+//! judges by SHA-256 alone). Real boots' logs, from QEMU's UEFI firmware and Fedora 45, are in
+//! `tests/qemu_boots.txt`, which `tests/qemu_boots.rs` reads.
 
 use sha2::{Digest as _, Sha256};
 

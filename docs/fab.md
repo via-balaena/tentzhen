@@ -542,7 +542,8 @@ Checks 1 to 4, the verifier's own list, and the findings table's rows for restar
 against the last snapshot are `tested` on real quotes from swtpm, a software TPM, and on copies
 changed as a hub could change them. Check 5, and the row for PCRs 0 to 9 against the reference,
 are `tested` on those quotes with the event log of a made-up boot that swtpm was given entry by
-entry, and on logs changed as a hub could change them. The rows for the TPM's firmware and for
+entry, on logs changed as a hub could change them, and on the logs of seven real boots (step 3's
+first slice, below). The rows for the TPM's firmware and for
 the clock are `tested` on values made up for the test (`firmware/verifier`; `architecture.md`,
 "Rules"). Check 6 is not built yet, nor how the verifier is given its reference values.
 
@@ -557,10 +558,13 @@ the clock are `tested` on values made up for the test (`firmware/verifier`; `arc
 | everything matches | green |
 
 **Why PCRs 0 to 10.** GRUB puts the kernel command line in PCR 8, and every file it reads, the
-kernel and initramfs included, in PCR 9 (GRUB 2.16's manual, "Measured Boot", read 2026-11-27).
-IMA measures into PCR 10 by default (`IMA_MEASURE_PCR_IDX`, "default 10", in Linux's
-`security/integrity/ima/Kconfig` at f4585067). Whether Fedora's GRUB loads the module that
-measures is `unknown`.
+kernel and initramfs included, in PCR 9 (GRUB 2.16's manual, "Measured Boot", read 2026-11-27). IMA
+measures into PCR 10 by default (`IMA_MEASURE_PCR_IDX`, "default 10", in Linux's
+`security/integrity/ima/Kconfig` at f4585067). Fedora 45's Cloud image, booted under QEMU, measures
+GRUB's commands and the kernel command line into PCR 8, and nothing else there, and the files GRUB
+reads, the kernel and initramfs among them, into PCR 9 (`tested`:
+`fedora_s_grub_measures_its_commands_into_pcr_8_and_the_files_it_reads_into_pcr_9`, step 3's first
+slice, below). Fedora's bootc image is not yet run.
 
 **Reference values, not only the last snapshot.** Comparing with the last check alone would pass a
 computer that was already wrong when it was left. So:
@@ -572,7 +576,9 @@ computer that was already wrong when it was left. So:
   checked against its twins, the other boards like it.
 - **Boot software,** the shim, GRUB, the kernel and initramfs: the image's build computes the
   digests the event log will hold. The kernel command line, in PCR 8, is written on each computer
-  when an update is deployed; whether the build can compute it is `unknown`.
+  when an update is deployed; whether the build can compute it is `unknown`. PCR 8 also holds GRUB's
+  commands, some with values from GRUB's environment in their text, and those change with its
+  boot_success flag (step 3's first slice, below).
 - **What runs:** the build publishes one Merkle root over the hashes of every file in the image
   and in the container images it pins.
   The hub sends a proof with each new IMA entry, and the verifier, holding only the root, checks
@@ -725,7 +731,8 @@ Left out: the plan's prices, which were estimates, and its computers that aren't
 ### Before anything is bought
 
 - Dasharo for the H5 is released, with its TPM and measured-boot tests passed.
-- Fedora's GRUB measures into PCRs 8 and 9.
+- Fedora's GRUB measures into PCRs 8 and 9: in Fedora 45's Cloud image under QEMU it does (step 3's
+  first slice, below). Fedora's bootc image is not yet run.
 - How many IMA entries a quiet computer adds in a day.
 - Whether two identical boards report identical PCRs 0 to 7.
 - How ready Keylime's push model is.
@@ -767,6 +774,32 @@ PCRs.
   entries an idle computer adds in a day, and how ready Keylime's push model is. Step 4
   answers how long the RP2350 takes to check a P-256 signature. The H5's Dasharo release, the
   twins, its chassis header and the prices need the board or a later read.
+- **Step 3's first slice** (2026-11-28): Fedora 45's Cloud image (Fedora-Cloud-Base-Generic-45-1.4,
+  its sha256 checked against Fedora's signed checksum file), booted seven times on one virtual
+  machine under QEMU 11.1.3, with QEMU's own UEFI firmware (edk2) and swtpm 0.10.2, and no network.
+  The disk, the UEFI variables and the TPM's state are kept between boots. `examples/qemu_boots.rs`
+  makes the boots and commits them as `tests/qemu_boots.txt` (`firmware/verifier`); the PCRs are as
+  the guest's kernel read them from the TPM, not quoted. What it showed, all `tested` in
+  `tests/qemu_boots.rs`:
+  - each boot's log replays, through the verifier's own check, to PCRs 0 to 9 as its TPM held them:
+    `each_boot_s_log_replays_to_the_pcrs_its_tpm_held`;
+  - the five boots before the flag is set are one boot: PCRs 0 to 10, and every entry for PCRs 0 to
+    9, the same (`boots_before_the_flag_is_set_are_the_same_boot`);
+  - GRUB's boot_success flag changes PCRs 8 and 9 and no other PCR from 0 to 9. The flag marks a
+    boot as successful: Fedora's GRUB can hide its menu, on a computer with one OS, if "The previous
+    boot has set a flag to indicate it successfully booted", and a reboot "without logging in"
+    "counts as a failed boot" (Fedora's Changes/HiddenGrubMenu, Fedora 29, read 2026-11-28). Boot
+    5's script sets the flag with `grub2-set-bootflag boot_success`. In PCR 8, five commands differ,
+    three of them testing the flag's value, now 1; in PCR 9, the environment file GRUB reads now
+    holds the flag. So an exact reference made before the flag is set says the boot after it isn't
+    ours (`the_boot_success_flag_changes_pcrs_8_and_9`);
+  - the flag then stays set, in the file, and boot 7 is the same as boot 6 (the same test). The
+    `save_env` GRUB measures into PCR 8 writes to `(hd0,gpt3)512+1`, not to that file.
+
+  Not shown: Fedora's bootc image, which is what the fab would run; a boot that clears the flag
+  again, which none of these did (`unknown` whether one can); firmware other than QEMU's; how many
+  IMA entries an idle computer adds in a day; and Keylime.
+
 - **Before step 1a's parser is written,** an existing one is looked for (CLAUDE.md,
   "Conventions"). tpm2-tools' `tpm2_checkquote` already makes checks 1 to 4 on a host: its man
   page names the signature, the qualifying data and the PCR values, and its source checks the
@@ -789,9 +822,11 @@ PCRs.
 - **With the reference an exact list, the log adds only a refusal:** PCRs 0 to 9 are the
   reference's exactly when the reference, replayed, gives the quoted values (`tested`:
   `the_reference_replayed_alone_gives_the_log_s_answer`). The log is needed for a reference that
-  lets an entry vary from one boot to the next, or to show which entry differs. Whether a boot's
-  entries vary is `unknown` until step 3; if none do, the verifier could hold PCR values and not
-  read the log at all.
+  lets an entry vary from one boot to the next, or to show which entry differs. A boot's entries do
+  vary: GRUB's boot_success flag changes PCRs 8 and 9 (step 3's first slice, above). With PCR values
+  alone, the boot after the flag is set would be red, as a changed boot chain is; the log's entries
+  show which ones differ, here five of GRUB's commands and the environment file. Whether the fab's
+  image keeps the flag out of its boot, or the reference lists each of its states, is not decided.
 
 ## Later: a gradiometer, engineered with CortenForge
 
