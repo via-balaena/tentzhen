@@ -325,8 +325,8 @@ pub enum Red {
     /// The TPM's firmware version changed.
     TpmFirmwareChanged,
     /// A computer that is to be off while no one is there ran: it booted more than once since
-    /// the snapshot, or not at all, or resumed, or its TPM was powered longer than one shutdown
-    /// and one boot take.
+    /// the snapshot, or not at all, or its reset count went back (as a TPM2_Clear sets it), or it
+    /// resumed, or its TPM was powered longer than one shutdown and one boot take.
     RanWhileAway,
     /// No valid answer: none, more than one, or a refused quote.
     Missing(Option<Refused>),

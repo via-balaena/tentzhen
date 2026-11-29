@@ -226,8 +226,10 @@ Measured on swtpm 0.10.2 (2026-11-29), across power cycles of one TPM, made by
   (`a_power_cycle_is_one_more_reset_and_clock_counts_none_of_the_time_off`);
 - a boot by someone else, run for 2 s, before the one on return: two more, and its time in Clock
   (`a_boot_while_no_one_is_there_is_a_reset_more_and_its_time_in_clock`);
-- power cut with no shutdown: one more; Clock came back 1 ms behind the last quote's, and not safe,
-  so that boot shows amber (`power_cut_with_no_shutdown_left_clock_behind_and_not_safe`);
+- power cut with no shutdown: one more, and Clock not safe. In this run Clock also came back 1 ms
+  behind the last quote's, so that boot shows amber
+  (`power_cut_with_no_shutdown_left_clock_behind_and_not_safe`); in a second run, not committed,
+  it came 2 ms ahead, which shows green. safe was clear in both, and the judge doesn't read it yet;
 - a suspend and resume: a restart, not a reset (`a_suspend_and_resume_is_a_restart_not_a_reset`);
 - TPM2_Clear, then boots until the next is one past the snapshot's count: the same template makes
   the same attestation key after the Clear, so the enrolled key still checks the quote, and the

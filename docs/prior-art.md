@@ -677,8 +677,8 @@ while no one is there": two web searches, one for a TPM's reset count or Clock u
 while the owner was away, one for anti-evil-maid tools checked by a phone; then three tools'
 documents read in their own text through `gh`, and TPM 2.0 Library Part 1, Revision 01.59, §31.3
 and §36.3 to §36.7, through `curl` and `pdftotext`. Not opened: two papers the second search
-returned (Kirchner, SSTIC 2013, a phone that checks a PC over USB; McCune et al., HotSec 2007),
-and anything behind a paywall.
+returned (one filed under kirchner at SSTIC 2013, which the search's summary called a phone that
+checks a PC over USB; one filed under mccune at HotSec 2007), and anything behind a paywall.
 
 | work | closest part | different | source |
 |---|---|---|---|
