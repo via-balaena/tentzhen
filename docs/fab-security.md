@@ -347,19 +347,24 @@ the TPM unseals only when the PCRs match, none of them, as read, checking the re
   - **So nothing in hardware checks our firmware.** Of measured boot's chain of trust, Dasharo's
     glossary says "it's only as good as its root", and without TrustRoot the root is the firmware's
     own first stage: "only the bootblock is intended to be locked to form Static Root of Trust for
-    Measurement" (Dasharo's docs for the KGPE-D16). With Intel Boot Guard, "a static hardware-based
-    Core Root of Trust for Measurement", the "CPU validates firmware and extends PCRs in the
-    process" (Dasharo's knowledge base, "PCR measurements"). So a firmware change that needs a
-    restart shows red on a computer on while no one is there, but firmware rewritten in its flash
-    while the computer is off can report the old measurements, and the off mode's first boot would
-    read them as ours. What stands against that: the seals and the intrusion latch ("The room"); a
-    bootblock held by the flash's write protection, though how far that holds with the case open is
-    `unknown`; or a hardware root, Boot Guard's, which on these boards means TrustRoot and its
-    vendor's key. A Boot Guard log also starts from "non-default startup locality" (the same
-    knowledge base page), which the verifier refuses today
-    (`a_pcr_0_started_from_locality_3_is_refused`), so a Boot Guard computer needs the verifier to
-    read the Startup Locality event first. Whether reading the flash as data, from the check stick,
-    would show a rewrite is `unknown`.
+    Measurement" (Dasharo's docs for the KGPE-D16). Intel Boot Guard is "a static hardware-based
+    Core Root of Trust for Measurement" (Dasharo's knowledge base, "PCR measurements"), with "three
+    separate modes: verified boot or measured boot, or a combination of both", and "The verified
+    boot approach is the one used by the majority of OEMs" (a 2016 UEFI Forum paper by two Intel
+    engineers, "Establishing the Root of Trust"). So a firmware change that needs a restart shows
+    red on a computer on while no one is there, but firmware rewritten in its flash while the
+    computer is off can report the old measurements, and the off mode's first boot would read them
+    as ours. What stands against that: the seals and the intrusion latch ("The room"); a bootblock
+    held by the flash's write protection, though how far that holds with the case open is `unknown`;
+    or a hardware root, Boot Guard's, "designed to prevent malware and other unauthorized software
+    from replacing or tampering with the low-level UEFI firmware" (the same paper), which on these
+    boards means TrustRoot and its vendor's key. In its measured mode "the platform shall record
+    TCG_EfiStartupLocalityEvent and may report a EV_S_CRTM_CONTENTS event in PCR[0]", the startup
+    locality being 3, and in its verified mode "the secure boot policy and authority shall also be
+    reported in PCR[7]" (EDK II's "TCG Trusted Boot Chain"). The verifier refuses a log started from
+    locality 3 today (`a_pcr_0_started_from_locality_3_is_refused`), so a measured-mode computer
+    needs it to read the Startup Locality event first. Whether reading the flash as data, from the
+    check stick, would show a rewrite is `unknown`.
   - Dasharo lists a known issue on the H4: "TPM is cleared after HAP disabling and then
     reenabling ME". Whether the fTPM works with Intel's ME disabled is `unknown`.
 - **Not fully open:** Dasharo carries Intel's binary firmware, and its openness charts measure how
