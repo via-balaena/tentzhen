@@ -55,8 +55,8 @@ time and money in them. It doesn't make the fab safe. That is the interlocks' jo
 with what holds each. An item is done or partly done only with the tests that hold it, named here;
 <code>crates/repo</code> fails if a named test doesn't exist (<code>the_fab_security_status_names_real_tests</code>). It
 can't see a row the work left behind, such as one still "not started" after its code is written. Of
-the ten items of "Before anything is bought", one is answered, for Fedora's Cloud image and not yet
-its bootc image.</p>
+the eleven items of "Before anything is bought", one is answered, for Fedora's Cloud image and not
+yet its bootc image.</p>
 <table><thead><tr><th>item</th><th>status</th><th>held by</th></tr></thead><tbody>
 <tr><td>1a: the judge (checks 1 to 4, the findings table, the verifier's own list)</td><td>done</td><td><code>the_tpm_s_own_quotes_pass_the_checks</code>, <code>an_old_answer_sent_again_is_refused</code>, <code>the_findings_table_in_its_order</code>, <code>every_enrolled_computer_is_judged_from_the_verifier_s_own_list</code></td></tr>
 <tr><td>1b: the boot event log (check 5)</td><td>done</td><td><code>each_boot_s_log_replays_to_its_quote_and_is_the_reference</code>, <code>a_log_changed_by_the_hub_is_refused</code>, <code>each_boot_s_log_replays_to_the_pcrs_its_tpm_held</code></td></tr>
@@ -110,7 +110,7 @@ forge a quote or pass off an old one; it can only withhold one, which shows red.
 What matters is that no one can change them.</li>
 </ul>
 <table><thead><tr><th>threat</th><th>what shows it</th></tr></thead><tbody>
-<tr><td>someone changes the firmware, bootloader or disk, then puts things back</td><td>a restart, or a boot measurement that isn't ours</td></tr>
+<tr><td>someone changes the firmware, bootloader or disk, then puts things back</td><td>a restart, or a boot measurement that isn't ours; firmware rewritten in its flash while the computer is off can report the old measurements, unless hardware checks it ("The computers the verifier checks")</td></tr>
 <tr><td>a look-alike computer replaces a real one</td><td>it can't sign with the enrolled key</td></tr>
 <tr><td>a compromised system reports "all clear"</td><td>the TPM signs the quote, not the system</td></tr>
 <tr><td>an old clean answer, sent again</td><td>every challenge is new</td></tr>
@@ -361,8 +361,30 @@ run (Dasharo/osfv-results, <code>v0.9.1_results.csv</code>).</li>
 and its docs give a building manual, so we build it.</li>
 <li><strong>Not TrustRoot.</strong> It checks firmware "against a specific private key managed by the device
 vendor", so "neither adversaries nor the device owners themselves can change the firmware" to
-one that key didn't sign (Dasharo's glossary). That rules out our own builds, and measured
-boot already turns a firmware change red.</li>
+one that key didn't sign (Dasharo's glossary). That rules out our own builds.</li>
+<li><strong>So nothing in hardware checks our firmware.</strong> Of measured boot's chain of trust, Dasharo's
+glossary says "it's only as good as its root", and without TrustRoot the root is the firmware's
+own first stage: "only the bootblock is intended to be locked to form Static Root of Trust for
+Measurement" (Dasharo's docs for the KGPE-D16). Intel Boot Guard is "a static hardware-based
+Core Root of Trust for Measurement" (Dasharo's knowledge base, "PCR measurements"), with "three
+separate modes: verified boot or measured boot, or a combination of both", and "The verified
+boot approach is the one used by the majority of OEMs" (a 2016 UEFI Forum paper by two Intel
+engineers, "Establishing the Root of Trust"). So a firmware change that needs a restart shows
+red on a computer on while no one is there, but firmware rewritten in its flash while the
+computer is off can report the old measurements, and the off mode's first boot would read them
+as ours. What stands against that: the seals and the intrusion latch ("The room"); a bootblock
+held by the flash's write protection, though how far that holds with the case open is <code>unknown</code>;
+or a hardware root, Boot Guard's, "designed to prevent malware and other unauthorized software
+from replacing or tampering with the low-level UEFI firmware" (the same paper). With Dasharo,
+that is TrustRoot, which "cryptographically validates firmware" with its signing keys' hashes in
+the chipset's "field programmable fuses", "refusing to proceed with the boot if firmware doesn't
+pass the checks" (Dasharo's glossary), under its vendor's key. In its measured mode "the
+platform shall record TCG_EfiStartupLocalityEvent and may report a EV_S_CRTM_CONTENTS event in
+PCR[0]", the startup locality being 3, and in its verified mode "the secure boot policy and
+authority shall also be reported in PCR[7]" (EDK II's "TCG Trusted Boot Chain"). The verifier
+refuses a log started from locality 3 today (<code>a_pcr_0_started_from_locality_3_is_refused</code>), so a
+measured-mode computer needs it to read the Startup Locality event first. Whether reading the
+flash as data, from the check stick, would show a rewrite is <code>unknown</code>.</li>
 <li>Dasharo lists a known issue on the H4: "TPM is cleared after HAP disabling and then
 reenabling ME". Whether the fTPM works with Intel's ME disabled is <code>unknown</code>.</li>
 </ul>
@@ -473,6 +495,8 @@ first slice, below). Fedora's bootc image is not yet run.</li>
 read yet, so it refuses that computer's log (step 1b).</li>
 <li>Whether the H5's TPM counts Clock while the computer is off, and how long its shutdown and boot
 take: the power-on table's bound ("Off while no one is there").</li>
+<li>Whether the H5's firmware has a hardware root that checks or measures it (Boot Guard), and whether
+we can use one without its vendor's key ("The computers the verifier checks").</li>
 <li>Prices for everything but the board.</li>
 </ul>
 <h2 id="getting-to-v10">Getting to v1.0</h2>
