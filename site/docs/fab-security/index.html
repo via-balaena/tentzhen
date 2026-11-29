@@ -51,10 +51,12 @@ already exists is in <a href="../prior-art/index.html"><code>prior-art.md</code>
 time and money in them. It doesn't make the fab safe. That is the interlocks' job (<a href="../fab/index.html"><code>fab.md</code></a>, rule
 2): a tampered computer must be unable to make a tool dangerous, whatever this check says.</p>
 <h2 id="where-it-stands">Where it stands</h2>
-<p>Each item of "Getting to v1.0" (below), and each part of the design with no code yet. An item is
-done or partly done only with the tests that hold it, named here; <code>crates/repo</code> fails if a named
-test doesn't exist (<code>the_fab_security_status_names_real_tests</code>). Of the nine items of "Before
-anything is bought", one is answered, for Fedora's Cloud image and not yet its bootc image.</p>
+<p>As of 2026-11-29: each step of "Getting to v1.0" (below), then parts of the design still to build,
+with what holds each. An item is done or partly done only with the tests that hold it, named here;
+<code>crates/repo</code> fails if a named test doesn't exist (<code>the_fab_security_status_names_real_tests</code>). It
+can't see a row the work left behind, such as one still "not started" after its code is written. Of
+the nine items of "Before anything is bought", one is answered, for Fedora's Cloud image and not yet
+its bootc image.</p>
 <table><thead><tr><th>item</th><th>status</th><th>held by</th></tr></thead><tbody>
 <tr><td>1a: the judge (checks 1 to 4, the findings table, the verifier's own list)</td><td>done</td><td><code>the_tpm_s_own_quotes_pass_the_checks</code>, <code>an_old_answer_sent_again_is_refused</code>, <code>the_findings_table_in_its_order</code>, <code>every_enrolled_computer_is_judged_from_the_verifier_s_own_list</code></td></tr>
 <tr><td>1b: the boot event log (check 5)</td><td>done</td><td><code>each_boot_s_log_replays_to_its_quote_and_is_the_reference</code>, <code>a_log_changed_by_the_hub_is_refused</code>, <code>each_boot_s_log_replays_to_the_pcrs_its_tpm_held</code></td></tr>
@@ -66,8 +68,12 @@ anything is bought", one is answered, for Fedora's Cloud image and not yet its b
 <tr><td>3: virtual machines</td><td>partly: Fedora's Cloud image, not yet its bootc image, Keylime, IMA entries per day or the staged attacks</td><td><code>boots_before_the_flag_is_set_are_the_same_boot</code>, <code>the_boot_success_flag_changes_pcrs_8_and_9</code></td></tr>
 <tr><td>4: the Pico 2 W (a P-256 check's time; the raw ring oscillator and its health tests)</td><td>not started</td><td>—</td></tr>
 <tr><td>5: an attack read by someone else</td><td>not started</td><td>—</td></tr>
-<tr><td>the verifier's firmware on Tock</td><td>not started</td><td>—</td></tr>
-<tr><td>every computer in the building in a class</td><td>not started</td><td>—</td></tr>
+<tr><td>the verifier's firmware on Tock: its processes, drivers, display and stored state, secure boot, and a second verifier</td><td>not started</td><td>—</td></tr>
+<tr><td>disk unlock: the TPM and a PIN, and a signed policy on PCR 11 once the image boots unified kernel images</td><td>not started</td><td>—</td></tr>
+<tr><td>the network: its zones, the router, and Keylime's agents pushing to the hub</td><td>not started</td><td>—</td></tr>
+<tr><td>the room: the cabinet, the UPS read by NUT, intrusion switches, seals, cameras and sensors</td><td>not started</td><td>—</td></tr>
+<tr><td>our own microcontrollers' identity, derived from their firmware as DICE does</td><td>not started</td><td>—</td></tr>
+<tr><td>the list of the building's computers, each in a class</td><td>not started</td><td>—</td></tr>
 </tbody></table>
 <h2 id="the-goal">The goal</h2>
 <p>Leave the fab, come back, and show in about a minute, for each computer the verifier checks, that:</p>
@@ -165,9 +171,9 @@ the clock are <code>tested</code> on values made up for the test (<code>firmware
 <p><strong>Why PCRs 0 to 10.</strong> GRUB puts the kernel command line in PCR 8, and every file it reads, the
 kernel and initramfs included, in PCR 9 (GRUB 2.16's manual, "Measured Boot", read 2026-11-27). IMA
 measures into PCR 10 by default (<code>IMA_MEASURE_PCR_IDX</code>, "default 10", in Linux's
-<code>security/integrity/ima/Kconfig</code> at f4585067). Fedora 45's Cloud image, booted under QEMU, measures
-GRUB's commands and the kernel command line into PCR 8, and nothing else there, and the files GRUB
-reads, the kernel and initramfs among them, into PCR 9 (<code>tested</code>:
+<code>security/integrity/ima/Kconfig</code> at f4585067). Fedora 45's Cloud image, booted under QEMU on
+2026-11-28, measures GRUB's commands and the kernel command line into PCR 8, and nothing else there,
+and the files GRUB reads, the kernel and initramfs among them, into PCR 9 (<code>tested</code>:
 <code>fedora_s_grub_measures_its_commands_into_pcr_8_and_the_files_it_reads_into_pcr_9</code>, step 3's first
 slice, below). Fedora's bootc image is not yet run.</p>
 <p><strong>Reference values, not only the last snapshot.</strong> Comparing with the last check alone would pass a
