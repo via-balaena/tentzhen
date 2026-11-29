@@ -26,7 +26,7 @@ flowchart LR
 | schemas and loaders | `crates/records`, `crates/lab` | Typed schemas that refuse what they don't know, and the checks the records' own rules call for. |
 | warehouse | `crates/warehouse`, described in `docs/data-catalogue.md` | Bronze holds each file as read, silver holds typed rows the database constrains, and gold holds views that answer questions. It can be deleted at any time. |
 | readers | `crates/site` today | They read gold. |
-| firmware | `firmware/enforcer`, `firmware/verifier` | The supply enforcer's limit logic, with no standard library and nothing at run time. Its build script compiles the limits in through `crates/lab` alone, so the safety path never depends on the database. The Tock firmware that is to run it is not written. And the fab verifier's judge (`docs/fab.md`, "Security"), with no standard library, reading TPM quotes through tpm2-protocol and boot event logs with a parser of its own; the Tock firmware that is to run it is not written either. |
+| firmware | `firmware/enforcer`, `firmware/verifier` | The supply enforcer's limit logic, with no standard library and nothing at run time. Its build script compiles the limits in through `crates/lab` alone, so the safety path never depends on the database. The Tock firmware that is to run it is not written. And the fab verifier's judge (`docs/fab-security.md`), with no standard library, reading TPM quotes through tpm2-protocol and boot event logs with a parser of its own; the Tock firmware that is to run it is not written either. |
 | host tools | `crates/tentzhen` | Commands for the bench. `tentzhen log append` writes an entry to the lab log through `crates/records`, chained to the entry before it. |
 
 ## Rules

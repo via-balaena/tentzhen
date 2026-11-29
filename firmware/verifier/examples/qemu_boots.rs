@@ -6,7 +6,7 @@
 //!     <an empty scratch directory> [<QEMU's share directory>]
 //! ```
 //!
-//! Step 3's narrow slice (`docs/fab.md`, "Getting to v1.0"): whether a boot's entries for PCRs 0
+//! Step 3's narrow slice (`docs/fab-security.md`, "Getting to v1.0"): whether a boot's entries for PCRs 0
 //! to 9 are the same from one boot to the next, and whether Fedora's GRUB measures into PCRs 8 and
 //! 9. It needs `qemu-system-x86_64`, `qemu-img` and `swtpm` on the PATH, and QEMU's own UEFI
 //! firmware, `edk2-x86_64-code.fd` and `edk2-i386-vars.fd`, in its share directory

@@ -22,6 +22,8 @@ trusted, or unknown.
 - [LittleBit × Taalas](docs/littlebit.md) — project #3, a neural network hardwired into the i9,
   toward a chip that runs SocialJax and Concordia
 - [The open fab](docs/fab.md) — project #4, an open-source fab and the town around it
+- [Fab security](docs/fab-security.md) — project #4's computers, every one in the building, checked
+  from a verifier someone carries
 - [A makerspace's stores](docs/makerspace.md) — project #5, with a wired pick-to-light of our own
 - [p-bits](docs/pbits.md) — project #6, a small thermodynamic computer, on the i9 first
 - [Brand](brand/README.md) — the peregrine mark and the 腾振 lockup

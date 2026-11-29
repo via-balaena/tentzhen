@@ -1,4 +1,4 @@
-//! The fab verifier's judge (`docs/fab.md`, "Security"): each computer's TPM quote, checked
+//! The fab verifier's judge (`docs/fab-security.md`): each computer's TPM quote, checked
 //! against the key it enrolled and the challenge the verifier sent, then compared with the snapshot
 //! taken when the fab was left. There is no hardware and no OS here. The verifier's firmware on
 //! Tock is to give it the hub's answers and show what it returns.
