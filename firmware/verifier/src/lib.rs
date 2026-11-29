@@ -19,6 +19,10 @@
 //! - Every computer the verifier enrolled is judged, from its own list, whatever the hub sends: one
 //!   with no answer is red, and so is one with more than one ([`check_in`]).
 //!
+//! Kani checks (`proofs`) that the boot event log's reader, which reads the log as the hub passes
+//! it on, never panics within its harnesses' bounds, and the findings table's order, for any
+//! snapshot and any quote (step 2).
+//!
 //! IMA (step 1c) is not here yet.
 
 #![cfg_attr(not(test), no_std)]
@@ -60,6 +64,7 @@ pub enum Refused {
 
 /// What a checked quote says.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct Quoted {
     pub reset_count: u32,
     pub restart_count: u32,
@@ -181,9 +186,31 @@ pub fn check_log(
 /// The log's SHA-256 digests extended into PCRs 0 to 9 from zeros, and whether each PCR's entries
 /// are the reference's; `None` if the log can't be read.
 fn replay(log: &[u8], reference: &Reference) -> Option<([Digest; BOOT_PCRS], bool)> {
+    let mut pcrs = [[0u8; 32]; BOOT_PCRS];
+    let mut ours = Ours::new(*reference);
+    read(log, |pcr, digest| {
+        let mut hash = Sha256::new();
+        hash.update(pcrs[pcr]);
+        hash.update(digest);
+        pcrs[pcr].copy_from_slice(&hash.finalize());
+        ours.see(pcr, digest);
+    })?;
+    Some((pcrs, ours.end()))
+}
+
+/// Reads the log, giving `extend` each PCR from 0 to 9 that an entry extends and the entry's
+/// SHA-256 digest, in the log's order; `None` if the log can't be read. Kani checks its two parts,
+/// within the bounds their harnesses state (`proofs`, below).
+fn read(log: &[u8], extend: impl FnMut(usize, &Digest)) -> Option<()> {
     let mut log = Bytes(log);
-    // The first entry is in the SHA-1 log's form (§10.2.1), and its event is the Spec ID event,
-    // which gives each algorithm's digest size (§10.4.5.1). Its PCR, type and digest aren't read.
+    let sizes = spec_id(&mut log)?;
+    entries(log, sizes, extend)
+}
+
+/// Reads the log's first entry, which is in the SHA-1 log's form (§10.2.1) and whose event is the
+/// Spec ID event, and returns the event's list of (algorithm, digest size) pairs (§10.4.5.1). The
+/// entry's PCR, type and digest aren't read.
+fn spec_id<'a>(log: &mut Bytes<'a>) -> Option<&'a [u8]> {
     log.take(4 + 4 + 20)?;
     let mut spec = Bytes(log.sized()?);
     if spec.take(16)? != SPEC_ID {
@@ -191,11 +218,12 @@ fn replay(log: &[u8], reference: &Reference) -> Option<([Digest; BOOT_PCRS], boo
     }
     spec.take(4 + 4)?; // platformClass, the spec's version and errata, uintnSize
     let algorithms = spec.u32()?;
-    let sizes = spec.take(usize::try_from(algorithms).ok()?.checked_mul(4)?)?;
+    spec.take(usize::try_from(algorithms).ok()?.checked_mul(4)?)
+}
 
-    let mut pcrs = [[0u8; 32]; BOOT_PCRS];
-    let mut seen = [0usize; BOOT_PCRS];
-    let mut ours = true;
+/// Reads the entries after the Spec ID event to the log's end, for [`read`], with `sizes` that
+/// event's list.
+fn entries(mut log: Bytes, sizes: &[u8], mut extend: impl FnMut(usize, &Digest)) -> Option<()> {
     while !log.0.is_empty() {
         // A TCG_PCR_EVENT2 (§10.2.2).
         let pcr = log.u32()?;
@@ -216,16 +244,40 @@ fn replay(log: &[u8], reference: &Reference) -> Option<([Digest; BOOT_PCRS], boo
         if kind == EV_NO_ACTION || pcr >= BOOT_PCRS as u32 {
             continue;
         }
-        let pcr = pcr as usize;
-        let mut hash = Sha256::new();
-        hash.update(pcrs[pcr]);
-        hash.update(digest);
-        pcrs[pcr].copy_from_slice(&hash.finalize());
-        ours &= reference[pcr].get(seen[pcr]) == Some(&digest);
-        seen[pcr] += 1;
+        extend(pcr as usize, &digest);
     }
-    ours &= seen.iter().zip(reference).all(|(n, r)| *n == r.len());
-    Some((pcrs, ours))
+    Some(())
+}
+
+/// Whether each of PCRs 0 to 9 is the reference's: its digests, given in the log's order, are the
+/// reference's, in order, none missing and none more.
+struct Ours<'a> {
+    reference: Reference<'a>,
+    seen: [usize; BOOT_PCRS],
+    so_far: bool,
+}
+
+impl<'a> Ours<'a> {
+    fn new(reference: Reference<'a>) -> Self {
+        Self {
+            reference,
+            seen: [0; BOOT_PCRS],
+            so_far: true,
+        }
+    }
+
+    /// One more digest extended into `pcr`, from 0 to 9.
+    fn see(&mut self, pcr: usize, digest: &Digest) {
+        self.so_far &= self.reference[pcr].get(self.seen[pcr]) == Some(digest);
+        self.seen[pcr] += 1;
+    }
+
+    fn end(&self) -> bool {
+        self.so_far
+            && (self.seen.iter())
+                .zip(self.reference)
+                .all(|(n, r)| *n == r.len())
+    }
 }
 
 /// The digest size the Spec ID event gives `algorithm`, from its list of (algorithm, size) pairs.
@@ -344,5 +396,116 @@ pub fn check_in(enrolled: &[Enrolled], answers: &[Answer], verdicts: &mut [Verdi
             },
             _ => Verdict::Red(Red::Missing(None)),
         };
+    }
+}
+
+/// Kani's harnesses: the boot event log's reader, in its two parts, on any bytes up to a bound, and
+/// the findings table, for any snapshot and any quote. Each `kani::cover!` is a case its harness
+/// must reach, and the Quality Gate's step fails on one not reached.
+#[cfg(kani)]
+mod proofs {
+    use super::*;
+
+    /// The most bytes of a log's first entry, with the Spec ID event, in
+    /// `any_spec_id_event_is_read_or_refused_without_a_panic`.
+    const FIRST: usize = 128;
+
+    #[kani::proof]
+    #[kani::unwind(17)]
+    fn any_spec_id_event_is_read_or_refused_without_a_panic() {
+        let bytes: [u8; FIRST] = kani::any();
+        let len: usize = kani::any_where(|n| *n <= FIRST);
+        let mut log = Bytes(&bytes[..len]);
+        // Read, it is at the offsets the qemu tests' own reader uses on real logs
+        // (`tests/qemu_boots.rs`): after the first entry's PCR, type and SHA-1 digest, its size,
+        // the signature, 8 bytes, the number of algorithms and their list; the log goes on after
+        // it.
+        if let Some(sizes) = spec_id(&mut log) {
+            let u32_at = |at: usize| {
+                u32::from_le_bytes([bytes[at], bytes[at + 1], bytes[at + 2], bytes[at + 3]])
+                    as usize
+            };
+            assert!(bytes[32..48] == *SPEC_ID);
+            assert!(sizes.as_ptr() == bytes[60..].as_ptr() && sizes.len() == 4 * u32_at(56));
+            let rest = 32 + u32_at(28);
+            assert!(log.0.as_ptr() == bytes[rest..].as_ptr() && log.0.len() == len - rest);
+            kani::cover!(sizes.len() == 8);
+        }
+    }
+
+    /// The most bytes after the Spec ID event in
+    /// `any_entries_after_a_spec_id_event_are_read_or_refused_without_a_panic`: two whole entries
+    /// of the smallest kind, one SHA-256 digest and an empty event.
+    const AFTER: usize = 2 * (12 + 2 + 32 + 4);
+
+    #[kani::proof]
+    #[kani::unwind(6)]
+    fn any_entries_after_a_spec_id_event_are_read_or_refused_without_a_panic() {
+        // The Spec ID event lists two banks, of any algorithms, each of 20 to 64 bytes.
+        let banks: [(u16, u16); 2] = kani::any();
+        let mut sizes = [0u8; 8];
+        for (k, (algorithm, size)) in banks.iter().enumerate() {
+            kani::assume((20..=64).contains(size));
+            sizes[4 * k..4 * k + 2].copy_from_slice(&algorithm.to_le_bytes());
+            sizes[4 * k + 2..4 * k + 4].copy_from_slice(&size.to_le_bytes());
+        }
+        let bytes: [u8; AFTER] = kani::any();
+        let len: usize = kani::any_where(|n| *n <= AFTER);
+        let mut extended = 0;
+        let read = entries(Bytes(&bytes[..len]), &sizes, |pcr, _| {
+            assert!(pcr < BOOT_PCRS);
+            extended += 1;
+        });
+        kani::cover!(read.is_some() && extended == 2);
+    }
+
+    /// The findings table (`docs/fab-security.md`, "Each check, leaving and coming back"): the
+    /// verdict is the first of `judge`'s rows that holds, in the table's order. The IMA row isn't
+    /// built, and "no valid answer" is `check_in`'s.
+    #[kani::proof]
+    fn each_verdict_is_the_first_row_of_the_findings_table_that_holds() {
+        let (snapshot, now): (Quoted, Quoted) = (kani::any(), kani::any());
+        let ours: bool = kani::any();
+        let rows = [
+            (
+                now.reset_count != snapshot.reset_count
+                    || now.restart_count != snapshot.restart_count,
+                Verdict::Red(Red::Restarted),
+            ),
+            (
+                now.pcrs != snapshot.pcrs || !ours,
+                Verdict::Red(Red::BootChainChanged),
+            ),
+            (
+                now.firmware_version != snapshot.firmware_version,
+                Verdict::Red(Red::TpmFirmwareChanged),
+            ),
+            (now.clock < snapshot.clock, Verdict::Amber),
+            (true, Verdict::Green),
+        ];
+        let first = rows.iter().find(|(holds, _)| *holds).unwrap().1;
+        assert!(judge(&snapshot, &now, ours) == first);
+        kani::cover!(first == Verdict::Green);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    /// Kani runs only a function marked `#[kani::proof]`, so a harness that lost its mark would
+    /// stop running and nothing would fail. Every function in `proofs` has it.
+    #[test]
+    fn every_function_in_proofs_is_a_kani_harness() {
+        let (_, proofs) = include_str!("lib.rs").split_once("\nmod proofs {").unwrap();
+        let (proofs, _) = proofs.split_once("\n}\n").unwrap();
+        let lines: Vec<&str> = proofs.lines().map(str::trim).collect();
+        let mut harnesses = 0;
+        for (i, line) in lines.iter().enumerate() {
+            if line.starts_with("fn ") {
+                let marks = lines[..i].iter().rev().take_while(|l| l.starts_with("#["));
+                assert!(marks.into_iter().any(|l| *l == "#[kani::proof]"), "{line}");
+                harnesses += 1;
+            }
+        }
+        assert_eq!(harnesses, 3);
     }
 }
