@@ -643,9 +643,10 @@ the clock are <code>tested</code> on values made up for the test (<code>firmware
 kernel and initramfs included, in PCR 9 (GRUB 2.16's manual, "Measured Boot", read 2026-11-27). IMA
 measures into PCR 10 by default (<code>IMA_MEASURE_PCR_IDX</code>, "default 10", in Linux's
 <code>security/integrity/ima/Kconfig</code> at f4585067). Fedora 45's Cloud image, booted under QEMU, measures
-each GRUB command and the kernel command line into PCR 8, and each file GRUB reads into PCR 9
-(<code>tested</code>: <code>fedora_s_grub_measures_its_commands_into_pcr_8_and_the_files_it_reads_into_pcr_9</code>, step
-3's first slice, below). Fedora's bootc image is not yet run.</p>
+GRUB's commands and the kernel command line into PCR 8, and nothing else there, and the files GRUB
+reads, the kernel and initramfs among them, into PCR 9 (<code>tested</code>:
+<code>fedora_s_grub_measures_its_commands_into_pcr_8_and_the_files_it_reads_into_pcr_9</code>, step 3's first
+slice, below). Fedora's bootc image is not yet run.</p>
 <p><strong>Reference values, not only the last snapshot.</strong> Comparing with the last check alone would pass a
 computer that was already wrong when it was left. So:</p>
 <ul>
@@ -657,7 +658,9 @@ identical PCRs 0 to 7 is <code>unknown</code> until two are measured; if they do
 checked against its twins, the other boards like it.</li>
 <li><strong>Boot software,</strong> the shim, GRUB, the kernel and initramfs: the image's build computes the
 digests the event log will hold. The kernel command line, in PCR 8, is written on each computer
-when an update is deployed; whether the build can compute it is <code>unknown</code>.</li>
+when an update is deployed; whether the build can compute it is <code>unknown</code>. PCR 8 also holds GRUB's
+commands, some with values from GRUB's environment in their text, and those change with its
+boot_success flag (step 3's first slice, below).</li>
 <li><strong>What runs:</strong> the build publishes one Merkle root over the hashes of every file in the image
 and in the container images it pins.
 The hub sends a proof with each new IMA entry, and the verifier, holding only the root, checks
@@ -862,24 +865,24 @@ makes the boots and commits them as <code>tests/qemu_boots.txt</code> (<code>fir
 the guest's kernel read them from the TPM, not quoted. What it showed, all <code>tested</code> in
 <code>tests/qemu_boots.rs</code>:</p>
 <ul>
-<li>each boot's log replays, through the verifier's own check, to the PCRs its TPM held:
+<li>each boot's log replays, through the verifier's own check, to PCRs 0 to 9 as its TPM held them:
 <code>each_boot_s_log_replays_to_the_pcrs_its_tpm_held</code>;</li>
 <li>the five boots before the flag is set are one boot: PCRs 0 to 10, and every entry for PCRs 0 to
 9, the same (<code>boots_before_the_flag_is_set_are_the_same_boot</code>);</li>
-<li>GRUB's boot_success flag changes PCRs 8 and 9 and no other PCR from 0 to 9. Fedora's GRUB hides
-its menu when "The previous boot has set a flag to indicate it successfully booted", and a
-reboot "without logging in" "counts as a failed boot" (Fedora's Changes/HiddenGrubMenu, Fedora
-29, read 2026-11-28); boot 5's script sets the flag with <code>grub2-set-bootflag boot_success</code>. In
-PCR 8, five commands differ, three of them testing the flag's value, now 1; in PCR 9, the
-environment file GRUB reads now holds the flag. So an exact reference made before the flag is
-set says the boot after it isn't ours (<code>the_boot_success_flag_changes_pcrs_8_and_9</code>);</li>
+<li>GRUB's boot_success flag changes PCRs 8 and 9 and no other PCR from 0 to 9. The flag marks a
+boot as successful: Fedora's GRUB can hide its menu, on a computer with one OS, if "The previous
+boot has set a flag to indicate it successfully booted", and a reboot "without logging in"
+"counts as a failed boot" (Fedora's Changes/HiddenGrubMenu, Fedora 29, read 2026-11-28). Boot
+5's script sets the flag with <code>grub2-set-bootflag boot_success</code>. In PCR 8, five commands differ,
+three of them testing the flag's value, now 1; in PCR 9, the environment file GRUB reads now
+holds the flag. So an exact reference made before the flag is set says the boot after it isn't
+ours (<code>the_boot_success_flag_changes_pcrs_8_and_9</code>);</li>
 <li>the flag then stays set, in the file, and boot 7 is the same as boot 6 (the same test). The
 <code>save_env</code> GRUB measures into PCR 8 writes to <code>(hd0,gpt3)512+1</code>, not to that file.</li>
 </ul>
-<p>Not shown: Fedora's bootc image, which is what the fab would run; a GRUB that can read the
-environment it saves, whose <code>set boot_success=0</code> and <code>save_env</code>, both in PCR 8, may then clear the
-flag at each boot (<code>unknown</code>); firmware other than QEMU's; how many IMA entries an idle computer
-adds in a day; and Keylime.</p>
+<p>Not shown: Fedora's bootc image, which is what the fab would run; a boot that clears the flag
+again, which none of these did (<code>unknown</code> whether one can); firmware other than QEMU's; how many
+IMA entries an idle computer adds in a day; and Keylime.</p>
 </li>
 <li>
 <p><strong>Before step 1a's parser is written,</strong> an existing one is looked for (CLAUDE.md,
