@@ -638,6 +638,23 @@ and source, and in six of the repositories the file the search found. Not looked
 gives (<code>lib/tpm2_eventlog.c</code> at 915443b3, lines 88-89 and 485-498). None of these checks every size
 in a log it is handed, without the standard library or a heap, so the verifier's parser is our own,
 for step 2 to check with Kani.</p>
+<p><strong>A computer that is off while no one is there.</strong> Searched 2026-11-29, for <a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Off
+while no one is there": two web searches, one for a TPM's reset count or Clock used to find a boot
+while the owner was away, one for anti-evil-maid tools checked by a phone; then three tools'
+documents read in their own text through <code>gh</code>, and TPM 2.0 Library Part 1, Revision 01.59, §31.3
+and §36.3 to §36.7, through <code>curl</code> and <code>pdftotext</code>. Not opened: two papers the second search
+returned (one filed under kirchner at SSTIC 2013, which the search's summary called a phone that
+checks a PC over USB; one filed under mccune at HotSec 2007), and anything behind a paywall.</p>
+<table><thead><tr><th>work</th><th>closest part</th><th>different</th><th>source</th></tr></thead><tbody>
+<tr><td>Anti Evil Maid (QubesOS/qubes-antievilmaid)</td><td>for "dracut/initramfs-based OSes (Fedora, Qubes, etc.)": a secret, text or a TOTP seed, shown at boot ("Sealed ... using --pcr 13 --pcr 17 --pcr 18 --pcr 19"); a "freshness token" kept in the TPM; where RAM isn't protected while suspended, "make sure it is completely shut down any time an attacker might gain physical access"</td><td>"Only TPM version 1.2 is currently supported"; "AEM is not compatible with (U)EFI boot"; it needs Intel TXT</td><td>README at c085d776</td></tr>
+<tr><td>tpm2-totp (tpm2-software, BSD-3-Clause)</td><td>"During boot the OS sends the current time to the TPM. The TPM checks that the correct PCR values are present and calculates the HMAC of the time input", which the person compares with a phone's</td><td>a person judges one computer at its own boot</td><td>README.md at 33e1986c</td></tr>
+<tr><td>Heads (linuxboot/heads, GPL-2.0)</td><td>TOTP and reverse HOTP from one secret "sealed to PCRs 0,1,2,3,4,7"; a "rollback counter" in TPM NVRAM binding the TPM and /boot</td><td>its HOTP counter is "a plain file, not in TPM NVRAM"; it is the firmware's payload</td><td><code>doc/security-model.md</code> at 5f835ca4</td></tr>
+</tbody></table>
+<p>Each shows the person a secret that the TPM gives up only when the PCRs match. None of the three, as
+read, checks the TPM's reset count or its Clock, which Part 1 puts in every attestation (§36.7) so
+that a verifier can tell "how many times the TPM was reset or restarted between the attestations"
+(§31.3). So the off mode's power-on table is our own: a fresh quote, on the verifier's screen,
+of one boot since the snapshot.</p>
 <h2 id="what-we-take-from-it">What we take from it</h2>
 <p>Each is a candidate, to be proposed where it lands:</p>
 <ol>

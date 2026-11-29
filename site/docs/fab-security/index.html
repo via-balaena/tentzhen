@@ -55,7 +55,7 @@ time and money in them. It doesn't make the fab safe. That is the interlocks' jo
 with what holds each. An item is done or partly done only with the tests that hold it, named here;
 <code>crates/repo</code> fails if a named test doesn't exist (<code>the_fab_security_status_names_real_tests</code>). It
 can't see a row the work left behind, such as one still "not started" after its code is written. Of
-the nine items of "Before anything is bought", one is answered, for Fedora's Cloud image and not yet
+the ten items of "Before anything is bought", one is answered, for Fedora's Cloud image and not yet
 its bootc image.</p>
 <table><thead><tr><th>item</th><th>status</th><th>held by</th></tr></thead><tbody>
 <tr><td>1a: the judge (checks 1 to 4, the findings table, the verifier's own list)</td><td>done</td><td><code>the_tpm_s_own_quotes_pass_the_checks</code>, <code>an_old_answer_sent_again_is_refused</code>, <code>the_findings_table_in_its_order</code>, <code>every_enrolled_computer_is_judged_from_the_verifier_s_own_list</code></td></tr>
@@ -66,6 +66,7 @@ its bootc image.</p>
 <tr><td>the hub's messages: CBOR in frames with a length and a CRC32</td><td>not started</td><td>—</td></tr>
 <tr><td>2: Kani on the parsers and the findings table</td><td>partly: the event log's reader never panics, up to a bound, and the rows of the findings table <code>judge</code> decides; not yet what a log reads as, the reference's list, the signature's reader, the verifier's own list, or the hub's messages, which aren't built</td><td><code>any_spec_id_event_is_read_or_refused_without_a_panic</code>, <code>any_entries_after_a_spec_id_event_are_read_or_refused_without_a_panic</code>, <code>each_verdict_is_the_first_row_of_the_findings_table_that_holds</code></td></tr>
 <tr><td>3: virtual machines</td><td>partly: Fedora's Cloud image, not yet its bootc image, Keylime, IMA entries per day or the staged attacks</td><td><code>boots_before_the_flag_is_set_are_the_same_boot</code>, <code>the_boot_success_flag_changes_pcrs_8_and_9</code></td></tr>
+<tr><td>a computer off while no one is there: the power-on table</td><td>partly: on swtpm's power cycles, and checked by Kani; not yet a real computer's bound, the check before the disk's PIN, or its intrusion switch</td><td><code>the_power_on_table_on_real_power_events</code>, <code>each_computer_is_judged_by_its_mode</code>, <code>each_power_on_verdict_is_the_first_row_of_its_table_that_holds</code></td></tr>
 <tr><td>4: the Pico 2 W (a P-256 check's time; the raw ring oscillator and its health tests)</td><td>not started</td><td>—</td></tr>
 <tr><td>5: an attack read by someone else</td><td>not started</td><td>—</td></tr>
 <tr><td>the verifier's firmware on Tock: its processes, drivers, display and stored state, secure boot, and a second verifier</td><td>not started</td><td>—</td></tr>
@@ -78,7 +79,8 @@ its bootc image.</p>
 <h2 id="the-goal">The goal</h2>
 <p>Leave the fab, come back, and show in about a minute, for each computer the verifier checks, that:</p>
 <ul>
-<li>it didn't restart while no one was there;</li>
+<li>it didn't restart while no one was there, or, for a computer that is off then, that it booted
+only once, when you came back ("Off while no one is there");</li>
 <li>its firmware, bootloader, kernel and initramfs are the ones our build made;</li>
 <li>nothing ran on it that the image and its containers don't hold;</li>
 <li>no case, cabinet or door was opened (seals and sensors, "The room", below).</li>
@@ -91,7 +93,7 @@ computer in the building is to be in one of these classes, by what can show it w
 classes are a proposal, <code>unknown</code> until each is checked, and the list of the building's computers is
 still to write.</p>
 <table><thead><tr><th>class</th><th>for example</th><th>what shows a change</th></tr></thead><tbody>
-<tr><td>a computer with a TPM and measured boot, running our image</td><td>the hub, the stores' server, each tool's station, the cameras' recorder, a workstation</td><td>the verifier's check ("Each check, leaving and coming back")</td></tr>
+<tr><td>a computer with a TPM and measured boot, running our image</td><td>the hub, the stores' server, each tool's station, the cameras' recorder, a workstation</td><td>the verifier's check ("Each check, leaving and coming back"), on while no one is there or off ("Off while no one is there")</td></tr>
 <tr><td>a microcontroller running our firmware</td><td>the sputter station's controller, the stores' shelf nodes (<a href="../makerspace/index.html"><code>makerspace.md</code></a>, "The nodes"), the mesh's nodes once they run our own firmware (<a href="../mesh/index.html"><code>mesh.md</code></a>), the bench's supply enforcer</td><td>an identity derived from its firmware, as DICE does ("The tools' controllers"), <code>unknown</code>; until then, its firmware's hash recorded when it is flashed</td></tr>
 <tr><td>a bought device that can't be checked</td><td>the tools' bought controllers, the router, switches, the UPS, the cameras what stands in for a check, as each applies: a zone with no internet ("The network"), the locked cabinet or a seal ("The room"), its firmware version recorded and its settings in the repo</td><td></td></tr>
 <tr><td>the building's own systems</td><td>the fire alarm, door access, heating and ventilation</td><td>not decided; those wired to mains are installed by a licensed electrician (<a href="../fab/index.html"><code>fab.md</code></a>, rule 3)</td></tr>
@@ -201,6 +203,69 @@ it. How many entries a quiet computer adds in a day is <code>unknown</code> unti
 <p>Keylime, on the hub, keeps attesting every computer while no one is there, and raises an alarm on
 a failure. The hub is not trusted, so that alarm is a help, not the judgement. The judgement is
 the verifier's, at the next check.</p>
+<h2 id="off-while-no-one-is-there">Off while no one is there</h2>
+<p>Jon, 2026-11-29: a second mode, for a computer that is off while no one is there, as an
+anti-evil-maid program keeps one. Each computer is enrolled in one of the two (<code>Mode</code>, in
+<code>firmware/verifier</code>):</p>
+<ul>
+<li><strong>on while no one is there,</strong> as above: Keylime keeps attesting it, and any restart since the
+snapshot is red;</li>
+<li><strong>off while no one is there:</strong> shut down after the snapshot, and judged at its first boot on
+return by the power-on table, below. Which computers can be off is decided with the list of the
+building's computers.</li>
+</ul>
+<p>It rests on what a TPM counts across power (TPM 2.0 Library Part 1, Revision 01.59, read
+2026-11-29). resetCount goes up by one on each TPM Reset and "is set to zero in TPM2_Clear()"
+(§36.4). restartCount goes up on a TPM Resume or Restart, as after a suspend, and goes back to zero
+on a TPM Reset (§36.5). Clock "can be advanced but never rolled back", and its flag safe "is CLEAR
+after a non-orderly shutdown" (§36.3); but it is "reloaded from the NV Clock on each _TPM_Init", so
+it can come back behind a value reported before a power cut (§36.4, NOTE 2). A key in the
+Endorsement hierarchy, as the attestation key is, signs them as they are; a key in another has "a
+key-specific value added", which keeps their differences (§36.7).</p>
+<table><thead><tr><th>finding, at the first boot since the snapshot</th><th>result</th></tr></thead><tbody>
+<tr><td>the reset count isn't one more, the restart count isn't zero, or Clock advanced more than the computer's shutdown and one boot take</td><td>red: it ran while no one was there</td></tr>
+<tr><td>a PCR from 0 to 9, or an event log entry, isn't the reference</td><td>red: boot chain isn't ours</td></tr>
+<tr><td>a new IMA entry isn't a file in the image</td><td>red: something new ran</td></tr>
+<tr><td>the TPM's firmware version changed</td><td>red: TPM firmware changed</td></tr>
+<tr><td>no valid answer</td><td>red: missing</td></tr>
+<tr><td>the clock went backwards</td><td>amber: look into it</td></tr>
+<tr><td>everything matches</td><td>green</td></tr>
+</tbody></table>
+<p>PCRs aren't compared with the snapshot's, since a new boot extends PCR 10 anew; its IMA entries are
+all of that boot's (check 6, not built). The check is read before the disk's PIN is typed, as
+Qubes's Anti Evil Maid shows its secret "<em>before</em> you enter your LUKS disk encryption or key file
+passphrase" (its README), so the PIN goes only to a boot chain shown to be ours. So the quote comes
+from the initramfs, and how the initramfs reaches the hub is not designed yet.</p>
+<p>Measured on swtpm 0.10.2 (2026-11-29), across power cycles of one TPM, made by
+<code>examples/swtpm_quotes.rs</code> (<code>power</code>) and committed as <code>tests/swtpm_power.txt</code>, all <code>tested</code> in
+<code>firmware/verifier</code>:</p>
+<ul>
+<li>an orderly shutdown, 3 s off, and one boot: the reset count one more, no restart, and 102 ms
+more Clock, none of it the time off
+(<code>a_power_cycle_is_one_more_reset_and_clock_counts_none_of_the_time_off</code>);</li>
+<li>a boot by someone else, run for 2 s, before the one on return: two more, and its time in Clock
+(<code>a_boot_while_no_one_is_there_is_a_reset_more_and_its_time_in_clock</code>);</li>
+<li>power cut with no shutdown: one more, and Clock not safe. In this run Clock also came back 1 ms
+behind the last quote's, so that boot shows amber
+(<code>power_cut_with_no_shutdown_left_clock_behind_and_not_safe</code>); in a second run, not committed,
+it came 2 ms ahead, which shows green. safe was clear in both, and the judge doesn't read it yet;</li>
+<li>a suspend and resume: a restart, not a reset (<code>a_suspend_and_resume_is_a_restart_not_a_reset</code>);</li>
+<li>TPM2_Clear, then boots until the next is one past the snapshot's count: the same template makes
+the same attestation key after the Clear, so the enrolled key still checks the quote, and the
+count shows one boot. Clock, 8.1 s more after five boots of 2 s each, is what shows them, so the
+table's first row bounds it
+(<code>after_a_clear_the_same_key_signs_and_boots_bring_the_count_back_but_not_clock</code>). Why 8.1 s and
+not 10 s is <code>unknown</code>;</li>
+<li>the table on each of these (<code>the_power_on_table_on_real_power_events</code>), and in its order on
+values made up for it (<code>the_power_on_table_in_its_order</code>); each computer judged by its own mode
+(<code>each_computer_is_judged_by_its_mode</code>); and the table's order, for any snapshot, quote, answer
+and bound, <code>checked</code> by Kani (<code>each_power_on_verdict_is_the_first_row_of_its_table_that_holds</code>).</li>
+</ul>
+<p><code>unknown</code> until a real computer is measured: whether its TPM's Clock counts time while the computer
+is off, which on swtpm it doesn't, and which would leave the bound unable to tell time off from a
+boot; and how long its shutdown and boot take, which sets the bound. What already exists is in
+<a href="../prior-art/index.html"><code>prior-art.md</code></a> ("Attesting a fab's computers"): anti-evil-maid tools that show the person a secret
+the TPM unseals only when the PCRs match, none of them, as read, checking the reset count or Clock.</p>
 <h2 id="the-verifier">The verifier</h2>
 <ul>
 <li><strong>Hardware:</strong> a Pico 2 (not the W, which has a radio), a small SPI display, two buttons
@@ -322,6 +387,8 @@ photograph the seals.</li>
 <li><strong>Coming back:</strong> plug it in again and read each computer's result on the verifier's own screen,
 never the hub's; then the sensors' events. On any red, type no password on that computer until
 it has been looked at.</li>
+<li><strong>A computer off while no one is there:</strong> leaving, its snapshot is taken, then it is shut down.
+Coming back, it is powered on, and its result is read before its disk's PIN is typed.</li>
 </ul>
 <h2 id="where-this-came-from">Where this came from</h2>
 <p>Jon's plan, drafted with Claude on 2026-11-27. Changed here:</p>
@@ -343,6 +410,8 @@ is ready.</li>
 <li>The verifier challenges the computers it enrolled, not the list the hub sends.</li>
 <li>Every computer in the building, not only the fab's (Jon, 2026-11-29), each in a class by what
 can show it was changed ("Every computer in the building").</li>
+<li>A computer can be off while no one is there (Jon, 2026-11-29), judged at its first boot on
+return ("Off while no one is there").</li>
 </ol>
 <p>Left out: the plan's prices, which were estimates, and its computers that aren't the fab's.</p>
 <h2 id="before-anything-is-bought">Before anything is bought</h2>
@@ -357,6 +426,8 @@ first slice, below). Fedora's bootc image is not yet run.</li>
 <li>Whether the H5 has a chassis intrusion header.</li>
 <li>Whether the H5's firmware starts its TPM from locality 3, which the verifier's replay doesn't
 read yet, so it refuses that computer's log (step 1b).</li>
+<li>Whether the H5's TPM counts Clock while the computer is off, and how long its shutdown and boot
+take: the power-on table's bound ("Off while no one is there").</li>
 <li>Prices for everything but the board.</li>
 </ul>
 <h2 id="getting-to-v10">Getting to v1.0</h2>
