@@ -1,0 +1,168 @@
+build = "verifier"
+version = 1
+# draft: may still change. published: frozen; any change is a new version.
+status = "draft"
+does = "The fab verifier you carry (docs/fab-security.md, \"The verifier\"): it sends each computer a challenge through the hub, judges the signed answers, and shows each computer's result on its own screen, with two buttons, accept and cancel. Only receive, transmit and ground reach the hub."
+never_a_lab_target = "It holds the snapshots and judges every computer: an agent that can flash it can change what it judges. Its firmware is flashed only on a person's approval, logged with approved_by (lab/targets.toml)."
+
+# The circuit, until a schematic exists: the blocks a KiCad schematic starts from. A draft; the
+# display, the cell and the series resistors' value are choices still open. The Pico 2 datasheet
+# quoted below is the build of 03/07/2026, read 2026-11-29.
+#
+#   1. The board: a Pico 2 (an RP2350, no radio), soldered to the carrier by its castellated
+#      edges. Its USB port is left unconnected, so nothing reaches the RP2350's USB stack; and as
+#      the datasheet says, "There are SMT pads underneath the USB connector and BOOTSEL button,
+#      which allow these signals to be accessed if used as a reflow-soldered SMT module", so the
+#      carrier has no pads under them.
+#   2. The display: a small SPI TFT module (one choice: an ST7789, 240 x 240) on SPI0, with its
+#      data/command, reset and backlight on three GPIOs, powered from 3V3(OUT), whose load the
+#      datasheet recommends keeping "less than 300 mA".
+#   3. Two buttons, accept and cancel, each from a GPIO to GND, pulled up by the RP2350.
+#   4. The hub link: a three-pin connector, UART1's TX and RX and GND, a series resistor on each
+#      signal. No pin of it is the verifier's power or its reset (RUN). Whether a line the hub
+#      holds high can feed the verifier's rail through the RP2350's pad while the verifier is off
+#      is `unknown`; the series resistor limits what it could.
+#   5. Power: its own cell into VSYS through a switch, never the hub's. VSYS takes "1.8 V to
+#      5.5 V", "such as a single Lithium-ion cell, or 3× AA cells in series" (the datasheet);
+#      which cell is still open.
+#   6. Debug: SWD on pads, for bring-up; secure boot and a locked debug port come later, each
+#      irreversible and each a person's approval (docs/fab-security.md, "The verifier").
+#   7. Mechanical: mounting holes; a case later.
+#
+# Next, once this works: a small battery-backed board that latches a computer's case being opened
+# while it is off, for the verifier to read (docs/fab-security.md, "The room").
+
+[[line]]
+part = "RP2350"
+form = "board with the Pico 2 pinout and no radio"
+class = "A"
+qty = 1
+
+[[line]]
+part = "ST7789"
+form = "display module, SPI, about 1.3 inch, 240 x 240"
+class = "A"
+qty = 1
+
+[[line]]
+commodity = "push button, momentary, normally open"
+class = "S"
+qty = 2
+
+[[line]]
+commodity = "connector, 3 pins, 2.54 mm pitch"
+class = "J"
+qty = 1
+
+[[line]]
+commodity = "resistor, 1 kOhm, 1 %"
+class = "R"
+qty = 2
+
+[[line]]
+commodity = "switch, slide, power"
+class = "S"
+qty = 1
+
+# The Pico's pins, from the Pico 2 datasheet (build date 03/07/2026), Figure 2, "The pinout of the
+# Raspberry Pi Pico 2 board", read 2026-11-29, as builds/enforcer cites it.
+# UART0 on GP0 and GP1 stays free for upstream Tock's console on the Pico 2, as in
+# builds/enforcer.
+
+[[pin]]
+name = "GP4"
+board_pin = 6
+net = "UART1 TX, through 1 kOhm, to the hub link's RX"
+required = true
+
+[[pin]]
+name = "GP5"
+board_pin = 7
+net = "UART1 RX, through 1 kOhm, from the hub link's TX"
+required = true
+
+[[pin]]
+name = "GP14"
+board_pin = 19
+net = "accept, to GND; pulled up by the RP2350"
+required = true
+
+[[pin]]
+name = "GP15"
+board_pin = 20
+net = "cancel, to GND; pulled up by the RP2350"
+required = true
+
+[[pin]]
+name = "GP17"
+board_pin = 22
+net = "SPI0 CSn, to the display's CS"
+required = true
+
+[[pin]]
+name = "GP18"
+board_pin = 24
+net = "SPI0 SCK, to the display's clock"
+required = true
+
+[[pin]]
+name = "GP19"
+board_pin = 25
+net = "SPI0 TX, to the display's data in"
+required = true
+
+[[pin]]
+name = "GP20"
+board_pin = 26
+net = "the display's data/command"
+required = true
+
+[[pin]]
+name = "GP21"
+board_pin = 27
+net = "the display's reset"
+required = true
+
+[[pin]]
+name = "GP22"
+board_pin = 29
+net = "the display's backlight"
+required = true
+
+[[pin]]
+name = "3V3(OUT)"
+board_pin = 36
+net = "3V3, powering the display"
+required = true
+
+[[pin]]
+name = "GND"
+board_pin = 38
+net = "GND, also the hub link's ground"
+required = true
+
+[[pin]]
+name = "VSYS"
+board_pin = 39
+net = "the cell, through the power switch"
+required = true
+
+# The walkthrough, for a person. `expect` is what you should see; until someone has done the
+# step, it is a prediction. No firmware exists for this board yet (docs/fab-security.md, "Where it
+# stands": the verifier's firmware on Tock), so these steps check the hardware alone.
+
+[[step]]
+do = "Build the circuit above, on perfboard or the first carrier board, with no firmware on the Pico and the cell out."
+
+[[step]]
+do = "With the cell out, check continuity from each of the hub link's three pins."
+expect = "One pin reaches GP4 through 1 kOhm, one GP5 through 1 kOhm, one GND; none reaches VSYS, 3V3 or RUN."
+
+[[step]]
+do = "Fit the cell, switch on, and measure 3V3(OUT) with the Pico in BOOTSEL, so no firmware runs."
+expect = "3V3(OUT) near 3.3 V, from the cell alone, with nothing plugged into the Pico's USB port."
+agent = "Flashing this board is never an agent's step: it is never a lab target."
+
+[[claim]]
+id = "hub-link-only-signals"
+says = "Only UART1's TX and RX, each through a series resistor, and GND reach the hub link: no pin of it is the verifier's power or its reset"

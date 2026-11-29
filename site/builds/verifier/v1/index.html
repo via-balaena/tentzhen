@@ -1,0 +1,99 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>verifier v1 · Tentzhen</title>
+<link rel="icon" href="../../../img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../../style.css">
+</head>
+<body>
+
+<header class="column site-header">
+  <a class="brand" href="../../../index.html" aria-label="Tentzhen home">
+    <img src="../../../img/mark-black.svg" alt="">
+    <span class="wordmark">TENTZHEN</span>
+  </a>
+  <nav class="site-nav" aria-label="Main">
+    <a href="../../../builds/index.html">BUILDS</a>
+    <a href="../../../parts/index.html">PARTS</a>
+    <a href="../../../docs/vision/index.html">VISION</a>
+    <div class="nav-menu">
+      <button type="button" class="nav-label">PROJECTS</button>
+      <div class="nav-items">
+        <a href="../../../docs/scope/index.html">DIGITIZER AND GENERATOR</a>
+        <a href="../../../docs/mesh/index.html">THE MESH</a>
+        <a href="../../../docs/littlebit/index.html">HARDWIRED NEURAL NET</a>
+        <a href="../../../fab/index.html">THE OPEN FAB</a>
+        <a href="../../../docs/makerspace/index.html">MAKERSPACE STORES</a>
+        <a href="../../../docs/pbits/index.html">PROBABILISTIC BITS</a>
+      </div>
+    </div>
+    <a href="../../../docs/verification/index.html">VERIFICATION</a>
+    <a href="../../../docs/roadmap/index.html">ROADMAP</a>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB</a>
+  </nav>
+</header>
+
+<main class="column spec">
+<p class="crumbs"><a href="../../index.html">BUILDS</a> / VERIFIER / V1</p>
+<h1 class="spec-title">verifier</h1>
+<p class="spec-meta"><span class="state draft">v1 · draft</span><span class="versions">versions <span class="here">v1</span></span></p>
+<p class="spec-does">The fab verifier you carry (docs/fab-security.md, &quot;The verifier&quot;): it sends each computer a challenge through the hub, judges the signed answers, and shows each computer's result on its own screen, with two buttons, accept and cancel. Only receive, transmit and ground reach the hub.</p>
+<h2>Parts</h2>
+<table class="spec-table">
+<thead><tr><th>QTY</th><th>PART</th><th>FORM</th><th></th></tr></thead>
+<tbody>
+<tr><td>1</td><td><a href="https://datasheets.raspberrypi.com/rp2350/rp2350-datasheet.pdf">RP2350</a></td><td>board with the Pico 2 pinout and no radio</td><td class="muted">authorized sellers only</td></tr>
+<tr><td>1</td><td>ST7789</td><td>display module, SPI, about 1.3 inch, 240 x 240</td><td class="muted"></td></tr>
+<tr><td>2</td><td>push button, momentary, normally open</td><td></td><td class="muted"></td></tr>
+<tr><td>1</td><td>connector, 3 pins, 2.54 mm pitch</td><td></td><td class="muted"></td></tr>
+<tr><td>2</td><td>resistor, 1 kOhm, 1 %</td><td></td><td class="muted"></td></tr>
+<tr><td>1</td><td>switch, slide, power</td><td></td><td class="muted"></td></tr>
+</tbody>
+</table>
+<h2>Pins</h2>
+<table class="spec-table">
+<thead><tr><th>PIN</th><th>BOARD PIN</th><th>NET</th><th></th></tr></thead>
+<tbody>
+<tr><td>GP4</td><td>6</td><td>UART1 TX, through 1 kOhm, to the hub link's RX</td><td class="muted">required</td></tr>
+<tr><td>GP5</td><td>7</td><td>UART1 RX, through 1 kOhm, from the hub link's TX</td><td class="muted">required</td></tr>
+<tr><td>GP14</td><td>19</td><td>accept, to GND; pulled up by the RP2350</td><td class="muted">required</td></tr>
+<tr><td>GP15</td><td>20</td><td>cancel, to GND; pulled up by the RP2350</td><td class="muted">required</td></tr>
+<tr><td>GP17</td><td>22</td><td>SPI0 CSn, to the display's CS</td><td class="muted">required</td></tr>
+<tr><td>GP18</td><td>24</td><td>SPI0 SCK, to the display's clock</td><td class="muted">required</td></tr>
+<tr><td>GP19</td><td>25</td><td>SPI0 TX, to the display's data in</td><td class="muted">required</td></tr>
+<tr><td>GP20</td><td>26</td><td>the display's data/command</td><td class="muted">required</td></tr>
+<tr><td>GP21</td><td>27</td><td>the display's reset</td><td class="muted">required</td></tr>
+<tr><td>GP22</td><td>29</td><td>the display's backlight</td><td class="muted">required</td></tr>
+<tr><td>3V3(OUT)</td><td>36</td><td>3V3, powering the display</td><td class="muted">required</td></tr>
+<tr><td>GND</td><td>38</td><td>GND, also the hub link's ground</td><td class="muted">required</td></tr>
+<tr><td>VSYS</td><td>39</td><td>the cell, through the power switch</td><td class="muted">required</td></tr>
+</tbody>
+</table>
+<h2>Walkthrough</h2>
+<p class="notice">At your own risk: not certified or calibrated test equipment. <a href="../../../legal/index.html">Legal</a></p>
+<ol class="steps">
+<li><p>Build the circuit above, on perfboard or the first carrier board, with no firmware on the Pico and the cell out.</p></li>
+<li><p>With the cell out, check continuity from each of the hub link's three pins.</p><p class="expect"><span>EXPECT</span>One pin reaches GP4 through 1 kOhm, one GP5 through 1 kOhm, one GND; none reaches VSYS, 3V3 or RUN.</p></li>
+<li><p>Fit the cell, switch on, and measure 3V3(OUT) with the Pico in BOOTSEL, so no firmware runs.</p><p class="expect"><span>EXPECT</span>3V3(OUT) near 3.3 V, from the cell alone, with nothing plugged into the Pico's USB port.</p><p class="agent"><span>AGENTS</span>Flashing this board is never an agent's step: it is never a lab target.</p></li>
+</ol>
+<h2>Claims</h2>
+<table class="spec-table claims">
+<thead><tr><th>CLAIM</th><th>SIMULATION</th><th>ON THE BENCH</th></tr></thead>
+<tbody>
+<tr><td>Only UART1's TX and RX, each through a series resistor, and GND reach the hub link: no pin of it is the verifier's power or its reset</td><td><span class="grade unknown">unknown</span></td><td><span class="grade unknown">unknown</span></td></tr>
+</tbody>
+</table>
+</main>
+
+<footer class="site-footer">
+  <div class="column">
+    <span>腾振 TENTZHEN · A VIA BALAENA PROJECT</span>
+    <span>MIT OR APACHE-2.0 · <a href="../../../legal/index.html">LEGAL</a></span>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB.COM/VIA-BALAENA/TENTZHEN</a>
+  </div>
+</footer>
+
+</body>
+</html>

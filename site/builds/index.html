@@ -44,6 +44,7 @@
 <tr><td><a href="digitizer/v1/index.html">digitizer</a></td><td>v1 · draft</td><td>The two-channel digitizer and signal generator on module front ends (tier 2): two inputs and two outputs on an ECP5 FPGA board. Two AD9226 modules sample the inputs, a dual AD9767 module drives the outputs, and the host reaches it through the board's USB debugger.</td></tr>
 <tr><td><a href="enforcer/v1/index.html">enforcer</a></td><td>v1 · draft</td><td>Holds a supply's output under the limits in lab/limits.toml, below any agent. It measures the output itself, sends the supply only setpoints within the limits, and drives a switch that is open unless it holds it closed. A comparator opens the switch by itself if the supply rises past its threshold, whatever the firmware does.</td></tr>
 <tr><td><a href="supply/v1/index.html">supply</a></td><td>v1 · draft</td><td>A programmable DC supply for Pico and 3.3 V circuits, driven by an agent: a bench supply feeds a DPS5005 running OpenDPS, whose output passes a fuse and the Pico enforcer, which holds it under lab/limits.toml's [supply] limits.</td></tr>
+<tr><td><a href="verifier/v1/index.html">verifier</a></td><td>v1 · draft</td><td>The fab verifier you carry (docs/fab-security.md, &quot;The verifier&quot;): it sends each computer a challenge through the hub, judges the signed answers, and shows each computer's result on its own screen, with two buttons, accept and cancel. Only receive, transmit and ground reach the hub.</td></tr>
 </tbody>
 </table>
 </main>

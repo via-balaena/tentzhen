@@ -1,0 +1,5 @@
+part = "ST7789"
+kind = "chip"
+is = "controller and driver for a small colour TFT LCD, driven over SPI here"
+# No claims yet: none is read from its datasheet. The verifier's draft names it as one choice
+# of small SPI display (builds/verifier), not a decision.
