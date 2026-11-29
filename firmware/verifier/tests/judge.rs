@@ -365,7 +365,7 @@ fn signed_bytes_that_are_not_a_tpm_s_quote_are_refused() {
 
 /// The checks alone cannot tell a TPM's key from any other: a copy of a real quote, signed by a key
 /// outside any TPM, passes under that key. That is why enrollment must prove the key is the TPM's
-/// own (`docs/fab.md`, "Enrolling a computer").
+/// own (`docs/fab-security.md`, "Enrolling a computer").
 #[test]
 fn a_quote_signed_outside_any_tpm_passes_under_its_own_key() {
     let t = quotes();
@@ -661,7 +661,7 @@ fn a_boot_other_than_the_reference_is_not_ours() {
 }
 
 /// Comparing with the last check alone would pass a computer that was already wrong when it was
-/// left (`docs/fab.md`, "Reference values"): untouched since, it is red against the reference.
+/// left (`docs/fab-security.md`, "Reference values"): untouched since, it is red against the reference.
 #[test]
 fn a_computer_already_wrong_when_it_was_left_is_red() {
     let t = quotes();
@@ -685,8 +685,8 @@ fn a_computer_already_wrong_when_it_was_left_is_red() {
 
 /// With the reference an exact list for each PCR, as now, the log's entries decide nothing the
 /// reference doesn't: a log that replays to the quote finds PCRs 0 to 9 the reference's exactly
-/// when the reference, replayed from zeros, gives the quoted values (`docs/fab.md`, "Getting to
-/// v1.0"). A reference that lets an entry vary would end that, and this test with it.
+/// when the reference, replayed from zeros, gives the quoted values (`docs/fab-security.md`,
+/// "Getting to v1.0"). A reference that lets an entry vary would end that, and this test with it.
 #[test]
 fn the_reference_replayed_alone_gives_the_log_s_answer() {
     let t = quotes();

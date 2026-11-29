@@ -631,7 +631,7 @@ is a die holding both a p-bit network and MRAM.
 
 ## Attesting a fab's computers
 
-Searched 2026-11-27, for `fab.md`, "Security": a device someone carries that checks TPM quotes for
+Searched 2026-11-27, for `fab-security.md`: a device someone carries that checks TPM quotes for
 its owner, and the open tools around it. Two web searches, then GitHub's API for seven candidates'
 repositories, and the sources below read in their own text, through `gh` and `curl`. Not seen: the
 patents the web searches returned (unread), papers behind paywalls, and Chinese-language sources.
@@ -652,11 +652,11 @@ any of them restarted, booted something other than our build, or ran something n
 token is the closest: the same delegation, for servers behind a data diode.
 
 **A parser for the boot event log, with no standard library.** Searched 2026-11-27, for step 1b of
-`fab.md`, "Getting to v1.0": crates.io's API for "tcg event log", "event log tpm", "eventlog",
-"measured boot", "tcg_pcr_event2", "crypto agile log", "uefi event log", "tpm2 eventlog", "ccel"
-and "pcr replay"; GitHub's code search, in Rust, for `TCG_PCR_EVENT2` and "Spec ID Event03", the
-first 30 results of each, from 30 repositories. Looked at: each crate's `Cargo.toml` and source,
-and in six of the repositories the file the search found. Not looked at: the other 24.
+`fab-security.md`, "Getting to v1.0": crates.io's API for "tcg event log", "event log tpm",
+"eventlog", "measured boot", "tcg_pcr_event2", "crypto agile log", "uefi event log", "tpm2
+eventlog", "ccel" and "pcr replay"; GitHub's code search, in Rust, for `TCG_PCR_EVENT2` and "Spec ID
+Event03", the first 30 results of each, from 30 repositories. Looked at: each crate's `Cargo.toml`
+and source, and in six of the repositories the file the search found. Not looked at: the other 24.
 
 | work | closest part | different | source |
 |---|---|---|---|
@@ -732,7 +732,7 @@ Each is a candidate, to be proposed where it lands:
 26. **Compare our p-bit core with ferrotherm's,** whose rule, "software model == emulator ==
     emitted configuration", is the one project #6 follows.
 27. **Read Sperrle's thesis before writing the fab's verifier,** for its security analysis and its
-    use of MakeCredential (`fab.md`, "Security").
+    use of MakeCredential (`fab-security.md`).
 28. **Use Keylime as the alarm while no one is there,** not as the judgement, and Dasharo built
     from its public source as the fab computers' firmware.
 
@@ -754,7 +754,7 @@ Each is a candidate, to be proposed where it lands:
 | Red Pitaya's equalizer and decimation, Haasoscope Pro's FIR calibration, ngscopeclient's de-embed filter | equalizing and averaging each unit | `scope.md` (planned) |
 | WLED's JSON API; WLEDger, or InvenTree if WLEDger fails a measure | the parts wall's gateway answers the API; the store drives it | `makerspace.md` (planned) |
 | `cortenforge-sim-thermostat` 0.9.0; neoTRNG (BSD-3-Clause) | the p-bits' exact distribution; ring oscillators for true randomness | `pbits.md` (planned) |
-| Keylime; Dasharo; Tock; tpm2-protocol; swtpm | the alarm while no one is there; the fab computers' firmware; the verifier's OS; reading quotes on the verifier; a software TPM for the tests | `fab.md`, "Security" (planned) |
+| Keylime; Dasharo; Tock; tpm2-protocol; swtpm | the alarm while no one is there; the fab computers' firmware; the verifier's OS; reading quotes on the verifier; a software TPM for the tests | `fab-security.md` (planned) |
 
 ## People worth writing to
 

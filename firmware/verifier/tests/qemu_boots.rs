@@ -1,6 +1,6 @@
 //! The verifier's log check on real boots: seven boots of Fedora 45's Cloud image under QEMU, with
 //! QEMU's UEFI firmware and swtpm, made by `examples/qemu_boots.rs` and committed as
-//! `tests/qemu_boots.txt`. It is step 3's narrow slice (`docs/fab.md`, "Getting to v1.0"): whether
+//! `tests/qemu_boots.txt`. It is step 3's narrow slice (`docs/fab-security.md`, "Getting to v1.0"): whether
 //! a boot's entries for PCRs 0 to 9 are the same from one boot to the next, and whether Fedora's
 //! GRUB measures into PCRs 8 and 9.
 //!

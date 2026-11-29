@@ -90,6 +90,61 @@ mod tests {
         names
     }
 
+    /// Every Rust file of every workspace member, joined: where a named test must be defined.
+    fn workspace_source() -> String {
+        let mut source = String::new();
+        let mut stack: Vec<PathBuf> = members().iter().map(|m| root().join(m)).collect();
+        while let Some(dir) = stack.pop() {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    stack.push(path);
+                } else if path.extension().is_some_and(|x| x == "rs") {
+                    source.push_str(&fs::read_to_string(&path).unwrap());
+                }
+            }
+        }
+        source
+    }
+
+    /// docs/fab-security.md's "Where it stands" says an item is done, or partly done, only with the
+    /// tests that hold it: each such row names at least one, each named test exists, and a row not
+    /// started names none.
+    #[test]
+    fn the_fab_security_status_names_real_tests() {
+        let doc = fs::read_to_string(root().join("docs/fab-security.md")).unwrap();
+        let (_, section) = doc
+            .split_once("\n## Where it stands\n")
+            .expect("docs/fab-security.md has a Where it stands section");
+        let section = &section[..section.find("\n## ").expect("a section after it")];
+        let source = workspace_source();
+        let mut rows = 0;
+        for line in section
+            .lines()
+            .filter(|l| l.starts_with("| ") && !l.starts_with("| item |"))
+        {
+            let cells: Vec<&str> = line.trim_matches('|').split(" | ").map(str::trim).collect();
+            assert_eq!(cells.len(), 3, "{line}");
+            let named: Vec<&str> = cells[2].split('`').skip(1).step_by(2).collect();
+            match cells[1] {
+                "done" => assert!(!named.is_empty(), "done names no test: {line}"),
+                partly if partly.starts_with("partly") => {
+                    assert!(!named.is_empty(), "partly done names no test: {line}")
+                }
+                "not started" => assert_eq!(cells[2], "—", "{line}"),
+                other => panic!("status {other:?}: done, partly or not started"),
+            }
+            for name in named {
+                assert!(
+                    source.contains(&format!("fn {name}()")),
+                    "docs/fab-security.md names the test {name}, which does not exist"
+                );
+            }
+            rows += 1;
+        }
+        assert!(rows >= 10, "found {rows} rows");
+    }
+
     /// docs/architecture.md names the tests that hold its rules, and the files it describes. Up to
     /// its proposal, which is about what does not exist yet, each must exist: a renamed test or a
     /// moved file fails here, not silently in the doc.
@@ -112,18 +167,7 @@ mod tests {
             })
             .collect::<Vec<_>>()
             .join("\n");
-        let mut source = String::new();
-        let mut stack: Vec<PathBuf> = members().iter().map(|m| root().join(m)).collect();
-        while let Some(dir) = stack.pop() {
-            for entry in fs::read_dir(dir).unwrap() {
-                let path = entry.unwrap().path();
-                if path.is_dir() {
-                    stack.push(path);
-                } else if path.extension().is_some_and(|x| x == "rs") {
-                    source.push_str(&fs::read_to_string(&path).unwrap());
-                }
-            }
-        }
+        let source = workspace_source();
         let gateware = gateware_tests();
         let (mut tests, mut paths) = (0, 0);
         for (i, token) in now.split('`').enumerate() {
