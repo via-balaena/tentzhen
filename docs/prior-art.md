@@ -692,6 +692,30 @@ that a verifier can tell "how many times the TPM was reset or restarted between 
 (§31.3). So the off mode's power-on table is our own: a fresh quote, on the verifier's screen,
 of one boot since the snapshot.
 
+**Setting up a board's memory with no binary.** Searched 2026-11-30, for `fab-security.md`, "Toward
+firmware with no binary after the boot ROM": through GitHub's API, oreboot's tree at 8f9a4839, two
+of its boards' READMEs, its open pull requests, and oreboot#767's files at aa5daea9; U-Boot's tree
+at 55e5c6c3, its JH-7110 and K1 docs, and the JH-7110's Kconfig; Banana Pi's K1 datasheet page and
+one file of SpacemiT's U-Boot, through `curl`; and two web searches, one for U-Boot's K1 series, one
+for a TPM on the K1 or the Banana Pi BPI-F3. Not looked at: the rest of SpacemiT's U-Boot,
+StarFive's own U-Boot tree, coreboot, U-Boot's other RISC-V boards, where oreboot's memory setup for
+Canaan's K230 and Allwinner's D1 came from, the mailing list's review of U-Boot's K1 series,
+oreboot's chat, and anything not in English. What it can show is what these found, not that nothing
+closer exists.
+
+| work | closest part | different | source |
+|---|---|---|---|
+| U-Boot, StarFive JH-7110 (GPL-2.0+) | its first stage sets up the JH-7110's memory from C source, `drivers/ram/starfive`, which the chip's Kconfig selects (`SPL_STARFIVE_DDR`) | the chip's BootROM "is not published by StarFive" | u-boot/u-boot at 55e5c6c3: `arch/riscv/cpu/jh7110/Kconfig`, `doc/board/starfive/jh7110_common.rst`, `drivers/ram/starfive/ddrphy_train.c` |
+| oreboot (GPL version 2, Rust) | memory setup in Rust for the JH-7110, "mostly translated from StarFive's U-Boot fork"; also for Canaan's K230 and Allwinner's D1 | 363 values with no comment on any (`TRAIN_DATA`), and StarFive's manual "does not cover DRAM"; no file with "tpm" in its path | oreboot/oreboot at 8f9a4839: `COPYING`, `src/mainboard/starfive/visionfive2/README.md` and `bt0/src/ddrphy.rs` |
+| oreboot#767, by orangecms (SpacemiT K1) | the K1's memory setup in Rust; its `dram.rs` cites `drivers/ddr/spacemit/k1x/lpddr4_silicon_init.c`, which is in SpacemiT's U-Boot, "GPL-2.0+" by its SPDX line, and not in mainline's `drivers/ddr` | open since 2025-02-11, last updated 2026-05-24: "DRAM init only, no kernel loading for now" (2026-05-23); carries two private keys among its test files | the pull request at aa5daea9, its files and comments; SpacemiT's U-Boot, gitee.com/spacemit-buildroot/uboot-2022.10, branch k1-bl-v2.2.y at 6745ddb5 |
+| U-Boot, SpacemiT K1 | its first stage brings up the K1 from SRAM, loaded over USB | its DDR training firmware is "a proprietary binary provided by SpacemiT"; "The K1 BootROM requires a signed first-stage bootloader" | u-boot/u-boot at 55e5c6c3, `doc/board/spacemit/k1-spl.rst` |
+
+The JH-7110's memory is set up from source in two projects' merged trees. For the K1, SpacemiT's own
+U-Boot has C source for its memory setup (`lpddr4_silicon_init.c`; whether the rest of that tree
+calls a binary wasn't read), mainline U-Boot runs SpacemiT's binary, and the Rust port is a pull
+request. Whether either board runs any other binary before the kernel, and how a verifier would
+check one, weren't read.
+
 ## What we take from it
 
 Each is a candidate, to be proposed where it lands:

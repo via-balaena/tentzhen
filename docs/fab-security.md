@@ -17,7 +17,7 @@ time and money in them. It doesn't make the fab safe. That is the interlocks' jo
 
 ## Where it stands
 
-As of 2026-11-29: each step of "Getting to v1.0" (below), then parts of the design still to build,
+As of 2026-11-30: each step of "Getting to v1.0" (below), then parts of the design still to build,
 with what holds each. An item is done or partly done only with the tests that hold it, named here;
 `crates/repo` fails if a named test doesn't exist (`the_fab_security_status_names_real_tests`). It
 can't see a row the work left behind, such as one still "not started" after its code is written. Of
@@ -43,6 +43,7 @@ yet its bootc image.
 | the room: the cabinet, the UPS read by NUT, intrusion switches, seals, cameras and sensors | not started | — |
 | our own microcontrollers' identity, derived from their firmware as DICE does | not started | — |
 | the list of the building's computers, each in a class | not started | — |
+| a board with no binary firmware after its boot ROM: the board, how the verifier would check it, and the K1's port checked against its vendor's code | not started | — |
 
 ## The goal
 
@@ -376,7 +377,8 @@ the TPM unseals only when the PCRs match, none of them, as read, checking the re
     reenabling ME". Whether the fTPM works with Intel's ME disabled is `unknown`.
 - **Not fully open:** Dasharo carries Intel's binary firmware, and its openness charts measure how
   much. Dasharo also supports a POWER9 board, Raptor's Talos II; how open its firmware is, and
-  what it costs, weren't read here.
+  what it costs, weren't read here. Boards that might run no binary firmware after their boot ROM:
+  "Toward firmware with no binary after the boot ROM", below.
 - **Software:** one bootc image, built from Fedora, on every computer the verifier checks, so one
   Keylime runtime policy covers them all; Keylime (7.14.3, 2026-07-06); Ansible for every
   configuration and update; and Podman for the services.
@@ -387,6 +389,76 @@ the TPM unseals only when the PCRs match, none of them, as read, checking the re
   unseals the disk and catches the PIN. A signed policy on PCR 11 follows the kernel and initramfs,
   once the image boots unified kernel images (systemd's `docs/TPM2_PCR_MEASUREMENTS.md`: "on systems
   that are not booted via a UKI, PCR 11 does not cover the kernel and initrd").
+
+## Toward firmware with no binary after the boot ROM
+
+Research date for this section: 2026-11-30.
+
+Jon, 2026-11-30, of a brief drafted with Claude for setting up the SpacemiT K1's memory with no
+binary firmware: "how could we make this a tentzhen worthy project?" This section is the answer, as
+a proposal. Nothing is bought, and it adds nothing to v1.0 ("Getting to v1.0").
+
+**Why.** The H5's firmware is "Not fully open": Dasharo carries Intel's binary firmware ("The
+computers the verifier checks"). On some RISC-V chips, the code that sets up memory is source. Each
+chip still starts in its own boot ROM. The JH-7110's BootROM "is not published by StarFive", and
+U-Boot's doc describes it as deciding where to load the first stage from and to "verify headers and
+CRC" (`doc/board/starfive/jh7110_common.rst`). "The K1 BootROM requires a signed first-stage
+bootloader" (`doc/board/spacemit/k1-spl.rst`; both at u-boot/u-boot 55e5c6c3); whether its code is
+published wasn't searched.
+
+**What exists** (`prior-art.md`, "Setting up a board's memory with no binary"):
+- **StarFive's JH-7110:** mainline U-Boot's first stage sets up its memory from C source
+  (`drivers/ram/starfive`, which `arch/riscv/cpu/jh7110/Kconfig` selects). oreboot has it in Rust,
+  "mostly translated from StarFive's U-Boot fork" (`src/mainboard/starfive/visionfive2/README.md`,
+  oreboot at 8f9a4839). Whether oreboot boots Linux on it wasn't read.
+- **SpacemiT's K1:** mainline U-Boot's first stage sets up its memory with its DDR training
+  firmware, "a proprietary binary provided by SpacemiT", and, "At this stage of the patchset",
+  then halts (`k1-spl.rst`). A Rust port from SpacemiT's own U-Boot is oreboot#767, open since
+  2025-02-11 and last updated 2026-05-24: "DRAM init only, no kernel loading for now" (its author,
+  orangecms, 2026-05-23).
+- **Source is not understanding.** oreboot's JH-7110 setup carries 363 values with no comment on
+  any, `TRAIN_DATA` in its `ddrphy.rs`, marked as from U-Boot's `ddrphy_train.c`, and StarFive's
+  manual "does not cover DRAM" (oreboot's board README). Checking a port against its vendor's code
+  can't tell what such values do.
+
+**What would show a change on such a board is `unknown`:**
+- The verifier checks a computer by its TPM's quote. Banana Pi's K1 datasheet page
+  (docs.banana-pi.org) lists, as the chip's "Security System", PMP, "Secure Boot", "Secure eFuse
+  4K bits" and a cryptographic engine, and no TPM. For the JH-7110 a TPM wasn't searched for, and
+  no file in oreboot's tree has "tpm" in its path (at 8f9a4839). So whether the verifier could
+  check such a board is `unknown`: it would need a TPM its firmware measures into, or an identity
+  derived from its first stage, as our microcontrollers' would be ("The tools' controllers").
+- The K1's boot ROM requires a signed first stage (above). What it checks the signature against,
+  and whether an owner can set their own key, is `unknown`. oreboot#767 carries two private keys
+  among its test files (`xtask/src/spacemit/tests/vendor/key/`); whether a board as sold accepts
+  what they sign is `unknown`. CLAUDE.md lists eFuses and secure-boot keys among
+  the "irreversible settings" never written "without explicit approval from the user in the
+  current session".
+- Whether either chip runs any other binary before the kernel wasn't read.
+
+**What we would add, a proposal:** a check, with no board, that a port does what its vendor's
+code does. Every register read and write in the port's memory setup goes through one interface
+that, on the host, logs it; the vendor's C is built for the host with its register access logged
+the same way; both are given the same scripted values for their reads; and their writes must
+match, in order. That makes "the port does what the vendor's code does" `tested`, for the scripts
+given. It can't see the chip: timing (a delay is logged, not waited out), paths no script reaches,
+or whether a scripted read is what the chip would return. On a board, a memory test over all of
+its memory would be `measured`, and the vendor's code, at a commit, a `trusted` entry. The check
+and the port would go to oreboot, under the GPL version 2 in its `COPYING`, not here: this repo is
+MIT OR Apache-2.0 (`Cargo.toml`), and the port derives from SpacemiT's U-Boot, whose
+`lpddr4_silicon_init.c` is "GPL-2.0+" (its SPDX line). For the K1, that means offering the check
+to oreboot#767, not porting again.
+
+**Both chips' boot ROMs can load a first stage without writing the board's flash.** U-Boot's K1
+guide loads its first stage into SRAM over USB, which "does not modify the on-board flash"
+(`k1-spl.rst`). The JH-7110's BootROM has a "UART Serial XMODEM loader" (`jh7110_common.rst`), and
+oreboot's VisionFive 2 README runs the board "in UART loader mode". CLAUDE.md asks for explicit
+approval before flashing firmware to a device "not listed as a lab target" (`lab/targets.toml`).
+Which board, and whether to buy one, is Jon's decision.
+
+**Changed from the brief:** the K1's port is checked, not made again, since oreboot#767 has one;
+the code goes to oreboot, not this repo; the JH-7110, whose memory setup from source is already
+merged, is named beside the K1; and QEMU's generic machine, which runs neither chip, is left out.
 
 ## The network
 
