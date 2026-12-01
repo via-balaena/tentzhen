@@ -435,10 +435,10 @@ firmware, "a proprietary binary provided by SpacemiT", and, "At this stage of th
 then halts (<code>k1-spl.rst</code>). A Rust port from SpacemiT's own U-Boot is oreboot#767, open since
 2025-02-11 and last updated 2026-05-24: "DRAM init only, no kernel loading for now" (its author,
 orangecms, 2026-05-23).</li>
-<li><strong>Source is not understanding.</strong> oreboot's JH-7110 setup carries 363 values with no comment on
-any, <code>TRAIN_DATA</code> in its <code>ddrphy.rs</code>, marked as from U-Boot's <code>ddrphy_train.c</code>, and StarFive's
-manual "does not cover DRAM" (oreboot's board README). Checking a port against its vendor's code
-can't tell what such values do.</li>
+<li><strong>Source is not understanding.</strong> oreboot's JH-7110 setup carries 363 values whose comments are
+all empty, <code>TRAIN_DATA</code> in its <code>ddrphy.rs</code>, marked as from U-Boot's <code>ddrphy_train.c</code>, and
+StarFive's manual "does not cover DRAM" (oreboot's board README). Checking a port against its
+vendor's code can't tell what such values do.</li>
 </ul>
 <p><strong>What would show a change on such a board is <code>unknown</code>:</strong></p>
 <ul>
@@ -479,9 +479,10 @@ now." Whether it replaces the H5 as the board every checked computer runs ("The 
 verifier checks") is Jon's decision, not made here. Before more are bought, it must show (Jon
 approved these three, 2026-11-30):</p>
 <ol>
-<li>that it runs the fab's image. Fedora's production bootc base image is built for "x86_64",
-"aarch64", "ppc64le", "s390x" (fedora-iot's <code>base-images</code>, <code>RELEASE.md</code>, at eea849ce), not
-RISC-V, so how this board gets the image is <code>unknown</code>;</li>
+<li>that it runs the fab's image. The compose configuration that Fedora's <code>RELEASE.md</code> quotes for
+its production bootc base image, with Rawhide's treefile, lists "x86_64", "aarch64", "ppc64le",
+"s390x", not RISC-V (forge.fedoraproject.org, <code>iot/base-images</code> at eea849ce), so how this board
+gets the image is <code>unknown</code>;</li>
 <li>that U-Boot and Linux both reach its TPM, on one bus ("Its TPM", next);</li>
 <li>that the verifier replays its boot log. The verifier's tests on a firmware's own log are on
 QEMU's x86 UEFI firmware (step 3's first slice, "Getting to v1.0"), and U-Boot's log isn't read.</li>
@@ -504,9 +505,17 @@ U-Boot and Linux both is <code>unknown</code>.</li>
 ECC NIST P-256 and ECC NIST P-384)", for enrollment's check against its maker's certificate
 ("Enrolling a computer").</li>
 <li>It is to be wired with jumper wires, so its reset and physical-presence pins reach no pin the
-board's software drives: U-Boot's TPM driver warns that a "TPM gpio reset should not be used on
-secure production devices". Its reset "Must not be unconnected. External pull-up resistor required
-if it cannot be driven"; whether ST's board pulls it up is checked when it arrives.</li>
+board's software drives: U-Boot's SPI TPM driver warns that a "TPM gpio reset should not be used
+on secure production devices" (<code>drivers/tpm/tpm2_tis_spi.c</code>, at 55e5c6c3). Its reset "Must not be
+unconnected. External pull-up resistor required if it cannot be driven"; whether ST's board
+pulls it up is checked when it arrives.</li>
+<li>ST's board has a "TPM reset button to reset the TPM device without platform restart", soldered on
+by default, which "only restarts the TPM device and performs the TPM_Init" (DB5185). So a person
+at the board can restart its TPM while the board's software keeps running. The verifier shows a
+changed reset count red even when every PCR is as it was
+(<code>a_restart_is_red_even_with_every_pcr_as_it_was</code>). Whether this TPM's reset count changes when
+the button is pressed is <code>unknown</code> until tried on the board. So is whether a reboot of the board
+restarts the TPM at all, with its reset on no pin the board drives.</li>
 <li>What measures the first stage is <code>unknown</code>: neither U-Boot doc read here says its chip's boot ROM
 measures anything.</li>
 </ul>
@@ -592,6 +601,8 @@ stick, before its own disk runs ("Off while no one is there").</li>
 </ol>
 <p>Left out: the plan's prices, which were estimates, and its computers that aren't the fab's.</p>
 <h2 id="before-anything-is-bought">Before anything is bought</h2>
+<p>For v1.0's board, the H5. The VisionFive 2 ordered 2026-11-30 is outside v1.0, with its own checks
+("One board first").</p>
 <ul>
 <li>Dasharo for the H5 is released, with its TPM and measured-boot tests passed.</li>
 <li>Fedora's GRUB measures into PCRs 8 and 9: in Fedora 45's Cloud image under QEMU it does (step 3's
