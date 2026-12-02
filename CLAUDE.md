@@ -12,10 +12,10 @@ in its building (`docs/fab-security.md`). Project #5 is a makerspace's stores, w
 pick-to-light of our own, growing toward the fab's lot records (`docs/makerspace.md`).
 Project #6 is p-bits: a small thermodynamic computer, on the i9 first, checked against
 CortenForge's thermostat sims, toward a p-bit chip (`docs/pbits.md`). Project #7 is a
-verifiable RISC-V computer: a kernel in Rust whose own code is proved, on the VisionFive 2 first
-(`docs/riscv-computer.md`). Over time Tentzhen is to become "its own simulated shenzhen like
-city", this repo "slowly building towards a fully open source planned out city of the future"
-(Jon, 2026-11-25; `docs/vision.md`). Pronounced "TENT-zhen" (like "tension").
+verifiable RISC-V computer: a kernel in Rust whose own code is to be proved, on the VisionFive 2
+first (`docs/riscv-computer.md`). Over time Tentzhen is to become "its own simulated shenzhen like
+city", this repo "slowly building towards a fully open source planned out city of the future" (Jon,
+2026-11-25; `docs/vision.md`). Pronounced "TENT-zhen" (like "tension").
 
 Read before planning anything: `docs/vision.md` (why and for whom), `docs/roadmap.md` (phases and
 acceptance criteria), `docs/verification.md` (how every claim is graded), `docs/sourcing.md` (LCSC,
@@ -101,7 +101,7 @@ both read 2026-10-01). So:
 | Soft-core firmware (VexRiscv, `riscv32`) | Rust |
 | Pico firmware (bridges, limit enforcement) | Rust on Tock OS; Embassy where Tock doesn't fit the application, with the reason written beside it (Jon, 2026-11-26) |
 | Mesh node firmware (nRF52840) | Rust on Tock OS, a port of UMSH; until it runs, UMSH's own releases |
-| The RISC-V computer's kernel and partitions (project #7) | Rust, proved with Verus and Kani; in baleen's repository, as proposed in `docs/riscv-computer.md` |
+| The RISC-V computer's kernel and partitions (project #7) | Rust; proofs in Verus, bounded checks in Kani (`docs/riscv-computer.md`) |
 | Host software (ingest, SCPI, MCP, CLI, LCSC client, golden models) | Rust (tokio, duckdb) |
 | Model training (project #3) | Python, PyTorch |
 | SocialJax's game and its trained policy, run on the computer (project #3) | Python, JAX, as SocialJax is written |
