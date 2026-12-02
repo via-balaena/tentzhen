@@ -101,7 +101,7 @@ both read 2026-10-01). So:
 | Soft-core firmware (VexRiscv, `riscv32`) | Rust |
 | Pico firmware (bridges, limit enforcement) | Rust on Tock OS; Embassy where Tock doesn't fit the application, with the reason written beside it (Jon, 2026-11-26) |
 | Mesh node firmware (nRF52840) | Rust on Tock OS, a port of UMSH; until it runs, UMSH's own releases |
-| The RISC-V computer's partitions (project #7) | Rust on seL4, with rust-sel4 and its pinned nightly compiler; proofs in Verus, bounded checks in Kani. The kernel is seL4's own, in C, used as published (`docs/riscv-computer.md`) |
+| The RISC-V computer's partitions (project #7) | Rust on seL4, with rust-sel4 and its pinned nightly compiler; proofs in Verus, bounded checks in Kani. The kernel is seL4's own, in C, used as published, with any board platform of ours kept apart (`docs/riscv-computer.md`) |
 | Host software (ingest, SCPI, MCP, CLI, LCSC client, golden models) | Rust (tokio, duckdb) |
 | Model training (project #3) | Python, PyTorch |
 | SocialJax's game and its trained policy, run on the computer (project #3) | Python, JAX, as SocialJax is written |
