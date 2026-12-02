@@ -81,8 +81,8 @@ of record. Each part exists on its own, and several were built in 2026.
   found.
 - **A RISC-V computer on Redox** (project #7): Redox starts on RISC-V in QEMU through UEFI, and in
   2026 worked toward real RISC-V boards without naming one. Rust drivers for the VisionFive 2's SD
-  and Ethernet exist under MIT or Apache-2.0, written for StarryOS, and seL4 runs on another
-  JH-7110 board. Redox on the VisionFive 2 is in nothing we found.
+  and Ethernet exist under MIT or Apache-2.0, written for StarryOS, and seL4 has a platform for
+  another JH-7110 board. Redox on the VisionFive 2 is in nothing we found.
 - **In Chinese,** there are many more open instruments, supplies and loads, several with one unit's
   accuracy measured and published, and agents on instruments from RIGOL and others. The pattern is
   the same: at most one unit's measurements behind some of the numbers, and every limit read in
@@ -724,19 +724,20 @@ check one, weren't read.
 
 Searched 2026-12-02, for project #7 (`riscv-computer.md`): Redox's GitLab through its API (the
 kernel at 8d5f7753, bootloader at f3d9261b, base at 3f3e9c80, build system at 55015988 and book at
-4741931d, downloaded and searched; their issues and merge requests, for "visionfive", "jh7110",
-"starfive" and "riscv"; its monthly news, November 2025 to October 2026); crates.io, for
-"visionfive2", "jh7110", "visionfive" and "starfive"; seL4's list of platforms; and two web
-searches. Not seen: Redox's chat, the code search its GitLab keeps behind a login, and sources not
-in English. What it can show is what these found, not that nothing closer exists.
+4741931d, downloaded and searched; the first four's issues and merge requests, for "visionfive",
+"jh7110", "starfive" and "riscv"; its monthly news, November 2025 to October 2026); crates.io, for
+"visionfive2", "jh7110", "visionfive" and "starfive", and the licences it lists; GitHub, through its
+API: rcore-os/tgoskits's tree, dwmac-rs's README, and seL4's list of platforms and its Star64 files;
+and two web searches. Not seen: Redox's chat, the code search its GitLab keeps behind a login, and
+sources not in English. What it can show is what these found, not that nothing closer exists.
 
 | work | closest part | different | source |
 |---|---|---|---|
 | Redox (MIT) | an operating system in Rust that starts riscv64gc through UEFI, with daily images; "improved the RISC-V real hardware compatibility by switching to the `Sv39` MMU scheme" (April 2026) | no RISC-V board named as running it, in its news, its hardware reports (book, `src/hw-reports.md`) or its issues; no driver for the JH-7110's SD, Ethernet or PCIe | redox-os/kernel, bootloader, base and book at the commits above; website, `content/news/this-month-260430.md` |
-| StarryOS, in rcore-os/tgoskits | a Rust operating system with a VisionFive 2 board configuration and board tests; the crates `axplat-riscv64-visionfive2` (MIT OR Apache-2.0) and `starfive-jh7110-dwmmc` (Apache-2.0), an SD and eMMC host | not Redox; how its drivers would fit Redox's wasn't read | rcore-os/tgoskits at 7a4841d8: `os/StarryOS/configs/board/visionfive2-board.toml`, `test-suit/starryos/board/visionfive2/`, `drivers/blk/starfive-jh7110-dwmmc`; crates.io |
+| StarryOS, in rcore-os/tgoskits | a Rust operating system with a VisionFive 2 board configuration and a test-suite directory for the board; the crates `axplat-riscv64-visionfive2` (MIT OR Apache-2.0) and `starfive-jh7110-dwmmc`, a "StarFive JH7110 DWMMC host wrapper for sdmmc-protocol" (Apache-2.0, as are the crates it uses) | not Redox; how its drivers would fit Redox's wasn't read | rcore-os/tgoskits at 7a4841d8: `os/StarryOS/configs/board/visionfive2-board.toml`, `test-suit/starryos/board/visionfive2/`, `drivers/blk/starfive-jh7110-dwmmc`; crates.io |
 | dwmac-rs, by elliott10 (MIT) | "dwmac ethernet driver in Rust on board `StarFive VisionFive 2`", shown on StarryOS | not Redox | elliott10/dwmac-rs at e918894a, `README.md`; crates.io, `dwmac-my` 0.2.0 |
 | weathered-steel's `jh71xx-pac`, `jh71xx-hal`, `rustsbi-jh7110` and `spl_tool` | the JH-7110's registers, a HAL, an SBI and StarFive's image tool, in Rust | "GPL-3.0-only" (`spl_tool`: "GPL-2.0-or-later"), so not into Redox's MIT tree | crates.io |
-| seL4 | a verified microkernel with platforms for Pine64's Star64, a JH-7110 board, and for SpacemiT's K1 | not the VisionFive 2's device tree; not Redox | seL4/seL4 at 3338f802: `src/plat/star64/config.cmake`, `src/plat/` |
+| seL4 | a microkernel with formal proofs, with platforms for Pine64's Star64 (`pine64,star64`), a JH-7110 board, and for SpacemiT's K1 | which configurations its proofs cover wasn't read; not the VisionFive 2's device tree; not Redox | seL4/seL4 at 3338f802: `src/plat/star64/config.cmake`, `src/plat/` |
 
 Redox runs on RISC-V in QEMU, and in 2026 it worked toward real RISC-V boards without naming one.
 The VisionFive 2's SD and Ethernet have Rust drivers under MIT or Apache-2.0, written for another

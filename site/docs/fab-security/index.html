@@ -476,14 +476,24 @@ oreboot's VisionFive 2 README runs the board "in UART loader mode". CLAUDE.md as
 approval before flashing firmware to a device "not listed as a lab target" (<code>lab/targets.toml</code>).</p>
 <p><strong>This board is project #7's.</strong> Jon, 2026-11-30, of three VisionFive 2s: "using these in the fab
 network instead of pis or nucs"; then: "i ordered just one visionfive board. i will order the TPM
-board now." Then, 2026-12-02: "Let's move the visionfive 2 to its own project." So the board, and
-the TPM board ordered for it, run Redox in <a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, which names the checks on arrival.
-The three checks Jon approved on 2026-11-30 were to come before more of this board were bought for
-the fab. In Jon's plan the fab takes a more secure RISC-V computer once one is in stock, project
-#7's last step: "then when that works, and a more secure risc-v computer is in stock, we can
-upgrade and then integrate it into the fab so the fab can use those as its computers." Whether
-such a computer replaces the H5 as the board every checked computer runs ("The computers the
-verifier checks") is Jon's decision, not made here.</p>
+board now." Then, 2026-12-02: "Let's move the visionfive 2 to its own project." So the board is to
+run Redox in <a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, and the TPM board's notes went there with it ("Its TPM board").
+Before more of this board were bought for the fab, it was to show (Jon approved these three,
+2026-11-30):</p>
+<ol>
+<li>that it runs the fab's image. The compose configuration that Fedora's <code>RELEASE.md</code> quotes for
+its production bootc base image, with Rawhide's treefile, lists "x86_64", "aarch64", "ppc64le",
+"s390x", not RISC-V (forge.fedoraproject.org, <code>iot/base-images</code> at eea849ce), so how this board
+gets the image is <code>unknown</code>;</li>
+<li>that U-Boot and Linux both reach its TPM, on one bus (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Its TPM board");</li>
+<li>that the verifier replays its boot log. The verifier's tests on a firmware's own log are on
+QEMU's x86 UEFI firmware (step 3's first slice, "Getting to v1.0"), and U-Boot's log isn't read.</li>
+</ol>
+<p>In Jon's plan the fab takes a more secure RISC-V computer once one is in stock, project #7's last
+step: "then when that works, and a more secure risc-v computer is in stock, we can upgrade and
+then integrate it into the fab so the fab can use those as its computers." Whether such a computer
+replaces the H5 as the board every checked computer runs ("The computers the verifier checks") is
+Jon's decision, not made here.</p>
 <p><strong>Changed from the brief:</strong> the K1's port is checked, not made again, since oreboot#767 has one;
 the code goes to oreboot, not this repo; the JH-7110, whose memory setup from source is already
 merged, is named beside the K1; and QEMU's generic machine, which runs neither chip, is left out.</p>
