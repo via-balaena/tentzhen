@@ -489,9 +489,9 @@ gets the image is <code>unknown</code>;</li>
 QEMU's x86 UEFI firmware (step 3's first slice, "Getting to v1.0"), and U-Boot's log isn't read.</li>
 </ol>
 <p>If it does, a second answers whether twins report identical PCRs, and a third is the spare.</p>
-<p>The same board is project #7's first computer (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>). These checks run Fedora on
-it, and that project runs its own kernel, each from its own SD card. Both run on the firmware in
-the board's flash, so a change to it for one is a change for the other.</p>
+<p>The same board is project #7's first computer (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>). These checks run Fedora on it,
+and that project runs seL4 and its own system, each from its own SD card. Both run on the firmware
+in the board's flash, so a change to it for one is a change for the other.</p>
 <p><strong>Its TPM:</strong> ST's STPM4RasPIV21 board, ordering code SC-KTPM-RASPIKJ1, with an ST33KTPM2X (ST's data
 briefs DB5185 Rev 3 and DB5174 Rev 3).</p>
 <ul>

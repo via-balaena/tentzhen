@@ -133,8 +133,9 @@ engineering/simulation in cortenforge, this is attractive to me."
 
 ## A verifiable RISC-V computer
 
-Project #7 is a RISC-V computer whose layers can each be checked: a kernel in Rust on Asterinas's
-OSTD whose own code is to be proved; Plan 9's file trees; programs kept apart in partitions; and a
-root of trust like OpenTitan's, on the VisionFive 2 first (`riscv-computer.md`). Jon, 2026-12-02:
-"i'd like a risc v, sel4 style verifiable computer, with open titan like trust-security. plan-9
-elegance, qubes like separation of programs. lessons learned from baleen."
+Project #7 is a RISC-V computer whose layers can each be checked: Plan 9's file trees and
+namespaces, built in Rust as parts kept apart by seL4, whose kernel is proved; programs kept apart
+as Qubes keeps them; and a root of trust like OpenTitan's, on the VisionFive 2 first
+(`riscv-computer.md`). Jon, 2026-12-02: "i'd like a risc v, sel4 style verifiable computer, with
+open titan like trust-security. plan-9 elegance, qubes like separation of programs. lessons learned
+from baleen."
