@@ -115,7 +115,7 @@ Ultrasonic sonar: transmit a chirp, capture the echo, compute range.
 - p-bits, project #6 (`pbits.md`): a golden model in Rust, a p-bit core in Amaranth, a run on the
   i9, true randomness with health tests, then a chip. Its first four steps need nothing bought:
   the i9 and its extension board are on the bench.
-- A verifiable RISC-V computer, project #7 (`riscv-computer.md`): a kernel in Rust whose own code is
-  to be proved, in QEMU first, then on the VisionFive 2, then CPU-time budgets, floating point, Plan
-  9's file trees and CortenForge; newer boards and the i9's root of trust later. Its first step
-  needs nothing bought.
+- A verifiable RISC-V computer, project #7 (`riscv-computer.md`): a kernel in Rust on Asterinas's
+  OSTD, whose own code is to be proved, in QEMU first, then on the VisionFive 2, then CPU-time
+  budgets, floating point, Plan 9's file trees and CortenForge; newer boards and the i9's root of
+  trust later. Its first step needs nothing bought.
