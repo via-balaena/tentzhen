@@ -115,3 +115,6 @@ Ultrasonic sonar: transmit a chirp, capture the echo, compute range.
 - p-bits, project #6 (`pbits.md`): a golden model in Rust, a p-bit core in Amaranth, a run on the
   i9, true randomness with health tests, then a chip. Its first four steps need nothing bought:
   the i9 and its extension board are on the bench.
+- A RISC-V computer on Redox, project #7 (`riscv-computer.md`): Redox in QEMU, then on the
+  VisionFive 2, then every device on it, then CortenForge on it, then a more secure computer for
+  the fab. The VisionFive 2 and its TPM board are ordered; nothing more is bought.

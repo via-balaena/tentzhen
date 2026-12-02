@@ -79,6 +79,10 @@ of record. Each part exists on its own, and several were built in 2026.
   USB key or a person judge one computer's boot, and Keylime attests many from a server. One
   verifier in a pocket, judging a fab's computers for restarts and what ran, is in nothing we
   found.
+- **A RISC-V computer on Redox** (project #7): Redox starts on RISC-V in QEMU through UEFI, and in
+  2026 worked toward real RISC-V boards without naming one. Rust drivers for the VisionFive 2's SD
+  and Ethernet exist under MIT or Apache-2.0, written for StarryOS, and seL4 runs on another
+  JH-7110 board. Redox on the VisionFive 2 is in nothing we found.
 - **In Chinese,** there are many more open instruments, supplies and loads, several with one unit's
   accuracy measured and published, and agents on instruments from RIGOL and others. The pattern is
   the same: at most one unit's measurements behind some of the numbers, and every limit read in
@@ -716,6 +720,28 @@ calls a binary wasn't read), mainline U-Boot runs SpacemiT's binary, and the Rus
 request. Whether either board runs any other binary before the kernel, and how a verifier would
 check one, weren't read.
 
+## Redox on a RISC-V board
+
+Searched 2026-12-02, for project #7 (`riscv-computer.md`): Redox's GitLab through its API (the
+kernel at 8d5f7753, bootloader at f3d9261b, base at 3f3e9c80, build system at 55015988 and book at
+4741931d, downloaded and searched; their issues and merge requests, for "visionfive", "jh7110",
+"starfive" and "riscv"; its monthly news, November 2025 to October 2026); crates.io, for
+"visionfive2", "jh7110", "visionfive" and "starfive"; seL4's list of platforms; and two web
+searches. Not seen: Redox's chat, the code search its GitLab keeps behind a login, and sources not
+in English. What it can show is what these found, not that nothing closer exists.
+
+| work | closest part | different | source |
+|---|---|---|---|
+| Redox (MIT) | an operating system in Rust that starts riscv64gc through UEFI, with daily images; "improved the RISC-V real hardware compatibility by switching to the `Sv39` MMU scheme" (April 2026) | no RISC-V board named as running it, in its news, its hardware reports (book, `src/hw-reports.md`) or its issues; no driver for the JH-7110's SD, Ethernet or PCIe | redox-os/kernel, bootloader, base and book at the commits above; website, `content/news/this-month-260430.md` |
+| StarryOS, in rcore-os/tgoskits | a Rust operating system with a VisionFive 2 board configuration and board tests; the crates `axplat-riscv64-visionfive2` (MIT OR Apache-2.0) and `starfive-jh7110-dwmmc` (Apache-2.0), an SD and eMMC host | not Redox; how its drivers would fit Redox's wasn't read | rcore-os/tgoskits at 7a4841d8: `os/StarryOS/configs/board/visionfive2-board.toml`, `test-suit/starryos/board/visionfive2/`, `drivers/blk/starfive-jh7110-dwmmc`; crates.io |
+| dwmac-rs, by elliott10 (MIT) | "dwmac ethernet driver in Rust on board `StarFive VisionFive 2`", shown on StarryOS | not Redox | elliott10/dwmac-rs at e918894a, `README.md`; crates.io, `dwmac-my` 0.2.0 |
+| weathered-steel's `jh71xx-pac`, `jh71xx-hal`, `rustsbi-jh7110` and `spl_tool` | the JH-7110's registers, a HAL, an SBI and StarFive's image tool, in Rust | "GPL-3.0-only" (`spl_tool`: "GPL-2.0-or-later"), so not into Redox's MIT tree | crates.io |
+| seL4 | a verified microkernel with platforms for Pine64's Star64, a JH-7110 board, and for SpacemiT's K1 | not the VisionFive 2's device tree; not Redox | seL4/seL4 at 3338f802: `src/plat/star64/config.cmake`, `src/plat/` |
+
+Redox runs on RISC-V in QEMU, and in 2026 it worked toward real RISC-V boards without naming one.
+The VisionFive 2's SD and Ethernet have Rust drivers under MIT or Apache-2.0, written for another
+operating system. Redox on the VisionFive 2 is in nothing we found.
+
 ## What we take from it
 
 Each is a candidate, to be proposed where it lands:
@@ -799,6 +825,7 @@ Each is a candidate, to be proposed where it lands:
 | WLED's JSON API; WLEDger, or InvenTree if WLEDger fails a measure | the parts wall's gateway answers the API; the store drives it | `makerspace.md` (planned) |
 | `cortenforge-sim-thermostat` 0.9.0; neoTRNG (BSD-3-Clause) | the p-bits' exact distribution; ring oscillators for true randomness | `pbits.md` (planned) |
 | Keylime; Dasharo; Tock; tpm2-protocol; swtpm | the alarm while no one is there; the fab computers' firmware; the verifier's OS; reading quotes on the verifier; a software TPM for the tests | `fab-security.md` (planned) |
+| Redox | the RISC-V computer's operating system | `riscv-computer.md` (planned) |
 
 ## People worth writing to
 
@@ -818,5 +845,6 @@ quotes for its owner.
 For project #5: WLEDger's author, inventree-wled-locator's author, and NEMO's team at NIST.
 For project #6: ferrotherm's author, WobblyBits' author, neoTRNG's author, and the authors of the
 sparse Ising machine and of quantinfo's open Verilog.
+For project #7: Redox's team, StarryOS's authors, and dwmac-rs's author.
 Kazumoto Kojima, whose i5ether carries no license, so we could build on it only once it has one. And
 the projects we build on, upstream first when we find a bug.

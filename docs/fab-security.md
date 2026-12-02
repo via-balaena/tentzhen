@@ -7,8 +7,8 @@ fab like this. you dont want anyone messing with important work, it could cost m
 dangerous". And: "we dont need to immediately buy anything, we are just speccing this out. for
 the fab. we can iteratively improve this over time until its sound enough to buy and test irl."
 
-So nothing here was bought until one VisionFive 2, on 2026-11-30 ("Toward firmware with no binary
-after the boot ROM"), and every claim about the design is `unknown` until it earns a grade. It
+So nothing here was bought until one VisionFive 2, on 2026-11-30, which is now project #7's
+(`riscv-computer.md`), and every claim about the design is `unknown` until it earns a grade. It
 starts from a plan Jon drafted with Claude the same day ("Where this came from", below). What
 already exists is in `prior-art.md`, "Attesting a fab's computers".
 
@@ -18,7 +18,7 @@ time and money in them. It doesn't make the fab safe. That is the interlocks' jo
 
 ## Where it stands
 
-As of 2026-11-30: each step of "Getting to v1.0" (below), then parts of the design still to build,
+As of 2026-12-02: each step of "Getting to v1.0" (below), then parts of the design still to build,
 with what holds each. An item is done or partly done only with the tests that hold it, named here;
 `crates/repo` fails if a named test doesn't exist (`the_fab_security_status_names_real_tests`). It
 can't see a row the work left behind, such as one still "not started" after its code is written. Of
@@ -44,7 +44,7 @@ yet its bootc image.
 | the room: the cabinet, the UPS read by NUT, intrusion switches, seals, cameras and sensors | not started | — |
 | our own microcontrollers' identity, derived from their firmware as DICE does | not started | — |
 | the list of the building's computers, each in a class | not started | — |
-| a board with no binary firmware after its boot ROM: the three checks before more are bought, on one VisionFive 2 ordered 2026-11-30 ("One board first"), and the K1's port checked against its vendor's code | not started | — |
+| a board with no binary firmware after its boot ROM: the K1's port checked against its vendor's code, and a RISC-V computer from project #7 (`riscv-computer.md`) once the fab takes it | not started | — |
 
 ## The goal
 
@@ -397,8 +397,8 @@ Research date for this section: 2026-11-30.
 
 Jon, 2026-11-30, of a brief drafted with Claude for setting up the SpacemiT K1's memory with no
 binary firmware: "how could we make this a tentzhen worthy project?" This section is the answer, as
-a proposal, and it adds nothing to v1.0 ("Getting to v1.0"). One board is ordered ("One board
-first", below).
+a proposal, and it adds nothing to v1.0 ("Getting to v1.0"). One board was ordered, and is now
+project #7's ("This board is project #7's", below).
 
 **Why.** The H5's firmware is "Not fully open": Dasharo carries Intel's binary firmware ("The
 computers the verifier checks"). On some RISC-V chips, the code that sets up memory is source. Each
@@ -457,52 +457,16 @@ guide loads its first stage into SRAM over USB, which "does not modify the on-bo
 oreboot's VisionFive 2 README runs the board "in UART loader mode". CLAUDE.md asks for explicit
 approval before flashing firmware to a device "not listed as a lab target" (`lab/targets.toml`).
 
-**One board first.** Jon, 2026-11-30, of three VisionFive 2s: "using these in the fab network
-instead of pis or nucs"; then: "i ordered just one visionfive board. i will order the TPM board
-now." Whether it replaces the H5 as the board every checked computer runs ("The computers the
-verifier checks") is Jon's decision, not made here. Before more are bought, it must show (Jon
-approved these three, 2026-11-30):
-
-1. that it runs the fab's image. The compose configuration that Fedora's `RELEASE.md` quotes for
-   its production bootc base image, with Rawhide's treefile, lists "x86_64", "aarch64", "ppc64le",
-   "s390x", not RISC-V (forge.fedoraproject.org, `iot/base-images` at eea849ce), so how this board
-   gets the image is `unknown`;
-2. that U-Boot and Linux both reach its TPM, on one bus ("Its TPM", next);
-3. that the verifier replays its boot log. The verifier's tests on a firmware's own log are on
-   QEMU's x86 UEFI firmware (step 3's first slice, "Getting to v1.0"), and U-Boot's log isn't read.
-
-If it does, a second answers whether twins report identical PCRs, and a third is the spare.
-
-**Its TPM:** ST's STPM4RasPIV21 board, ordering code SC-KTPM-RASPIKJ1, with an ST33KTPM2X (ST's data
-briefs DB5185 Rev 3 and DB5174 Rev 3).
-
-- The VisionFive 2's header has its SPI on pins 19, 21 and 23, with chip select 0 on pin 24, and pin
-  26 is GPIO56 (StarFive's 40-pin header user guide, version 1.3). The boards Raspberry Pi's
-  `tpm-slb9670` overlay names, "Iridium SLB9670" by Infineon and "LetsTrust TPM" by pi3g, select on
-  chip select 1, pin 26: the overlay puts the TPM at `reg = <1>`, marked CE1 (raspberrypi/linux,
-  rpi-6.12.y at 8f5f2e15). ST's board "is configured by default to CS0", and takes SPI or I²C.
-- U-Boot's driver for the header's SPI controller, the PL022, "depends on ARM"
-  (`drivers/spi/Kconfig`), so U-Boot can't reach a SPI TPM on this board without a change. Its I²C
-  TPM driver depends on "TPM_V2 && DM_I2C", and the board's U-Boot already enables DM_I2C
-  (`configs/starfive_visionfive2_defconfig`; both at u-boot/u-boot 55e5c6c3). Which bus works for
-  U-Boot and Linux both is `unknown`.
-- The ST33KTPM2X is "provided with four endorsement keys (EK) and EK certificates (RSA2048, RSA3072,
-  ECC NIST P-256 and ECC NIST P-384)", for enrollment's check against its maker's certificate
-  ("Enrolling a computer").
-- It is to be wired with jumper wires, so its reset and physical-presence pins reach no pin the
-  board's software drives: U-Boot's SPI TPM driver warns that a "TPM gpio reset should not be used
-  on secure production devices" (`drivers/tpm/tpm2_tis_spi.c`, at 55e5c6c3). Its reset "Must not be
-  unconnected. External pull-up resistor required if it cannot be driven"; whether ST's board
-  pulls it up is checked when it arrives.
-- ST's board has a "TPM reset button to reset the TPM device without platform restart", soldered on
-  by default, which "only restarts the TPM device and performs the TPM_Init" (DB5185). So a person
-  at the board can restart its TPM while the board's software keeps running. The verifier shows a
-  changed reset count red even when every PCR is as it was
-  (`a_restart_is_red_even_with_every_pcr_as_it_was`). Whether this TPM's reset count changes when
-  the button is pressed is `unknown` until tried on the board. So is whether a reboot of the board
-  restarts the TPM at all, with its reset on no pin the board drives.
-- What measures the first stage is `unknown`: neither U-Boot doc read here says its chip's boot ROM
-  measures anything.
+**This board is project #7's.** Jon, 2026-11-30, of three VisionFive 2s: "using these in the fab
+network instead of pis or nucs"; then: "i ordered just one visionfive board. i will order the TPM
+board now." Then, 2026-12-02: "Let's move the visionfive 2 to its own project." So the board, and
+the TPM board ordered for it, run Redox in `riscv-computer.md`, which names the checks on arrival.
+The three checks Jon approved on 2026-11-30 were to come before more of this board were bought for
+the fab. In Jon's plan the fab takes a more secure RISC-V computer once one is in stock, project
+#7's last step: "then when that works, and a more secure risc-v computer is in stock, we can
+upgrade and then integrate it into the fab so the fab can use those as its computers." Whether
+such a computer replaces the H5 as the board every checked computer runs ("The computers the
+verifier checks") is Jon's decision, not made here.
 
 **Changed from the brief:** the K1's port is checked, not made again, since oreboot#767 has one;
 the code goes to oreboot, not this repo; the JH-7110, whose memory setup from source is already
@@ -590,8 +554,8 @@ Left out: the plan's prices, which were estimates, and its computers that aren't
 
 ## Before anything is bought
 
-For v1.0's board, the H5. The VisionFive 2 ordered 2026-11-30 is outside v1.0, with its own checks
-("One board first").
+For v1.0's board, the H5. The VisionFive 2 ordered 2026-11-30 is outside v1.0, and is project #7's
+(`riscv-computer.md`).
 
 - Dasharo for the H5 is released, with its TPM and measured-boot tests passed.
 - Fedora's GRUB measures into PCRs 8 and 9: in Fedora 45's Cloud image under QEMU it does (step 3's

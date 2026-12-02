@@ -1,0 +1,231 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Project #7: a RISC-V computer on Redox · Tentzhen</title>
+<link rel="icon" href="../../img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="column site-header">
+  <a class="brand" href="../../index.html" aria-label="Tentzhen home">
+    <img src="../../img/mark-black.svg" alt="">
+    <span class="wordmark">TENTZHEN</span>
+  </a>
+  <nav class="site-nav" aria-label="Main">
+    <a href="../../builds/index.html">BUILDS</a>
+    <a href="../../parts/index.html">PARTS</a>
+    <a href="../../docs/vision/index.html">VISION</a>
+    <div class="nav-menu">
+      <button type="button" class="nav-label">PROJECTS</button>
+      <div class="nav-items">
+        <a href="../../docs/scope/index.html">DIGITIZER AND GENERATOR</a>
+        <a href="../../docs/mesh/index.html">THE MESH</a>
+        <a href="../../docs/littlebit/index.html">HARDWIRED NEURAL NET</a>
+        <a href="../../fab/index.html">THE OPEN FAB</a>
+        <a href="../../docs/makerspace/index.html">MAKERSPACE STORES</a>
+        <a href="../../docs/pbits/index.html">PROBABILISTIC BITS</a>
+        <a href="../../docs/riscv-computer/index.html">RISC-V COMPUTER</a>
+      </div>
+    </div>
+    <a href="../../docs/verification/index.html">VERIFICATION</a>
+    <a href="../../docs/roadmap/index.html">ROADMAP</a>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB</a>
+  </nav>
+</header>
+
+<main class="column spec">
+<p class="crumbs"><a href="../index.html">DOCS</a> / RISCV-COMPUTER</p>
+<div class="prose doc">
+<h1 id="project-7-a-risc-v-computer-on-redox">Project #7: a RISC-V computer on Redox</h1>
+<p>Research date for everything below: 2026-12-02, unless a line says otherwise.</p>
+<p>A RISC-V computer running Redox, an operating system written in Rust. The first is the StarFive
+VisionFive 2 bought on 2026-11-30, and the fab later uses a more secure one as its computers. Jon,
+2026-12-02: "Let's move the visionfive 2 to its own project. It's the only risc-v pc that was in
+stock. we can get redox running on it fully, then when that works, and a more secure risc-v
+computer is in stock, we can upgrade and then integrate it into the fab so the fab can use those
+as its computers." The plan started from a draft Jon wrote with Claude the same day ("Where this
+came from", below). Nothing has run on the board yet, and what each step would do is <code>unknown</code>
+until it earns a grade. What already exists is in <a href="../prior-art/index.html"><code>prior-art.md</code></a>, "Redox on a RISC-V board".</p>
+<h2 id="the-steps">The steps</h2>
+<table><thead><tr><th>step</th><th>passes when</th><th>needs bought</th></tr></thead><tbody>
+<tr><td>1: Redox in QEMU on the lab computer, from its published image, then built from source</td><td>a test boots it and reads its login prompt on the serial console</td><td>nothing</td></tr>
+<tr><td>2: Redox on the VisionFive 2, to a login over its debug UART</td><td>a measurement record holds the console's log</td><td>nothing more: the board is ordered, and the Raspberry Pi Debug Probe's "U" port is a UART (<code>builds/debug-probe/v2.toml</code>)</td></tr>
+<tr><td>3: every device on the board ("Running it fully")</td><td>each row of that table works under Redox on the board, shown by a test or a measurement record</td><td><code>unknown</code> until each row is planned</td></tr>
+<tr><td>4: CortenForge on Redox on the board</td><td><code>cortenforge-sim-thermostat</code> 0.9.0's Gibbs sampler, built for Redox, gives a histogram that matches its own <code>exact_distribution</code> within the distance and sample count <a href="../pbits/index.html"><code>pbits.md</code></a>'s step 1 sets</td><td>nothing</td></tr>
+<tr><td>5: the upgrade, then the fab</td><td>a more secure RISC-V computer, in stock, runs what steps 1 to 4 ran ("The upgrade")</td><td>that computer</td></tr>
+</tbody></table>
+<p><strong>Step 1 was tried once by hand,</strong> on 2026-12-02, and is not yet a test. Redox's server image for
+RISC-V of 2026-11-19 (<code>redox_server_riscv64gc_2026-11-19_589_livedisk.iso.zst</code>, sha256
+<code>f267e5de5f4c719f7c2d55a0fe6f26a2c9d02263d902cc4692d9726606ce9510</code>, as Redox's <code>SHA256SUM</code> lists
+it) printed <code>redox login:</code> 16 s after QEMU 11.1.3 started on the lab computer, a Mac. The command
+is Redox's own for macOS (book, <code>src/running-vm.md</code>, "RISC-V image"), with no network, no display,
+and the console written to a file:</p>
+<pre><code>qemu-system-riscv64 -smp 4 -m 2048 -serial file:serial.log -monitor none -display none \
+  -drive if=pflash,format=raw,unit=0,file=/opt/homebrew/share/qemu/edk2-riscv-code.fd,readonly=on \
+  -drive if=pflash,format=raw,unit=1,file=uefi-vars.fd \
+  -machine virt,acpi=off -cpu max -vga none -audio none -nic none \
+  -drive file=redox_server_riscv64gc_2026-11-19_589_livedisk.iso,format=raw,snapshot=on
+</code></pre>
+<p>On the way, Redox's virtio block driver stopped with an "UNHANDLED EXCEPTION", and the login came
+anyway.</p>
+<p><strong>Before step 2:</strong> CLAUDE.md asks for explicit approval before flashing firmware to a device "not
+listed as a lab target" (<code>lab/targets.toml</code>). Whether starting the board from an SD card counts is
+Jon's to rule on, and the board goes into <code>lab/targets.toml</code> if it does. Step 2 writes nothing to
+the board's flash.</p>
+<p><strong>For step 4:</strong> Rust lists <code>riscv64gc-unknown-redox</code> at tier 3 (rust-lang/rust at 701bd4f5,
+<code>src/doc/rustc/src/platform-support/redox.md</code>). Whether CortenForge's crates build for it is
+<code>unknown</code> until tried.</p>
+<h2 id="the-board">The board</h2>
+<p>The VisionFive 2 carries StarFive's JH-7110. Linux's device tree for it
+(<code>arch/riscv/boot/dts/starfive/jh7110.dtsi</code>, torvalds/linux at 0df89587) gives four U74 cores,
+each <code>rv64imafdc_zba_zbb</code> with an MMU of type <code>riscv,sv39</code>. It also gives one S7 core, <code>cpu@0</code>,
+which is <code>rv64imac_zba_zbb</code>, has no MMU type and is marked <code>disabled</code>. Which variant of the board
+arrived, by memory and revision, is read off it on arrival.</p>
+<h2 id="how-redox-starts-on-it">How Redox starts on it</h2>
+<ul>
+<li><strong>Through UEFI.</strong> "Redox supports UEFI booting on x86-64, ARM64, and RISC-V 64-bit machines"
+(book, <code>src/boot-process.md</code>, redox-os/book at 4741931d). Its bootloader takes the device tree
+from UEFI's configuration table (<code>src/os/uefi/dtb.rs</code>), and the boot hart from
+RISCV_EFI_BOOT_PROTOCOL (<code>src/os/uefi/arch/riscv64/boot_protocol.rs</code>; redox-os/bootloader at
+f3d9261b). U-Boot offers that protocol on RISC-V by default (<code>EFI_RISCV_BOOT_PROTOCOL</code>,
+<code>default y</code>, in <code>lib/efi_loader/Kconfig</code>, u-boot/u-boot at 55e5c6c3). Whether the U-Boot in the
+board's flash, as sold, starts Redox's bootloader is <code>unknown</code> until tried.</li>
+<li><strong>With no disk driver, at first.</strong> "The current ISO image uses a bootloader to load the
+filesystem into memory (<em>livedisk</em>) and emulates a hard drive" (book, <code>src/real-hardware.md</code>). In
+step 1's run the login came after the block driver stopped. Whether the bootloader can read the
+image from the board's SD card through U-Boot is <code>unknown</code> until tried.</li>
+<li><strong>Its console.</strong> Redox's kernel drives a UART that is <code>snps,dw-apb-uart</code> as a 16550, with 32-bit
+registers four bytes apart (<code>src/dtb/serial.rs</code> and <code>src/devices/uart_16550.rs</code>,
+redox-os/kernel at 8d5f7753). The JH-7110's UARTs are <code>snps,dw-apb-uart</code> with <code>reg-shift = &lt;2&gt;</code> and <code>reg-io-width = &lt;4&gt;</code>, the same spacing. Whether it prints on the board is <code>unknown</code>.</li>
+<li><strong>Its interrupts.</strong> Redox's kernel takes a PLIC that is <code>sifive,plic-1.0.0</code>
+(<code>src/arch/riscv64/device/irqchip/mod.rs</code>), and the JH-7110's PLIC lists that.</li>
+<li><strong>Its memory map.</strong> Redox moved to Sv39 on RISC-V "to make redox bootable on real hardware. Very
+few existing riscv devices support the Sv48 virtual addressing scheme" (redox-os/bootloader
+merge request 51, merged 2026-04-10). Sv39 is the U74's, above.</li>
+<li><strong>What may stop it:</strong> Redox's kernel sets up the interrupt controller from <code>/cpus/cpu@0</code>
+(<code>src/arch/riscv64/device/mod.rs</code>, <code>init</code>), and on the JH-7110 that node is the S7, disabled.
+seL4's port to Pine64's Star64, another JH-7110 board, notes that the S7 "has a hart ID of 0"
+(<code>src/plat/star64/config.cmake</code>, seL4/seL4 at 3338f802). Whether it stops Redox is <code>unknown</code>
+until the board boots. Redox's kernel merge request 756, "Draft: Rework dtb/irqchip for SMP",
+open since 2026-10-17, changes that file (its diff, read through the API).</li>
+</ul>
+<h2 id="running-it-fully">Running it fully</h2>
+<p>Jon's "fully", as a proposal: every device that Linux's device tree for the board sets <code>okay</code>
+(<code>jh7110-common.dtsi</code> and <code>jh7110-starfive-visionfive-2.dtsi</code>, at 0df89587) works under Redox.
+What Redox has, as read in redox-os/base at 3f3e9c80 (<code>drivers/</code>) and the kernel at 8d5f7753:</p>
+<table><thead><tr><th>device</th><th>device tree</th><th>in Redox</th><th>a start</th></tr></thead><tbody>
+<tr><td>the console's UART</td><td><code>snps,dw-apb-uart</code></td><td>in the kernel, above</td><td>—</td></tr>
+<tr><td>the SD card and the eMMC</td><td><code>starfive,jh7110-mmc</code></td><td>no driver; its one SD driver is <code>bcm2835-sdhcid</code>, for the Raspberry Pi's</td><td><code>starfive-jh7110-dwmmc</code> (Apache-2.0), in rcore-os/tgoskits</td></tr>
+<tr><td>two Ethernet ports</td><td><code>starfive,jh7110-dwmac</code>, <code>snps,dwmac-5.20</code></td><td>no driver; it has <code>e1000d</code>, <code>ixgbed</code>, <code>rtl8139d</code>, <code>rtl8168d</code> and <code>virtio-netd</code></td><td>dwmac-rs (MIT), "dwmac ethernet driver in Rust on board <code>StarFive VisionFive 2</code>"</td></tr>
+<tr><td>two PCIe ports</td><td><code>starfive,jh7110-pcie</code></td><td><code>pcid</code> lists devices; nothing sets up this chip's PCIe</td><td>none found</td></tr>
+<tr><td>an NVMe drive in the M.2 slot, through PCIe</td><td>—</td><td><code>nvmed</code></td><td>—</td></tr>
+<tr><td>USB</td><td><code>usb0</code>, as a USB device (<code>dr_mode = "peripheral"</code>)</td><td><code>xhcid</code>, for a host; which of the board's USB ports sit behind PCIe wasn't read</td><td>—</td></tr>
+<tr><td>I²C, SPI, PWM, and audio by PWM</td><td><code>i2c0</code>, <code>i2c2</code>, <code>i2c5</code>, <code>i2c6</code>, <code>spi0</code>, <code>pwm0</code>, <code>pwm1</code>, <code>pwmdac</code></td><td>not looked at</td><td>—</td></tr>
+<tr><td>the boot flash</td><td><code>qspi</code></td><td>not looked at; step 2 writes nothing to it</td><td>—</td></tr>
+<tr><td>the TPM board ("Its TPM board")</td><td>—</td><td>no TPM driver: a search for "tpm" in the kernel and in base found none</td><td>—</td></tr>
+</tbody></table>
+<p>On Linux, this chip's clocks, resets and pins have drivers of their own (the device tree's
+<code>syscrg</code> and <code>sysgpio</code> nodes). Under Redox, which of them U-Boot leaves set for each device is
+<code>unknown</code>. HDMI and the camera's receiver aren't set <code>okay</code> in those two files, and weren't looked
+at.</p>
+<p>A driver written here goes to Redox, under its MIT licence (<code>LICENSE</code> in redox-os/kernel, base and
+bootloader). Code under the GPL can't go in. weathered-steel's <code>jh71xx-pac</code>, <code>jh71xx-hal</code> and
+<code>rustsbi-jh7110</code> are "GPL-3.0-only" (crates.io), and Linux's drivers are GPL.</p>
+<h2 id="its-tpm-board">Its TPM board</h2>
+<p>ST's STPM4RasPIV21 board, ordering code SC-KTPM-RASPIKJ1, with an ST33KTPM2X (ST's data briefs
+DB5185 Rev 3 and DB5174 Rev 3), ordered for the fab's checks on this board (<a href="../fab-security/index.html"><code>fab-security.md</code></a>,
+"Toward firmware with no binary after the boot ROM"). It came here with the board. Its checks on
+arrival stand:</p>
+<ul>
+<li>The VisionFive 2's header has its SPI on pins 19, 21 and 23, with chip select 0 on pin 24, and pin
+26 is GPIO56 (StarFive's 40-pin header user guide, version 1.3). The boards Raspberry Pi's
+<code>tpm-slb9670</code> overlay names, "Iridium SLB9670" by Infineon and "LetsTrust TPM" by pi3g, select on
+chip select 1, pin 26: the overlay puts the TPM at <code>reg = &lt;1&gt;</code>, marked CE1 (raspberrypi/linux,
+rpi-6.12.y at 8f5f2e15). ST's board "is configured by default to CS0", and takes SPI or I²C.</li>
+<li>U-Boot's driver for the header's SPI controller, the PL022, "depends on ARM"
+(<code>drivers/spi/Kconfig</code>), so U-Boot can't reach a SPI TPM on this board without a change. Its I²C
+TPM driver depends on "TPM_V2 &amp;&amp; DM_I2C", and the board's U-Boot already enables DM_I2C
+(<code>configs/starfive_visionfive2_defconfig</code>; both at u-boot/u-boot 55e5c6c3). Which bus works for
+U-Boot and Linux both is <code>unknown</code>.</li>
+<li>The ST33KTPM2X is "provided with four endorsement keys (EK) and EK certificates (RSA2048, RSA3072,
+ECC NIST P-256 and ECC NIST P-384)", for enrollment's check against its maker's certificate
+(<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Enrolling a computer").</li>
+<li>It is to be wired with jumper wires, so its reset and physical-presence pins reach no pin the
+board's software drives: U-Boot's SPI TPM driver warns that a "TPM gpio reset should not be used
+on secure production devices" (<code>drivers/tpm/tpm2_tis_spi.c</code>, at 55e5c6c3). Its reset "Must not be
+unconnected. External pull-up resistor required if it cannot be driven"; whether ST's board
+pulls it up is checked when it arrives.</li>
+<li>ST's board has a "TPM reset button to reset the TPM device without platform restart", soldered on
+by default, which "only restarts the TPM device and performs the TPM_Init" (DB5185). So a person
+at the board can restart its TPM while the board's software keeps running. The fab's verifier
+shows a changed reset count red even when every PCR is as it was
+(<code>a_restart_is_red_even_with_every_pcr_as_it_was</code>). Whether this TPM's reset count changes when
+the button is pressed is <code>unknown</code> until tried on the board. So is whether a reboot of the board
+restarts the TPM at all, with its reset on no pin the board drives.</li>
+<li>What measures the first stage is <code>unknown</code>: neither U-Boot doc read for <a href="../fab-security/index.html"><code>fab-security.md</code></a> says its
+chip's boot ROM measures anything.</li>
+</ul>
+<h2 id="the-upgrade">The upgrade</h2>
+<p>Jon's words, above: "when that works, and a more secure risc-v computer is in stock, we can
+upgrade". What "more secure" is to mean is a proposal, from what this board lacks:</p>
+<ul>
+<li><strong>Firmware from source after its boot ROM</strong> (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Toward firmware with no binary
+after the boot ROM").</li>
+<li><strong>A hardware root that checks its firmware.</strong> Without one, "firmware rewritten in its flash while
+the computer is off can report the old measurements" (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Trust only the device
+in your pocket").</li>
+<li><strong>An IOMMU,</strong> so a device on PCIe can't read all of memory. Linux's device tree for the JH-7110
+names none: a search for "iommu" in <code>jh7110.dtsi</code> finds nothing.</li>
+<li><strong>A TPM that its firmware and Redox both reach,</strong> for the fab's verifier.</li>
+</ul>
+<p>Whether the fab's computers would then run Redox, and so what would stand in for Fedora's image,
+IMA and Keylime in <a href="../fab-security/index.html"><code>fab-security.md</code></a>, is Jon's to decide, and isn't decided here.</p>
+<h2 id="working-with-redoxs-people">Working with Redox's people</h2>
+<p>Each driver goes upstream to Redox first ("Build with what exists, and make friends", <a href="../vision/index.html"><code>vision.md</code></a>).
+Talking with Redox's team is Jon's step. Jon's plan also reads Plan 9's papers, "Plan 9 from Bell
+Labs" and "The Use of Name Spaces in Plan 9", and brings what they teach to Redox's community.
+Redox has its own open question on starting with fewer layers: "On riscv, we could target SBI
+directly and skip UEFI" (redox-os/bootloader issue 19, opened 2026-10-08).</p>
+<h2 id="where-this-came-from">Where this came from</h2>
+<p>Jon's "Trusted RISC-V Workstation Spec (VisionFive 2 + Hailo-8)", drafted with Claude on
+2026-12-02. Kept: Redox first, in QEMU and then on the board; drivers upstream; CortenForge on
+Redox as a milestone; reading Plan 9; an upgrade later. Two of its open questions are answered
+above, as read in Redox's code: "How does Redox boot on RISC-V, and does it use UEFI?" and "What
+JH7110 or VisionFive 2 support does Redox have today?". Changed here:</p>
+<ul>
+<li><strong>One board, running Redox,</strong> in place of the draft's two (one on Fedora, one on Redox): Jon's
+message, above.</li>
+<li><strong>Left out:</strong> the Hailo-8 and keeping it from memory; Fedora and Ubuntu as daily systems; the
+desktop, the browser and the portable kit; Colorlight i9s as a root of trust and as a network
+tap; the p-bit tiles across several i9s, a candidate for <a href="../pbits/index.html"><code>pbits.md</code></a>; the security scores against
+SpacemiT's K3, which have no source; 9front; and bootstrapping Rust with mrustc. Whether the K3,
+which the draft names as the upgrade, is in stock or meets "The upgrade" wasn't checked.</li>
+</ul>
+<h2 id="what-was-searched">What was searched</h2>
+<p>On 2026-12-02, my own reads. Redox's GitLab, through its API: the kernel (8d5f7753), bootloader
+(f3d9261b), base (3f3e9c80), build system (55015988) and book (4741931d), downloaded and searched;
+their issues and merge requests, searched for "visionfive", "jh7110", "starfive" and "riscv"; and
+its monthly news from November 2025 to October 2026. Linux's JH-7110 and VisionFive 2 device trees
+(0df89587). U-Boot's EFI options (55e5c6c3). crates.io, searched for "visionfive2", "jh7110",
+"visionfive" and "starfive". seL4's list of platforms (3338f802). Rust's platform list
+(701bd4f5). Two web searches, for Redox on the VisionFive 2 and on real RISC-V boards in 2026.
+Not seen: Redox's chat; the code search Redox's GitLab keeps behind a login; the U-Boot in the
+board's flash as sold; and sources not in English. What it can show is what these found, not that
+Redox has never run on this board.</p>
+</div>
+<p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/riscv-computer.md">docs/riscv-computer.md</a>, on main; this page is made from it.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="column">
+    <span>腾振 TENTZHEN · A VIA BALAENA PROJECT</span>
+    <span>MIT OR APACHE-2.0 · <a href="../../legal/index.html">LEGAL</a></span>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB.COM/VIA-BALAENA/TENTZHEN</a>
+  </div>
+</footer>
+
+</body>
+</html>
