@@ -11,10 +11,11 @@ chips; the town's safety comes first (`docs/fab.md`), and its security is to cov
 in its building (`docs/fab-security.md`). Project #5 is a makerspace's stores, with a wired
 pick-to-light of our own, growing toward the fab's lot records (`docs/makerspace.md`).
 Project #6 is p-bits: a small thermodynamic computer, on the i9 first, checked against
-CortenForge's thermostat sims, toward a p-bit chip (`docs/pbits.md`). Over time Tentzhen is to
-become "its own simulated shenzhen like city", this repo "slowly building towards a fully open
-source planned out city of the future" (Jon, 2026-11-25; `docs/vision.md`). Pronounced
-"TENT-zhen" (like "tension").
+CortenForge's thermostat sims, toward a p-bit chip (`docs/pbits.md`). Project #7 is a
+verifiable RISC-V computer: a kernel in Rust whose own code is proved, on the VisionFive 2 first
+(`docs/riscv-computer.md`). Over time Tentzhen is to become "its own simulated shenzhen like
+city", this repo "slowly building towards a fully open source planned out city of the future"
+(Jon, 2026-11-25; `docs/vision.md`). Pronounced "TENT-zhen" (like "tension").
 
 Read before planning anything: `docs/vision.md` (why and for whom), `docs/roadmap.md` (phases and
 acceptance criteria), `docs/verification.md` (how every claim is graded), `docs/sourcing.md` (LCSC,
@@ -22,7 +23,8 @@ JLCPCB, incoming QA), `docs/scope.md` (instrument #1), `docs/mesh.md` (project #
 `docs/littlebit.md` (project #3, LittleBit × Taalas), `docs/fab.md` (project #4, the open fab and
 its town), `docs/fab-security.md` (project #4's security, every computer in its building),
 `docs/makerspace.md` (project #5, a makerspace's stores), `docs/pbits.md` (project #6,
-p-bits), `docs/architecture.md` (how records, code and checks fit, and the rules each test holds),
+p-bits), `docs/riscv-computer.md` (project #7, a verifiable RISC-V computer),
+`docs/architecture.md` (how records, code and checks fit, and the rules each test holds),
 `docs/prior-art.md` (what already exists, and who built it). The warehouse is described in
 `docs/data-catalogue.md`, which is generated.
 
@@ -99,6 +101,7 @@ both read 2026-10-01). So:
 | Soft-core firmware (VexRiscv, `riscv32`) | Rust |
 | Pico firmware (bridges, limit enforcement) | Rust on Tock OS; Embassy where Tock doesn't fit the application, with the reason written beside it (Jon, 2026-11-26) |
 | Mesh node firmware (nRF52840) | Rust on Tock OS, a port of UMSH; until it runs, UMSH's own releases |
+| The RISC-V computer's kernel and partitions (project #7) | Rust, proved with Verus and Kani; in baleen's repository, as proposed in `docs/riscv-computer.md` |
 | Host software (ingest, SCPI, MCP, CLI, LCSC client, golden models) | Rust (tokio, duckdb) |
 | Model training (project #3) | Python, PyTorch |
 | SocialJax's game and its trained policy, run on the computer (project #3) | Python, JAX, as SocialJax is written |

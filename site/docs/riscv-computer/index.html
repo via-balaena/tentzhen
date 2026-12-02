@@ -1,0 +1,294 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A verifiable RISC-V computer · Tentzhen</title>
+<link rel="icon" href="../../img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="column site-header">
+  <a class="brand" href="../../index.html" aria-label="Tentzhen home">
+    <img src="../../img/mark-black.svg" alt="">
+    <span class="wordmark">TENTZHEN</span>
+  </a>
+  <nav class="site-nav" aria-label="Main">
+    <a href="../../builds/index.html">BUILDS</a>
+    <a href="../../parts/index.html">PARTS</a>
+    <a href="../../docs/vision/index.html">VISION</a>
+    <div class="nav-menu">
+      <button type="button" class="nav-label">PROJECTS</button>
+      <div class="nav-items">
+        <a href="../../docs/scope/index.html">DIGITIZER AND GENERATOR</a>
+        <a href="../../docs/mesh/index.html">THE MESH</a>
+        <a href="../../docs/littlebit/index.html">HARDWIRED NEURAL NET</a>
+        <a href="../../fab/index.html">THE OPEN FAB</a>
+        <a href="../../docs/makerspace/index.html">MAKERSPACE STORES</a>
+        <a href="../../docs/pbits/index.html">PROBABILISTIC BITS</a>
+        <a href="../../docs/riscv-computer/index.html">RISC-V COMPUTER</a>
+      </div>
+    </div>
+    <a href="../../docs/verification/index.html">VERIFICATION</a>
+    <a href="../../docs/roadmap/index.html">ROADMAP</a>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB</a>
+  </nav>
+</header>
+
+<main class="column spec">
+<p class="crumbs"><a href="../index.html">DOCS</a> / RISCV-COMPUTER</p>
+<div class="prose doc">
+<h1 id="a-verifiable-risc-v-computer">A verifiable RISC-V computer</h1>
+<p>Project #7 is a RISC-V computer whose layers can each be checked: a kernel in the style of seL4
+whose own code is proved, written in Rust; Plan 9's file trees; programs kept apart as Qubes keeps
+them; and a root of trust like OpenTitan's. Jon, 2026-12-02: "i'd like a risc v, sel4 style
+verifiable computer, with open titan like trust-security. plan-9 elegance, qubes like separation of
+programs. lessons learned from baleen. ideally the starfive visionfive 2 is our first pc to get
+this running on. we can also use my colorlight i9 fpgas." And of the board: "we can develop the
+barebones stuff on it that we can bring with us to more modern boards when they get restocked."</p>
+<p>Nothing is built yet. Every claim here about the computer itself is <code>unknown</code> until a step below
+earns it a grade (<a href="../verification/index.html"><code>verification.md</code></a>). This page is the plan, for review before any code.</p>
+<h2 id="the-goal-layer-by-layer">The goal, layer by layer</h2>
+<table><thead><tr><th>layer</th><th>what makes it checkable</th><th>on the VisionFive 2</th><th>on the i9</th><th>later</th></tr></thead><tbody>
+<tr><td>CPU core</td><td>the core checked against the RISC-V specification</td><td>SiFive's U74 cores, closed: <code>trusted</code></td><td>a soft core we build. VexRiscv is <code>trusted</code> (<a href="../verification/index.html"><code>verification.md</code></a>); Lightbulb's one theorem covers its core, compiler, drivers and program, and it ran on an ECP5-85k (<a href="../verification/index.html"><code>verification.md</code></a>, "What does apply: Lightbulb, on the same FPGA family")</td><td>our own silicon</td></tr>
+<tr><td>Root of trust, as OpenTitan's</td><td>a fixed boot ROM; each stage's secret derived from the one before and the measurement of the code it starts, as DICE does; measured boot</td><td>StarFive's boot ROM, closed; for measured boot, ST's TPM board, which Jon said he would order (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "One board first" and "Its TPM")</td><td>a boot ROM we write. Tillitis TKey does "DICE-like measured boot" on an FPGA (<a href="../prior-art/index.html"><code>prior-art.md</code></a>)</td><td>a root of trust on our own chip</td></tr>
+<tr><td>Firmware</td><td>built from source</td><td>OpenSBI and U-Boot, toward source-built (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Toward firmware with no binary after the boot ROM")</td><td>ours, from the reset vector</td><td>ours</td></tr>
+<tr><td>Kernel, as seL4's</td><td>its own code proved</td><td>the first target</td><td>perhaps, in 32-bit, later</td><td>the same kernel</td></tr>
+<tr><td>System, as Plan 9's and Qubes'</td><td>small partitions, each able to name only what is mounted for it</td><td>yes</td><td>small</td><td>yes, with VMs where the board can run them</td></tr>
+<tr><td>Programs</td><td>each in its own partition</td><td>CortenForge (below)</td><td>—</td><td>—</td></tr>
+</tbody></table>
+<p>Two things follow. Programs are kept apart by the kernel's partitions, not by VMs: VMs are needed
+only to run Linux software, and that needs the hypervisor extension, which this board lacks ("The
+board"). And no one board carries every layer. The VisionFive 2 carries the kernel and the system
+on real hardware; the i9 carries the bottom layers we can own; they meet in our own silicon,
+which is the fab's to make (<a href="../fab/index.html"><code>fab.md</code></a>).</p>
+<h2 id="the-board">The board</h2>
+<p>The StarFive VisionFive 2, one ordered 2026-11-30 (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "One board first"). Its
+JH-7110 has four SiFive U74 cores (<code>sifive,u74-mc</code>), each <code>rv64imafdc_zba_zbb</code> with an Sv39 MMU, and
+one S7 core, <code>cpu@0</code>, <code>rv64imac_zba_zbb</code>, disabled in Linux's device tree
+(<code>arch/riscv/boot/dts/starfive/jh7110.dtsi</code>, torvalds/linux at 0810bd27). The U74's
+<code>riscv,isa-extensions</code> list has no <code>h</code> and no <code>v</code>, and the file has no IOMMU node. So, on this
+board:</p>
+<ul>
+<li><strong>No VMs in hardware.</strong> The hypervisor extension (<code>h</code>) is missing.</li>
+<li><strong>Every driver for a device that writes memory directly is trusted.</strong> seL4's FAQ says its proof
+"assumes that DMA is off", so "drivers and hardware for DMA devices need to be trusted"
+(seL4/website at 99385895, <code>About/FAQ.md</code>, "What about DMA?"). With no IOMMU, the same holds for
+any kernel on this chip. The serial port comes first ("The steps"), and drivers for devices that
+write memory directly are kept few.</li>
+<li><strong>No vector registers</strong> (<code>v</code>) to keep apart, only the floating-point ones.</li>
+</ul>
+<p>For Pine64's Star64, which has the same chip, Microkit's manual gives the boot order as "OpenSBI",
+"U-Boot", "Operating System", and loads the system image with U-Boot's <code>bootm</code> (seL4/microkit at
+eb16d479, <code>docs/manual.md</code>, "Pine64 Star64"). Here the board's own U-Boot is to load the kernel
+into RAM from an SD card or the network, writing nothing to the board's flash. The console is the
+debug UART, through the Raspberry Pi Debug Probe's "U" port (<code>builds/debug-probe/v2.toml</code>). If the
+board's flash were ever damaged, its boot ROM has a "UART Serial XMODEM loader" (<a href="../fab-security/index.html"><code>fab-security.md</code></a>,
+"Toward firmware with no binary after the boot ROM").</p>
+<h2 id="newer-boards">Newer boards</h2>
+<p>Newer RISC-V chips add what this one lacks. In Linux's device trees at the same commit, SpacemiT's
+K3 lists the <code>h</code> and <code>v</code> extensions (<code>spacemit/k3.dtsi</code>), and ESWIN's EIC7700 lists <code>h</code>
+(<code>eswin/eic7700.dtsi</code>). Neither file has an IOMMU node, so whether either chip has one is
+<code>unknown</code>, and so is whether either is in stock.</p>
+<p>So the kernel is built to move. Carried to any 64-bit RISC-V board: the kernel's core and its
+proofs, trap handling, Sv39 page tables, the firmware's timer call, the system layer and the
+programs. Kept at the edge, one per board: the memory map and device tree, the serial driver, the
+interrupt controller's setup and the timer's frequency. Room is left for what newer boards add:</p>
+<ul>
+<li><strong>The hypervisor extension:</strong> VMs, to run Linux software. The core assumes none, but its
+capabilities can name a VM later.</li>
+<li><strong>An IOMMU:</strong> drivers that need not be trusted.</li>
+<li><strong>Vector registers:</strong> kept apart the way floating-point registers are, under the same proof.</li>
+<li><strong>A direct timer (Sstc):</strong> in place of the firmware call.</li>
+</ul>
+<h2 id="what-it-borrows">What it borrows</h2>
+<p>Designs, not code. seL4's kernel files are marked GPL-2.0-only (for example
+<code>configs/RISCV64_star64_verified.cmake</code>, seL4/seL4 at 3338f802), and baleen is "Apache-2.0 OR MIT"
+(via-balaena/baleen at c0e17ec9, <code>README.md</code>).</p>
+<p>From seL4:</p>
+<ul>
+<li><strong>Capabilities.</strong> A partition can use only what it has been handed, and revoking a capability
+removes the access. In baleen, "a monitor's read survived revocation" of the grant that allowed
+it (<code>docs/CARRY-FORWARD.md</code>, §7).</li>
+<li><strong>CPU time as a capability</strong>, as in seL4's MCS configuration: a budget per period. seL4's news,
+2026-06-29: "Functional correctness proof for MCS seL4 completed on RISC-V" (seL4/website at
+99385895, <code>_news-items/2026-06-29-mcs.html</code>).</li>
+<li><strong>One file describing the system,</strong> as Microkit's system description: every partition, its
+memory and its channels, checked before boot.</li>
+</ul>
+<p>From Plan 9:</p>
+<ul>
+<li><strong>Services as file trees,</strong> over one protocol, 9P.</li>
+<li><strong>A namespace per partition:</strong> what is mounted for it is all it can name, so a namespace is a
+set of capabilities, and the two designs meet there.</li>
+<li><strong>Secrets in one partition,</strong> as Plan 9's factotum keeps them, which the others ask to use them.</li>
+</ul>
+<p>From OpenTitan, the root of trust in the table above. OpenTitan is lowRISC/opentitan, Apache-2.0
+(<a href="../littlebit/index.html"><code>littlebit.md</code></a>, "Security at the hardware level").</p>
+<h2 id="built-on-baleen">Built on baleen</h2>
+<p>baleen is Jon's type-1 hypervisor in Rust (via-balaena/baleen at c0e17ec9). What it is, from its
+own pages:</p>
+<ul>
+<li>It runs unmodified Linux guests at EL2 on 64-bit Arm, in QEMU only, on one CPU, with two guests
+fixed at build time. Its core is modelled on Xen: <code>hv-core</code>'s modules are <code>grant</code>, <code>evtchn</code>,
+<code>p2m</code>, <code>sched</code>, <code>policy</code> and <code>hypervisor</code>, and its hardware interface (<code>hv-hal</code>) has the traits
+<code>GuestMemory</code>, <code>TimeSource</code> and <code>VcpuOps</code>.</li>
+<li>Its proofs are of a model: 137 Kani harnesses and 117 Verus obligations, at 0.53 lines of proof
+per line of code (<code>README.md</code>), which says of itself "Not seL4-tier". The hardware layer asks the
+model before each step and halts on a refusal; nothing proves that layer.</li>
+<li>"Baleen is paused as a project and complete as research" (<code>docs/CARRY-FORWARD.md</code>).</li>
+</ul>
+<p><strong>Kept:</strong> pure logic behind a narrow hardware interface, simulated on a laptop (<code>hv-sim</code>); the
+build gates (<code>xtask</code>); Kani and Verus in CI; fuzzing; and the honest record of what is and isn't
+proved, which its carry-forward says "cannot be produced retroactively".</p>
+<p><strong>Dropped:</strong> about 1.6 MB of its 3.7 MB of Rust works only on Arm: <code>hv-metal</code> (1,371 KB), <code>hv-vdev</code>
+(GICv3 and PL011 models), <code>fvp-probe</code> and <code>board-probe</code>. Also dropped: the Xen-shaped model, since
+this kernel's core objects are capabilities, CPU-time budgets and native partitions, so baleen's
+proofs (<code>hv-verify</code>, 616 KB) cover a model being replaced. Sizes are bytes of <code>.rs</code> source in its
+tree at c0e17ec9.</p>
+<p><strong>Where the code goes (proposed, for Jon to confirm):</strong> in baleen's repository, as its next
+version, after its research state is tagged, so its record carries on. Its carry-forward advised
+building next on seL4, Microkit and libvmm. That isn't followed here, for reasons the sources
+give: Microkit has a board for the Star64 but none for the VisionFive 2 (<code>docs/manual.md</code> at
+eb16d479); seL4's verified RISCV64 configurations have "Floating point support: No"
+(seL4/docs at 97021d2f, <code>projects/sel4/verified-configurations.md</code>), while CortenForge computes in
+floating point (<code>sim/L0/core/src/lib.rs</code> uses <code>std::f64::consts</code>, via-balaena/CortenForge at
+35d5ca3b); and "Verification of the multicore kernel is in progress" (seL4/website at
+99385895, <code>About/FAQ.md</code>). The record entry in baleen's
+repository is to say so.</p>
+<h2 id="the-proof-bar">The proof bar</h2>
+<p>The kernel's own code is to be proved in Verus, as Atmosphere's is. Atmosphere's authors report "6K
+lines of executable code" at a "proof-to-code ratio of 3.32:1", in "less than 2.5 person-years",
+and put seL4's first proof at "11 person-years", with "an additional 9 person-years" for its
+"formal language frameworks, proof tools, and libraries" (Chen et al., SOSP '25,
+mars-research.github.io/doc/2025-sosp-atmo.pdf). Kani checks what is bounded. A step closes when
+its kernel code is proved, or when what isn't proved is written down where the step's result is.</p>
+<p>Outside any proof here, so <code>trusted</code> or measured:</p>
+<ul>
+<li>the hardware, StarFive's boot ROM, and the firmware before the kernel;</li>
+<li>drivers for devices that write memory directly, on this board ("The board");</li>
+<li>timing through shared caches. Atmosphere's paper says the same of its own proof: user processes
+"can introduce timing channels in shared caches and other hardware resources";</li>
+<li>the tools: Atmosphere's trusted base lists "The Verus frontend", "The underlying SMT solver
+(Z3)" and "The Rust compiler", and so does this.</li>
+</ul>
+<h2 id="lessons-from-baleen">Lessons from baleen</h2>
+<p>From its carry-forward (<code>docs/CARRY-FORWARD.md</code>), each with where it lands here:</p>
+<ul>
+<li>"It broke on time, not on space": the kernel owns the timer from step 1, and CPU-time budgets
+are step 3.</li>
+<li>"A safety invariant does not see liveness": step 3 proves that every partition with budget
+left runs, not only that none breaks isolation.</li>
+<li>"The trusted layer grew larger than the verified one": the unproved layer's size is counted in
+CI from step 1, and kept smaller than the proved core.</li>
+<li>"Verify per-architecture, per-board, per-component": every claim names its board and
+configuration.</li>
+<li>"Check that revocation actually bites": a probe for each revocation, run.</li>
+<li>"QEMU is not the platform": QEMU only until the board arrives; step 2 is the first result that
+counts.</li>
+</ul>
+<h2 id="cortenforge-on-it">CortenForge on it</h2>
+<p>A partition gets a heap (<code>alloc</code>) and a small maths library, not Rust's standard library. Of
+CortenForge's 70 library crates (each <code>src/lib.rs</code> outside tests and examples, at 35d5ca3b), one
+declares <code>no_std</code>: <code>firmware/pbit-fw-core</code>, "Host-testable core of the D4 physical-pbit firmware",
+which uses <code>libm</code> for floating point. So it is the first CortenForge code to run here (step 4).
+<code>sim-core</code> depends on <code>cf-geometry</code>, <code>sim-types</code>, <code>sim-qhull</code>, <code>nalgebra</code>, <code>thiserror</code> and <code>log</code>,
+with <code>serde</code> and <code>rayon</code> optional; the thermostat adds <code>rand</code> and <code>rand_chacha</code>. Whether they build
+without the standard library is <code>unknown</code> until step 6 measures it.</p>
+<h2 id="the-steps">The steps</h2>
+<table><thead><tr><th>step</th><th>what it shows</th><th>checked by</th><th>needs</th></tr></thead><tbody>
+<tr><td>0</td><td>baleen's research state tagged; this plan's choices written in its record</td><td>the tag; the record entry</td><td>Jon's go, in baleen's repository</td></tr>
+<tr><td>1</td><td>the kernel boots on QEMU's <code>virt</code> machine, with a CPU set without the hypervisor extension; it prints over the UART and runs two partitions that can't reach each other's memory; it owns the timer</td><td>a QEMU test in CI: boot markers, and a probe in which one partition reads the other's memory and is stopped</td><td>nothing bought</td></tr>
+<tr><td>2</td><td>the same image on the VisionFive 2, loaded into RAM by its U-Boot</td><td>the serial log's boot markers and the probe, as a measurement record</td><td>the board in hand; its entry in <code>lab/targets.toml</code>, or Jon's approval each time ("Rules for the board"); the Debug Probe</td></tr>
+<tr><td>3</td><td>CPU time handed out in budgets; no partition can stop another from running</td><td>a Verus proof that every partition with budget left runs within its period; the worst-case delay measured on the board</td><td>step 2</td></tr>
+<tr><td>4</td><td>floating-point state kept per partition</td><td>a proof that no partition reads another's floating-point registers; <code>pbit-fw-core</code> in a partition</td><td>step 3</td></tr>
+<tr><td>5</td><td>Plan 9's file trees between partitions; a namespace per partition; one partition holding secrets</td><td>proofs over the namespace model; probes that a partition can't open what isn't mounted for it</td><td>step 4</td></tr>
+<tr><td>6</td><td>CortenForge's simulation in a partition</td><td><code>sim-core</code> built for <code>riscv64gc-unknown-none-elf</code> with <code>alloc</code>; the thermostat's results against its standard build</td><td>step 5</td></tr>
+<tr><td>later</td><td>VMs and untrusted drivers on a newer board; the root of trust on the i9</td><td>—</td><td>a board with the hypervisor extension and an IOMMU, in stock; an i9 free of instrument #1</td></tr>
+</tbody></table>
+<h2 id="rules-for-the-board">Rules for the board</h2>
+<ul>
+<li><strong>Loading code is flashing.</strong> <code>lab/targets.toml</code>: "Loading any code into a board counts as
+flashing it: into its flash, its RAM, or an FPGA's configuration." Once the board is in hand and
+its serial is read, it gets an entry there. A new field is to limit that entry to RAM, so that
+writing the board's flash or eMMC still needs Jon's approval each time; the field gets its type,
+loader and test in a PR of its own (<a href="../architecture/index.html"><code>architecture.md</code></a>, "Rules"). Until then each load needs
+Jon's approval in the session, and each is logged as a <code>firmware.flash</code>.</li>
+<li><strong>No irreversible settings</strong> (OTP, eFuses, secure-boot keys) without Jon's approval (CLAUDE.md).</li>
+<li><strong>The lab network only</strong> (CLAUDE.md).</li>
+<li><strong>One board, two uses.</strong> <a href="../fab-security/index.html"><code>fab-security.md</code></a>'s three checks run Fedora on it, and this project
+runs its own kernel, each from its own SD card.</li>
+</ul>
+<h2 id="working-with-others">Working with others</h2>
+<ul>
+<li><strong>Atmosphere</strong> (mars-research/atmosphere at c7cece4b, MIT): its proved page-table and memory
+code is a candidate to adapt to Sv39, with credit, after writing to its authors. How much work
+that is, is <code>unknown</code>. It runs on x86-64 only, with drivers for Intel's e810 and ixgbe network
+cards, NVMe and a serial port, and no VM code was found in it (its source, searched).</li>
+<li><strong>seL4, Microkit and sDDF:</strong> designs to learn from. sDDF has drivers for this chip's serial port
+(<code>starfive,jh7110-uart</code>), timer (<code>starfive,jh7110-timer</code>) and Ethernet (<code>snps,dwmac-5.10a</code>)
+(au-ts/sddf at 30e0a87, <code>docs/drivers.md</code>), and the three drivers' files read are marked
+BSD-2-Clause. They are to read as references.</li>
+<li><strong>Upstream policies.</strong> This project's code is written with Claude. seL4's pull-request guide
+says "Please do not use LLMs for pull requests or issue texts" (seL4/website at 99385895,
+<code>Contribute/pull-requests.md</code>, added 2026-11-20), and Redox "does not accept contributions
+generated by LLMs" (redox-os/book at 4741931d, <code>src/contributing.md</code>). So this work stays in our
+own repositories. A serious bug found in seL4 goes to them with "a human summary", as that guide
+asks.</li>
+<li><strong>A VisionFive 2 port of seL4</strong> was begun by 37eex9 in 2026 (seL4/docs issue #320, open), on
+branches <code>bsp-visionfive2-1.3b</code> of their forks of seL4 and seL4_tools. Whether it boots is
+<code>unknown</code>.</li>
+</ul>
+<h2 id="open">Open</h2>
+<p>For Jon:</p>
+<ul>
+<li>The kernel's name. baleen's README calls "Baleen" an "interim working name".</li>
+<li>Whether the code goes in baleen's repository, as proposed.</li>
+<li>Which i9 the root of trust uses: instrument #1 has one (<a href="../scope/index.html"><code>scope.md</code></a>).</li>
+<li>Which newer board, once one with the hypervisor extension and an IOMMU is in stock.</li>
+</ul>
+<h2 id="what-was-searched">What was searched</h2>
+<p>On 2026-12-02, my own reads:</p>
+<ul>
+<li><strong>seL4:</strong> seL4/seL4 at 3338f802 (<code>configs/</code>, <code>src/plat/star64/</code>); seL4/microkit at eb16d479
+(<code>build_sdk.py</code>, <code>docs/manual.md</code>, <code>.github/CONTRIBUTING.md</code>); seL4/docs at 97021d2f, downloaded
+and searched; seL4/website at 99385895, downloaded and searched; seL4/rust-sel4 at f631577e;
+GitHub issue and pull-request search of the seL4 organisation for "visionfive"; 37eex9's forks,
+through GitHub's compare API.</li>
+<li><strong>Trustworthy Systems:</strong> au-ts/sddf at 30e0a87 and au-ts/lionsos at 059fb11, downloaded and
+searched; au-ts/libvmm at 3a47c877.</li>
+<li><strong>Atmosphere:</strong> mars-research/atmosphere at c7cece4b, downloaded and searched, and its SOSP '25
+paper.</li>
+<li><strong>Spectrum OS:</strong> spectrum-os.org/git/spectrum at 77d2389, cloned and read (<code>Documentation/</code>).
+Compartments in cloud-hypervisor VMs on Linux and KVM; "Spectrum currently only works on x86_64";
+no proof. Not taken: its trusted base is Linux.</li>
+<li><strong>baleen</strong> at c0e17ec9 (<code>README.md</code>, <code>docs/CARRY-FORWARD.md</code>, <code>docs/ROADMAP.md</code>, its tree), and
+<strong>CortenForge</strong> at 35d5ca3b (its tree, every library crate's <code>src/lib.rs</code>, three <code>Cargo.toml</code>s).</li>
+<li><strong>Linux</strong> at 0810bd27: <code>arch/riscv/boot/dts/</code> for SpacemiT K1 and K3, Sophgo SG2042 and SG2044,
+ESWIN EIC7700, T-Head TH1520, SiFive FU740 and StarFive JH-7110.</li>
+<li><strong>Redox:</strong> its book at 4741931d, downloaded and searched (for project #7's first plan, #78,
+closed unmerged).</li>
+<li>Web searches: one for an seL4 policy on AI (it found none; the policy was in seL4/website), one
+for Verus-verified kernels, and one for Spectrum OS's status.</li>
+</ul>
+<p>Not seen: seL4's and Redox's mailing lists and chat; Atmosphere's SMP repository (created
+2026-11-23); which newer RISC-V boards are in stock; sources not in English. Not read: Plan 9's own
+papers and manual pages, and the RISC-V specifications; what this plan takes from Plan 9 (9P,
+namespaces, factotum) and the extensions it names (Sstc) are named from memory, and are to be read
+before the steps that use them. What it can show is
+what these found, not that nothing closer exists.</p>
+</div>
+<p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/riscv-computer.md">docs/riscv-computer.md</a>, on main; this page is made from it.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="column">
+    <span>腾振 TENTZHEN · A VIA BALAENA PROJECT</span>
+    <span>MIT OR APACHE-2.0 · <a href="../../legal/index.html">LEGAL</a></span>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB.COM/VIA-BALAENA/TENTZHEN</a>
+  </div>
+</footer>
+
+</body>
+</html>

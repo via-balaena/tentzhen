@@ -27,6 +27,7 @@
         <a href="../../fab/index.html">THE OPEN FAB</a>
         <a href="../../docs/makerspace/index.html">MAKERSPACE STORES</a>
         <a href="../../docs/pbits/index.html">PROBABILISTIC BITS</a>
+        <a href="../../docs/riscv-computer/index.html">RISC-V COMPUTER</a>
       </div>
     </div>
     <a href="../../docs/verification/index.html">VERIFICATION</a>
@@ -116,6 +117,10 @@ owner exists, in a 2025 KIT thesis, for servers behind a data diode. Heads and t
 USB key or a person judge one computer's boot, and Keylime attests many from a server. One
 verifier in a pocket, judging a fab's computers for restarts and what ran, is in nothing we
 found.</li>
+<li><strong>A verifiable RISC-V computer</strong> (project #7): seL4 has verified configurations for 64-bit
+RISC-V, and Microkit runs it on the Star64, a board with the VisionFive 2's chip. Atmosphere is
+a kernel proved in Rust with Verus, on x86-64. Spectrum OS keeps programs apart in VMs on Linux.
+A kernel proved in Rust on a RISC-V board, with Plan 9's file trees, is in nothing we found.</li>
 <li><strong>In Chinese,</strong> there are many more open instruments, supplies and loads, several with one unit's
 accuracy measured and published, and agents on instruments from RIGOL and others. The pattern is
 the same: at most one unit's measurements behind some of the numbers, and every limit read in
@@ -676,6 +681,26 @@ U-Boot has C source for its memory setup (<code>lpddr4_silicon_init.c</code>; wh
 calls a binary wasn't read), mainline U-Boot runs SpacemiT's binary, and the Rust port is a pull
 request. Whether either board runs any other binary before the kernel, and how a verifier would
 check one, weren't read.</p>
+<h2 id="a-verifiable-risc-v-computer">A verifiable RISC-V computer</h2>
+<p>Searched 2026-12-02, for project #7 (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "What was searched", which lists each
+source and commit): seL4's, Microkit's, sDDF's, libvmm's and rust-sel4's repositories and seL4's
+website and docs; Atmosphere's repository and SOSP '25 paper; Spectrum OS's repository; baleen's;
+GitHub's issue search of the seL4 organisation; and three web searches. Not seen: seL4's mailing
+lists, Atmosphere's SMP repository, and sources not in English. What it can show is what these
+found, not that nothing closer exists.</p>
+<table><thead><tr><th>work</th><th>closest part</th><th>different</th><th>source</th></tr></thead><tbody>
+<tr><td>seL4, with Microkit</td><td>a microkernel whose verified RISCV64 configurations have C-level functional correctness, integrity and confidentiality proved; MCS's functional correctness "completed on RISC-V" (2026-06-29); Microkit, a framework on it, with a board for the Star64, which has the JH-7110</td><td>in C; verified RISCV64 configurations have "Floating point support: No"; no VisionFive 2 board in Microkit; its pull-request guide says "Please do not use LLMs for pull requests or issue texts"</td><td>seL4/docs at 97021d2f, <code>projects/sel4/verified-configurations.md</code>; seL4/website at 99385895; seL4/microkit at eb16d479</td></tr>
+<tr><td>sDDF and libvmm, from UNSW</td><td>drivers for Microkit, among them the JH-7110's serial port, timer and Ethernet; Linux VMs on Microkit</td><td>libvmm's VMs run on 64-bit Arm boards and x86-64, not RISC-V</td><td>au-ts/sddf at 30e0a87, <code>docs/drivers.md</code>; au-ts/libvmm at 3a47c877, <code>README.md</code></td></tr>
+<tr><td>Atmosphere, University of Utah (MIT)</td><td>a microkernel in Rust, proved with Verus: functional correctness and non-interference between containers, at 3.32 lines of proof per line of code</td><td>x86-64 only; no VM code found; drivers for two Intel network cards, NVMe and a serial port</td><td>mars-research/atmosphere at c7cece4b; Chen et al., SOSP '25</td></tr>
+<tr><td>Spectrum OS</td><td>programs kept apart in cloud-hypervisor VMs, with drivers in VMs and a read-only, dm-verity root</td><td>its trusted base is Linux and KVM, with no proof; "Spectrum currently only works on x86_64"</td><td>spectrum-os.org/git/spectrum at 77d2389, <code>Documentation/</code></td></tr>
+<tr><td>baleen (ours, Apache-2.0 OR MIT)</td><td>a type-1 hypervisor in Rust whose model is proved with Kani and Verus</td><td>64-bit Arm, QEMU only; the model is proved, not the code; "paused as a project and complete as research"</td><td>via-balaena/baleen at c0e17ec9, <code>README.md</code>, <code>docs/CARRY-FORWARD.md</code></td></tr>
+<tr><td>37eex9's port of seL4</td><td>a <code>bsp-visionfive2-1.3b</code> branch of seL4, begun 2026-01-29</td><td>not upstream; whether it boots is unknown</td><td>seL4/docs issue #320; 37eex9/seL4 and 37eex9/seL4_tools</td></tr>
+</tbody></table>
+<p>seL4 is proved on 64-bit RISC-V, but not with floating point or on more than one core, and not on
+the VisionFive 2. Atmosphere shows a kernel proved in Rust, on x86-64. Lightbulb proved a whole
+small stack on an ECP5 (<a href="../verification/index.html"><code>verification.md</code></a>), and Tillitis TKey does DICE-like measured boot on an
+FPGA (above). A kernel proved in Rust on a RISC-V board, with Plan 9's file trees, is in nothing
+we found.</p>
 <h2 id="what-we-take-from-it">What we take from it</h2>
 <p>Each is a candidate, to be proposed where it lands:</p>
 <ol>
@@ -756,6 +781,7 @@ from its public source as the fab computers' firmware.</li>
 <tr><td>WLED's JSON API; WLEDger, or InvenTree if WLEDger fails a measure</td><td>the parts wall's gateway answers the API; the store drives it</td><td><a href="../makerspace/index.html"><code>makerspace.md</code></a> (planned)</td></tr>
 <tr><td><code>cortenforge-sim-thermostat</code> 0.9.0; neoTRNG (BSD-3-Clause)</td><td>the p-bits' exact distribution; ring oscillators for true randomness</td><td><a href="../pbits/index.html"><code>pbits.md</code></a> (planned)</td></tr>
 <tr><td>Keylime; Dasharo; Tock; tpm2-protocol; swtpm</td><td>the alarm while no one is there; the fab computers' firmware; the verifier's OS; reading quotes on the verifier; a software TPM for the tests</td><td><a href="../fab-security/index.html"><code>fab-security.md</code></a> (planned)</td></tr>
+<tr><td>baleen's method and tools; Verus; Atmosphere's method, and perhaps its code (MIT)</td><td>the RISC-V computer's kernel and its proofs</td><td><a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a> (planned)</td></tr>
 </tbody></table>
 <h2 id="people-worth-writing-to">People worth writing to</h2>
 <p>The authors of the closest work: agentic-hil and LabMCP (agents on benches), Duke's ARTIQ group and
@@ -774,6 +800,8 @@ quotes for its owner.
 For project #5: WLEDger's author, inventree-wled-locator's author, and NEMO's team at NIST.
 For project #6: ferrotherm's author, WobblyBits' author, neoTRNG's author, and the authors of the
 sparse Ising machine and of quantinfo's open Verilog.
+For project #7: Atmosphere's authors at the University of Utah, sDDF's authors at UNSW, Spectrum's
+author, and 37eex9, who began a VisionFive 2 port of seL4.
 Kazumoto Kojima, whose i5ether carries no license, so we could build on it only once it has one. And
 the projects we build on, upstream first when we find a bug.</p>
 </div>

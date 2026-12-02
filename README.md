@@ -26,6 +26,8 @@ trusted, or unknown.
   a verifier someone carries
 - [A makerspace's stores](docs/makerspace.md) — project #5, with a wired pick-to-light of our own
 - [p-bits](docs/pbits.md) — project #6, a small thermodynamic computer, on the i9 first
+- [A verifiable RISC-V computer](docs/riscv-computer.md) — project #7, a kernel in Rust whose own
+  code is proved, on the VisionFive 2 first
 - [Brand](brand/README.md) — the peregrine mark and the 腾振 lockup
 - [Disclaimer](DISCLAIMER.md) — as is, at your own risk, not certified test equipment
 
