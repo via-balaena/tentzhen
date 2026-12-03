@@ -1,0 +1,19 @@
+[package]
+name = "tentzhen-step0"
+version = "0.0.0"
+description = "Step 0's partition: prints through the serial port, then shows that a floating-point instruction faults"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Built only for seL4, by xtask (rust-sel4's riscv64imac-sel4 target); `cargo test` leaves it out.
+[[bin]]
+name = "tentzhen-step0"
+test = false
+bench = false
+
+[dependencies]
+sel4 = { workspace = true }
+tentzhen-ns16550 = { path = "../ns16550" }
+tentzhen-partition-abi = { path = "../partition-abi" }

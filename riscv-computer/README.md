@@ -1,0 +1,70 @@
+# riscv-computer
+
+The code of project #7, a verifiable RISC-V computer (`../docs/riscv-computer.md`). It is a Cargo
+workspace of its own, outside the repo's, because it builds with rust-sel4's nightly compiler
+(`rust-toolchain.toml`).
+
+| directory | what it is | runs on |
+|---|---|---|
+| `ns16550/` | a polled output driver for the 16550 UART, QEMU `virt`'s serial port | seL4, in a partition; its tests on the host |
+| `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
+| `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
+| `system/` | the system's description, written as the spec rust-sel4's capDL initializer builds the system from | the host |
+| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU | the host |
+| `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
+
+## Step 0
+
+From this directory:
+
+```
+cargo test                          # the host tests: the driver, the description, the build tool
+cargo xtask test                    # build everything, boot it on QEMU, check what it prints
+cargo xtask control                 # the same on a kernel with the FPU, where the probe is to run
+cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
+cargo test -p xtask -- --ignored    # the two QEMU runs, as tests
+```
+
+`cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, checks that each is
+the pinned commit, and builds everything under `target/xtask/`. On the Mac, from an empty
+`target/xtask/`, it took 53 s (2026-12-02). What the partition printed, after OpenSBI's banner and
+rust-sel4's loader:
+
+```
+tentzhen-step0: fault handler waiting
+tentzhen-step0: fp probe start
+tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address
+```
+
+On the kernel with the FPU, the last line was `tentzhen-step0: fp probe NOT stopped`.
+
+A run that goes wrong after the loader's `Entering kernel` prints nothing more: the verified
+configuration has no kernel printing (`PRINTING` off, which the build tool checks in the kernel's
+generated configuration), so neither seL4 nor the initializer can say what stopped them. With the
+endpoint's size in the description made wrong on purpose, the test waited its 120 s and failed on
+the first line the partition never printed (2026-12-02). Each run's whole output is in
+`target/xtask/<kernel>/qemu.log`.
+
+What runs, in order: QEMU's OpenSBI; a 24-byte jump of ours to the image's entry (`jump_stub` in
+`xtask/`); rust-sel4's kernel loader; seL4; rust-sel4's capDL initializer, which builds the system
+from `system/`'s description, starts it and stops itself; the partition's two threads.
+
+## Tools
+
+On the Mac, from Homebrew: `brew install cmake ninja dtc uv riscv64-elf-gcc qemu`. rustup installs
+the compiler `rust-toolchain.toml` names. The versions step 0's tests ran with, on 2026-12-02 (a run
+writes them to `target/xtask/verified/versions.txt`):
+
+| tool | version |
+|---|---|
+| git | 2.54.0 (Apple Git-157) |
+| cmake | 4.4.5 |
+| ninja | 1.13.2 |
+| dtc | 1.8.1 |
+| uv | 0.13.7 |
+| riscv64-elf-gcc | 16.2.0 |
+| qemu-system-riscv64 | 11.1.3 |
+| rustc | 1.101.0-nightly (41089d07a 2026-10-27) |
+
+On Linux the compiler is usually `riscv64-unknown-elf-gcc`, which the build tool also looks for;
+`CROSS_COMPILER_PREFIX` names another. It has not been run on Linux yet.

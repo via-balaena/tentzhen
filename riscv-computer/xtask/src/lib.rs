@@ -1,0 +1,661 @@
+//! Builds step 0's image and boots it on QEMU (`docs/riscv-computer.md`, "Steps"), from sources
+//! fetched at pinned commits, on the Mac or on Linux:
+//!
+//! 1. seL4 at [`SEL4_COMMIT`], with the options seL4's verified configuration for 64-bit RISC-V
+//!    sets (`configs/include/RISCV64_verified_include.cmake`) and the fast path off, for QEMU's
+//!    `virt` platform. It is built with GCC: Clang 23.1.7 stops on two functions only the fast
+//!    path calls (`-Werror,-Wunused-function` on `fastpath_call` and `fastpath_reply_recv`,
+//!    2026-12-02). The options are then read back from the kernel's generated configuration and
+//!    checked ([`Kernel::expected`]).
+//! 2. rust-sel4 at [`RUST_SEL4_COMMIT`]: its kernel loader, its capDL initializer and their two
+//!    host tools, built from source with its own Cargo.lock, and its targets
+//!    (`support/targets/`).
+//! 3. The partition, `tentzhen-step0`, for rust-sel4's `riscv64imac-sel4` target, which has no F or
+//!    D.
+//! 4. The system's description (`tentzhen-system`), as JSON, which `add-spec` embeds in the
+//!    initializer; `add-payload` puts that with seL4 into the loader. That is the image.
+//! 5. QEMU boots it ([`boot`]) on the CPU the spec names ([`QEMU_CPU`]), with the memory the kernel
+//!    was built for, and what the partition prints is checked ([`check_lines`]).
+//!
+//! Everything goes under `target/xtask/`. The tools it runs, and the versions it was run with,
+//! are in README.md.
+
+use std::env;
+use std::ffi::OsString;
+use std::fs;
+use std::io::{BufRead, BufReader};
+use std::path::{Path, PathBuf};
+use std::process::{Command, Stdio};
+use std::sync::{Mutex, mpsc};
+use std::thread;
+use std::time::{Duration, Instant};
+
+use serde_json::Value;
+use tentzhen_system::{Image, Sizes};
+
+pub type Result<T> = std::result::Result<T, String>;
+
+pub const SEL4_REPO: &str = "https://github.com/seL4/seL4";
+pub const SEL4_COMMIT: &str = "3338f802e7ce004972720ffbd44396ba6347b6a2";
+pub const RUST_SEL4_REPO: &str = "https://github.com/seL4/rust-sel4";
+/// Also the `rev` of the workspace's rust-sel4 dependencies (a test holds them equal).
+pub const RUST_SEL4_COMMIT: &str = "f631577eb7def6fe6fb57fcaf7b8fd61bf144fcc";
+
+/// QEMU's bare `rv64i` with the U74's extensions turned on (`docs/riscv-computer.md`, "Steps",
+/// which a test in crates/repo holds to this line). Without `s` and `u` QEMU 11.1.3 printed nothing
+/// at all; without `mmu` it ignored seL4's page tables and seL4 stopped at its first mapped
+/// address; `pmp` gives OpenSBI its physical memory protection (2026-12-02).
+pub const QEMU_CPU: &str = "rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,mmu=true,pmp=true";
+
+/// seL4's default for 64-bit QEMU (`src/plat/qemu-riscv-virt/config.cmake`), given to both the
+/// kernel's build, which reads its memory map from the device tree QEMU dumps for it, and the run,
+/// so the two agree.
+pub const QEMU_MEMORY_MIB: u32 = 3072;
+
+/// How long a boot may take before the run is failed.
+pub const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
+
+const PARTITION: &str = "tentzhen-step0";
+
+/// Which kernel to build.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Kernel {
+    /// The verified configuration's options, the fast path off.
+    Verified,
+    /// The same with the FPU (F and D) on: the control for the floating-point probe, which is to
+    /// run on it. Not a configuration anything else uses.
+    WithFpu,
+}
+
+impl Kernel {
+    pub fn name(self) -> &'static str {
+        match self {
+            Kernel::Verified => "verified",
+            Kernel::WithFpu => "with-fpu",
+        }
+    }
+
+    fn fpu(self) -> bool {
+        self == Kernel::WithFpu
+    }
+
+    fn cmake_options(self) -> Vec<String> {
+        let mut o = vec![
+            "-DKernelPlatform=qemu-riscv-virt".to_string(),
+            "-DKernelFastpath=OFF".to_string(),
+            format!("-DQEMU_CPU={QEMU_CPU}"),
+            format!("-DQEMU_MEMORY={QEMU_MEMORY_MIB}"),
+        ];
+        if self.fpu() {
+            o.push("-DKernelRiscvExtF=ON".to_string());
+            o.push("-DKernelRiscvExtD=ON".to_string());
+        }
+        o
+    }
+
+    /// What the kernel's `gen_config.json` must say: every option the verified include sets, in
+    /// its order, with the fast path off (the include turns it on), and F and D on only for the
+    /// control; then the platform, no MCS, no debug build.
+    pub fn expected(self) -> Vec<(&'static str, Value)> {
+        let fpu = self.fpu();
+        vec![
+            ("SEL4_ARCH", "riscv64".into()),
+            ("PT_LEVELS", "3".into()),
+            ("VERIFICATION_BUILD", true.into()),
+            ("BINARY_VERIFICATION_BUILD", true.into()),
+            ("KERNEL_OPTIMISATION_CLONE_FUNCTIONS", false.into()),
+            ("MAX_NUM_NODES", "1".into()),
+            ("KERNEL_OPT_LEVEL", "-O2".into()),
+            ("RETYPE_FAN_OUT_LIMIT", "256".into()),
+            ("KERNEL_BENCHMARK", "none".into()),
+            ("DANGEROUS_CODE_INJECTION", false.into()),
+            ("FASTPATH", false.into()),
+            ("PRINTING", false.into()),
+            ("NUM_DOMAINS", "16".into()),
+            ("ROOT_CNODE_SIZE_BITS", "19".into()),
+            ("MAX_NUM_BOOTINFO_UNTYPED_CAPS", "50".into()),
+            ("CLZ_NO_BUILTIN", true.into()),
+            ("CTZ_NO_BUILTIN", true.into()),
+            ("RISCV_EXT_F", fpu.into()),
+            ("RISCV_EXT_D", fpu.into()),
+            ("HAVE_FPU", fpu.into()),
+            ("PLAT", "qemu-riscv-virt".into()),
+            ("KERNEL_MCS", false.into()),
+            ("DEBUG_BUILD", false.into()),
+        ]
+    }
+
+    /// The lines the partition is to print, in order, and what must appear on no line.
+    pub fn markers(self) -> (Vec<&'static str>, Vec<&'static str>) {
+        let mut expected = vec![
+            "tentzhen-step0: fault handler waiting",
+            "tentzhen-step0: fp probe start",
+        ];
+        let mut forbidden = vec!["unexpected", "panic", "unknown role"];
+        match self {
+            Kernel::Verified => {
+                expected.push(
+                    "tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address",
+                );
+                forbidden.push("NOT stopped");
+            }
+            Kernel::WithFpu => {
+                expected.push("tentzhen-step0: fp probe NOT stopped");
+                forbidden.push("stopped: illegal");
+            }
+        }
+        (expected, forbidden)
+    }
+}
+
+/// Checks a kernel's generated configuration against [`Kernel::expected`].
+pub fn check_config(config: &Value, kernel: Kernel) -> Result<()> {
+    let wrong: Vec<String> = kernel
+        .expected()
+        .into_iter()
+        .filter(|(key, value)| config.get(key) != Some(value))
+        .map(|(key, value)| format!("{key} is {:?}, not {value}", config.get(key)))
+        .collect();
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the {} kernel's configuration: {}",
+            kernel.name(),
+            wrong.join("; ")
+        ))
+    }
+}
+
+/// Where things are, and the environment the tools run in.
+pub struct Env {
+    /// The workspace: riscv-computer/.
+    pub root: PathBuf,
+    /// target/xtask/.
+    pub out: PathBuf,
+    gcc_prefix: String,
+    path: OsString,
+}
+
+fn tool_version(program: &str, arg: &str) -> Result<String> {
+    let out = Command::new(program)
+        .arg(arg)
+        .output()
+        .map_err(|e| format!("{program}: {e} (is it installed and on the PATH?)"))?;
+    let text =
+        String::from_utf8_lossy(&out.stdout).to_string() + &String::from_utf8_lossy(&out.stderr);
+    Ok(text.lines().next().unwrap_or("").trim().to_string())
+}
+
+impl Env {
+    /// Finds the tools and returns their versions, one line each.
+    pub fn new() -> Result<(Self, Vec<String>)> {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR"))
+            .parent()
+            .unwrap()
+            .to_path_buf();
+        let out = root.join("target").join("xtask");
+        let gcc_prefix = match env::var("CROSS_COMPILER_PREFIX") {
+            Ok(p) => p,
+            Err(_) => ["riscv64-elf-", "riscv64-unknown-elf-"]
+                .into_iter()
+                .find(|p| tool_version(&format!("{p}gcc"), "--version").is_ok())
+                .ok_or("no RISC-V GCC: riscv64-elf-gcc or riscv64-unknown-elf-gcc, or set CROSS_COMPILER_PREFIX")?
+                .to_string(),
+        };
+        let mut versions = Vec::new();
+        for (program, arg) in [
+            ("git", "--version"),
+            ("cmake", "--version"),
+            ("ninja", "--version"),
+            ("dtc", "--version"),
+            ("uv", "--version"),
+            (&format!("{gcc_prefix}gcc") as &str, "--version"),
+            ("qemu-system-riscv64", "--version"),
+            ("rustc", "--version"),
+        ] {
+            versions.push(format!("{program}: {}", tool_version(program, arg)?));
+        }
+        let venv = out.join("sel4-python");
+        let mut path = OsString::from(venv.join("bin"));
+        path.push(":");
+        path.push(env::var_os("PATH").unwrap_or_default());
+        Ok((
+            Self {
+                root,
+                out,
+                gcc_prefix,
+                path,
+            },
+            versions,
+        ))
+    }
+
+    fn command(&self, program: impl AsRef<std::ffi::OsStr>) -> Command {
+        let mut c = Command::new(program);
+        c.env("PATH", &self.path).current_dir(&self.root);
+        c
+    }
+
+    fn kernel_dir(&self, kernel: Kernel) -> PathBuf {
+        self.out.join(kernel.name())
+    }
+}
+
+fn run(command: &mut Command) -> Result<()> {
+    eprintln!("xtask: {command:?}");
+    let status = command.status().map_err(|e| format!("{command:?}: {e}"))?;
+    if status.success() {
+        Ok(())
+    } else {
+        Err(format!("{command:?}: {status}"))
+    }
+}
+
+/// Fetches one commit of a repository into `dir`, and checks that it is the commit, unchanged.
+fn fetch(env: &Env, repo: &str, commit: &str, dir: &Path) -> Result<()> {
+    let git = || env.command("git");
+    if dir.join(".git").is_dir() && is_clean_checkout(&git, dir, commit)? {
+        return Ok(());
+    }
+    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+    run(git().arg("-C").arg(dir).arg("init").arg("--quiet"))?;
+    run(git()
+        .arg("-C")
+        .arg(dir)
+        .args(["fetch", "--quiet", "--depth", "1", repo, commit]))?;
+    run(git()
+        .arg("-C")
+        .arg(dir)
+        .args(["checkout", "--quiet", "--detach", "FETCH_HEAD"]))?;
+    if is_clean_checkout(&git, dir, commit)? {
+        Ok(())
+    } else {
+        Err(format!(
+            "{}: not at {commit} after fetching it",
+            dir.display()
+        ))
+    }
+}
+
+/// Whether `dir` is a checkout of `commit` with nothing changed. Not a checkout, or another
+/// commit: false, and [`fetch`] fetches. That commit with a file changed or added (one its
+/// `.gitignore` doesn't list): an error, so a build never runs on sources edited by hand, and a
+/// fetch never overwrites the edits.
+fn is_clean_checkout(git: &dyn Fn() -> Command, dir: &Path, commit: &str) -> Result<bool> {
+    let output = |args: &[&str]| {
+        git()
+            .arg("-C")
+            .arg(dir)
+            .args(args)
+            .output()
+            .ok()
+            .filter(|o| o.status.success())
+            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
+    };
+    if output(&["rev-parse", "HEAD"]).as_deref() != Some(commit) {
+        return Ok(false);
+    }
+    match output(&["status", "--porcelain"]) {
+        Some(changes) if changes.is_empty() => Ok(true),
+        Some(changes) => Err(format!(
+            "{}: {commit} with changes; restore it, or delete the folder to fetch it again:\n{changes}",
+            dir.display()
+        )),
+        None => Err(format!("{}: git status failed", dir.display())),
+    }
+}
+
+fn sel4_src(env: &Env) -> PathBuf {
+    env.out.join("src").join("seL4")
+}
+
+fn rust_sel4_src(env: &Env) -> PathBuf {
+    env.out.join("src").join("rust-sel4")
+}
+
+/// seL4's build tools' Python packages, from sel4-python/'s lock.
+fn python(env: &Env) -> Result<()> {
+    run(env
+        .command("uv")
+        .args(["sync", "--locked", "--quiet", "--project", "sel4-python"])
+        .env("UV_PROJECT_ENVIRONMENT", env.out.join("sel4-python")))
+}
+
+/// Builds and installs seL4; returns where (its `SEL4_PREFIX`).
+fn build_kernel(env: &Env, kernel: Kernel) -> Result<PathBuf> {
+    let src = sel4_src(env);
+    let dir = env.kernel_dir(kernel);
+    let build = dir.join("kernel-build");
+    let install = dir.join("kernel");
+    run(env
+        .command("cmake")
+        .args(["-G", "Ninja", "-S"])
+        .arg(&src)
+        .arg("-B")
+        .arg(&build)
+        .arg("-C")
+        .arg(src.join("configs/include/RISCV64_verified_include.cmake"))
+        .arg(format!(
+            "-DCMAKE_TOOLCHAIN_FILE={}",
+            src.join("gcc.cmake").display()
+        ))
+        .arg(format!("-DCROSS_COMPILER_PREFIX={}", env.gcc_prefix))
+        .arg(format!("-DCMAKE_INSTALL_PREFIX={}", install.display()))
+        .args(kernel.cmake_options()))?;
+    run(env.command("ninja").arg("-C").arg(&build).arg("install"))?;
+    let config_file = install.join("libsel4/include/kernel/gen_config.json");
+    let config: Value = serde_json::from_str(
+        &fs::read_to_string(&config_file).map_err(|e| format!("{}: {e}", config_file.display()))?,
+    )
+    .map_err(|e| format!("{}: {e}", config_file.display()))?;
+    check_config(&config, kernel)?;
+    Ok(install)
+}
+
+/// The flags that build core for a target with no standard library.
+const BUILD_STD: [&str; 4] = [
+    "-Zbuild-std=core,alloc,compiler_builtins",
+    "-Zbuild-std-features=compiler-builtins-mem",
+    "-Zunstable-options",
+    "--locked",
+];
+
+/// rust-sel4's host tools, which don't depend on the kernel.
+fn host_tools(env: &Env) -> Result<PathBuf> {
+    let root = env.out.join("rust-sel4-host");
+    for krate in [
+        "crates/sel4-kernel-loader/add-payload",
+        "crates/sel4-capdl-initializer/add-spec",
+    ] {
+        run(env
+            .command("cargo")
+            .args(["install", "--locked", "--quiet", "--path"])
+            .arg(rust_sel4_src(env).join(krate))
+            .arg("--root")
+            .arg(&root)
+            .arg("--target-dir")
+            .arg(env.out.join("rust-sel4-host-build")))?;
+    }
+    Ok(root.join("bin"))
+}
+
+/// One of rust-sel4's programs that runs on seL4, built against `sel4` (its `SEL4_PREFIX`).
+fn on_sel4(env: &Env, kernel: Kernel, sel4: &Path, krate: &str, target: &str) -> Result<PathBuf> {
+    let dir = env.kernel_dir(kernel);
+    let root = dir.join("rust-sel4");
+    let name = krate.rsplit('/').next().unwrap();
+    run(env
+        .command("cargo")
+        .arg("install")
+        .args(BUILD_STD)
+        .args(["--quiet", "--force", "--target", target, "--path"])
+        .arg(rust_sel4_src(env).join(krate))
+        .arg("--root")
+        .arg(&root)
+        .arg("--target-dir")
+        .arg(dir.join("rust-sel4-build"))
+        .env("SEL4_PREFIX", sel4)
+        .env(
+            "RUST_TARGET_PATH",
+            rust_sel4_src(env).join("support/targets"),
+        )
+        .env("RUSTFLAGS", "-Zunstable-options")
+        .env("CC", format!("{}gcc", env.gcc_prefix)))?;
+    ["", ".elf"]
+        .iter()
+        .map(|suffix| root.join("bin").join(format!("{name}{suffix}")))
+        .find(|p| p.is_file())
+        .ok_or_else(|| format!("{name}: not installed under {}", root.display()))
+}
+
+fn partition(env: &Env, kernel: Kernel, sel4: &Path) -> Result<PathBuf> {
+    let target_dir = env.kernel_dir(kernel).join("partition-build");
+    run(env
+        .command("cargo")
+        .arg("build")
+        .args(BUILD_STD)
+        .args([
+            "--quiet",
+            "--release",
+            "--target",
+            "riscv64imac-sel4",
+            "-p",
+            PARTITION,
+        ])
+        .arg("--target-dir")
+        .arg(&target_dir)
+        .env("SEL4_PREFIX", sel4)
+        .env(
+            "RUST_TARGET_PATH",
+            rust_sel4_src(env).join("support/targets"),
+        )
+        .env("RUSTFLAGS", "-Zunstable-options"))?;
+    Ok(target_dir.join(format!("riscv64imac-sel4/release/{PARTITION}.elf")))
+}
+
+/// What a build leaves for a boot.
+pub struct Built {
+    pub image: PathBuf,
+    pub stub: PathBuf,
+    pub dir: PathBuf,
+}
+
+/// Several builds at once would share the fetched sources and the host tools.
+static BUILDING: Mutex<()> = Mutex::new(());
+
+/// Builds the image for `kernel`.
+pub fn build(env: &Env, kernel: Kernel) -> Result<Built> {
+    let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    fetch(env, SEL4_REPO, SEL4_COMMIT, &sel4_src(env))?;
+    fetch(env, RUST_SEL4_REPO, RUST_SEL4_COMMIT, &rust_sel4_src(env))?;
+    python(env)?;
+    let sel4 = build_kernel(env, kernel)?;
+    let host = host_tools(env)?;
+    let loader = on_sel4(
+        env,
+        kernel,
+        &sel4,
+        "crates/sel4-kernel-loader",
+        "riscv64imac-unknown-none-elf",
+    )?;
+    let initializer = on_sel4(
+        env,
+        kernel,
+        &sel4,
+        "crates/sel4-capdl-initializer",
+        "riscv64imac-sel4-minimal",
+    )?;
+    let elf_path = partition(env, kernel, &sel4)?;
+
+    let dir = env.kernel_dir(kernel);
+    let fill = dir.join("fill");
+    fs::create_dir_all(&fill).map_err(|e| e.to_string())?;
+    let file = format!("{PARTITION}.elf");
+    let elf = fs::read(&elf_path).map_err(|e| format!("{}: {e}", elf_path.display()))?;
+    fs::write(fill.join(&file), &elf).map_err(|e| e.to_string())?;
+    let image = Image::parse(&file, &elf)?;
+    let (spec, _) = tentzhen_system::step0(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
+    let spec_path = dir.join("spec.json");
+    fs::write(&spec_path, tentzhen_system::to_json(&spec)).map_err(|e| e.to_string())?;
+
+    let app = dir.join("app.elf");
+    run(env
+        .command(host.join("sel4-capdl-initializer-add-spec"))
+        .arg("-e")
+        .arg(&initializer)
+        .arg("-f")
+        .arg(&spec_path)
+        .arg("-d")
+        .arg(&fill)
+        .arg("-o")
+        .arg(&app)
+        .args(["-n", "2"]))?;
+    let image_path = dir.join("image.elf");
+    run(env
+        .command(host.join("sel4-kernel-loader-add-payload"))
+        .arg("--sel4-prefix")
+        .arg(&sel4)
+        .arg("--loader")
+        .arg(&loader)
+        .arg("--app")
+        .arg(&app)
+        .arg("-o")
+        .arg(&image_path))?;
+    let entry = elf_entry(&fs::read(&image_path).map_err(|e| e.to_string())?)?;
+    let stub = dir.join("stub.bin");
+    fs::write(&stub, jump_stub(entry)).map_err(|e| e.to_string())?;
+    Ok(Built {
+        image: image_path,
+        stub,
+        dir,
+    })
+}
+
+/// A 64-bit little-endian RISC-V ELF's entry point.
+pub fn elf_entry(elf: &[u8]) -> Result<u64> {
+    let ok = elf.len() >= 64
+        && elf[..4] == *b"\x7fELF"
+        && elf[4] == 2
+        && elf[5] == 1
+        && u16::from_le_bytes([elf[18], elf[19]]) == 243;
+    if !ok {
+        return Err("not a 64-bit little-endian RISC-V ELF".into());
+    }
+    Ok(u64::from_le_bytes(elf[24..32].try_into().unwrap()))
+}
+
+/// 24 bytes that jump to `entry`: `auipc t0, 0; ld t0, 16(t0); jr t0; nop`, then `entry`.
+///
+/// QEMU's `-kernel` hands OpenSBI the lowest address an ELF loads at, not its entry point
+/// (`hw/riscv/boot.c`, "Use low address not ELF entry point", read at QEMU v9.0.0 and v11.1.3), and
+/// the start of rust-sel4's loader image is its ELF header and read-only data, not code: OpenSBI
+/// jumped there (2026-12-02). So QEMU loads the image with `-device loader` and gets this as its
+/// kernel. On the board, U-Boot is to start the image itself (step 2).
+pub fn jump_stub(entry: u64) -> [u8; 24] {
+    let mut stub = [0u8; 24];
+    for (i, word) in [0x0000_0297u32, 0x0102_b283, 0x0002_8067, 0x0000_0013]
+        .iter()
+        .enumerate()
+    {
+        stub[4 * i..4 * i + 4].copy_from_slice(&word.to_le_bytes());
+    }
+    stub[16..].copy_from_slice(&entry.to_le_bytes());
+    stub
+}
+
+/// QEMU's arguments for a boot.
+pub fn qemu_args(built: &Built) -> Vec<OsString> {
+    let mut args: Vec<OsString> = [
+        "-machine",
+        "virt",
+        "-cpu",
+        QEMU_CPU,
+        "-smp",
+        "1",
+        "-m",
+        &QEMU_MEMORY_MIB.to_string(),
+        "-nographic",
+        "-nic",
+        "none",
+        "-kernel",
+    ]
+    .iter()
+    .map(OsString::from)
+    .collect();
+    args.push(built.stub.clone().into());
+    args.push("-device".into());
+    let mut loader = OsString::from("loader,file=");
+    loader.push(&built.image);
+    args.push(loader);
+    args
+}
+
+/// Checks that `expected` came, in order, each a whole line, and that no line has anything in
+/// `forbidden`.
+pub fn check_lines(lines: &[String], expected: &[&str], forbidden: &[&str]) -> Result<()> {
+    if let Some(bad) = lines
+        .iter()
+        .find(|l| forbidden.iter().any(|f| l.contains(f)))
+    {
+        return Err(format!("printed {bad:?}"));
+    }
+    let mut want = expected.iter().peekable();
+    for line in lines {
+        if want.peek().is_some_and(|w| line == *w) {
+            want.next();
+        }
+    }
+    match want.next() {
+        None => Ok(()),
+        Some(missing) => Err(format!("never printed {missing:?}, in order")),
+    }
+}
+
+/// Boots the image on QEMU, reads its serial output until the last expected line and a second
+/// after, or the timeout, and checks it. The log is kept as `qemu.log` beside the image.
+pub fn boot(env: &Env, built: &Built, kernel: Kernel) -> Result<Vec<String>> {
+    let (expected, forbidden) = kernel.markers();
+    let mut child = env
+        .command("qemu-system-riscv64")
+        .args(qemu_args(built))
+        .stdin(Stdio::null())
+        .stdout(Stdio::piped())
+        .stderr(Stdio::inherit())
+        .spawn()
+        .map_err(|e| format!("qemu-system-riscv64: {e}"))?;
+    let stdout = child.stdout.take().unwrap();
+    let (tx, rx) = mpsc::channel();
+    thread::spawn(move || {
+        for line in BufReader::new(stdout).split(b'\n') {
+            let Ok(line) = line else { break };
+            let line = String::from_utf8_lossy(&line).trim_end().to_string();
+            if tx.send(line).is_err() {
+                break;
+            }
+        }
+    });
+    let start = Instant::now();
+    let mut deadline = start + BOOT_TIMEOUT;
+    let mut lines = Vec::new();
+    let last = *expected.last().unwrap();
+    while let Some(left) = deadline.checked_duration_since(Instant::now()) {
+        match rx.recv_timeout(left) {
+            Ok(line) => {
+                if line == last && deadline > Instant::now() + Duration::from_secs(1) {
+                    deadline = Instant::now() + Duration::from_secs(1);
+                }
+                lines.push(line);
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => break,
+            Err(mpsc::RecvTimeoutError::Disconnected) => break,
+        }
+    }
+    let _ = child.kill();
+    let _ = child.wait();
+    let log = built.dir.join("qemu.log");
+    fs::write(&log, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
+    check_lines(&lines, &expected, &forbidden).map_err(|e| {
+        format!(
+            "{e} (after {:.1} s; {})",
+            start.elapsed().as_secs_f64(),
+            log.display()
+        )
+    })?;
+    Ok(lines)
+}
+
+/// Builds the image for `kernel`, boots it and checks what it prints.
+pub fn build_and_boot(kernel: Kernel) -> Result<Vec<String>> {
+    let (env, versions) = Env::new()?;
+    for v in &versions {
+        eprintln!("xtask: {v}");
+    }
+    let built = build(&env, kernel)?;
+    fs::write(built.dir.join("versions.txt"), versions.join("\n") + "\n")
+        .map_err(|e| e.to_string())?;
+    boot(&env, &built, kernel)
+}
+
+#[cfg(test)]
+mod tests;
