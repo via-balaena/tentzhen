@@ -27,7 +27,8 @@ cargo test -p xtask -- --ignored    # the two QEMU runs, as tests
 
 `cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, checks that each is
 the pinned commit, and builds everything under `target/xtask/`. On the Mac, from an empty
-`target/xtask/`, it took 53 s (2026-12-02). What the partition printed, after OpenSBI's banner and
+`target/xtask/`, it took 53 s in one run and 67 s in another, from a fresh checkout, after which
+`cargo xtask control` took 31 s (2026-12-02). What the partition printed, after OpenSBI's banner and
 rust-sel4's loader:
 
 ```
