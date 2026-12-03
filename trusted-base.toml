@@ -7,9 +7,11 @@
 #
 # An entry for code of our own that nothing proves lists its Rust files (`code`, from the repo
 # root, each in one entry at most) and how many lines of code they hold (`lines`: lines that,
-# trimmed, are neither empty nor start with `//`, before a file's first `#[cfg(test)]` line). CI
-# recounts them (`our_trusted_code_has_the_lines_its_entry_gives`, in crates/records). Code that
-# isn't ours is one entry, not counted by lines (docs/riscv-computer.md, "The proof bar").
+# trimmed, are neither empty nor start with `//`, before a file's first `#[cfg(test)]` line, which
+# is to start its test module, last in the file). CI recounts them, and refuses a file whose
+# `#[cfg(test)]` is followed by anything else (`our_trusted_code_has_the_lines_its_entry_gives`,
+# in crates/records). Code that isn't ours isn't counted by lines: seL4 counts as one entry
+# (docs/riscv-computer.md, "What carries from baleen").
 
 [[entry]]
 id = "silicon"
@@ -78,10 +80,10 @@ management."""
 [[entry]]
 id = "sel4-build"
 assumes = """
-The tools that build seL4 besides the C compiler: CMake, Ninja, dtc, and the Python packages \
-pinned in riscv-computer/sel4-python, which seL4's scripts (its `tools/` and `libsel4/tools/`) \
-import to write part of its C from its configuration, its definitions and the platform's device \
-tree."""
+The tools that build seL4 besides the C compiler: CMake, Ninja, dtc, and Python, at the release \
+riscv-computer/sel4-python/.python-version names, with the packages pinned there, which seL4's \
+scripts (its `tools/` and `libsel4/tools/`) run on to write part of its C from its configuration, \
+its definitions and the platform's device tree."""
 
 [[entry]]
 id = "riscv-gcc"
@@ -90,11 +92,25 @@ GCC for RISC-V (riscv64-elf-gcc) and its binutils, which build seL4 for project 
 step 0 ran with is in riscv-computer/README.md."""
 
 [[entry]]
+id = "libclang"
+assumes = """
+libclang, Clang's library, which bindgen loads as rust-sel4's sel4-sys builds, to read libsel4's C \
+headers into the Rust types and constants that rust-sel4's crates and project #7's partition call \
+seL4 with: whichever libclang it finds on the computer that builds them. Which one step 0's build \
+loaded isn't recorded."""
+
+[[entry]]
 id = "rust-sel4"
 assumes = """
 seL4/rust-sel4 at f631577e, as project #7 builds it: its kernel loader, which runs before seL4; its \
 capDL initializer, which runs with every capability and builds the system from its description; \
-and the crates and target specifications our code builds with."""
+and its crates and target specifications that our code builds with."""
+
+[[entry]]
+id = "riscv-computer-crates"
+assumes = """
+The crates from crates.io that project #7's code and rust-sel4 build with, at the versions \
+riscv-computer/Cargo.lock and rust-sel4's own Cargo.lock pin."""
 
 [[entry]]
 id = "qemu"
@@ -106,8 +122,9 @@ they model, say. Project #7's results on QEMU rest on it; the board's don't."""
 [[entry]]
 id = "riscv-computer-host"
 assumes = """
-The computers project #7 is built and tested on, and git, Cargo and uv, which fetch what its build \
-uses at the commit or hash it pins."""
+The computers project #7 is built and tested on; git, Cargo, uv and rustup, which fetch what its \
+build uses at the commit, hash or version it pins; and Homebrew, which installs its tools on the \
+Mac at whatever version it has then (riscv-computer/README.md lists those step 0 ran with)."""
 
 [[entry]]
 id = "riscv-computer-partition"

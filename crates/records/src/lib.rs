@@ -278,7 +278,7 @@ pub const DOCS: &str = "docs";
 /// An entry for code of our own that nothing proves lists its files and how many lines of code
 /// they hold, which a test recounts from the files (`our_trusted_code_has_the_lines_its_entry_gives`):
 /// the size of what is trusted, counted in CI (`docs/riscv-computer.md`, "The proof bar"). Code that
-/// isn't ours is one entry, not counted by lines.
+/// isn't ours isn't counted by lines: seL4 counts as one entry ("What carries from baleen").
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Trusted {
@@ -296,6 +296,7 @@ pub struct Trusted {
 
 /// How many lines of code a Rust file holds, as the trusted base counts them: its lines that,
 /// trimmed, are neither empty nor start with `//`, before its first line that is `#[cfg(test)]`.
+/// Only what [`tests_come_last`] allows after that line goes uncounted.
 pub fn lines_of_code(text: &str) -> u32 {
     let mut lines = 0;
     for line in text.lines().map(str::trim) {
@@ -307,6 +308,30 @@ pub fn lines_of_code(text: &str) -> u32 {
         }
     }
     lines
+}
+
+/// Whether a Rust file's tests, if it has any, come last, so that [`lines_of_code`] leaves out
+/// nothing but them: its first line that is, trimmed, `#[cfg(test)]` starts the line, the next is
+/// `mod tests;` or `mod tests {`, and after that module come only blank lines. It reads the module
+/// as rustfmt lays it out: its lines indented, its closing brace alone at the start of a line.
+pub fn tests_come_last(text: &str) -> bool {
+    let mut lines = text.lines().skip_while(|l| l.trim() != "#[cfg(test)]");
+    let Some(attribute) = lines.next() else {
+        return true;
+    };
+    let rest: Vec<&str> = lines.collect();
+    let blank = |lines: &[&str]| lines.iter().all(|l| l.trim().is_empty());
+    attribute == "#[cfg(test)]"
+        && match rest.first() {
+            Some(&"mod tests;") => blank(&rest[1..]),
+            Some(&"mod tests {") => rest.iter().position(|l| *l == "}").is_some_and(|end| {
+                rest[1..end]
+                    .iter()
+                    .all(|l| l.is_empty() || l.starts_with(char::is_whitespace))
+                    && blank(&rest[end + 1..])
+            }),
+            _ => false,
+        }
 }
 
 /// A Rust file named from the repo root, as the trusted base lists one: `/`-separated parts, none
@@ -1391,6 +1416,56 @@ mod tests {
         );
     }
 
+    /// The count stops at a file's first `#[cfg(test)]`, so nothing but its tests may follow it.
+    #[test]
+    fn a_file_s_tests_come_last() {
+        let code = "fn a() {}\n";
+        let inline =
+            "#[cfg(test)]\nmod tests {\n    fn b() {}\n\n    #[test]\n    fn c() {}\n}\n\n";
+        for (text, why) in [
+            (code.to_string(), "no tests"),
+            (
+                format!("{code}\n#[cfg(test)]\nmod tests;\n"),
+                "a test module in its own file",
+            ),
+            (format!("{code}{inline}"), "a test module in this file"),
+        ] {
+            assert!(tests_come_last(&text), "{why}");
+        }
+        for (text, why) in [
+            (
+                format!("#[cfg(test)]\nuse std::vec;\n{code}{inline}"),
+                "on something else",
+            ),
+            (
+                format!("{code}#[cfg(test)]\npub mod tests;\n"),
+                "a module that isn't private",
+            ),
+            (
+                format!("{code}#[cfg(test)]\nmod tests;\nfn d() {{}}\n"),
+                "code after it",
+            ),
+            (
+                format!("{code}{inline}fn d() {{}}\n"),
+                "code after its module",
+            ),
+            (
+                format!("impl A {{\n    #[cfg(test)]\n    fn t() {{}}\n}}\n{inline}"),
+                "indented",
+            ),
+            (
+                format!("{code}#[cfg(test)]\nmod tests {{\nfn b() {{}}\n}}\n"),
+                "not as rustfmt lays it out",
+            ),
+            (
+                format!("{code}#[cfg(test)]\nmod tests {{\n    fn b() {{}}\n"),
+                "no end",
+            ),
+        ] {
+            assert!(!tests_come_last(&text), "{why}");
+        }
+    }
+
     /// The size of what is trusted, counted in CI (`docs/riscv-computer.md`, "The proof bar"): each
     /// entry for code of ours gives the lines of code its files hold, and they hold that many.
     #[test]
@@ -1410,6 +1485,12 @@ mod tests {
                 .map(|file| {
                     let text = fs::read_to_string(root.join(file))
                         .unwrap_or_else(|err| panic!("{TRUSTED_BASE}: {}: {file}: {err}", e.id));
+                    assert!(
+                        tests_come_last(&text),
+                        "{TRUSTED_BASE}: {}: {file}: something besides its tests follows its first \
+                         #[cfg(test)], which the count stops at",
+                        e.id
+                    );
                     lines_of_code(&text)
                 })
                 .sum();

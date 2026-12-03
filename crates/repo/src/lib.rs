@@ -895,21 +895,38 @@ mod tests {
 
     /// Project #7's code is ours and nothing proves it, so each of its Rust files is in an entry
     /// of trusted-base.toml, which gives its lines (docs/riscv-computer.md, "The proof bar"). A
-    /// file named `tests.rs` holds tests, not code that runs or builds the system, and is left out.
+    /// file named `tests.rs` that the file beside it declares only as `#[cfg(test)] mod tests;`
+    /// holds tests, not code that runs or builds the system, and is left out. The workspace's
+    /// `target/`, which its builds write, is not walked.
     #[test]
     fn every_rust_file_of_project_7_is_in_the_trusted_base() {
-        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+        fn walk(dir: &Path, skip: &Path, out: &mut Vec<PathBuf>) {
             for entry in fs::read_dir(dir).unwrap() {
                 let path = entry.unwrap().path();
                 if path.is_dir() {
-                    if !path.ends_with("target") {
-                        walk(&path, out);
+                    if path != skip {
+                        walk(&path, skip, out);
                     }
-                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("tests.rs")
-                {
+                } else if path.extension().is_some_and(|e| e == "rs") {
                     out.push(path);
                 }
             }
+        }
+        /// Whether the module file beside a `tests.rs` declares it once, as `#[cfg(test)] mod tests;`.
+        fn only_under_test(tests: &Path) -> bool {
+            let beside: Vec<String> = ["lib.rs", "main.rs", "mod.rs"]
+                .iter()
+                .filter_map(|name| fs::read_to_string(tests.with_file_name(name)).ok())
+                .collect();
+            let declarations = beside
+                .iter()
+                .flat_map(|text| text.lines())
+                .filter(|l| l.trim_end().ends_with("mod tests;"))
+                .count();
+            declarations == 1
+                && beside
+                    .iter()
+                    .any(|text| text.contains("\n#[cfg(test)]\nmod tests;\n"))
         }
         let base = manifest(&root().join("trusted-base.toml"));
         let listed: BTreeSet<&str> = base["entry"]
@@ -921,11 +938,20 @@ mod tests {
             .map(|file| file.as_str().unwrap())
             .collect();
         let mut files = Vec::new();
-        walk(&root().join("riscv-computer"), &mut files);
+        let project = root().join("riscv-computer");
+        walk(&project, &project.join("target"), &mut files);
         assert!(!files.is_empty());
         for file in files {
             let rel = file.strip_prefix(root()).unwrap().to_string_lossy();
             let rel = rel.replace('\\', "/");
+            if file.ends_with("tests.rs") {
+                assert!(
+                    only_under_test(&file),
+                    "{rel} is left out of trusted-base.toml as tests only if the file beside it \
+                     declares it once, as `#[cfg(test)] mod tests;`"
+                );
+                continue;
+            }
             assert!(
                 listed.contains(rel.as_str()),
                 "{rel} is in no entry of trusted-base.toml"

@@ -466,8 +466,10 @@ ours is proved for them to count against. <code>every_rust_file_of_project_7_is_
 closes. Of what "The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
 built here (<code>sel4</code>), the tools its build runs (<code>sel4-build</code>), rust-sel4 (<code>rust-sel4</code>), QEMU and its
 OpenSBI, which stand in for the board and its firmware (<code>qemu</code>), and the compilers (<code>riscv-gcc</code>,
-and <code>rustc</code> with the nightly). Beyond that list, so are the computers it is built and tested on,
-with git, Cargo and uv, which fetch what the build uses (<code>riscv-computer-host</code>).</p>
+and <code>rustc</code> with the nightly). Beyond that list, so are libclang, which rust-sel4's build loads to
+read seL4's C headers (<code>libclang</code>), the crates from crates.io it builds with
+(<code>riscv-computer-crates</code>), and the computers it is built and tested on, with what fetches and
+installs its tools and sources (<code>riscv-computer-host</code>).</p>
 <h2 id="rules-for-the-board">Rules for the board</h2>
 <ul>
 <li><strong>Loading code is flashing.</strong> <code>lab/targets.toml</code>: "Loading any code into a board counts as

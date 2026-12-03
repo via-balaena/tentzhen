@@ -1560,14 +1560,14 @@ mod tests {
         );
         // A file of ours is in one entry of the trusted base at most, one that exists, and an
         // entry's lines are not negative.
-        conn.execute(
-            "INSERT INTO silver.trusted_file VALUES ('a.rs', 'entry', 1)",
-            [],
+        conn.execute_batch(
+            "INSERT INTO silver.trusted_entry VALUES ('other', 2, 'x', 0, 'trusted-base.toml'); \
+             INSERT INTO silver.trusted_file VALUES ('a.rs', 'entry', 1)",
         )
         .unwrap();
         for (sql, why) in [
             (
-                "INSERT INTO silver.trusted_file VALUES ('a.rs', 'entry', 2)",
+                "INSERT INTO silver.trusted_file VALUES ('a.rs', 'other', 1)",
                 "a file is in one entry at most",
             ),
             (
@@ -1581,6 +1581,13 @@ mod tests {
         ] {
             refused(conn.execute(sql, []).map(|_| ()), why);
         }
+        // These three were refused for what they name: another file in the other entry, and the
+        // entry with lines that aren't negative, are accepted.
+        conn.execute_batch(
+            "INSERT INTO silver.trusted_file VALUES ('b.rs', 'other', 1); \
+             INSERT INTO silver.trusted_entry VALUES ('less', 99, 'x', 1, 'trusted-base.toml')",
+        )
+        .unwrap();
         // Each was refused for what it names: rows for the same claim and limit naming what
         // exists are accepted.
         conn.execute_batch(

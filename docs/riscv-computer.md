@@ -465,8 +465,10 @@ ours is proved for them to count against. `every_rust_file_of_project_7_is_in_th
 closes. Of what "The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
 built here (`sel4`), the tools its build runs (`sel4-build`), rust-sel4 (`rust-sel4`), QEMU and its
 OpenSBI, which stand in for the board and its firmware (`qemu`), and the compilers (`riscv-gcc`,
-and `rustc` with the nightly). Beyond that list, so are the computers it is built and tested on,
-with git, Cargo and uv, which fetch what the build uses (`riscv-computer-host`).
+and `rustc` with the nightly). Beyond that list, so are libclang, which rust-sel4's build loads to
+read seL4's C headers (`libclang`), the crates from crates.io it builds with
+(`riscv-computer-crates`), and the computers it is built and tested on, with what fetches and
+installs its tools and sources (`riscv-computer-host`).
 
 ## Rules for the board
 
