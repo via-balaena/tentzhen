@@ -1,0 +1,542 @@
+# A verifiable RISC-V computer
+
+Project #7 is a RISC-V computer whose layers can each be checked: Plan 9's file trees and
+namespaces, built as small parts kept apart by seL4, whose kernel is proved; programs kept apart as
+Qubes keeps them; and a root of trust like OpenTitan's. Jon, 2026-12-02: "i'd like a risc v, sel4
+style verifiable computer, with open titan like trust-security. plan-9 elegance, qubes like
+separation of programs. lessons learned from baleen. ideally the starfive visionfive 2 is our first
+pc to get this running on. we can also use my colorlight i9 fpgas." Of the board: "we can develop
+the barebones stuff on it that we can bring with us to more modern boards when they get
+restocked." And of this plan: "Plan 9's ideas with seL4's guarantees is what I'd like. with
+qubes/baleens security concerns also baked in."
+
+Jon set a condition on building it: "I dont want to make this unless truly nobody else is trying to
+solve this problem". Of what was searched ("What was searched"), seL4 already solves the bottom of
+it: a proved kernel, with a verified configuration for a board that has this board's chip ("Built
+on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
+That layer is this project's, in Rust.
+
+Nothing is built yet. Every claim here about the computer itself is `unknown` until a step below
+earns it a grade (`verification.md`). This page is the plan, for review before any code.
+
+## The goal, layer by layer
+
+| layer | what makes it checkable | on the VisionFive 2 | on the i9 | later |
+|---|---|---|---|---|
+| CPU core | the core checked against the RISC-V specification | SiFive's U74 cores, closed: to be an entry in `trusted-base.toml` | a soft core we build. VexRiscv is `trusted` (`verification.md`); Lightbulb's one theorem covers its core, compiler, drivers and program, and it ran on an ECP5-85k (`verification.md`, "What does apply: Lightbulb, on the same FPGA family") | our own silicon |
+| Root of trust, as OpenTitan's | a fixed boot ROM; each stage's secret derived from the one before and the measurement of the code it starts, as DICE does; measured boot | StarFive's boot ROM, closed; for measured boot, ST's TPM board, which Jon said he would order (`fab-security.md`, "One board first" and "Its TPM") | a boot ROM we write. Tillitis TKey does "DICE-like measured boot" on an FPGA (`prior-art.md`) | a root of trust on our own chip |
+| Firmware | built from source | OpenSBI, which stays under the kernel ("The board"), and U-Boot, toward source-built (`fab-security.md`, "Toward firmware with no binary after the boot ROM") | ours, from the reset vector | ours |
+| Kernel | proved | seL4, in the configuration its proofs cover for a board with this chip ("Built on seL4") | — | seL4, on a board its proofs cover |
+| System, as Plan 9's and Qubes' | small parts, each able to reach only the services named for it; a policy checked against the system's description | ours, in Rust ("The system") | — | the same |
+| Programs | each in its own partition | CortenForge ("CortenForge on it") | — | — |
+
+Two things follow. Programs are kept apart by seL4's partitions, not by VMs: VMs are needed only to
+run Linux software, and that needs the hypervisor extension, which this board lacks ("The board").
+And no one board carries every layer. The VisionFive 2 carries the kernel and the system on real
+hardware. The i9 carries the bottom layers we can own; its soft core is 32-bit (`riscv32`,
+CLAUDE.md) and seL4 "has verified configurations for RV64 and ARM, not RV32" (`verification.md`),
+so the kernel isn't planned there. The two meet in our own silicon, which is the fab's to make
+(`fab.md`).
+
+## Built on seL4
+
+seL4's verified configurations for 64-bit RISC-V have three properties proved: "C-level functional
+correctness, no fast path", "integrity and availability (access control)" and "confidentiality
+(information flow)". Their features: "Floating point support: No", "Hypervisor mode: No"
+(seL4/docs at 97021d2f, `projects/sel4/verified-configurations.md`). One of them is for this
+board's chip: `RISCV64_star64_verified`, for Pine64's Star64, whose page says `soc: StarFive
+JH7110` and `verification: [RISCV64]` (seL4/seL4 at 3338f802, `configs/`; seL4/docs,
+`Hardware/Star64/index.md`). Its options (`configs/include/RISCV64_verified_include.cmake`) are
+the kernel this plan runs:
+
+- **One core:** `KernelMaxNumNodes "1"`. The board's other three U74s stay idle. seL4's build
+  allows more than one core only with one domain (`DEPENDS "${KernelNumDomains} EQUAL 1"`,
+  `config.cmake`), so in one kernel more cores give up the domains below. seL4's roadmap has
+  "Multikernel Verification", "scheduled to complete Q3/28" (seL4/website at 99385895,
+  `roadmap.html`).
+- **No floating point:** `KernelRiscvExtF OFF`, `KernelRiscvExtD OFF`. seL4 turns the FPU off at
+  boot (`set_fs_off`, `src/arch/riscv/kernel/boot.c`) and starts each thread with `sstatus` set to
+  `SSTATUS_SPIE` alone (`include/arch/riscv/arch/machine/registerset.h`), so a partition's
+  floating-point instruction is to fault: step 0's probe tests it.
+- **Sv39:** `KernelPTLevels "3"`, the U74's only mode ("The board").
+- **The fast path:** the verified RISC-V properties say "C-level functional correctness, no fast
+  path", and the configuration sets `KernelFastpath ON`, which compiles the IPC fast path into the
+  kernel (`CONFIG_FASTPATH`, `src/arch/riscv/c_traps.c` and `traps.S`). This plan builds with it
+  `OFF`, matching "no fast path"; whether l4v's RISC-V proof is of a kernel built that way is
+  `unknown` until l4v is read.
+- **No printing:** `KernelPrinting` `DEPENDS "NOT KernelVerificationBuild"` (`config.cmake`), so
+  the kernel has no `seL4_DebugPutChar` (`libsel4/include/api/syscall.xml`), and rust-sel4's
+  root-task runtime prints nothing without it (`crates/sel4-root-task/src/printing.rs`). Output
+  comes only from a partition that drives a serial port itself.
+- **Not MCS:** seL4's `KernelIsMCS` defaults to `OFF` (`config.cmake`), and the configuration
+  doesn't set it. Time between partitions comes from the domain scheduler (`KernelNumDomains 16`):
+  "seL4 switches between the domains according to a cyclical schedule where each domain runs for a
+  static duration", and domains "isolate independent subsystems ... and limit information flow
+  between them" (seL4/microkit at eb16d479, `docs/manual.md`, "Domain Scheduling"). The schedule
+  is written while the system runs, by whoever holds the domain capability
+  (`DomainScheduleConfigure`, `src/object/domain.c`). rust-sel4's capDL initializer writes it from
+  the system's description (`init_domain_schedule`, in `crates/sel4-capdl-initializer/`), and no
+  partition is to hold that capability ("The system").
+
+What the proofs leave out, from seL4's own pages:
+
+- **Timing:** "the confidentiality proof makes no guarantees about the absence of covert timing
+  channels" (seL4/website, `About/FAQ.md`).
+- **DMA:** its proof "assumes that DMA is off", so "drivers and hardware for DMA devices need to be
+  trusted" (`About/FAQ.md`, "What about DMA?").
+- **Boot:** "the proof currently is about the operation of the kernel after it has been loaded
+  correctly into memory and brought into a consistent, minimal initial state. This leaves out
+  about 1,200 lines" (`Verification/assumptions.html`), and the verified configurations don't
+  "take into account" "the kernel startup at boot" (seL4/docs, `verified-configurations.md`,
+  "Unverified Features").
+- **Assembly, caches and TLB:** the kernel's assembly, "mainly entry to and exit from the kernel",
+  and its cache and TLB management are assumed correct (`Verification/assumptions.html`).
+- **The system's start:** a proved capDL initialiser is listed only for 32-bit Arm, as
+  "model-level functional correctness of the capDL user-level system initialiser/root task"
+  (`verified-configurations.md`). On RISC-V, rust-sel4's initializer, which runs with every
+  capability and builds the system, is trusted.
+- **Our build:** "The formal verification of seL4 applies to a specific set of seL4 configuration
+  only" (`docs/manual.md`, "Proofs"). Whether a build for the VisionFive 2 stays inside the Star64's
+  configuration is `unknown` until step 2. seL4's roadmap item "Automated Platform Port
+  Verification" is for "Making the seL4 proofs applicable to a broader range of platforms", and
+  says "Verification support for all Arm and RISC-V platforms platforms now available"; whether it
+  would cover a platform of our own for the VisionFive 2 is `unknown`.
+
+What the proofs ask of a system: "The security theorem statements provide requirements on how the
+system must be set up. For instance, for integrity to hold, isolated components cannot be given
+write access to each other, and confidentiality holds between security domains of seL4's domain
+scheduler, not between arbitrary threads" (seL4/website, `Verification/proofs.html`). So
+partitions that must not learn from each other go in different domains, of which this
+configuration has 16, and between partitions that share one, only integrity is proved.
+
+**Not Microkit, for now.** Microkit is seL4's framework for "statically structured systems"
+(seL4/docs, `projects/microkit/index.md`), and seL4's docs recommend it for production code
+(`projects/user_libs/index.md`). But "Currently Microkit always uses the MCS configuration of seL4",
+so "making a *release* build of a Microkit system does not imply that the seL4 kernel being used is
+verified" (`docs/manual.md`, "Proofs"). Its build turns on `KernelIsMCS` for every board and leaves
+floating point at seL4's default, on (`build_sdk.py` at eb16d479; `src/arch/riscv/config.cmake` at
+3338f802). For MCS on RISC-V, seL4's roadmap says "C verification completed" (`roadmap.html`), the
+news of 2026-06-29 calls it the "Functional correctness proof", and its verified MCS configuration
+is for SiFive's board, `hifive` (`configs/RISCV64_MCS_verified.cmake`). Integrity and
+confidentiality aren't proved for MCS: on seL4's proofs' MCS branch, `rt`, the test runner leaves
+the integrity proof, `"Access"`, out for every architecture, RISC-V among them (`run_tests`,
+seL4/l4v at bbb50fd8f4), and the confidentiality proof builds on it (`session InfoFlow in "infoflow"
+= Access +`, `proof/ROOT`, at dae24f4cf3). No item on seL4's roadmap names them. So this plan
+describes its system the way Microkit does, statically, in capDL, the description Microkit's own
+tool builds on, and loads it with rust-sel4's capDL initializer, whose code has branches for kernels
+with MCS and without (`crates/sel4-capdl-initializer`, seL4/rust-sel4 at f631577e). It moves to
+Microkit when Microkit's kernel configuration has the proofs this one relies on ("Open").
+
+**In Rust.** rust-sel4 has seL4 targets for `riscv64imac` and `riscv64gc`, a root-task runtime and a
+Microkit runtime (its `support/targets/`, `crates/`, `README.md`). Its own builds turn a capDL
+description into the initializer's input with seL4's tools, `parse-capDL`, in Haskell, or a Python
+one (its Nix files, `hacking/nix/scope/world/capdl/`). Here that step is ours, in Rust: a tool that
+writes the initializer's spec with rust-sel4's own types for it, `sel4-capdl-initializer-types`,
+which derive `serde`'s `Serialize` under their `serde` feature, as JSON for its
+`sel4-capdl-initializer-add-spec` (`--spec-json`). The policy test ("The system") reads that same
+JSON, so it checks the objects and capabilities the initializer is given: `add-spec` changes only
+frames' contents (`traverse_frame_init_fallible`, `types/src/transform.rs`). rust-sel4's compiler is
+a nightly, `nightly-2026-10-28` (its `rust-toolchain.toml`), and Tentzhen's is 1.96.0, so this
+project's code stays outside Tentzhen's Cargo workspace, with a toolchain file of its own. The
+kernel is seL4's, in C; every part of ours is Rust.
+
+## The board
+
+The StarFive VisionFive 2, one ordered 2026-11-30 (`fab-security.md`, "One board first"). Its
+JH-7110 has four SiFive U74 cores (`sifive,u74-mc`), each `rv64imafdc_zba_zbb` with an Sv39 MMU,
+and one S7 core, `cpu@0`, `rv64imac_zba_zbb`, with no MMU listed, disabled in Linux's device tree
+(`arch/riscv/boot/dts/starfive/jh7110.dtsi`, torvalds/linux at 0810bd27). The U74s'
+`riscv,isa-extensions` list has no `h`, `v`, `sstc`, `svade`, `svadu` or `zkr`, and the file has no
+IOMMU node. So, on this board, with what seL4 does about each (paths at seL4/seL4 3338f802):
+
+- **No VMs in hardware.** The hypervisor extension (`h`) is missing.
+- **No timer of the kernel's own.** Without Sstc, the privileged specification says, timer
+  services for the supervisor "have to all be provided by M-mode - via SBI calls from S/HS-mode up
+  to M-mode", and "the M-mode timer interrupt handler passes timer interrupts back down"
+  (riscv/riscv-isa-manual at bbc8ddc3, `src/priv/sstc.adoc`). So OpenSBI doesn't finish at boot:
+  it stays in machine mode, under the kernel, sets each timer the kernel asks for (`sbi_set_timer`,
+  riscv-non-isa/riscv-sbi-doc at 8a545eff, `src/ext-time.adoc`), and hands every timer interrupt
+  down to it. seL4 sets its timer only that way (`sbi_set_timer`, `src/arch/riscv/machine/
+  hardware.c`, `include/arch/riscv/arch/machine/timer.h`).
+- **The page tables' A and D bits.** The device tree lists neither `svade` nor `svadu`, and Linux's
+  binding says that then "It is technically unknown whether the platform uses Svade or Svadu"
+  (`Documentation/devicetree/bindings/riscv/extensions.yaml`, at 0810bd27). seL4 sets both bits in
+  every leaf entry it writes (`src/arch/riscv/kernel/vspace.c`), so neither choice should fault.
+- **No entropy instruction** (`zkr`). The chip has a random number generator,
+  `starfive,jh7110-trng` (`jh7110.dtsi`), which would need a driver of our own.
+- **Drivers for devices that write memory directly are trusted** ("Built on seL4"). Linux's device
+  tree describes no IOMMU for this chip, seL4's Star64 page says `iommu: false`, and until a source
+  from StarFive says it has one, the same holds for any kernel here. Qubes' own FAQ says the same
+  of its PCs: "Without VT-d/AMD-Vi/AMD IOMMU, any PCI device can access all the memory"
+  (QubesOS/qubes-doc at a3a30a8e, `introduction/faq.rst`). The serial port comes first ("The
+  steps"), and drivers for devices that write memory directly are kept few.
+- **A fifth core.** The S7 is hart 0 and the first U74 is hart 1, and seL4's port starts at hart 1
+  (`KernelPlatformFirstHartID ... 1`, `src/plat/star64/config.cmake`). What runs on the S7 after
+  boot, and what memory it can reach, are `unknown`.
+- **The counters** (`zicntr`, `zihpm` in the same list). A partition reading the `cycle`, `time`,
+  `instret` or `hpmcounter` registers raises an exception when `scounteren`'s bit for it is clear
+  (`src/priv/supervisor.adoc`, "Counter-Enable"). seL4's source never names `scounteren`, so what
+  it holds on this board, set before seL4 runs, is `unknown`, and a readable clock is what a timing
+  channel needs: a probe reads each counter from a partition in step 1.
+- **No vector registers** (`v`).
+
+seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (`tools/dts/star64.dts`) and has an 8 GB
+overlay (`src/plat/star64/overlay-star64-8gb.dts`). seL4 hands out the memory that description
+names, built in (`avail_p_regs`, `src/arch/riscv/kernel/boot.c`), not what the board reports. The
+RAM of the board ordered isn't recorded here, so it is read when the board arrives, and no build
+naming more RAM than the board has is loaded. For the Star64, Microkit's manual gives the boot order
+as "OpenSBI", "U-Boot", "Operating System", and loads the system image with U-Boot's `bootm`
+(`docs/manual.md`, "Pine64 Star64"). Here the board's own U-Boot is to load the system image into
+RAM from an SD card or the network, writing nothing to the board's flash. The image is to be
+rust-sel4's kernel loader with seL4 and the initializer inside it; the loader starts hart 1 through
+OpenSBI and stops the hart U-Boot ran on, if it was another (`crates/sel4-kernel-loader`,
+`src/main.rs`). The firmware itself, U-Boot's first stage, OpenSBI and U-Boot, stays in the board's
+flash: U-Boot's guide marks the boot ROM's SD-card mode "deprecated", and its first stage supports
+"QSPI Flash and UART Serial XMODEM loader" (`doc/board/starfive/jh7110_common.rst`, u-boot/u-boot at
+55e5c6c3). The debug UART is read through the Raspberry Pi Debug Probe's "U" port
+(`builds/debug-probe/v2.toml`). If the board's flash were ever damaged, its boot ROM has a "UART
+Serial XMODEM loader" (`fab-security.md`, "Toward firmware with no binary after the boot ROM").
+
+## Newer boards
+
+Newer RISC-V chips add what this one lacks. In Linux's device trees at the same commit, SpacemiT's
+K3 lists the `h`, `v` and `sstc` extensions (`spacemit/k3.dtsi`), and ESWIN's EIC7700 lists `h`
+(`eswin/eic7700.dtsi`); neither file has an IOMMU node. The K3's interrupt controllers are
+`riscv,aplic` and `riscv,imsics` (`k3.dtsi`), not a PLIC, and seL4's only RISC-V interrupt driver is
+for the PLIC (`include/drivers/irq/riscv_plic0.h`, at 3338f802), so the K3 waits for one. seL4 has
+verified configurations for two boards with newer chips: `RISCV64_hifive-p550_verified`, for
+SiFive's HiFive Premier P550, with ESWIN's EIC7700X (`src/plat/eswin/`), and
+`RISCV64_bananapi-f3_verified`, for the Banana Pi BPI-F3, with SpacemiT's K1
+(`src/plat/spacemit-k1/`). seL4's own device tree for the P550 lists `h` and an IOMMU, `compatible =
+"arm,smmu-v3"` (`tools/dts/hifive-p550.dts`), and seL4's page for the board says `virtualization:
+false` and `iommu: false` (seL4/docs, `Hardware/hifive-p550.md`); its tree for the BPI-F3 lists
+`sstc` and `v`, and neither `h` nor an IOMMU (`tools/dts/bananapi-f3.dts`). Whether any of these
+boards is in stock is `unknown`.
+
+So the system is built to move. Carried to another seL4 platform: our parts, their proofs, the
+system's description and the programs. Kept at the edge, one per board: seL4's platform for it and
+our drivers. What differs between QEMU's `virt` machine (steps 0 and 1) and the VisionFive 2
+(step 2):
+
+- the memory map: RAM starts at 0x80000000 on `virt` and at 0x40000000 on the board;
+- the serial port: `virt` has a 16550A, the board a DesignWare UART whose registers are 4 bytes
+  apart (`reg-shift = <2>`);
+- the timer's frequency: 10 MHz on `virt`, 4 MHz on the board (`TIMER_FREQUENCY 4000000`,
+  `src/plat/star64/config.cmake`).
+
+The board's values are from Linux's `jh7110.dtsi` and `jh7110-common.dtsi` (at 0810bd27); `virt`'s
+from its device tree, dumped from QEMU 11.1.3 (`-machine virt,dumpdtb=virt.dtb`) on 2026-12-02.
+Room is left for what newer boards add: the hypervisor extension (VMs, to run Linux software, as
+Qubes runs them), an IOMMU (drivers that need not be trusted), vector registers, and a direct timer
+(Sstc). Each waits for a seL4 configuration whose proofs cover it.
+
+## The system
+
+Plan 9, from its own papers: "First, resources are named and accessed like files in a hierarchical
+file system. Second, there is a standard protocol, called 9P, for accessing these resources. Third,
+the disjoint hierarchies provided by different services are joined together into a single private
+hierarchical file name space." The client's name space "is held by the client system alone, not on
+or with the server" (Pike et al., "Plan 9 from Bell Labs", 9p.io/sys/doc/9.pdf). And for secrets,
+"a per-user self-contained agent called factotum", which "securely holds a copy of the user's keys
+and negotiates authentication protocols", and "is implemented as a Plan 9 file server" (Cox et
+al., "Security in Plan 9", 9p.io/sys/doc/auth.pdf).
+
+Qubes, from its documentation (QubesOS/qubes-doc at a3a30a8e): "security by compartmentalization"
+(`introduction/faq.rst`); service qubes, of which "`sys-net` and `sys-firewall` are examples"
+(`user/reference/glossary.rst`); policy files that "set policy for each available RPC action that a
+VM might call" (`developer/services/qrexec.rst`); Split GPG, which delegates "all crypto operations"
+to "another, more trusted, network-isolated domain", where "each time the key is to be used the user
+is asked for consent (with a definable time out, 5 minutes by default)"
+(`user/security-in-qubes/split-gpg.rst`); disposables, each "a stateless qube", with "the same fresh
+file system" every time it starts (`glossary.rst`); and "unforgeable colored window borders"
+(`introduction/intro.rst`).
+
+On seL4, each becomes a partition, and the parts meet:
+
+- **A namespace is a set of capabilities.** A partition can reach only the services whose endpoints
+  it holds, so what is mounted for it is all it can name, as in Plan 9, and is its policy, as in
+  Qubes. An endpoint reaches all that its server serves; a narrower view, one file and not the next,
+  is the server's to enforce, and so is among our parts to prove ("The proof bar"). The first
+  namespaces are fixed in the system's description; binding and mounting while it runs comes later,
+  through a partition that holds the capabilities and hands them out under the policy.
+- **Services are 9P servers,** each in its own partition, reached over shared memory and
+  notifications.
+- **Drivers are service partitions,** as `sys-net` is: the serial port first, then Ethernet. On
+  this board, one that uses DMA is trusted ("The board").
+- **Secrets are in one partition,** in a domain of its own ("Built on seL4"), as factotum and Split
+  GPG keep them, with no network, asked to use a key and never handing it out, and with each use
+  shown on the trusted console. Split GPG also asks the user first; here that waits until the
+  console takes input.
+- **A trusted console** marks which partition each line of output comes from, the serial port's
+  answer to Qubes' window borders. It removes control characters and terminal escape sequences
+  from what partitions send, so that none can forge another's mark or write over one.
+- **Disposable partitions** start again from their image.
+- **One description and one policy.** The system's capDL description is checked against a policy
+  file by a test that fails on any path between partitions the policy doesn't allow; on a
+  capability over the whole system held by a partition the policy doesn't name for it (the domain
+  capability, which writes the schedule, IRQ control, ASID control, untyped memory); and on two
+  partitions in one domain that the policy keeps apart. The test reads the description: that
+  rust-sel4's initializer builds what it says is trusted ("The proof bar").
+
+## What it borrows
+
+Designs, and code only where its licence and this plan allow. seL4's kernel files are marked
+GPL-2.0-only (for example `configs/RISCV64_star64_verified.cmake`), and the kernel's code is used as
+seL4 publishes it, not copied into ours. If step 2 shows the board needs a platform of its own, its
+files are kept apart in our repository under seL4's licence, outside the verified configuration.
+rust-sel4's files read are marked BSD-2-Clause (its `rust-toolchain.toml`), and it is to be a
+dependency. sDDF has drivers for this chip's serial port (`starfive,jh7110-uart`), timer
+(`starfive,jh7110-timer`) and Ethernet (`snps,dwmac-5.10a`) (au-ts/sddf at 30e0a87,
+`docs/drivers.md`), the three drivers' files read are marked BSD-2-Clause, and it builds on Microkit
+(its `README.md`, "Dependencies"); ours are to be written in Rust, with sDDF's read as references.
+
+From seL4 and Microkit:
+
+- **Capabilities.** A partition can use only what it has been handed, and revoking a capability
+  removes the access. In baleen, "a monitor's read survived revocation" of the grant that allowed
+  it (`docs/CARRY-FORWARD.md`, §7).
+- **Domains for time,** a schedule written once at start, in the verified configuration ("Built on
+  seL4"). seL4's MCS configuration makes CPU time a capability, a budget per period; its news,
+  2026-06-29: "Functional correctness proof for MCS seL4 completed on RISC-V" (seL4/website,
+  `_news-items/2026-06-29-mcs.html`). It waits for integrity and confidentiality proofs for MCS,
+  which aren't run and aren't on seL4's roadmap ("Built on seL4").
+- **One file describing the system,** as Microkit's: every partition, its memory and its channels,
+  checked before boot.
+
+From Plan 9 and Qubes, the system above. From OpenTitan, the root of trust in the table at the top.
+OpenTitan is lowRISC/opentitan, Apache-2.0 (`littlebit.md`, "Security at the hardware level").
+
+## What carries from baleen
+
+baleen is Jon's type-1 hypervisor in Rust (via-balaena/baleen at c0e17ec9). What it is, from its
+own pages:
+
+- It runs "two unmodified Alpine kernels" as guests at EL2 on 64-bit Arm, "Single-CPU, one board,
+  QEMU-only", in two guest slots fixed in its build (`hv-part`). Its README calls it "Xen-shaped,
+  not seL4-shaped".
+- Its proofs, 137 Kani harnesses and 117 Verus obligations at 0.53 lines of proof per line of
+  code, cover its model's isolation invariants and some of the code the hardware runs on, among it
+  `hv-s2`, which emits Arm's Stage-2 page tables from the model, so that "the page tables the
+  hardware obeys are the page tables the proof is about" (`hv-s2/README.md`). Its README says "Not
+  seL4-tier".
+- "Baleen is paused as a project and complete as research" (`docs/CARRY-FORWARD.md`).
+
+None of its code carries: half of its Rust, 1.93 of 3.86 MB (bytes of `.rs` files at c0e17ec9,
+from GitHub's tree listing), works only on Arm, and the rest serves its Xen-shaped model. Its
+method carries: logic simulated on a laptop (`hv-sim`), Kani and Verus in CI, fuzzing, and the
+honest record of what is and isn't proved, which its carry-forward says "cannot be produced
+retroactively". And its lessons, each with where it lands here:
+
+- "It broke on time, not on space": each partition's domain has a fixed share of time from step 1,
+  and its worst-case delay is measured on the board in step 3.
+- "A safety invariant does not see liveness": step 3 checks that every domain gets its turn in
+  every cycle of the schedule, not only that none breaks isolation.
+- "The trusted layer grew larger than the verified one": the size of what is trusted (seL4 counted
+  as one entry, our unproved code by lines) is counted in CI from step 1, and our unproved code is
+  kept smaller than our proved code.
+- "Verify per-architecture, per-board, per-component": every claim names its board and
+  configuration.
+- "Check that revocation actually bites": a probe for each revocation, run, once namespaces change
+  while the system runs.
+- "QEMU is not the platform": QEMU only until the board arrives; step 2 is the first result that
+  counts.
+
+## The proof bar
+
+Three layers:
+
+- **seL4,** proved by its own team. Its proofs are an entry in `trusted-base.toml`, naming the
+  verified configuration and seL4's version, until we run them ourselves for the configuration we
+  build ("Open").
+- **Our parts,** in Verus: the 9P servers, the namespace partition and the secrets partition. seL4
+  keeps partitions apart; our proofs are for what happens inside one: that a 9P message is parsed
+  safely, that a namespace hands out only what the policy allows, that a key never leaves its
+  partition. Kani checks what is bounded. Atmosphere's authors report "6K lines of executable code"
+  at a "proof-to-code ratio of 3.32:1", in "less than 2.5 person-years", for a whole kernel (Chen
+  et al., SOSP '25, mars-research.github.io/doc/2025-sosp-atmo.pdf); the kernel here is seL4's.
+- **The system's description,** checked against its policy by a test ("The system").
+
+A step closes when its own code is proved, or when each part of it that isn't is an entry in
+`trusted-base.toml`, its size counted in CI against the proved code ("What carries from baleen").
+
+Outside any proof here, each to be an entry in `trusted-base.toml`, or measured:
+
+- the hardware and StarFive's boot ROM;
+- the firmware: U-Boot, before the kernel, and OpenSBI, under it for as long as it runs ("The
+  board");
+- the S7 core, and whatever runs on it ("The board");
+- seL4's build for this board, where it differs from the Star64's verified configuration;
+- seL4's boot code, its assembly, and its cache and TLB management, which its proofs assume
+  correct ("Built on seL4");
+- rust-sel4's kernel loader, which runs before seL4, and its capDL initializer, which runs with
+  every capability and builds the system ("Built on seL4", "The board");
+- drivers for devices that write memory directly, on this board ("The board");
+- timing channels, which seL4's confidentiality proof leaves out ("Built on seL4");
+- the tools: Atmosphere's trusted base lists "The Verus frontend", "The underlying SMT solver
+  (Z3)" and "The Rust compiler", and so does this list, with a nightly compiler, beside the C
+  compiler that builds seL4.
+
+## CortenForge on it
+
+A partition gets a heap (`alloc`) and a small maths library, not Rust's standard library. Of
+CortenForge's 70 library crates (each `src/lib.rs` outside tests and examples, at 35d5ca3b), one
+declares `no_std`: `firmware/pbit-fw-core`, "Host-testable core of the D4 physical-pbit firmware",
+which uses `libm` for floating point. So it is the first CortenForge code to run here (step 4).
+`sim-core` depends on `cf-geometry`, `sim-types`, `sim-qhull`, `nalgebra`, `thiserror` and `log`,
+with `serde` and `rayon` optional; the thermostat adds `rand` and `rand_chacha`. Whether they build
+without the standard library is `unknown` until step 6 measures it.
+
+Partitions build for rust-sel4's `riscv64imac` target, with no floating-point registers, so the
+kernel stays in its verified configuration ("Built on seL4") and floating point is done in
+software. How much slower that makes CortenForge is `unknown` until step 6 measures it. Turning on
+the FPU would leave the verified configuration, and is for Jon to weigh against that measurement.
+
+## The steps
+
+| step | what it shows | checked by | needs |
+|---|---|---|---|
+| 0 | seL4, built with the verified configuration's options, the fast path off, for QEMU's `virt` platform (`src/plat/qemu-riscv-virt`), boots on QEMU with the U74's CPU (below), and rust-sel4's capDL initializer starts one partition in Rust that prints through QEMU's serial port, with a driver of its own (the kernel has no printing: "Built on seL4") | its output in a QEMU run, kept as a test; a probe that a floating-point instruction in a partition faults | nothing bought; rust-sel4's nightly compiler and seL4's build tools on the Mac |
+| 1 | two partitions in two domains, described in capDL, that can't reach each other's memory; the policy check; the counters probed | a QEMU test in CI: boot markers, a probe in which one partition reads the other's memory and is stopped, the policy test, and what each counter read does | step 0 |
+| 2 | the board: first seL4's Star64 build, with the options above and no more RAM than the board has, then step 1's system on it, loaded into RAM by its U-Boot | the serial log's boot markers and the probes, as measurement records; how seL4's build for the board differs from the Star64's, listed | the board in hand; its entry in `lab/targets.toml`, or Jon's approval each time ("Rules for the board"); the Debug Probe |
+| 3 | time: every domain gets its turn in every cycle of the schedule | a test over the schedule; the worst-case delay, the timer interrupt's path through OpenSBI included, measured on the board | step 2 |
+| 4 | 9P between partitions: a server, clients, a namespace per partition fixed in the description; `pbit-fw-core` in a partition | Verus proofs of the 9P parser, Kani on its bounds; probes that a partition can't open what isn't in its namespace | step 3 |
+| 5 | the secrets partition, the trusted console, and driver partitions (serial, then Ethernet) | proofs that a key never leaves its partition; probes, among them that no partition's output can forge another's mark on the console; the Ethernet driver's DMA listed as trusted | step 4 |
+| 6 | CortenForge's simulation in a partition, in software floating point | `sim-core` built for rust-sel4's `riscv64imac` target with `alloc`; the thermostat's results against its standard build, and the time each takes | step 5 |
+| later | namespaces that change while the system runs; disposable partitions; Microkit and MCS budgets, more cores (in one kernel, one domain: "Built on seL4"), the FPU and VMs, each when a proved configuration has it; the root of trust on the i9 | — | a newer board, in stock; an i9 free of instrument #1 |
+
+The QEMU CPU for steps 0 and 1 is QEMU's bare `rv64i` with the U74's extensions turned on:
+
+```
+-cpu rv64i,m=true,a=true,f=true,d=true,c=true,zba=true,zbb=true,zicsr=true,zifencei=true,\
+zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false
+```
+
+QEMU 11.1.3's device tree for it lists `rv64imafdc` with `zba` and `zbb`, Sv39, and no `h`, `v`,
+`sstc` or `zicbom`. Its default `rv64` CPU lists `h`, `sstc` and `zicbom` and offers Sv57, so a
+system tested on it could use what the board lacks (both dumped 2026-12-02). That the board's cores
+have everything this CPU lists is `unknown` until step 2.
+
+## Rules for the board
+
+- **Loading code is flashing.** `lab/targets.toml`: "Loading any code into a board counts as
+  flashing it: into its flash, its RAM, or an FPGA's configuration." Once the board is in hand and
+  its serial is read, it can get an entry there, on Jon's approval (`approved_by`). A new field is
+  to limit that entry to RAM, so that writing the board's flash or eMMC still needs Jon's approval
+  each time; the field gets its type, loader and test in a PR of its own (`architecture.md`,
+  "Rules"). Until then each load needs Jon's approval in the session, and each is logged as a
+  `firmware.flash`.
+- **No irreversible settings** (OTP, eFuses, secure-boot keys) without Jon's approval (CLAUDE.md).
+- **The lab network only** (CLAUDE.md).
+- **One board, two uses.** `fab-security.md`'s three checks run Fedora on it, and this project runs
+  its own system, each from its own SD card. Both run on the firmware in the board's flash ("The
+  board"), so a change to it for one is a change for the other, and each result records the
+  firmware it ran on.
+
+## Working with others
+
+- **seL4, Microkit and rust-sel4.** This project's code is written with Claude. seL4's pull-request
+  guide says "Please do not use LLMs for pull requests or issue texts", that its reviewers "are not
+  willing to review LLM-generated code", and, of a serious issue found with one, "We would
+  appreciate a human summary" (seL4/website at 99385895, `Contribute/pull-requests.md`, added
+  2026-11-20). So nothing written with Claude is sent to seL4's repositories, and changes this
+  plan needs in them, such as a platform for the VisionFive 2, are kept in our own repository.
+  Whether Jon writes to seL4's people, in his own words, is his ("Open").
+- **A VisionFive 2 port of seL4** was begun by 37eex9 in 2026 (seL4/docs issue #320, open). Its
+  branch, `bsp-visionfive2-1.3b`, adds a platform (`src/plat/visionfive2-1.3b/`: a 30-line
+  `config.cmake`, a 39-line overlay, and a 3,298-line device tree) and also changes kernel C files,
+  among them `src/arch/riscv/machine/hardware.c` and `src/object/interrupt.c` (GitHub's compare
+  API, 2026-12-02). Which of its changes the board needs, and whether it boots, are `unknown`.
+- **Trustworthy Systems:** sDDF's drivers and LionsOS, which "is aimed at embedded, IoT and
+  cyberphysical systems" and has file-system components, `fat` and `nfs` (au-ts/lionsos at
+  059fb11, `README.md`, `components/fs/`), to read as references.
+- **Redox** "does not accept contributions generated by LLMs" (redox-os/book at 4741931d,
+  `src/contributing.md`).
+- **Asterinas** (asterinas/asterinas at 141dcb21, MPL-2.0): a Rust kernel whose `unsafe` code is
+  confined to its OS library, OSTD, which its `vostd` is proving with Verus; its repository has
+  "Agents Guidelines for Asterinas" (`AGENTS.md`). An earlier version of this plan built on OSTD;
+  seL4's proofs, which exist now for a board with this chip, replaced it (Jon, 2026-12-02).
+- **Atmosphere** (mars-research/atmosphere at c7cece4b, MIT): a kernel proved in Rust with Verus,
+  on x86-64 only. Its method is the proof bar for our parts.
+- **TickTock** (UCSD and NYU, SOSP '25): "a fork of the Tock kernel", with its process isolation
+  proved in Rust with Flux "for all ARMv7-M platforms Tock supports and for three RISC-V 32-bit
+  platforms", through their memory protection units, not an MMU (Rindisbacher et al.,
+  cseweb.ucsd.edu/~dstefan/pubs/rindisbacher:2025:ticktock.pdf). Verifying Tock's isolation
+  "unearthed multiple, subtle bugs that broke isolation"; Tentzhen's Pico firmware runs on Tock
+  (`trusted-base.toml`, `tock-isolation`).
+- **Genode** has a base for seL4 in its repository (genodelabs/genode at 0f275e7a,
+  `repos/base-sel4/`), none of whose 195 paths names RISC-V; its RISC-V repository's README
+  says "Currently available boards: 'migv'" (codeberg.org/genodelabs/genode-riscv at 05d10c42). Not
+  taken.
+
+## Open
+
+For Jon:
+
+- The kernel configuration: seL4's verified configuration with a capDL system (proposed above), or
+  Microkit's MCS build, whose tools and drivers are ready but whose integrity and confidentiality
+  aren't proved ("Built on seL4").
+- The FPU for CortenForge, once step 6 has measured software floating point.
+- Whether to run seL4's proofs ourselves for the configuration we build, which would make the
+  kernel `proven` rather than `trusted` here.
+- Whether and when to write to seL4's people.
+- The system's name, and where its code lives. Proposed: in Tentzhen, in a directory of its own
+  outside the Cargo workspace, with rust-sel4's toolchain file.
+- Whether baleen's record gets an entry pointing here.
+- Which i9 the root of trust uses: instrument #1 has one (`scope.md`).
+- Which newer board. seL4 has verified configurations for the HiFive Premier P550, whose device
+  tree in seL4 lists the hypervisor extension and an IOMMU, which seL4's page marks `iommu: false`,
+  and for the Banana Pi BPI-F3 ("Newer boards"); whether either is in stock is `unknown`.
+
+## What was searched
+
+On 2026-12-02, my own reads:
+
+- **seL4:** seL4/seL4 at 3338f802, downloaded and searched (`configs/`, `config.cmake`,
+  `src/arch/riscv/`, `include/arch/riscv/`, `src/plat/star64/`, `src/plat/`, `tools/dts/`);
+  seL4/microkit at eb16d479 (`docs/manual.md`, `build_sdk.py`, `.github/CONTRIBUTING.md`); seL4/docs
+  at 97021d2f and seL4/website at 99385895, downloaded and searched (among them `roadmap.html`,
+  `About/FAQ.md`, `Verification/` and `Hardware/`); seL4/rust-sel4 at f631577e, downloaded and
+  searched; seL4/l4v, its `proof/ROOT` and CI workflows at dae24f4cf3 and its `rt` branch's
+  `run_tests` at bbb50fd8f4; GitHub issue and pull-request search of the seL4 organisation for
+  "visionfive"; 37eex9's branch, through GitHub's compare API.
+- **Plan 9:** "Plan 9 from Bell Labs" (9p.io/sys/doc/9.pdf), "The Use of Name Spaces in Plan 9"
+  (9p.io/sys/doc/names.pdf) and "Security in Plan 9" (9p.io/sys/doc/auth.pdf), read with
+  pdftotext.
+- **Qubes:** QubesOS/qubes-doc at a3a30a8e, downloaded and searched.
+- **Prior art for the system layer:** GitHub repository searches for "sel4 9p", "sel4 plan9" and
+  "microkit 9p" (no results), and a web search for Plan 9's 9P and namespaces on seL4 (nothing
+  joining them).
+- **RISC-V:** the privileged specification's `src/priv/sstc.adoc` and `supervisor.adoc`'s
+  counter-enable section (riscv/riscv-isa-manual at bbc8ddc3), and the SBI specification's
+  `src/ext-time.adoc` (riscv-non-isa/riscv-sbi-doc at 8a545eff); U-Boot's
+  `doc/board/starfive/jh7110_common.rst` (u-boot/u-boot at 55e5c6c3); QEMU 11.1.3's `virt` device
+  tree, dumped for its default CPU and for step 0's.
+- **Trustworthy Systems:** au-ts/sddf at 30e0a87 and au-ts/lionsos at 059fb11, downloaded and
+  searched; au-ts/libvmm at 3a47c877.
+- **Asterinas:** asterinas/asterinas at 141dcb21 and asterinas/vostd at 153505ba, downloaded and
+  searched, for this plan's previous version.
+- **Atmosphere:** mars-research/atmosphere at c7cece4b, downloaded and searched, and its SOSP '25
+  paper. **TickTock's** SOSP '25 paper.
+- **Spectrum OS:** spectrum-os.org/git/spectrum at 77d2389, cloned and read (`Documentation/`).
+  Compartments in cloud-hypervisor VMs on Linux and KVM; "Spectrum currently only works on
+  x86_64"; no proof. Not taken: its trusted base is Linux.
+- **Genode:** genodelabs/genode at 0f275e7a (its tree's paths) and codeberg.org/genodelabs/
+  genode-riscv at 05d10c42.
+- **baleen** at c0e17ec9 (`README.md`, `docs/CARRY-FORWARD.md`, `docs/ROADMAP.md`,
+  `hv-s2/README.md`, its tree), and **CortenForge** at 35d5ca3b (its tree, every library crate's
+  `src/lib.rs`, three `Cargo.toml`s).
+- **Linux** at 0810bd27: `arch/riscv/boot/dts/` for SpacemiT K1 and K3, Sophgo SG2042 and SG2044,
+  ESWIN EIC7700, T-Head TH1520, SiFive FU740 and StarFive JH-7110 (`jh7110.dtsi`,
+  `jh7110-common.dtsi`), and `Documentation/devicetree/bindings/riscv/extensions.yaml`.
+- **Redox:** its book at 4741931d, downloaded and searched (for project #7's first plan, #78,
+  closed unmerged).
+- Web searches, nine: an seL4 policy on AI (it found none; the policy was in seL4/website),
+  Verus-verified kernels, Spectrum OS's status, CortenMM and Asterinas, TickTock, Verus kernels on
+  RISC-V, Asterinas on the VisionFive 2, Genode on RISC-V, and Plan 9's 9P on seL4.
+
+Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
+(l4v's `.thy` files), and so what they assume beyond seL4's own pages on them, and why the MCS
+branch leaves out the integrity proof; SiFive's U74 manual and StarFive's JH-7110 manual;
+Atmosphere's SMP repository (created 2026-11-23); which newer RISC-V boards are in stock; sources
+not in English. The first searches missed TickTock and Asterinas, which a review's searches found.
+What it can show is what these found, not that nothing closer exists.

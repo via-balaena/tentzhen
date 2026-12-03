@@ -473,6 +473,10 @@ approved these three, 2026-11-30):
 
 If it does, a second answers whether twins report identical PCRs, and a third is the spare.
 
+The same board is project #7's first computer (`riscv-computer.md`). These checks run Fedora on it,
+and that project runs seL4 and its own system, each from its own SD card. Both run on the firmware
+in the board's flash, so a change to it for one is a change for the other.
+
 **Its TPM:** ST's STPM4RasPIV21 board, ordering code SC-KTPM-RASPIKJ1, with an ST33KTPM2X (ST's data
 briefs DB5185 Rev 3 and DB5174 Rev 3).
 
