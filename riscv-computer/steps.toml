@@ -88,7 +88,7 @@ test = "tentzhen-system step0_sets_no_domain_and_no_domain_schedule"
 
 [[step.claim]]
 id = "policy"
-says = "From one label to another, the description's capabilities confer exactly what step 0's policy allows, in l4v's terms but for the derivation tree's edges and the initializer, and the policy is well formed as l4v's policy_wellformed says, for each label that holds a thread."
+says = "From one label to another, the description's capabilities confer exactly what step 0's policy allows, in l4v's terms but for the derivation tree's edges, and the policy, with what the check gives rust-sel4's initializer, is well formed as l4v's policy_wellformed says, for each label that holds a thread."
 test = "tentzhen-system step0_keeps_to_its_policy"
 
 [[step.claim]]
@@ -98,7 +98,7 @@ test = "tentzhen-repo the_riscv_computer_spec_reads_the_commits_its_build_fetche
 
 [[step.claim]]
 id = "fetch-pinned"
-says = "The build tool's test of a checkout (is_clean_checkout) passes one only at the commit it is given and unchanged."
+says = "The build tool's test of a checkout (is_clean_checkout), given no changes to make, passes one only at the commit it is given and unchanged."
 test = "xtask a_checkout_counts_only_at_its_commit_and_unchanged"
 
 [[step.claim]]
@@ -149,7 +149,48 @@ says = "The policy check covers interrupts, ASIDs and domains, as l4v's pcs_refi
 
 [[step.claim]]
 id = "initializer-after"
-says = "The policy holds for the state after the initializer suspends: either it gives up what it holds first, or the policy with its authority is well formed. With the authority it keeps now, step 0's is not."
+says = "With what the check gives rust-sel4's initializer once our change has deleted its endpoint and notification capabilities, Control, Read, Write, DeleteDerived and AAuth over every label, step 0's policy is well formed for the partition, and with Grant, Receive, Call or Reply over it, it is not."
+test = "tentzhen-system with_what_the_changed_initializer_keeps_step0_s_policy_is_well_formed_and_with_ipc_authority_not"
+
+[[step.claim]]
+id = "initializer-unchanged"
+says = "With every authority over the partition, what rust-sel4's initializer keeps unchanged, step 0's policy is not well formed."
+test = "tentzhen-system with_what_the_unchanged_initializer_keeps_step0_s_policy_is_not_well_formed"
+
+[[step.claim]]
+id = "initializer-drops-ipc"
+says = "On a debug kernel, the changed initializer's CNode holds one endpoint or notification capability before the change runs (step 0 has one endpoint and no notification), and none once it has."
+test = "xtask the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads"
+
+[[step.claim]]
+id = "initializer-keeps"
+says = "The check refuses an original the initializer keeps that confers more than the check gives it."
+test = "tentzhen-system an_original_the_initializer_keeps_must_confer_no_more_than_it_keeps"
+
+[[step.claim]]
+id = "ipc-held"
+says = "The check refuses an endpoint or a notification that no CNode holds, which deleting the initializer's original would delete."
+test = "tentzhen-system an_endpoint_or_a_notification_no_cnode_holds_is_refused"
+
+[[step.claim]]
+id = "initializer-changed"
+says = "The build tool's test of a checkout passes one only at its commit, changed by exactly the changes it is given, each file holding exactly what it is to hold."
+test = "xtask a_checkout_counts_changed_only_by_the_changes_given_each_exactly"
+
+[[step.claim]]
+id = "initializer-change-placed"
+says = "The build tool's change to rust-sel4's initialize.rs declares our module, after its last use, and calls it just before the threads start, and refuses a file in which either place is not found once."
+test = "xtask the_initializer_declares_our_module_and_calls_it_before_the_threads_start"
+
+[[step.claim]]
+id = "debug-differs"
+says = "The debug kernel's options differ from the verified kernel's only in verification, binary verification, printing and debugging."
+test = "xtask the_debug_kernel_differs_from_the_verified_kernel_only_in_verification_debugging_and_printing"
+
+[[step.claim]]
+id = "initializer-change"
+says = "Our change to rust-sel4's initializer does what its code says, and the initializer then keeps no capability but its originals of the other objects, the copies it maps frames with, and what seL4 gave it at boot."
+trusted = "riscv-computer-initializer"
 
 [[step.claim]]
 id = "whole-system-caps"

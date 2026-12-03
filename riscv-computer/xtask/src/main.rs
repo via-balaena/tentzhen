@@ -8,7 +8,8 @@ const USAGE: &str = "usage: cargo xtask <command>
   build    build step 0's image (target/xtask/verified/image.elf)
   run      build it and boot it on QEMU, in this terminal (Ctrl-A then X quits)
   test     build it, boot it, and check what it prints: the probe is to be stopped
-  control  the same on a kernel with the FPU: the probe is to run";
+  control  the same on a kernel with the FPU: the probe is to run
+  debug    the same on a debug kernel: the initializer is to hold no endpoint or notification";
 
 fn main() -> ExitCode {
     let command = std::env::args().nth(1).unwrap_or_default();
@@ -32,6 +33,7 @@ fn main() -> ExitCode {
         }),
         "test" => xtask::build_and_boot(Kernel::Verified).map(|lines| print(&lines)),
         "control" => xtask::build_and_boot(Kernel::WithFpu).map(|lines| print(&lines)),
+        "debug" => xtask::build_and_boot(Kernel::Debug).map(|lines| print(&lines)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;

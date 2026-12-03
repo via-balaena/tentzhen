@@ -10,6 +10,7 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
 | `system/` | the system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`) | the host |
+| `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
 | `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
@@ -22,15 +23,22 @@ From this directory:
 cargo test                          # the host tests: the driver, the description, the build tool
 cargo xtask test                    # build everything, boot it on QEMU, check what it prints
 cargo xtask control                 # the same on a kernel with the FPU, where the probe is to run
+cargo xtask debug                   # the same on a debug kernel, where the initializer counts its
+                                    # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
-cargo test -p xtask -- --ignored    # the two QEMU runs, as tests
+cargo test -p xtask -- --ignored    # the three QEMU runs, as tests
 ```
 
-`cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, checks that each is
-the pinned commit, and builds everything under `target/xtask/`. On the Mac, from an empty
+`cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, makes our change to
+rust-sel4's initializer (`initializer/`), checks that each is the pinned commit, changed by that
+alone, and builds everything under `target/xtask/`. On the Mac, from an empty
 `target/xtask/`, it took 53 s in one run and 67 s in another, from a fresh checkout, after which
-`cargo xtask control` took 31 s (2026-12-02). What the partition printed, after OpenSBI's banner and
-rust-sel4's loader:
+`cargo xtask control` took 31 s (2026-12-02). A kernel option taken out of the build tool's list
+stays set in an existing kernel build's CMake cache: with `-DKernelPrinting=ON` taken out, the
+debug kernel still printed, and from an empty build folder the check refused it (2026-12-03). The
+check reads back only the options `Kernel::expected` lists, so after changing the options, delete
+that kernel's `kernel-build/` and `kernel/` under `target/xtask/`. What the partition printed,
+after OpenSBI's banner and rust-sel4's loader:
 
 ```
 tentzhen-step0: fault handler waiting
@@ -38,19 +46,27 @@ tentzhen-step0: fp probe start
 tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address
 ```
 
-On the kernel with the FPU, the last line was `tentzhen-step0: fp probe NOT stopped`.
+On the kernel with the FPU, the last line was `tentzhen-step0: fp probe NOT stopped`. On the debug
+kernel, before the partition's lines, the initializer printed `tentzhen: the initializer's
+endpoint and notification capabilities: 1 before our change, 0 after`, and the kernel printed
+`Kernel init: Too many untyped regions for boot info` 15 times (2026-12-03). Past its fiftieth
+untyped region (`MAX_NUM_BOOTINFO_UNTYPED_CAPS`, as the verified kernel has it too), seL4 gives a
+region no capability and goes on booting (`src/kernel/boot.c`); which regions those were, device
+or memory, is `unknown`.
 
 If seL4 or the initializer stops, nothing more is printed after the loader's `Entering kernel`: the
 verified configuration has no kernel printing (`PRINTING` off, which the build tool checks in the
 kernel's generated configuration), and rust-sel4 offers its printing only with it
-(`crates/sel4/src/lib.rs`, at f631577e), so neither can say what stopped it. With the endpoint's
+(`crates/sel4/src/lib.rs`, at f631577e), so neither can say what stopped it; the debug kernel's
+run prints both. With the endpoint's
 size in the description made wrong on purpose, the test waited its 120 s and failed on the first
 line the partition never printed (2026-12-02). Each run's whole output is in
 `target/xtask/<kernel>/qemu.log`.
 
 What runs, in order: QEMU's OpenSBI; a 24-byte jump of ours to the image's entry (`jump_stub` in
 `xtask/`); rust-sel4's kernel loader; seL4; rust-sel4's capDL initializer, which builds the system
-from `system/`'s description, starts it and stops itself; the partition's two threads.
+from `system/`'s description, deletes its endpoint and notification capabilities (our change,
+`initializer/`), starts it and stops itself; the partition's two threads.
 
 Nothing here is proved, so each of its Rust files but its tests is in an entry of
 `../trusted-base.toml`, which gives their lines of code (`../docs/riscv-computer.md`, "The proof

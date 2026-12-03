@@ -958,17 +958,126 @@ fn a_bound_notification_confers_receive_and_reset() {
 /// `policy_wellformed`: what grants to the label a subject receives on must have Control both ways
 /// with it.
 #[test]
-fn with_the_initializer_s_authority_step0_s_policy_is_not_well_formed() {
+fn with_what_the_unchanged_initializer_keeps_step0_s_policy_is_not_well_formed() {
     let (spec, _) = spec();
     let policy = step0_policy();
     let ((_, own), subjects) = policy::derive(&spec, &policy).unwrap();
     assert_eq!(subjects, BTreeSet::from(["step0"]));
     let mut allowed = policy::allowed(&policy);
     policy::wellformed(&policy::subject_graph(&allowed, &own, "step0"), "step0").unwrap();
-    allowed.extend(policy::EVERY_AUTH.map(|a| ("initializer", a, "step0")));
-    allowed.insert(("initializer", policy::Auth::Control, "initializer"));
+    allowed.extend(policy::EVERY_AUTH.map(|a| (policy::INITIALIZER, a, "step0")));
+    allowed.insert((
+        policy::INITIALIZER,
+        policy::Auth::Control,
+        policy::INITIALIZER,
+    ));
     refused(
         policy::wellformed(&policy::subject_graph(&allowed, &own, "step0"), "step0"),
         "Grant to what another receives on needs Control both ways, at (\"initializer\", Grant, \"step0\")",
     );
+}
+
+#[test]
+fn with_what_the_changed_initializer_keeps_step0_s_policy_is_well_formed_and_with_ipc_authority_not()
+ {
+    let (spec, _) = spec();
+    let policy = step0_policy();
+    let ((_, own), _) = policy::derive(&spec, &policy).unwrap();
+    let keeps = policy::with_initializer(&policy::allowed(&policy), &policy);
+    policy::wellformed(&policy::subject_graph(&keeps, &own, "step0"), "step0").unwrap();
+    use policy::Auth::*;
+    for (more, says) in [
+        (
+            &[Grant][..],
+            "Grant to what another receives on needs Control both ways",
+        ),
+        (
+            &[Receive],
+            "Grant to what another receives on needs Control both ways",
+        ),
+        (
+            &[Call, SyncSend],
+            "Call to what another receives on needs Reply back",
+        ),
+        (&[Reply], "Reply needs DeleteDerived back"),
+    ] {
+        let mut aag = keeps.clone();
+        aag.extend(more.iter().map(|&a| (policy::INITIALIZER, a, "step0")));
+        refused(
+            policy::wellformed(&policy::subject_graph(&aag, &own, "step0"), "step0"),
+            says,
+        );
+    }
+}
+
+#[test]
+fn an_endpoint_or_a_notification_no_cnode_holds_is_refused() {
+    let (spec, _) = spec();
+    let policy = step0_policy();
+    let endpoint = ObjectId(
+        spec.objects
+            .iter()
+            .position(|o| o.name.as_deref() == Some("fault_endpoint"))
+            .unwrap()
+            .try_into()
+            .unwrap(),
+    );
+    let mut unheld = spec.clone();
+    for named in &mut unheld.objects {
+        if let Object::CNode(cnode) = &mut named.object {
+            cnode.slots.retain(|e| e.cap.obj() != endpoint);
+        }
+    }
+    refused(
+        policy::check(&unheld, &policy),
+        "fault_endpoint: no CNode holds it",
+    );
+    let mut notification = spec.clone();
+    notification.objects.push(NamedObject {
+        name: Some("cnode_notification".into()),
+        object: Object::Notification,
+    });
+    refused(
+        policy::check(&notification, &policy),
+        "cnode_notification: no CNode holds it",
+    );
+}
+
+#[test]
+fn an_original_the_initializer_keeps_must_confer_no_more_than_it_keeps() {
+    let (spec, _) = spec();
+    let keeps: BTreeSet<_> = policy::INITIALIZER_KEEPS.into();
+    policy::initializer_keeps(&spec, &keeps).unwrap();
+    for (without, says) in [
+        (policy::Auth::Control, "confers {Control}"),
+        (policy::Auth::Read, "confers {Write, Read}"),
+        (policy::Auth::Write, "confers {Write, Read}"),
+    ] {
+        let mut fewer = keeps.clone();
+        fewer.remove(&without);
+        let e = policy::initializer_keeps(&spec, &fewer).unwrap_err();
+        assert!(
+            e.contains(says) && e.contains("more than it keeps"),
+            "{without:?}: {e}"
+        );
+    }
+}
+
+#[test]
+fn a_policy_may_not_name_the_initializer() {
+    let text = policy::STEP0.replace("name = \"serial\"", "name = \"initializer\"");
+    assert_ne!(text, policy::STEP0);
+    let e = policy::load(&text).unwrap_err();
+    assert!(e.contains("the check's own"), "{e}");
+}
+
+/// The count the debug kernel's run is to print before our change deletes the initializer's
+/// originals (`Kernel::markers`, in xtask).
+#[test]
+fn step0_has_one_endpoint_and_no_notification() {
+    let (spec, _) = spec();
+    let count =
+        |kind: fn(&Object<Data>) -> bool| spec.objects.iter().filter(|o| kind(&o.object)).count();
+    assert_eq!(count(|o| matches!(o, Object::Endpoint)), 1);
+    assert_eq!(count(|o| matches!(o, Object::Notification)), 0);
 }
