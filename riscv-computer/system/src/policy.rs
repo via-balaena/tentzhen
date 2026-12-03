@@ -2,33 +2,39 @@
 //! integrity proof is stated in (l4v at dae24f4c: `proof/access-control/Types.thy`, `Access.thy`
 //! and `proof/dpolicy/Dpolicy.thy`). A policy names labels, says which of the description's objects
 //! each label holds, and lists what one label may do to another: an authority graph (`auth_graph`,
-//! `Types.thy`). [`check`] computes what the description's capabilities confer, as
-//! `cdl_state_objs_to_policy` does for a capDL state, maps it through the labels, and requires it to
-//! be the policy: nothing more, which would be authority the policy doesn't give, and nothing less,
-//! which would be an allowance nothing uses (l4v's `pcs_refined` asks only for nothing more). Of
-//! what `cdl_state_objs_to_policy` computes, the derivation tree's edges (`csbta_cdt`,
-//! `csbta_cdt_transferable`) are left out: a description has no derivation tree. A policy lists what a label may do to another; what a
-//! label may do to itself is what the description gives it. [`check`] also requires the policy to
-//! be well formed, as `policy_wellformed` says (`Access.thy`), with no interrupts, for each label
-//! that holds a thread, as the subject: the one label that may do anything to itself.
+//! `Types.thy`).
 //!
-//! rust-sel4's initializer makes the description's objects from untyped memory it holds, but for
-//! the frames `add-spec` embeds in the initializer's own image (the partition's filled pages:
-//! `can_embed`, `types/src/transform.rs`), and when it has built the system it suspends itself,
-//! keeping its capabilities (`initialize.rs`, rust-sel4 at f631577e). An untyped capability confers
-//! `Control` over all it was retyped into (`cdl_cap_auth_conferred`). Each label here holds objects
-//! made from untyped memory: step 0's threads, and the serial port's frame, which has a physical
-//! address and so is never embedded. So the label [`INITIALIZER`] holds `Control` over every other
-//! label.
-//! It holds no object of the description, and it isn't held to `policy_wellformed`: it never runs
-//! again. It copies or mints each capability in a CNode from its original in its own CNode, and
-//! maps each frame through a copy it keeps there (`init_cspaces`, `init_vspace`, `copy`), so the
-//! derivation tree's edges for those capabilities run from its label. Where seL4 puts the parents
-//! of the capabilities in a thread's own slots was not read.
+//! [`check`] computes what the description's capabilities confer, as `cdl_state_objs_to_policy`
+//! does for a capDL state: each capability gives its holder the authority `cdl_cap_auth_conferred`
+//! says over each object `cdl_obj_refs` says it refers to. It maps that through the labels, and
+//! requires what one label gets over another to be the policy: nothing more, which would be
+//! authority the policy doesn't give, and nothing less, which would be an allowance nothing uses
+//! (l4v's `pcs_refined` asks only for nothing more). What a label may do to its own objects is not
+//! in a policy: it is what the description gives it. [`check`] also requires the policy to be well
+//! formed, as `policy_wellformed` says (`Access.thy`), with no interrupts, for each label that holds
+//! a thread, as the subject, the one label that may do anything to itself.
 //!
-//! Not checked here, of seL4's `pcs_refined`: interrupts, ASIDs and domains
-//! (`cdl_state_irqs_to_policy`, `cdl_state_asids_to_policy`, `cdl_tcb_domain_map_wellformed`). This
-//! code is `tested` against l4v's definitions, not proved to match them.
+//! It refuses what it has no case for, so that the case is written, from l4v, before a description
+//! uses it: an object of a kind [`graph`] doesn't take, a capability [`conferred`] doesn't take, and
+//! a capability naming an object of another kind. Interrupts and ASIDs are among them: their
+//! capabilities and objects are refused.
+//!
+//! Left out, of what `cdl_state_objs_to_policy` computes: the derivation tree's edges (`csbta_cdt`,
+//! `csbta_cdt_transferable`), which a description doesn't have. Left out of `pcs_refined`:
+//! interrupts, ASIDs and domains (`cdl_state_irqs_to_policy`, `cdl_state_asids_to_policy`,
+//! `cdl_tcb_domain_map_wellformed`). Left out too: rust-sel4's initializer, which holds no object of
+//! the description. It makes the objects, but for the frames `add-spec` embeds in its own image
+//! (`can_embed`, `types/src/transform.rs`); copies or mints each capability in a CNode from its
+//! original in its own CNode (`init_cspaces`); and suspends itself keeping its capabilities
+//! (`initialize.rs`, rust-sel4 at f631577e). So in l4v's graph of the state after it suspends, its
+//! label has authority over the others, and the derivation tree's edges for those copies run from
+//! it. Its original of the fault endpoint has every right (seL4's `createObject`, `objecttype.c`),
+//! which confers every authority over the partition's label. With that, step 0's policy is not well
+//! formed for the partition, by [`wellformed`]: what grants to the label a subject receives on must
+//! have Control both ways with it
+//! (`with_the_initializer_s_authority_step0_s_policy_is_not_well_formed`). Step 1 is to settle it.
+//!
+//! This code is `tested` against l4v's definitions, not proved to match them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -37,8 +43,8 @@ use sel4_capdl_initializer_types::{
 };
 use serde::Deserialize;
 
-/// What one label can do to another (`datatype auth`, `Types.thy`), but for `AAuth`, which l4v
-/// gives only to an ASID pool over the ASIDs it maps (`csata_asidpool`, `Dpolicy.thy`).
+/// What one label can do to another (`datatype auth`, `Types.thy`). `AAuth` is RISC-V's one
+/// architecture authority, `AAuth ASIDPoolMapsASID` (`RISCV64/ArchAccess.thy`).
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Deserialize)]
 pub enum Auth {
     Control,
@@ -52,9 +58,11 @@ pub enum Auth {
     Write,
     Read,
     DeleteDerived,
+    AAuth,
 }
 
-pub const EVERY_AUTH: [Auth; 11] = [
+/// Every authority: l4v's `UNIV`, on RISC-V.
+pub const EVERY_AUTH: [Auth; 12] = [
     Auth::Control,
     Auth::Receive,
     Auth::SyncSend,
@@ -66,10 +74,8 @@ pub const EVERY_AUTH: [Auth; 11] = [
     Auth::Write,
     Auth::Read,
     Auth::DeleteDerived,
+    Auth::AAuth,
 ];
-
-/// The label of rust-sel4's initializer, which every policy has, holding no object.
-pub const INITIALIZER: &str = "initializer";
 
 /// Step 0's policy.
 pub const STEP0: &str = include_str!("../step0-policy.toml");
@@ -103,8 +109,8 @@ pub struct Allow {
 /// An edge of an authority graph.
 pub type Edge<T> = (T, Auth, T);
 
-/// Reads a policy, and refuses one that names a label twice, lacks the initializer's or gives it
-/// objects, or allows between labels it doesn't name, from a label to itself, or nothing.
+/// Reads a policy, and refuses one that names a label twice or in other than lowercase, or allows
+/// between labels it doesn't name, from a label to itself, or nothing.
 pub fn load(text: &str) -> Result<Policy, String> {
     let policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
     let mut names = BTreeSet::new();
@@ -117,12 +123,6 @@ pub fn load(text: &str) -> Result<Policy, String> {
         if !good || !names.insert(label.name.as_str()) {
             return Err(format!("label {:?}: not a new lowercase name", label.name));
         }
-        if label.name == INITIALIZER && !label.objects.is_empty() {
-            return Err(format!("the {INITIALIZER} label holds no object"));
-        }
-    }
-    if !names.contains(INITIALIZER) {
-        return Err(format!("no {INITIALIZER} label"));
     }
     let mut pairs = BTreeSet::new();
     for allow in &policy.allow {
@@ -189,28 +189,84 @@ pub fn conferred(cap: &Cap, in_tcb: bool, slot: CapSlot) -> Result<BTreeSet<Auth
             }
             auth
         }
-        Cap::Untyped(_)
-        | Cap::CNode(_)
-        | Cap::Tcb(_)
-        | Cap::PageTable(_)
-        | Cap::AsidPool(_)
-        | Cap::IrqHandler(_)
-        | Cap::RiscvIrqHandler(_)
-        | Cap::DomainSet(_) => BTreeSet::from([Auth::Control]),
+        Cap::Untyped(_) | Cap::CNode(_) | Cap::Tcb(_) | Cap::PageTable(_) | Cap::DomainSet(_) => {
+            BTreeSet::from([Auth::Control])
+        }
         other => return Err(format!("no case written for {other:?}")),
     })
 }
 
+/// Whether `cap` names an object of its own kind.
+fn names_its_kind<D>(cap: &Cap, object: &Object<D>) -> bool {
+    matches!(
+        (cap, object),
+        (Cap::Untyped(_), Object::Untyped(_))
+            | (Cap::Endpoint(_), Object::Endpoint)
+            | (Cap::Notification(_), Object::Notification)
+            | (Cap::CNode(_), Object::CNode(_))
+            | (Cap::Tcb(_), Object::Tcb(_))
+            | (Cap::Frame(_), Object::Frame(_))
+            | (Cap::PageTable(_), Object::PageTable(_))
+            | (Cap::DomainSet(_), Object::DomainSet)
+    )
+}
+
+/// What `cap` refers to, as `cdl_obj_refs` says (`Dpolicy.thy`): the domain capability, every
+/// object; an untyped one, itself and the objects it covers; any other, its object.
+fn refs(spec: &InputSpec, cap: &Cap) -> Vec<ObjectId> {
+    match cap {
+        Cap::DomainSet(_) => (0..spec.objects.len())
+            .map(|i| ObjectId(i.try_into().unwrap()))
+            .collect(),
+        Cap::Untyped(_) => std::iter::once(cap.obj())
+            .chain(
+                spec.untyped_covers
+                    .iter()
+                    .filter(|c| c.parent == cap.obj())
+                    .flat_map(|c| (c.children.start.0..c.children.end.0).map(ObjectId)),
+            )
+            .collect(),
+        _ => vec![cap.obj()],
+    }
+}
+
 /// What the description's capabilities confer, object to object: `(holder, auth, object)` for
-/// each capability an object holds in a slot (`csbta_caps`, `Dpolicy.thy`).
+/// each capability an object holds in a slot (`csbta_caps`, `Dpolicy.thy`). Refuses an object of a
+/// kind it has no case for (an interrupt's, or an ASID pool, among them) and a capability that
+/// names an object of another kind.
 pub fn graph(spec: &InputSpec) -> Result<BTreeSet<Edge<ObjectId>>, String> {
     let mut edges = BTreeSet::new();
     for (i, named) in spec.objects.iter().enumerate() {
         let holder = ObjectId(i.try_into().unwrap());
+        let name = named.name.as_deref().unwrap_or("an object with no name");
+        let slots = match &named.object {
+            Object::CNode(o) => &o.slots[..],
+            Object::Tcb(o) => &o.slots[..],
+            Object::PageTable(o) => &o.slots[..],
+            Object::Untyped(_)
+            | Object::Endpoint
+            | Object::Notification
+            | Object::Frame(_)
+            | Object::DomainSet => &[],
+            _ => return Err(format!("{name}: no case written for its kind of object")),
+        };
         let in_tcb = matches!(named.object, Object::Tcb(_));
-        for entry in named.object.slots().unwrap_or_default() {
-            for auth in conferred(&entry.cap, in_tcb, entry.slot)? {
-                edges.insert((holder, auth, entry.cap.obj()));
+        for entry in slots {
+            let auth = conferred(&entry.cap, in_tcb, entry.slot)?;
+            let target = spec
+                .objects
+                .get(usize::from(entry.cap.obj()))
+                .ok_or(format!("{name} holds a capability to no object"))?;
+            if !names_its_kind(&entry.cap, &target.object) {
+                return Err(format!(
+                    "{name} holds {:?}, naming an object of another kind",
+                    entry.cap
+                ));
+            }
+            for &a in &auth {
+                for object in refs(spec, &entry.cap) {
+                    edges.insert((holder, a, object));
+                }
             }
         }
     }
@@ -304,22 +360,52 @@ pub fn wellformed(aag: &BTreeSet<Edge<&str>>, subject: &str) -> Result<(), Strin
     Ok(())
 }
 
-/// Whether `spec` keeps to `policy`: see the module's doc.
-pub fn check(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
+/// The graph `subject`'s well-formedness is judged on: what the policy allows, what each label
+/// may do to its own objects as the description gives it, and every authority for the subject over
+/// itself.
+pub fn subject_graph<'a>(
+    allowed: &BTreeSet<Edge<&'a str>>,
+    own: &BTreeSet<Edge<&'a str>>,
+    subject: &'a str,
+) -> BTreeSet<Edge<&'a str>> {
+    let mut aag: BTreeSet<Edge<&str>> = allowed.union(own).copied().collect();
+    aag.extend(EVERY_AUTH.map(|a| (subject, a, subject)));
+    aag
+}
+
+/// The description's authority, label to label: what one label gets over another, and what each
+/// gets over its own objects.
+pub type Derived<'p> = (BTreeSet<Edge<&'p str>>, BTreeSet<Edge<&'p str>>);
+
+/// What `spec`'s capabilities confer, through `policy`'s labels, split into what one label gets
+/// over another and what a label gets over itself; and the labels that hold a thread.
+pub fn derive<'p>(
+    spec: &InputSpec,
+    policy: &'p Policy,
+) -> Result<(Derived<'p>, BTreeSet<&'p str>), String> {
     let of = labels(spec, policy)?;
-    let (mut derived, mut own) = (BTreeSet::new(), BTreeSet::new());
+    let (mut across, mut own) = (BTreeSet::new(), BTreeSet::new());
     for (holder, auth, object) in graph(spec)? {
         let (from, to) = (of[usize::from(holder)], of[usize::from(object)]);
         if from == to {
             own.insert((from, auth, to));
         } else {
-            derived.insert((from, auth, to));
+            across.insert((from, auth, to));
         }
     }
-    for &label in of.iter().collect::<BTreeSet<_>>() {
-        derived.insert((INITIALIZER, Auth::Control, label));
-    }
-    let allowed: BTreeSet<Edge<&str>> = policy
+    let subjects = spec
+        .objects
+        .iter()
+        .zip(&of)
+        .filter(|(named, _)| matches!(named.object, Object::Tcb(_)))
+        .map(|(_, &label)| label)
+        .collect();
+    Ok(((across, own), subjects))
+}
+
+/// What `policy` allows, as edges.
+pub fn allowed(policy: &Policy) -> BTreeSet<Edge<&str>> {
+    policy
         .allow
         .iter()
         .flat_map(|a| {
@@ -327,12 +413,18 @@ pub fn check(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
                 .iter()
                 .map(|&auth| (a.from.as_str(), auth, a.to.as_str()))
         })
-        .collect();
+        .collect()
+}
+
+/// Whether `spec` keeps to `policy`: see the module's doc.
+pub fn check(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
+    let ((across, own), subjects) = derive(spec, policy)?;
+    let allowed = allowed(policy);
     let mut wrong: BTreeMap<&str, Vec<Edge<&str>>> = BTreeMap::new();
-    for &e in derived.difference(&allowed) {
+    for &e in across.difference(&allowed) {
         wrong.entry("not in the policy").or_default().push(e);
     }
-    for &e in allowed.difference(&derived) {
+    for &e in allowed.difference(&across) {
         wrong
             .entry("in the policy, used by nothing")
             .or_default()
@@ -341,17 +433,8 @@ pub fn check(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
     if !wrong.is_empty() {
         return Err(format!("{wrong:?}"));
     }
-    let subjects: BTreeSet<&str> = spec
-        .objects
-        .iter()
-        .zip(&of)
-        .filter(|(named, _)| matches!(named.object, Object::Tcb(_)))
-        .map(|(_, &label)| label)
-        .collect();
     for subject in subjects {
-        let mut aag: BTreeSet<Edge<&str>> = allowed.union(&own).copied().collect();
-        aag.extend(EVERY_AUTH.map(|a| (subject, a, subject)));
-        wellformed(&aag, subject)?;
+        wellformed(&subject_graph(&allowed, &own, subject), subject)?;
     }
     Ok(())
 }

@@ -29,7 +29,7 @@ rustc and LLVM, among them the nightly project #7 builds with (riscv-computer/ru
 the libraries Rust links into what it builds (`core`, `alloc` and `compiler_builtins`, and `std` \
 on a host), which project #7 builds for seL4's targets from that nightly's source; and the linker \
 rustc runs for what runs on the host, `cc`, which links project #7's build tool, rust-sel4's host \
-tools and every build script (on the Mac, the one riscv-computer/README.md names)."""
+tools, and every build script and proc macro (on the Mac, the one riscv-computer/README.md names)."""
 
 [[entry]]
 id = "vexriscv"
@@ -147,7 +147,7 @@ code = [
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
 ]
-lines = 158
+lines = 162
 
 [[entry]]
 id = "riscv-computer-description"
@@ -156,13 +156,14 @@ Project #7's system description, ours, which nothing proves (riscv-computer/syst
 it writes is what rust-sel4's initializer builds, every capability included; and the check that it \
 keeps to its policy, written from l4v's definitions, which nothing proves it matches."""
 code = ["riscv-computer/system/src/lib.rs", "riscv-computer/system/src/policy.rs"]
-lines = 777
+lines = 836
 
 [[entry]]
 id = "riscv-computer-build"
 assumes = """
 Project #7's build tool, ours, which nothing proves (riscv-computer/xtask): it fetches seL4 and \
-rust-sel4 at the commits it pins, builds the kernel with the options it checks, and starts the \
+rust-sel4 at the commits it pins, runs its checks of the kernel's options and of the description's \
+policy on what it builds, and stops on a refusal (no test sees that it calls them), and starts the \
 image on QEMU through a 24-byte jump of its own."""
 code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 668
+lines = 680

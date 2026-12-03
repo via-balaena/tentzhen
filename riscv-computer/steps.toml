@@ -3,7 +3,8 @@
 # trusted-base.toml, and a claim with none is unknown. A step is closed only when none of its claims
 # is unknown. The schema, and what holds it, is in crates/records/src/steps.rs. A `test` is
 # `<package> <test>`; the QEMU ones build seL4 and boot it, and run by hand (README.md) until
-# step 1 runs them in CI.
+# step 1 runs them in CI. tentzhen-system's tests run the description on a test image, not the
+# partition's; the QEMU build runs it on the partition's. A claim says what its test shows.
 
 [[step]]
 step = 0
@@ -12,13 +13,23 @@ shows = "seL4 boots on QEMU and starts one partition in Rust, which prints throu
 
 [[step.claim]]
 id = "kernel-options"
-says = "seL4 is built with the options its verified configuration for 64-bit RISC-V sets, but the fast path, which is off, as its generated configuration reads back, or the build stops."
+says = "The config check refuses a kernel's generated configuration unless it has the options seL4's verified configuration for 64-bit RISC-V sets, with the fast path off."
 test = "xtask the_config_check_refuses_each_option_set_otherwise"
 
 [[step.claim]]
 id = "kernel-options-are-sel4s"
-says = "The options the build checks are the ones seL4's verified include sets: the build reads the include, and stops if they differ."
+says = "The include check refuses seL4's verified include if it sets an option or a value other than those the config check holds, or sets one in any form but its own."
 test = "xtask the_options_checked_are_the_ones_the_verified_include_sets"
+
+[[step.claim]]
+id = "control-differs"
+says = "The control kernel's options differ from the verified kernel's only in the FPU."
+test = "xtask the_control_differs_from_the_verified_kernel_only_in_the_fpu"
+
+[[step.claim]]
+id = "build-runs-checks"
+says = "The build tool runs the include, config and policy checks on what it builds, and stops on a refusal."
+trusted = "riscv-computer-build"
 
 [[step.claim]]
 id = "boots"
@@ -32,7 +43,7 @@ test = "xtask step0_boots_and_the_fp_probe_is_stopped"
 
 [[step.claim]]
 id = "fp-control"
-says = "On a kernel built with the FPU, which is otherwise the same, the instruction runs."
+says = "On the control kernel, built with the FPU, the instruction runs."
 test = "xtask the_fp_probe_runs_on_a_kernel_with_an_fpu"
 
 [[step.claim]]
@@ -42,17 +53,22 @@ test = "tentzhen-ns16550 bytes_go_out_in_order_each_after_its_wait"
 
 [[step.claim]]
 id = "no-w-x"
-says = "No page of the partition is both writable and executable."
-test = "tentzhen-system no_page_is_both_writable_and_executable"
+says = "The description refuses a segment both writable and executable."
+test = "tentzhen-system a_writable_and_executable_segment_is_refused"
+
+[[step.claim]]
+id = "shared-page"
+says = "The description refuses two segments with different rights that would share a page."
+test = "tentzhen-system a_page_two_segments_with_different_rights_would_share_is_refused"
 
 [[step.claim]]
 id = "one-device"
-says = "The serial port is the one device the partition can reach."
+says = "The serial port's page is the one device page the description maps."
 test = "tentzhen-system the_serial_port_is_the_one_device_and_is_marked_uncached"
 
 [[step.claim]]
 id = "guard-pages"
-says = "Each thread's stack has an unmapped page on either side."
+says = "The description puts an unmapped page on either side of each thread's stack."
 test = "tentzhen-system each_stack_has_an_unmapped_page_on_either_side"
 
 [[step.claim]]
@@ -72,13 +88,18 @@ test = "tentzhen-system step0_sets_no_domain_and_no_domain_schedule"
 
 [[step.claim]]
 id = "policy"
-says = "The description's capabilities confer exactly what step 0's policy allows, in l4v's terms, and the policy is well formed as l4v's policy_wellformed says."
+says = "From one label to another, the description's capabilities confer exactly what step 0's policy allows, in l4v's terms but for the derivation tree's edges and the initializer, and the policy is well formed as l4v's policy_wellformed says, for each label that holds a thread."
 test = "tentzhen-system step0_keeps_to_its_policy"
 
 [[step.claim]]
 id = "commits"
-says = "The build fetches seL4 and rust-sel4 at the commits the spec, the README and the trusted base cite."
+says = "The spec, the README and the trusted base cite the commits of seL4 and rust-sel4 the build tool pins."
 test = "tentzhen-repo the_riscv_computer_spec_reads_the_commits_its_build_fetches"
+
+[[step.claim]]
+id = "fetch-pinned"
+says = "The build tool's test of a checkout (is_clean_checkout) passes one only at the commit it is given and unchanged."
+test = "xtask a_checkout_counts_only_at_its_commit_and_unchanged"
 
 [[step.claim]]
 id = "ours-listed"
@@ -124,7 +145,11 @@ says = "The description keeps to step 1's policy, which keeps the two partitions
 
 [[step.claim]]
 id = "policy-covers"
-says = "The policy check covers interrupts, ASIDs and domains, as l4v's pcs_refined does."
+says = "The policy check covers interrupts, ASIDs and domains, as l4v's pcs_refined does, where step 0's refuses their capabilities and objects."
+
+[[step.claim]]
+id = "initializer-after"
+says = "The policy holds for the state after the initializer suspends: either it gives up what it holds first, or the policy with its authority is well formed. With the authority it keeps now, step 0's is not."
 
 [[step.claim]]
 id = "whole-system-caps"

@@ -64,12 +64,15 @@ static UART: AtomicUsize = AtomicUsize::new(0);
 
 type Out = Uart<Mmio>;
 
-// `partition_main` takes a0, a1 and a2 by position: the registers `tentzhen-system` sets from
-// these constants.
-const _: () =
-    assert!(abi::ARG_ROLE == 0 && abi::ARG_IPC_BUFFER == 1 && abi::ARG_UART == 2 && abi::ARGS == 3);
-
-extern "C" fn partition_main(role: u64, ipc_buffer: u64, uart: u64) -> ! {
+/// Takes a0, a1 and a2, the registers the description sets, and reads each by the constant the
+/// description sets it by, so the two can't disagree on which is which.
+extern "C" fn partition_main(a0: u64, a1: u64, a2: u64) -> ! {
+    let args: [u64; abi::ARGS] = [a0, a1, a2];
+    let (role, ipc_buffer, uart) = (
+        args[abi::ARG_ROLE],
+        args[abi::ARG_IPC_BUFFER],
+        args[abi::ARG_UART],
+    );
     UART.store(uart as usize, Ordering::Relaxed);
     // SAFETY: the description maps the serial port's registers here for the partition's life.
     // That the CPU doesn't cache them is up to the chip, not the mapping (`tentzhen-system`): on

@@ -1,5 +1,7 @@
 use std::collections::BTreeSet;
 
+use sel4_capdl_initializer_types::UntypedCover;
+
 use super::*;
 
 /// An image of three segments, each on pages of its own: text, then read-only data, then data and
@@ -579,11 +581,38 @@ fn a_capability_confers_what_l4v_says_it_does() {
             "{cap:?}"
         );
     }
-    let reply = Cap::Reply(cap::Reply {
-        object: ObjectId(0),
-        rights: r(true, true, false, false),
-    });
-    assert!(policy::conferred(&reply, false, any).is_err());
+    for cap in [
+        Cap::DomainSet(cap::DomainSet {
+            object: ObjectId(0),
+        }),
+        Cap::Untyped(cap::Untyped {
+            object: ObjectId(0),
+        }),
+    ] {
+        assert_eq!(
+            policy::conferred(&cap, false, any).unwrap(),
+            BTreeSet::from([Control]),
+            "{cap:?}"
+        );
+    }
+    // Interrupts and ASIDs aren't checked, and a reply capability has no case: each is refused.
+    for cap in [
+        Cap::Reply(cap::Reply {
+            object: ObjectId(0),
+            rights: r(true, true, false, false),
+        }),
+        Cap::IrqHandler(cap::IrqHandler {
+            object: ObjectId(0),
+        }),
+        Cap::RiscvIrqHandler(cap::RiscvIrqHandler {
+            object: ObjectId(0),
+        }),
+        Cap::AsidPool(cap::AsidPool {
+            object: ObjectId(0),
+        }),
+    ] {
+        assert!(policy::conferred(&cap, false, any).is_err(), "{cap:?}");
+    }
 }
 
 #[test]
@@ -616,14 +645,98 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
             object: ObjectId(uart.try_into().unwrap()),
         }),
     });
-    refused(policy::check(&more, &policy), "not in the policy");
+    // A thread capability to the serial port's page names an object of another kind.
+    refused(policy::check(&more, &policy), "another kind");
+
+    // The domain capability refers to every object, and an untyped one to those it covers
+    // (`cdl_obj_refs`): either, in the partition's CNode, reaches the serial port's label.
+    let uart_id = ObjectId(uart.try_into().unwrap());
+    let with_cap = |object: Object<Data>, name: &str, covers: bool, make: fn(ObjectId) -> Cap| {
+        let mut s = spec.clone();
+        let id = ObjectId(s.objects.len().try_into().unwrap());
+        s.objects.push(NamedObject {
+            name: Some(name.to_string()),
+            object,
+        });
+        if covers {
+            s.untyped_covers.push(UntypedCover {
+                parent: id,
+                children: uart_id..ObjectId(uart_id.0 + 1),
+            });
+        }
+        let probe = s
+            .objects
+            .iter_mut()
+            .find(|o| o.name.as_deref() == Some("cnode_probe"))
+            .unwrap();
+        let Object::CNode(cnode) = &mut probe.object else {
+            panic!()
+        };
+        cnode.slots.push(CapTableEntry {
+            slot: CapSlot(2),
+            cap: make(id),
+        });
+        s
+    };
+    let domain = with_cap(Object::DomainSet, "cnode_domain", false, |object| {
+        Cap::DomainSet(cap::DomainSet { object })
+    });
+    refused(
+        policy::check(&domain, &policy),
+        "(\"step0\", Control, \"serial\")",
+    );
+    let untyped = Object::Untyped(obj::Untyped {
+        size_bits: 12,
+        paddr: None,
+    });
+    let covering = with_cap(untyped.clone(), "cnode_untyped", true, |object| {
+        Cap::Untyped(cap::Untyped { object })
+    });
+    refused(
+        policy::check(&covering, &policy),
+        "(\"step0\", Control, \"serial\")",
+    );
     // The same capability, allowed: the policy then lets the partition control the serial port's
     // label, which isn't well formed.
     let allowing = edited(
         "auth = [\"Read\", \"Write\"]",
         "auth = [\"Control\", \"Read\", \"Write\"]",
     );
-    refused(policy::check(&more, &allowing), "controls only itself");
+    refused(policy::check(&covering, &allowing), "controls only itself");
+    let not_covering = with_cap(untyped, "cnode_untyped", false, |object| {
+        Cap::Untyped(cap::Untyped { object })
+    });
+    policy::check(&not_covering, &policy).unwrap();
+    // A capability naming an object of another kind: a frame capability to a CNode.
+    let wrong_kind = with_cap(
+        Object::CNode(obj::CNode {
+            size_bits: 1,
+            slots: Vec::new(),
+        }),
+        "cnode_other",
+        false,
+        |object| {
+            Cap::Frame(cap::Frame {
+                object,
+                rights: Rights {
+                    read: true,
+                    write: true,
+                    grant: false,
+                    grant_reply: false,
+                },
+                cached: true,
+                executable: false,
+            })
+        },
+    );
+    refused(policy::check(&wrong_kind, &policy), "another kind");
+    // An interrupt's object, of either kind, holding a capability.
+    let mut irq = spec.clone();
+    irq.objects.push(NamedObject {
+        name: Some("cnode_irq".into()),
+        object: Object::Irq(obj::Irq { slots: Vec::new() }),
+    });
+    refused(policy::check(&irq, &policy), "no case written for its kind");
 
     refused(
         policy::check(
@@ -664,7 +777,8 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
 
 #[test]
 fn a_policy_is_read_only_as_its_schema_says() {
-    let good = "[[label]]\nname = \"initializer\"\nobjects = []\n\n[[label]]\nname = \"a\"\nobjects = [\"x\"]\n";
+    let good =
+        "[[label]]\nname = \"b\"\nobjects = []\n\n[[label]]\nname = \"a\"\nobjects = [\"x\"]\n";
     assert!(policy::load(good).is_ok());
     let allow = |from: &str, to: &str, auth: &str| {
         format!("{good}\n[[allow]]\nfrom = \"{from}\"\nto = \"{to}\"\nauth = {auth}\n")
@@ -672,42 +786,29 @@ fn a_policy_is_read_only_as_its_schema_says() {
     for (text, why) in [
         (format!("{good}other = 1\n"), "an unknown field"),
         (
-            good.replace("name = \"a\"", "name = \"initializer\""),
+            good.replace("name = \"a\"", "name = \"b\""),
             "a label twice",
         ),
         (
             good.replace("name = \"a\"", "name = \"A\""),
             "a name not in lowercase",
         ),
-        (
-            good.replace("name = \"initializer\"", "name = \"init\""),
-            "no initializer",
-        ),
-        (
-            good.replace("objects = []", "objects = [\"y\"]"),
-            "an initializer holding objects",
-        ),
-        (allow("a", "b", "[\"Read\"]"), "a label it doesn't name"),
+        (allow("a", "c", "[\"Read\"]"), "a label it doesn't name"),
         (allow("a", "a", "[\"Read\"]"), "a label to itself"),
-        (allow("a", "initializer", "[]"), "nothing allowed"),
-        (
-            allow("a", "initializer", "[\"Read\", \"Read\"]"),
-            "an auth twice",
-        ),
-        (
-            allow("a", "initializer", "[\"Look\"]"),
-            "an auth l4v doesn't have",
-        ),
+        (allow("a", "b", "[]"), "nothing allowed"),
+        (allow("a", "b", "[\"Read\", \"Read\"]"), "an auth twice"),
+        (allow("a", "b", "[\"Look\"]"), "an auth l4v doesn't have"),
         (
             format!(
-                "{}\n[[allow]]\nfrom = \"a\"\nto = \"initializer\"\nauth = [\"Write\"]\n",
-                allow("a", "initializer", "[\"Read\"]")
+                "{}\n[[allow]]\nfrom = \"a\"\nto = \"b\"\nauth = [\"Write\"]\n",
+                allow("a", "b", "[\"Read\"]")
             ),
             "a pair twice",
         ),
     ] {
         assert!(policy::load(&text).is_err(), "{why}");
     }
+    assert!(policy::load(&allow("a", "b", "[\"Read\", \"AAuth\"]")).is_ok());
 }
 
 #[test]
@@ -766,4 +867,108 @@ fn a_policy_is_well_formed_as_l4v_says() {
     ] {
         refused(policy::wellformed(&with(subject, &edges), subject), says);
     }
+    // Control both ways, where the rules ask for it: both are needed, and they are enough.
+    let grant = [("b", Grant, "d"), ("a", Receive, "d")];
+    let calls = [
+        ("a", Call, "d"),
+        ("a", SyncSend, "d"),
+        ("b", Receive, "d"),
+        ("b", Reply, "a"),
+        ("a", DeleteDerived, "b"),
+        ("b", Grant, "d"),
+        ("b", Control, "b"),
+    ];
+    for (edges, says, between) in [
+        (&grant[..], "Grant to what another", ("a", "b")),
+        (&calls[..], "granting receiver", ("a", "b")),
+    ] {
+        let both = [
+            (between.0, Control, between.1),
+            (between.1, Control, between.0),
+        ];
+        let mut all = edges.to_vec();
+        all.extend(both);
+        policy::wellformed(&with("c", &all), "c").unwrap();
+        for one in both {
+            let mut half = edges.to_vec();
+            half.push(one);
+            refused(policy::wellformed(&with("c", &half), "c"), says);
+        }
+    }
+}
+
+/// A subject is judged on the policy, each label's authority over its own objects, and its own
+/// every authority over itself.
+#[test]
+fn a_subject_is_judged_on_the_policy_and_each_label_s_own_authority() {
+    use policy::Auth::*;
+    let allowed = BTreeSet::from([("a", Read, "b")]);
+    let own = BTreeSet::from([("b", Receive, "b")]);
+    let aag = policy::subject_graph(&allowed, &own, "a");
+    let mut want: BTreeSet<_> = allowed.union(&own).copied().collect();
+    want.extend(policy::EVERY_AUTH.map(|x| ("a", x, "a")));
+    assert_eq!(aag, want);
+}
+
+/// A thread's bound notification confers receiving on it, not sending.
+#[test]
+fn a_bound_notification_confers_receive_and_reset() {
+    use policy::Auth::*;
+    let (mut spec, _) = spec();
+    let ntfn = ObjectId(spec.objects.len().try_into().unwrap());
+    spec.objects.push(NamedObject {
+        name: Some("cnode_ntfn".into()),
+        object: Object::Notification,
+    });
+    let probe = spec
+        .objects
+        .iter()
+        .position(|o| o.name.as_deref() == Some("tcb_probe"))
+        .unwrap();
+    let Object::Tcb(tcb) = &mut spec.objects[probe].object else {
+        panic!()
+    };
+    tcb.slots.push(CapTableEntry {
+        slot: obj::Tcb::SLOT_BOUND_NOTIFICATION,
+        cap: Cap::Notification(cap::Notification {
+            object: ntfn,
+            badge: Word(0),
+            rights: Rights {
+                read: true,
+                write: true,
+                grant: false,
+                grant_reply: false,
+            },
+        }),
+    });
+    let holder = ObjectId(probe.try_into().unwrap());
+    let to_it: BTreeSet<policy::Auth> = policy::graph(&spec)
+        .unwrap()
+        .into_iter()
+        .filter(|&(h, _, o)| h == holder && o == ntfn)
+        .map(|(_, a, _)| a)
+        .collect();
+    assert_eq!(to_it, BTreeSet::from([Receive, Reset]));
+}
+
+/// rust-sel4's initializer keeps its originals when it suspends (`policy`'s doc): among them the
+/// fault endpoint's, with every right (seL4's `createObject`), which confers every authority over
+/// the partition's label; and those to its own CNode and thread, which confer Control over its own.
+/// With those, step 0's policy is not well formed for the partition, by this transcription of
+/// `policy_wellformed`: what grants to the label a subject receives on must have Control both ways
+/// with it.
+#[test]
+fn with_the_initializer_s_authority_step0_s_policy_is_not_well_formed() {
+    let (spec, _) = spec();
+    let policy = step0_policy();
+    let ((_, own), subjects) = policy::derive(&spec, &policy).unwrap();
+    assert_eq!(subjects, BTreeSet::from(["step0"]));
+    let mut allowed = policy::allowed(&policy);
+    policy::wellformed(&policy::subject_graph(&allowed, &own, "step0"), "step0").unwrap();
+    allowed.extend(policy::EVERY_AUTH.map(|a| ("initializer", a, "step0")));
+    allowed.insert(("initializer", policy::Auth::Control, "initializer"));
+    refused(
+        policy::wellformed(&policy::subject_graph(&allowed, &own, "step0"), "step0"),
+        "Grant to what another receives on needs Control both ways, at (\"initializer\", Grant, \"step0\")",
+    );
 }

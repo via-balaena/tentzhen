@@ -202,21 +202,35 @@ pub const INCLUDE_KEYS: [(&str, &str); 19] = [
     ("KernelRiscvExtD", "RISCV_EXT_D"),
 ];
 
+/// The include's lines that set no option, as seL4 at [`SEL4_COMMIT`] has them.
+const INCLUDE_OTHER_LINES: [&str; 2] = [
+    "include(${CMAKE_CURRENT_LIST_DIR}/../../tools/helpers.cmake)",
+    "cmake_script_build_kernel(../..)",
+];
+
 /// Checks seL4's verified include against [`INCLUDE_KEYS`] and [`Kernel::expected`], so the
-/// options the build checks are the ones seL4's verified configuration sets: each `set(...)` it has
-/// names an option the table has, the table has none it doesn't set, and [`Kernel::expected`] gives
-/// each the include's value, but for the fast path, which is turned off, and F and D, which the
-/// control turns on. Run on the include in seL4's tree before the kernel is configured.
+/// options the build checks are the ones seL4's verified configuration sets. The include may hold
+/// only comments, blank lines, [`INCLUDE_OTHER_LINES`], and lines of the one form
+/// `set(<name> <value> CACHE <STRING or BOOL> "")`; any other line is refused, so no other way of
+/// setting an option, or of hiding one, gets past it. Each option it sets is one the table has,
+/// once; the table has none it doesn't set; and [`Kernel::expected`] gives each the include's value,
+/// but for the fast path, which is turned off, and F and D, which the control turns on. Run on the
+/// include in seL4's tree before the kernel is configured.
 pub fn check_include(text: &str, kernel: Kernel) -> Result<()> {
     let expected = kernel.expected();
     let departs = |key: &str| key == "FASTPATH" || (kernel.fpu() && key.starts_with("RISCV_EXT_"));
     let mut seen = Vec::new();
     for line in text.lines() {
-        let Some(inside) = line.trim().strip_prefix("set(") else {
+        let line = line.trim();
+        let comment = line.starts_with('#') && !line.starts_with("#[");
+        if line.is_empty() || comment || INCLUDE_OTHER_LINES.contains(&line) {
             continue;
-        };
-        let words: Vec<&str> = inside.split_whitespace().collect();
-        let [name, value, "CACHE", ..] = words.as_slice() else {
+        }
+        let set = line
+            .strip_prefix("set(")
+            .and_then(|rest| rest.strip_suffix(" \"\")"))
+            .map(|rest| rest.split(' ').collect::<Vec<_>>());
+        let Some([name, value, "CACHE", "STRING" | "BOOL"]) = set.as_deref() else {
             return Err(format!("{VERIFIED_INCLUDE}: can't read {line:?}"));
         };
         let Some(&(_, key)) = INCLUDE_KEYS.iter().find(|(n, _)| n == name) else {
@@ -224,6 +238,9 @@ pub fn check_include(text: &str, kernel: Kernel) -> Result<()> {
                 "{VERIFIED_INCLUDE} sets {name}, which the check doesn't know"
             ));
         };
+        if seen.contains(name) {
+            return Err(format!("{VERIFIED_INCLUDE} sets {name} twice"));
+        }
         let value = match *value {
             "ON" => Value::Bool(true),
             "OFF" => Value::Bool(false),

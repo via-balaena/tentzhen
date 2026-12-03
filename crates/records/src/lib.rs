@@ -1284,7 +1284,22 @@ mod tests {
         let cat = Catalogue::load(&root).unwrap();
         assert_eq!(cat.log.len(), 1);
         assert_eq!(cat.measurements["2026-09-21-draw"].log.first, seen.sha256);
-        for file in [path.as_str(), "lab/log/2026-09-21.jsonl", target::TARGETS] {
+        // Project #7's steps load with the rest, so closing a step with a claim unknown stops them.
+        assert!(cat.steps.len() >= 2 && cat.steps[0].closed && !cat.steps[1].closed);
+        let steps_file = root.join(steps::STEPS);
+        let steps_text = fs::read_to_string(&steps_file).unwrap();
+        let reopened = steps_text.replacen("closed = false", "closed = true", 1);
+        assert_ne!(reopened, steps_text);
+        fs::write(&steps_file, reopened).unwrap();
+        let err = Catalogue::load(&root).err().unwrap_or_default();
+        assert!(err.contains("is unknown"), "{err}");
+        fs::write(&steps_file, steps_text).unwrap();
+        for file in [
+            path.as_str(),
+            "lab/log/2026-09-21.jsonl",
+            target::TARGETS,
+            steps::STEPS,
+        ] {
             assert!(
                 cat.sources.iter().any(|s| s.path == file),
                 "{file} is in bronze"
@@ -1452,7 +1467,6 @@ mod tests {
         );
     }
 
-    /// The count stops at a file's first `#[cfg(test)]`, so nothing but its tests may follow it.
     /// Project #7's steps: in order, each saying what it shows with claims, closed only when no
     /// claim is unknown and the step before is closed, and each `trusted` or `record` naming what
     /// exists.
@@ -1513,6 +1527,7 @@ mod tests {
         assert!(with(record).is_err(), "a record naming no record");
     }
 
+    /// The count stops at a file's first `#[cfg(test)]`, so nothing but its tests may follow it.
     #[test]
     fn a_file_s_tests_come_last() {
         let code = "fn a() {}\n";

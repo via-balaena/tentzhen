@@ -143,10 +143,14 @@ fn the_config_check_refuses_each_option_set_otherwise() {
     }
 }
 
-/// The include as seL4 at the pinned commit has it, written from the table: the fast path on, F and
-/// D off.
+/// An include of the shape seL4's has at the pinned commit, written from the table: its header and
+/// its two other lines, then its options, the fast path on, F and D off.
 fn include() -> String {
-    let mut text = String::from("include(${CMAKE_CURRENT_LIST_DIR}/../../tools/helpers.cmake)\n");
+    let mut text = String::from(
+        "#\n# SPDX-License-Identifier: GPL-2.0-only\n#\n\n\
+         include(${CMAKE_CURRENT_LIST_DIR}/../../tools/helpers.cmake)\n\
+         cmake_script_build_kernel(../..)\n\n",
+    );
     for (name, key) in INCLUDE_KEYS {
         let value = match Kernel::Verified
             .expected()
@@ -198,6 +202,49 @@ fn the_options_checked_are_the_ones_the_verified_include_sets() {
             good.replace(
                 "set(KernelPTLevels \"3\" CACHE",
                 "set(KernelPTLevels \"3\")",
+            ),
+            "can't read",
+        ),
+        // Other ways to set an option, or to hide one, than the include's own form.
+        (
+            good.clone() + "SET(KernelNewOption ON CACHE BOOL \"\")\n",
+            "can't read",
+        ),
+        (
+            good.clone() + "set (KernelNewOption ON CACHE BOOL \"\")\n",
+            "can't read",
+        ),
+        (
+            good.replace(
+                "set(KernelPrinting OFF CACHE STRING \"\")",
+                "set(KernelPrinting OFF CACHE STRING \"\" FORCE)",
+            ),
+            "can't read",
+        ),
+        (
+            good.clone() + "include(${CMAKE_CURRENT_LIST_DIR}/RISCV64_more.cmake)\n",
+            "can't read",
+        ),
+        (
+            good.clone() + "option(KernelNewOption \"\" ON)\n",
+            "can't read",
+        ),
+        (
+            good.clone() + "set_property(CACHE KernelPrinting PROPERTY VALUE ON)\n",
+            "can't read",
+        ),
+        (good.clone() + "if(FALSE)\n", "can't read"),
+        (good.clone() + "#[[\n", "can't read"),
+        (good.clone() + "KernelFastpath whatever\n", "can't read"),
+        (
+            good.clone() + "set(KernelPrinting OFF CACHE STRING \"\") # again\n",
+            "can't read",
+        ),
+        (good.clone() + &line("KernelPrinting") + "\n", "twice"),
+        (
+            good.replace(
+                "set(KernelPrinting OFF CACHE STRING",
+                "set(KernelPrinting OFF CACHE INTERNAL",
             ),
             "can't read",
         ),

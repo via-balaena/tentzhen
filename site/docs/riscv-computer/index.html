@@ -279,45 +279,62 @@ file system" every time it starts (<code>glossary.rst</code>); and "unforgeable 
 (<code>introduction/intro.rst</code>).</p>
 <p>On seL4, each becomes a partition, and the parts meet:</p>
 <ul>
-<li><strong>A namespace is a set of capabilities.</strong> A partition can reach only the services whose endpoints
+<li>
+<p><strong>A namespace is a set of capabilities.</strong> A partition can reach only the services whose endpoints
 it holds, so what is mounted for it is all it can name, as in Plan 9, and is its policy, as in
 Qubes. An endpoint reaches all that its server serves; a narrower view, one file and not the next,
 is the server's to enforce, and so is among our parts to prove ("The proof bar"). The first
 namespaces are fixed in the system's description; binding and mounting while it runs comes later,
-through a partition that holds the capabilities and hands them out under the policy.</li>
-<li><strong>Services are 9P servers,</strong> each in its own partition, reached over shared memory and
-notifications.</li>
-<li><strong>Drivers are service partitions,</strong> as <code>sys-net</code> is: the serial port first, then Ethernet. On
-this board, one that uses DMA is trusted ("The board").</li>
-<li><strong>Secrets are in one partition,</strong> in a domain of its own ("Built on seL4"), as factotum and Split
+through a partition that holds the capabilities and hands them out under the policy.</p>
+</li>
+<li>
+<p><strong>Services are 9P servers,</strong> each in its own partition, reached over shared memory and
+notifications.</p>
+</li>
+<li>
+<p><strong>Drivers are service partitions,</strong> as <code>sys-net</code> is: the serial port first, then Ethernet. On
+this board, one that uses DMA is trusted ("The board").</p>
+</li>
+<li>
+<p><strong>Secrets are in one partition,</strong> in a domain of its own ("Built on seL4"), as factotum and Split
 GPG keep them, with no network, asked to use a key and never handing it out, and with each use
 shown on the trusted console. Split GPG also asks the user first; here that waits until the
-console takes input.</li>
-<li><strong>A trusted console</strong> marks which partition each line of output comes from, the serial port's
+console takes input.</p>
+</li>
+<li>
+<p><strong>A trusted console</strong> marks which partition each line of output comes from, the serial port's
 answer to Qubes' window borders. It removes control characters and terminal escape sequences
-from what partitions send, so that none can forge another's mark or write over one.</li>
-<li><strong>Disposable partitions</strong> start again from their image.</li>
-<li><strong>One description and one policy,</strong> written in the terms seL4's integrity proof is stated in:
+from what partitions send, so that none can forge another's mark or write over one.</p>
+</li>
+<li>
+<p><strong>Disposable partitions</strong> start again from their image.</p>
+</li>
+<li>
+<p><strong>One description and one policy,</strong> written in the terms seL4's integrity proof is stated in:
 labels, the objects each holds, and what one label may do to another, in l4v's <code>auth</code>
 (<code>riscv-computer/system/step0-policy.toml</code>; seL4/l4v at dae24f4c,
 <code>proof/access-control/Types.thy</code>). A check computes what the description's capabilities
 confer, as l4v's <code>cdl_state_objs_to_policy</code> does for a capDL state (<code>proof/dpolicy/Dpolicy.thy</code>),
-and requires it to be the policy, nothing more and nothing less (l4v's <code>pcs_refined</code> asks only
-for nothing more). It leaves out the derivation tree's edges, which a description doesn't have.
-It also requires the policy to
-be well formed, as <code>policy_wellformed</code> says (<code>proof/access-control/Access.thy</code>), for each label
-that holds a thread (<code>step0_keeps_to_its_policy</code>, from step 0). The check is ours, written from
-l4v's definitions and <code>tested</code>, not proved to match them. The build tool runs it before it
-builds an image. rust-sel4's initializer suspends itself holding every capability it made the
-system from (<code>initialize.rs</code>), so the policy gives its label <code>Control</code> over every other; the
-capabilities in the partitions' CNodes are copied from its own, so the derivation tree's edges
-for them run from its label too (<code>init_cspaces</code>). So a
-change to what any part of the system can reach is a change to the policy file, which review
-sees. Not yet in the check (step 1): interrupts, ASIDs and domains, which l4v's <code>pcs_refined</code>
-also covers; a capability over the whole system held by a partition the policy doesn't name for
-it (the domain capability, which writes the schedule, IRQ control, ASID control, untyped memory);
-and two partitions in one domain that the policy keeps apart. The check reads the description:
-that rust-sel4's initializer builds what it says is trusted ("The proof bar").</li>
+and requires what one label gets over another to be the policy, nothing more and nothing less
+(l4v's <code>pcs_refined</code> asks only for nothing more). It also requires the policy to be well formed,
+as <code>policy_wellformed</code> says (<code>proof/access-control/Access.thy</code>), for each label that holds a
+thread (<code>step0_keeps_to_its_policy</code>, from step 0). It refuses a capability or an object it has no
+case for, among them every interrupt's and ASID's, and a capability naming an object of another
+kind. The check is ours, written from l4v's definitions and <code>tested</code>, not proved to match them.
+The build tool runs it on the description it builds, which no test sees (<code>build-runs-checks</code> in
+<code>riscv-computer/steps.toml</code>, <code>trusted</code>). So a change to what one label can reach of another is a
+change to the policy file, which review sees. What a label can do to its own objects is not in
+the policy: step 0's rules for that are the description's tests (<code>riscv-computer/system</code>).</p>
+<p>Left out: the derivation tree's edges, which a description doesn't have; interrupts, ASIDs and
+domains, which l4v's <code>pcs_refined</code> also covers; two partitions in one domain that the policy
+keeps apart; and rust-sel4's initializer, which holds none of the description's objects. It
+suspends itself keeping the capabilities it made the system with (<code>initialize.rs</code>), among them
+the fault endpoint's original, with every right (seL4's <code>createObject</code>), and with that
+authority step 0's policy is not well formed for the partition
+(<code>with_the_initializer_s_authority_step0_s_policy_is_not_well_formed</code>). Step 1 is to settle it
+(its claim <code>initializer-after</code>). The check reads the description: that rust-sel4's initializer
+builds what it says is trusted ("The proof bar").</p>
+</li>
 </ul>
 <h2 id="what-it-borrows">What it borrows</h2>
 <p>Designs, and code only where its licence and this plan allow. seL4's kernel files are marked
@@ -488,7 +505,8 @@ partition, its driver and what its threads start with (<code>riscv-computer-part
 description (<code>riscv-computer-description</code>), and the build tool (<code>riscv-computer-build</code>). Nothing of
 ours is proved for them to count against. <code>every_rust_file_of_project_7_is_in_the_trusted_base</code>
 (<code>crates/repo</code>) holds each Rust file in <code>riscv-computer/</code> but its tests to an entry. So step 0
-closes, and <code>riscv-computer/steps.toml</code> has it closed, with none of its claims <code>unknown</code>. Of what "The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
+closes, and <code>riscv-computer/steps.toml</code> has it closed, with none of its claims <code>unknown</code>. Of what
+"The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
 built here (<code>sel4</code>), the tools its build runs (<code>sel4-build</code>), rust-sel4 (<code>rust-sel4</code>), QEMU and its
 OpenSBI, which stand in for the board and its firmware (<code>qemu</code>), and the compilers (<code>riscv-gcc</code>,
 and <code>rustc</code> with the nightly and the libraries it links in). Beyond that list, so are libclang,
@@ -501,8 +519,8 @@ diamonding the foundational most layer, and build up by doing that"), and "the l
 architecture, the more scrutiny" (Jon, 2026-12-02). So the architecture is kept in files that tests
 hold, and a change to it is a change to them, which review sees in a pull request's diff:</p>
 <ul>
-<li><strong>What each part can reach:</strong> the policy, which the description must confer exactly ("The
-system").</li>
+<li><strong>What each label can reach of another:</strong> the policy, which the description must confer
+exactly, from one label to another ("The system").</li>
 <li><strong>What is trusted, and how much of it is ours:</strong> <code>trusted-base.toml</code>, whose lines of our code CI
 recounts ("The proof bar").</li>
 <li><strong>What each step shows, and how each claim is known:</strong> <code>riscv-computer/steps.toml</code> ("The steps").</li>
@@ -518,6 +536,11 @@ findings, and how many of them the previous pass's own fixes wrote.</p>
 <li>An independent review is given the code and this page, not the reviewer's own conclusions.</li>
 <li>What the next step relies on of this one is held by a test that keeps running.</li>
 </ul>
+<p>Step 0's review, on 2026-12-03, left the last open: the QEMU tests, which hold its boot, the
+registers its threads start with and the objects' sizes, and the build they run, which checks the
+kernel's options against seL4's include, run by hand until step 1 runs them in CI (its claim
+<code>qemu-in-ci</code>); and that the build runs its checks at all is read, not tested
+(<code>build-runs-checks</code>, <code>trusted</code>).</p>
 <h2 id="rules-for-the-board">Rules for the board</h2>
 <ul>
 <li><strong>Loading code is flashing.</strong> <code>lab/targets.toml</code>: "Loading any code into a board counts as
@@ -639,7 +662,7 @@ closed unmerged).</li>
 Verus-verified kernels, Spectrum OS's status, CortenMM and Asterinas, TickTock, Verus kernels on
 RISC-V, Asterinas on the VisionFive 2, Genode on RISC-V, and Plan 9's 9P on seL4.</li>
 </ul>
-<p>On 2026-12-03, for how it is reviewed ("The system", "How it is reviewed"):</p>
+<p>On 2026-12-03, for how it is reviewed ("The system", "How it is reviewed") and step 0's review:</p>
 <ul>
 <li><strong>seL4/l4v at dae24f4c:</strong> <code>proof/access-control/Types.thy</code> (<code>auth</code>, <code>auth_graph</code>), <code>Access.thy</code>
 (<code>policy_wellformed</code>, <code>cap_auth_conferred</code>), <code>RISCV64/ArchAccess.thy</code>
@@ -651,7 +674,10 @@ and writes Isabelle theories, XML, a Graphviz graph, C and JSON (<code>Main.hs</
 now: our description is written in Rust as rust-sel4's JSON, not as capDL's text. Whether its
 Isabelle output could let l4v itself check a policy is <code>unknown</code>.</li>
 <li><strong>rust-sel4 at f631577e:</strong> <code>crates/sel4-capdl-initializer/src/initialize.rs</code>, which suspends the
-initializer when it is done.</li>
+initializer when it is done, and <code>add-spec</code>'s <code>main.rs</code> and <code>reserialize_spec.rs</code> and
+<code>types/src/transform.rs</code>, for what <code>add-spec</code> changes.</li>
+<li><strong>QEMU v11.1.3:</strong> <code>hw/char/serial.c</code>, through GitHub's mirror (qemu/qemu), for the serial port's
+scratch register.</li>
 <li>Web searches, three: a capability report from Microkit's tool (none found), capDL's tools and a
 graph of a capDL description, and requirements kept as text beside code. The last named
 StrictDoc, OpenFastTrace and Doorstop, which keep requirements as text files; none was read.
