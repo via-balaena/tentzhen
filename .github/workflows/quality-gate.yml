@@ -141,7 +141,7 @@ jobs:
           path: riscv-computer/target
           key: riscv-computer-${{ runner.os }}-${{ hashFiles('riscv-computer/rust-toolchain.toml', 'riscv-computer/Cargo.lock') }}
           restore-keys: riscv-computer-${{ runner.os }}-
-      - name: Project #7's host tests, on rust-sel4's compiler
+      - name: "Project #7's host tests, on rust-sel4's compiler"
         working-directory: riscv-computer
         run: |
           rustup toolchain install && rustup show active-toolchain
