@@ -117,15 +117,24 @@ verified" (`docs/manual.md`, "Proofs"). Its build turns on `KernelIsMCS` for eve
 floating point at seL4's default, on (`build_sdk.py` at eb16d479; `src/arch/riscv/config.cmake` at
 3338f802). For MCS on RISC-V, seL4's roadmap says "C verification completed" (`roadmap.html`), the
 news of 2026-06-29 calls it the "Functional correctness proof", and its verified MCS configuration
-is for SiFive's board, `hifive` (`configs/RISCV64_MCS_verified.cmake`); integrity and
-confidentiality for MCS weren't found proved. So this plan describes its system the way Microkit
-does, statically, in capDL, the description Microkit's own tool builds on, and loads it with
-rust-sel4's capDL initializer, whose code has branches for kernels with MCS and without
-(`crates/sel4-capdl-initializer`, seL4/rust-sel4 at f631577e). It moves to Microkit when Microkit's
-kernel configuration has the proofs this one relies on ("Open").
+is for SiFive's board, `hifive` (`configs/RISCV64_MCS_verified.cmake`). Integrity and
+confidentiality aren't proved for MCS: on seL4's proofs' MCS branch, `rt`, the test runner leaves
+the integrity proof, `"Access"`, out for every architecture, RISC-V among them (`run_tests`,
+seL4/l4v at bbb50fd8f4), and the confidentiality proof builds on it (`session InfoFlow in "infoflow"
+= Access +`, `proof/ROOT`, at dae24f4cf3). No item on seL4's roadmap names them. So this plan
+describes its system the way Microkit does, statically, in capDL, the description Microkit's own
+tool builds on, and loads it with rust-sel4's capDL initializer, whose code has branches for kernels
+with MCS and without (`crates/sel4-capdl-initializer`, seL4/rust-sel4 at f631577e). It moves to
+Microkit when Microkit's kernel configuration has the proofs this one relies on ("Open").
 
-**In Rust.** rust-sel4 has seL4 targets for `riscv64imac` and `riscv64gc`, a root-task runtime and
-a Microkit runtime (its `support/targets/`, `crates/`, `README.md`). Its compiler is a nightly,
+**In Rust.** rust-sel4 has seL4 targets for `riscv64imac` and `riscv64gc`, a root-task runtime and a
+Microkit runtime (its `support/targets/`, `crates/`, `README.md`). Its own builds turn a capDL
+description into the initializer's input with seL4's tools, `parse-capDL`, in Haskell, or a Python
+one (its Nix files, `hacking/nix/scope/world/capdl/`). Here that step is ours, in Rust: a tool that
+writes the initializer's spec with rust-sel4's own types for it, `sel4-capdl-initializer-types`,
+which derive `serde`'s `Serialize` under their `serde` feature, as JSON for its
+`sel4-capdl-initializer-add-spec` (`--spec-json`). The policy test ("The system") reads that same
+JSON, so it checks what the initializer is given. rust-sel4's compiler is a nightly,
 `nightly-2026-10-28` (its `rust-toolchain.toml`), and Tentzhen's is 1.96.0, so this project's code
 stays outside Tentzhen's Cargo workspace, with a toolchain file of its own. The kernel is seL4's, in
 C; every part of ours is Rust.
@@ -285,7 +294,8 @@ From seL4 and Microkit:
 - **Domains for time,** a schedule written once at start, in the verified configuration ("Built on
   seL4"). seL4's MCS configuration makes CPU time a capability, a budget per period; its news,
   2026-06-29: "Functional correctness proof for MCS seL4 completed on RISC-V" (seL4/website,
-  `_news-items/2026-06-29-mcs.html`). It waits until its security proofs are found ("Open").
+  `_news-items/2026-06-29-mcs.html`). It waits for integrity and confidentiality proofs for MCS,
+  which aren't run or planned ("Built on seL4").
 - **One file describing the system,** as Microkit's: every partition, its memory and its channels,
   checked before boot.
 
@@ -459,7 +469,8 @@ have everything this CPU lists is `unknown` until step 2.
 For Jon:
 
 - The kernel configuration: seL4's verified configuration with a capDL system (proposed above), or
-  Microkit's MCS build, whose tools and drivers are ready but whose security proofs weren't found.
+  Microkit's MCS build, whose tools and drivers are ready but whose integrity and confidentiality
+  aren't proved ("Built on seL4").
 - The FPU for CortenForge, once step 6 has measured software floating point.
 - Whether to run seL4's proofs ourselves for the configuration we build, which would make the
   kernel `proven` rather than `trusted` here.
@@ -478,12 +489,12 @@ On 2026-12-02, my own reads:
 
 - **seL4:** seL4/seL4 at 3338f802, downloaded and searched (`configs/`, `config.cmake`,
   `src/arch/riscv/`, `include/arch/riscv/`, `src/plat/star64/`, `src/plat/`, `tools/dts/`);
-  seL4/microkit at eb16d479 (`docs/manual.md`, `build_sdk.py`, `.github/CONTRIBUTING.md`);
-  seL4/docs at 97021d2f and seL4/website at 99385895, downloaded and searched (among them
-  `roadmap.html`, `About/FAQ.md`, `Verification/` and `Hardware/`); seL4/rust-sel4 at f631577e,
-  downloaded and searched;
-  GitHub issue and pull-request search of the seL4 organisation for "visionfive"; 37eex9's
-  branch, through GitHub's compare API.
+  seL4/microkit at eb16d479 (`docs/manual.md`, `build_sdk.py`, `.github/CONTRIBUTING.md`); seL4/docs
+  at 97021d2f and seL4/website at 99385895, downloaded and searched (among them `roadmap.html`,
+  `About/FAQ.md`, `Verification/` and `Hardware/`); seL4/rust-sel4 at f631577e, downloaded and
+  searched; seL4/l4v, its `proof/ROOT` and CI workflows at dae24f4cf3 and its `rt` branch's
+  `run_tests` at bbb50fd8f4; GitHub issue and pull-request search of the seL4 organisation for
+  "visionfive"; 37eex9's branch, through GitHub's compare API.
 - **Plan 9:** "Plan 9 from Bell Labs" (9p.io/sys/doc/9.pdf), "The Use of Name Spaces in Plan 9"
   (9p.io/sys/doc/names.pdf) and "Security in Plan 9" (9p.io/sys/doc/auth.pdf), read with
   pdftotext.
@@ -519,8 +530,9 @@ On 2026-12-02, my own reads:
   Verus-verified kernels, Spectrum OS's status, CortenMM and Asterinas, TickTock, Verus kernels on
   RISC-V, Asterinas on the VisionFive 2, Genode on RISC-V, and Plan 9's 9P on seL4.
 
-Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; seL4's proofs themselves (l4v),
-and so what they assume beyond seL4's own pages on them; SiFive's U74 manual and StarFive's JH-7110
-manual; Atmosphere's SMP repository (created 2026-11-23); which newer RISC-V boards are in stock;
-sources not in English. The first searches missed TickTock and Asterinas, which a review's searches
-found. What it can show is what these found, not that nothing closer exists.
+Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
+(l4v's `.thy` files), and so what they assume beyond seL4's own pages on them, and why the MCS
+branch leaves out the integrity proof; SiFive's U74 manual and StarFive's JH-7110 manual;
+Atmosphere's SMP repository (created 2026-11-23); which newer RISC-V boards are in stock; sources
+not in English. The first searches missed TickTock and Asterinas, which a review's searches found.
+What it can show is what these found, not that nothing closer exists.
