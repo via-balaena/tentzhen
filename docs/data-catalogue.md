@@ -25,6 +25,7 @@ flowchart LR
     silver_pin["silver.pin"]
     silver_step["silver.step"]
     silver_trusted_entry["silver.trusted_entry"]
+    silver_trusted_file["silver.trusted_file"]
     silver_claim["silver.claim"]
     silver_claim_value["silver.claim_value"]
     silver_lab_limit["silver.lab_limit"]
@@ -335,11 +336,29 @@ The trusted base, from trusted-base.toml: what is assumed, not shown. A trusted 
 | `entry` | VARCHAR | no | Its id. |
 | `entry_no` | INTEGER | no | Its place in the file, from 1. |
 | `assumes` | VARCHAR | no |  |
+| `lines` | INTEGER | yes | For code of ours that nothing proves: how many lines of code its files hold, which crates/records recounts from them. NULL for anything else. |
 | `record` | VARCHAR | no | The file in bronze.record this row came from. |
 
 Constraints:
 
 - `PRIMARY KEY(entry)`
+- `CHECK((lines >= 0))`
+
+### `silver.trusted_file` (table)
+
+The files of an entry in the trusted base for code of ours, each in one entry at most.
+
+| column | type | null | about |
+|---|---|---|---|
+| `path` | VARCHAR | no | The file, from the repo root. |
+| `entry` | VARCHAR | no |  |
+| `file_no` | INTEGER | no | Its place in the entry's list, from 1. |
+
+Constraints:
+
+- `PRIMARY KEY(path)`
+- `FOREIGN KEY (entry) REFERENCES silver.trusted_entry(entry)`
+- `UNIQUE(entry, file_no)`
 
 ### `silver.claim` (table)
 

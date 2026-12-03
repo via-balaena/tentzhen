@@ -61,6 +61,7 @@ read to what reads it: a view's SQL, or a crate's source.</p>
     silver_pin["silver.pin"]
     silver_step["silver.step"]
     silver_trusted_entry["silver.trusted_entry"]
+    silver_trusted_file["silver.trusted_file"]
     silver_claim["silver.claim"]
     silver_claim_value["silver.claim_value"]
     silver_lab_limit["silver.lab_limit"]
@@ -328,11 +329,26 @@ read to what reads it: a view's SQL, or a crate's source.</p>
 <tr><td><code>entry</code></td><td>VARCHAR</td><td>no</td><td>Its id.</td></tr>
 <tr><td><code>entry_no</code></td><td>INTEGER</td><td>no</td><td>Its place in the file, from 1.</td></tr>
 <tr><td><code>assumes</code></td><td>VARCHAR</td><td>no</td><td></td></tr>
+<tr><td><code>lines</code></td><td>INTEGER</td><td>yes</td><td>For code of ours that nothing proves: how many lines of code its files hold, which crates/records recounts from them. NULL for anything else.</td></tr>
 <tr><td><code>record</code></td><td>VARCHAR</td><td>no</td><td>The file in bronze.record this row came from.</td></tr>
 </tbody></table>
 <p>Constraints:</p>
 <ul>
 <li><code>PRIMARY KEY(entry)</code></li>
+<li><code>CHECK((lines &gt;= 0))</code></li>
+</ul>
+<h3 id="silvertrusted_file-table"><code>silver.trusted_file</code> (table)</h3>
+<p>The files of an entry in the trusted base for code of ours, each in one entry at most.</p>
+<table><thead><tr><th>column</th><th>type</th><th>null</th><th>about</th></tr></thead><tbody>
+<tr><td><code>path</code></td><td>VARCHAR</td><td>no</td><td>The file, from the repo root.</td></tr>
+<tr><td><code>entry</code></td><td>VARCHAR</td><td>no</td><td></td></tr>
+<tr><td><code>file_no</code></td><td>INTEGER</td><td>no</td><td>Its place in the entry's list, from 1.</td></tr>
+</tbody></table>
+<p>Constraints:</p>
+<ul>
+<li><code>PRIMARY KEY(path)</code></li>
+<li><code>FOREIGN KEY (entry) REFERENCES silver.trusted_entry(entry)</code></li>
+<li><code>UNIQUE(entry, file_no)</code></li>
 </ul>
 <h3 id="silverclaim-table"><code>silver.claim</code> (table)</h3>
 <p>What a part or a build version claims. Its grades come from its referents, never typed.</p>

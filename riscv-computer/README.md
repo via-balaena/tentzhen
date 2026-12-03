@@ -51,6 +51,11 @@ What runs, in order: QEMU's OpenSBI; a 24-byte jump of ours to the image's entry
 `xtask/`); rust-sel4's kernel loader; seL4; rust-sel4's capDL initializer, which builds the system
 from `system/`'s description, starts it and stops itself; the partition's two threads.
 
+Nothing here is proved, so each of its Rust files but its tests is in an entry of
+`../trusted-base.toml`, which gives their lines of code (`../docs/riscv-computer.md`, "The proof
+bar"). The Quality Gate recounts them. After a change here, `cargo test -p tentzhen-records -p
+tentzhen-repo`, from the repo root, says which entry's count to change.
+
 ## Tools
 
 On the Mac, from Homebrew: `brew install cmake ninja dtc uv riscv64-elf-gcc qemu`. Then
@@ -68,6 +73,11 @@ them to `target/xtask/verified/versions.txt`):
 | riscv64-elf-gcc | 16.2.0 |
 | qemu-system-riscv64 | 11.1.3 |
 | rustc | 1.101.0-nightly (41089d07a 2026-10-27) |
+
+The build also loads a libclang, as rust-sel4's `sel4-sys` builds, and a run doesn't record which.
+On 2026-12-03 a build of the partition with `DYLD_PRINT_LIBRARIES=1` loaded the one in Apple's
+Command Line Tools (`/Library/Developer/CommandLineTools/usr/lib/libclang.dylib`), whose `clang`
+reports Apple clang version 21.0.0 (clang-2100.4.1.1).
 
 The build tool looks for the GCC as `riscv64-elf-gcc`, then `riscv64-unknown-elf-gcc`, unless
 `CROSS_COMPILER_PREFIX` names another prefix. On Linux, the host tests run in the Quality Gate, on

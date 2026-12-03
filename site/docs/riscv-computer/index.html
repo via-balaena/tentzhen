@@ -348,9 +348,11 @@ retroactively". And its lessons, each with where it lands here:</p>
 and its worst-case delay is measured on the board in step 3.</li>
 <li>"A safety invariant does not see liveness": step 3 checks that every domain gets its turn in
 every cycle of the schedule, not only that none breaks isolation.</li>
-<li>"The trusted layer grew larger than the verified one": the size of what is trusted (seL4 counted
-as one entry, our unproved code by lines) is counted in CI from step 1, and our unproved code is
-kept smaller than our proved code.</li>
+<li>"The trusted layer grew larger than the verified one": the size of what is trusted is counted in
+CI from step 0. seL4 counts as one entry in <code>trusted-base.toml</code>, and our code that nothing proves
+by its lines, which its entries give and <code>our_trusted_code_has_the_lines_its_entry_gives</code>
+(<code>crates/records</code>) recounts. Our unproved code is to be kept smaller than our proved code, which
+can hold only once code of ours is proved: step 4 is the first step with a proof of ours.</li>
 <li>"Verify per-architecture, per-board, per-component": every claim names its board and
 configuration.</li>
 <li>"Check that revocation actually bites": a probe for each revocation, run, once namespaces change
@@ -456,7 +458,18 @@ to the chip: on QEMU every line reached the port, and on the board it is <code>u
 </ul>
 <p>By "The proof bar", a step closes "when its own code is proved, or when each part of it that isn't
 is an entry in <code>trusted-base.toml</code>, its size counted in CI against the proved code". None of step
-0's own code is proved yet, so it closes when each part of it is an entry: left for a PR of its own.</p>
+0's own code is proved, and each part of it is an entry, with its lines, which CI recounts: the
+partition, its driver and what its threads start with (<code>riscv-computer-partition</code>), the system's
+description (<code>riscv-computer-description</code>), and the build tool (<code>riscv-computer-build</code>). Nothing of
+ours is proved for them to count against. <code>every_rust_file_of_project_7_is_in_the_trusted_base</code>
+(<code>crates/repo</code>) holds each Rust file in <code>riscv-computer/</code> but its tests to an entry. So step 0
+closes. Of what "The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
+built here (<code>sel4</code>), the tools its build runs (<code>sel4-build</code>), rust-sel4 (<code>rust-sel4</code>), QEMU and its
+OpenSBI, which stand in for the board and its firmware (<code>qemu</code>), and the compilers (<code>riscv-gcc</code>,
+and <code>rustc</code> with the nightly and the libraries it links in). Beyond that list, so are libclang,
+which rust-sel4's build loads to read seL4's C headers (<code>libclang</code>), the crates it builds with
+that are neither ours nor rust-sel4's (<code>riscv-computer-crates</code>), and the computers it is built and
+tested on, with what fetches and installs its tools and sources (<code>riscv-computer-host</code>).</p>
 <h2 id="rules-for-the-board">Rules for the board</h2>
 <ul>
 <li><strong>Loading code is flashing.</strong> <code>lab/targets.toml</code>: "Loading any code into a board counts as
