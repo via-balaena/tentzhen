@@ -32,18 +32,26 @@
 //! (`with_what_the_unchanged_initializer_keeps_step0_s_policy_is_not_well_formed`). So our change
 //! to the initializer (riscv-computer/initializer) deletes those originals before the threads
 //! start, and [`check`] refuses an endpoint or a notification that no CNode holds, which that would
-//! delete. What it keeps confers only Control, Read and Write (`cdl_cap_auth_conferred`): [`check`]
-//! asks [`conferred`] what each original it keeps confers, and refuses more. The derivation tree's
-//! edges (`csbta_cdt`, `csbta_cdt_transferable`), which a description doesn't have, all run from
-//! it, since every capability the description places is made from its originals, and give
-//! DeleteDerived, and Control unless the copy is transferable; and its ASID pool, from which it gives every address space its ASID
-//! (`init_asids`), gives AAuth over those ASIDs (`csata_asidpool`). [`check`] gives it
-//! [`INITIALIZER_KEEPS`] over every label, and judges each subject's well-formedness with that.
-//! With those alone, a policy well formed without the initializer stays well formed, as read from
-//! `policy_wellformed`: of them it asks only that DeleteDerived be transitive, which holds, since
-//! the initializer has it over every label and no label has any authority over the initializer.
+//! delete. Over the system's objects, what it keeps confers only Control, Read and Write
+//! (`cdl_cap_auth_conferred`): [`check`] asks [`conferred`] what each original it keeps confers,
+//! and refuses more; the untyped capabilities it keeps from placing objects at fixed addresses
+//! (`hold_slots.rs`) confer Control. The derivation tree's edges (`csbta_cdt`,
+//! `csbta_cdt_transferable`), which a description doesn't have, all run from it, since every
+//! capability the description places is made from its originals, and give DeleteDerived, and
+//! Control unless the copy is transferable. Its ASID pool, from which it gives every address space
+//! its ASID (`init_asids`), gives AAuth over those ASIDs (`csata_asidpool`). Over its own label it
+//! has every authority, by the master reply capability seL4 gives its thread (`setupReplyMaster`,
+//! seL4's `boot.c`; `MasterReplyCap`). [`check`] gives it [`INITIALIZER_KEEPS`] over every label
+//! of the policy and every authority over its own, and judges each subject's well-formedness with
+//! that. With those, a policy well formed without the initializer stays well formed, as read from
+//! `policy_wellformed`: no label has authority over the initializer, since a policy may not name
+//! it, and a domain capability, which would give it, gives an edge no policy can allow
+//! ([`derive`]); so the clauses on Grant, Receive, Call and Reply meet the initializer only in its
+//! edges to itself, which carry every authority, and DeleteDerived stays transitive, since it has
+//! that over every label.
 //!
-//! Left out of `pcs_refined`: interrupts, ASIDs and domains (`cdl_state_irqs_to_policy`,
+//! Left out of `pcs_refined`: interrupts, domains, and of ASIDs all but the initializer's AAuth
+//! (`cdl_state_irqs_to_policy`, `csata_asid` and `csata_asid_lookup` in
 //! `cdl_state_asids_to_policy`, `cdl_tcb_domain_map_wellformed`).
 //!
 //! This code is `tested` against l4v's definitions, not proved to match them.
@@ -95,8 +103,8 @@ pub const STEP0: &str = include_str!("../step0-policy.toml");
 /// The label [`check`] gives rust-sel4's initializer, which a policy may not name.
 pub const INITIALIZER: &str = "initializer";
 
-/// What the initializer keeps over every label once it suspends, with our change: see the module's
-/// doc.
+/// What the initializer keeps over every label of the policy once it suspends, with our change:
+/// see the module's doc. Over its own label it has every authority ([`with_initializer`]).
 pub const INITIALIZER_KEEPS: [Auth; 5] = [
     Auth::Control,
     Auth::Read,
@@ -242,7 +250,8 @@ fn names_its_kind<D>(cap: &Cap, object: &Object<D>) -> bool {
 }
 
 /// What `cap` refers to, as `cdl_obj_refs` says (`Dpolicy.thy`): the domain capability, every
-/// object; an untyped one, itself and the objects it covers; any other, its object.
+/// object (the initializer's too, which [`derive`] adds); an untyped one, itself and the objects
+/// it covers; any other, its object.
 fn refs(spec: &InputSpec, cap: &Cap) -> Vec<ObjectId> {
     match cap {
         Cap::DomainSet(_) => (0..spec.objects.len())
@@ -423,6 +432,15 @@ pub fn derive<'p>(
             across.insert((from, auth, to));
         }
     }
+    // A domain capability refers to every object (`cdl_obj_refs`), the initializer's among them,
+    // which no policy may name: so a description that places one is refused.
+    for (i, named) in spec.objects.iter().enumerate() {
+        if let Object::CNode(c) = &named.object
+            && c.slots.iter().any(|e| matches!(e.cap, Cap::DomainSet(_)))
+        {
+            across.insert((of[i], Auth::Control, INITIALIZER));
+        }
+    }
     let subjects = spec
         .objects
         .iter()
@@ -508,20 +526,18 @@ pub fn initializer_keeps(spec: &InputSpec, keeps: &BTreeSet<Auth>) -> Result<(),
     Ok(())
 }
 
-/// `allowed`, with what the initializer keeps over each of `policy`'s labels and itself.
+/// `allowed`, with what the initializer keeps over each of `policy`'s labels, and every authority
+/// over its own, which the master reply capability seL4 gives its thread confers (`boot.c`,
+/// `setupReplyMaster`; `MasterReplyCap` in `cdl_cap_auth_conferred`).
 pub fn with_initializer<'p>(
     allowed: &BTreeSet<Edge<&'p str>>,
     policy: &'p Policy,
 ) -> BTreeSet<Edge<&'p str>> {
-    let labels = policy
-        .label
-        .iter()
-        .map(|l| l.name.as_str())
-        .chain([INITIALIZER]);
     let mut aag = allowed.clone();
-    for to in labels {
+    for to in policy.label.iter().map(|l| l.name.as_str()) {
         aag.extend(INITIALIZER_KEEPS.map(|a| (INITIALIZER, a, to)));
     }
+    aag.extend(EVERY_AUTH.map(|a| (INITIALIZER, a, INITIALIZER)));
     aag
 }
 

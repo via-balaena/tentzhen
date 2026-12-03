@@ -6,13 +6,17 @@
 //! Unchanged, the initializer suspends keeping the original of every object it made, each with
 //! every right. An original of an endpoint confers every authority over its object's label, and
 //! one of a notification Receive (l4v's `cap_rights_to_auth`); with either, no policy is well
-//! formed for a partition that receives on its own label (system/src/policy.rs says why). The
-//! capabilities it keeps confer only Control, Read and Write (`cdl_cap_auth_conferred`).
+//! formed for a partition that receives on its own label (system/src/policy.rs says why). Over the
+//! system's objects, the capabilities it keeps then confer only Control, Read and Write
+//! (`cdl_cap_auth_conferred`).
 //!
-//! The original of an endpoint or a notification is the initializer's only capability to it: what
-//! the description places in a CNode is copied or minted from it (`init_cspaces`). Deleting it
-//! leaves those copies, and deletes the object only if there are none: the description's check
-//! refuses an endpoint or a notification that no CNode holds.
+//! With no interrupts and no MCS, which the description's check and the build tool's kernel
+//! options hold to, the original of an endpoint or a notification is the initializer's only
+//! capability to it: what the description places in a CNode is copied or minted from it
+//! (`init_cspaces`). For interrupts and on MCS it mints copies of its own (`init_irqs`,
+//! `init_tcbs`), which this doesn't delete. Deleting the original leaves the CNodes' copies, and
+//! deletes the object only if there are none: the description's check refuses an endpoint or a
+//! notification that no CNode holds.
 
 use super::*;
 

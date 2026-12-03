@@ -149,7 +149,7 @@ says = "The policy check covers interrupts, ASIDs and domains, as l4v's pcs_refi
 
 [[step.claim]]
 id = "initializer-after"
-says = "With what the check gives rust-sel4's initializer once our change has deleted its endpoint and notification capabilities, Control, Read, Write, DeleteDerived and AAuth over every label, step 0's policy is well formed for the partition, and with Grant, Receive, Call or Reply over it, it is not."
+says = "With what the check gives rust-sel4's initializer once our change has deleted its endpoint and notification capabilities, Control, Read, Write, DeleteDerived and AAuth over every label of the policy and every authority over its own, step 0's policy is well formed for the partition, and with Grant, Receive, Call or Reply over the partition, it is not."
 test = "tentzhen-system with_what_the_changed_initializer_keeps_step0_s_policy_is_well_formed_and_with_ipc_authority_not"
 
 [[step.claim]]
@@ -179,17 +179,27 @@ test = "xtask a_checkout_counts_changed_only_by_the_changes_given_each_exactly"
 
 [[step.claim]]
 id = "initializer-change-placed"
-says = "The build tool's change to rust-sel4's initialize.rs declares our module, after its last use, and calls it just before the threads start, and refuses a file in which either place is not found once."
+says = "On a file shaped as rust-sel4's initialize.rs, the build tool's change declares our module after the use line it anchors on and calls it on the line before the threads start, and the module it writes has the method called, where that declaration looks for it."
 test = "xtask the_initializer_declares_our_module_and_calls_it_before_the_threads_start"
 
 [[step.claim]]
+id = "initializer-change-refused"
+says = "The build tool refuses an initialize.rs in which either place it changes is not found once."
+test = "xtask the_initializer_change_refuses_a_file_without_each_place_once"
+
+[[step.claim]]
 id = "debug-differs"
-says = "The debug kernel's options differ from the verified kernel's only in verification, binary verification, printing and debugging."
+says = "Of the options the build checks, the debug kernel's differ from the verified kernel's only in verification, binary verification, printing, debugging, and three that follow printing: colour printing, IRQ reporting and the user stack trace's length."
 test = "xtask the_debug_kernel_differs_from_the_verified_kernel_only_in_verification_debugging_and_printing"
 
 [[step.claim]]
+id = "kernels-differ-whole"
+says = "Built, the control's and the debug kernel's whole generated configurations differ from the verified kernel's only in options the build checks, where it expects them to."
+test = "xtask each_kernel_s_whole_configuration_differs_from_the_verified_one_only_where_the_check_expects"
+
+[[step.claim]]
 id = "initializer-change"
-says = "Our change to rust-sel4's initializer does what its code says, and the initializer then keeps no capability but its originals of the other objects, the copies it maps frames with, and what seL4 gave it at boot."
+says = "Our change to rust-sel4's initializer does what its code says, and the initializer then keeps no capability but its originals of the other objects, the copies it maps frames with, the untyped capabilities it holds from placing objects at fixed addresses, and what seL4 gave it at boot, its thread's master reply capability among them."
 trusted = "riscv-computer-initializer"
 
 [[step.claim]]

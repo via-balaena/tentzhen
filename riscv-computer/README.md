@@ -26,7 +26,8 @@ cargo xtask control                 # the same on a kernel with the FPU, where t
 cargo xtask debug                   # the same on a debug kernel, where the initializer counts its
                                     # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
-cargo test -p xtask -- --ignored    # the three QEMU runs, as tests
+cargo test -p xtask -- --ignored    # the three QEMU runs, as tests, and the three kernels'
+                                    # whole configurations compared
 ```
 
 `cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, makes our change to

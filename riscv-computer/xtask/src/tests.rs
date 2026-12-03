@@ -22,11 +22,47 @@ fn the_fp_probe_runs_on_a_kernel_with_an_fpu() {
 }
 
 /// On a debug kernel, the initializer counts the endpoint and notification capabilities in its
-/// CNode before our change deletes them and after: the first count shows the sweep sees them.
+/// CNode before our change deletes them and after: the first count shows the sweep sees an
+/// endpoint. Step 0 has no notification, so that a notification's tag is counted is read
+/// (`structures.bf`), not seen.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads() {
     build_and_boot(Kernel::Debug).unwrap();
+}
+
+/// Each kernel's whole generated configuration against the verified kernel's: they differ only in
+/// options [`Kernel::expected`] lists, and there only where it expects them to, so the options it
+/// doesn't list are the same for all three.
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn each_kernel_s_whole_configuration_differs_from_the_verified_one_only_where_the_check_expects() {
+    let (env, _) = Env::new().unwrap();
+    let config = |kernel| -> serde_json::Map<String, Value> {
+        let built = build(&env, kernel).unwrap();
+        let file = built
+            .dir
+            .join("kernel/libsel4/include/kernel/gen_config.json");
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    };
+    let verified = config(Kernel::Verified);
+    for kernel in [Kernel::WithFpu, Kernel::Debug] {
+        let other = config(kernel);
+        let differ: BTreeSet<String> = verified
+            .keys()
+            .chain(other.keys())
+            .filter(|k| verified.get(*k) != other.get(*k))
+            .cloned()
+            .collect();
+        let expected: BTreeSet<String> = Kernel::Verified
+            .expected()
+            .into_iter()
+            .zip(kernel.expected())
+            .filter(|(a, b)| a != b)
+            .map(|(a, _)| a.0.to_string())
+            .collect();
+        assert_eq!(differ, expected, "{}", kernel.name());
+    }
 }
 
 fn lines(s: &[&str]) -> Vec<String> {
@@ -300,7 +336,10 @@ fn the_debug_kernel_differs_from_the_verified_kernel_only_in_verification_debugg
             "VERIFICATION_BUILD",
             "BINARY_VERIFICATION_BUILD",
             "PRINTING",
-            "DEBUG_BUILD"
+            "DEBUG_BUILD",
+            "COLOUR_PRINTING",
+            "IRQ_REPORTING",
+            "USER_STACK_TRACE_LENGTH"
         ]
     );
 }

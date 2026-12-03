@@ -168,7 +168,8 @@ impl Kernel {
     /// What the kernel's `gen_config.json` must say: every option the verified include sets, in
     /// its order, with the fast path off (the include turns it on), F and D on only for the
     /// control, and verification off and printing on only for the debug kernel; then the platform,
-    /// no MCS, and a debug build only for the debug kernel.
+    /// no MCS, and a debug build only for the debug kernel, and the three options that follow
+    /// printing.
     pub fn expected(self) -> Vec<(&'static str, Value)> {
         let (fpu, debug) = (self.fpu(), self.debug());
         vec![
@@ -195,6 +196,13 @@ impl Kernel {
             ("PLAT", "qemu-riscv-virt".into()),
             ("KERNEL_MCS", false.into()),
             ("DEBUG_BUILD", debug.into()),
+            // Three that follow printing (seL4's `config.cmake`), so on only for the debug kernel.
+            ("COLOUR_PRINTING", debug.into()),
+            ("IRQ_REPORTING", debug.into()),
+            (
+                "USER_STACK_TRACE_LENGTH",
+                if debug { "16" } else { "0" }.into(),
+            ),
         ]
     }
 
@@ -455,7 +463,14 @@ fn fetch(env: &Env, repo: &str, commit: &str, dir: &Path, changes: Changes) -> R
         run(git()
             .arg("-C")
             .arg(dir)
-            .args(["checkout", "--quiet", "--detach", "FETCH_HEAD"]))?;
+            .args(["checkout", "--quiet", "--detach", "FETCH_HEAD"]))
+        .map_err(|e| {
+            format!(
+                "{e}\n{}: could not check out {commit}, as when an earlier build changed a file \
+                 the commit changes too; delete the folder to fetch it again",
+                dir.display()
+            )
+        })?;
     }
     let at_commit = |path: &str| {
         git_output(&git, dir, &["show", &format!("{commit}:{path}")])
@@ -503,7 +518,9 @@ fn head(git: &dyn Fn() -> Command, dir: &Path) -> Option<String> {
 }
 
 /// Every file changed or added, whatever the user's git settings say (`status.showUntrackedFiles`,
-/// a global `core.excludesFile`); not those the checkout's own `.gitignore` lists.
+/// a global `core.excludesFile`); not those the checkout's own `.gitignore` or its
+/// `.git/info/exclude` lists, nor a change to a file marked `skip-worktree` or `assume-unchanged`.
+/// So it finds edits made by hand, not edits hidden from git on purpose.
 const STATUS: [&str; 5] = [
     "-c",
     "core.excludesFile=",

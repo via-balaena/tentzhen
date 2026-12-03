@@ -685,6 +685,12 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
         policy::check(&domain, &policy),
         "(\"step0\", Control, \"serial\")",
     );
+    // It refers to the initializer's objects too, which no policy may name: so even a description
+    // with one label would be refused.
+    refused(
+        policy::check(&domain, &policy),
+        "(\"step0\", Control, \"initializer\")",
+    );
     let untyped = Object::Untyped(obj::Untyped {
         size_bits: 12,
         paddr: None,
@@ -986,6 +992,15 @@ fn with_what_the_changed_initializer_keeps_step0_s_policy_is_well_formed_and_wit
     let keeps = policy::with_initializer(&policy::allowed(&policy), &policy);
     policy::wellformed(&policy::subject_graph(&keeps, &own, "step0"), "step0").unwrap();
     use policy::Auth::*;
+    // Every authority over its own label, by its master reply capability; over the partition's,
+    // only what it keeps.
+    for a in policy::EVERY_AUTH {
+        assert!(keeps.contains(&(policy::INITIALIZER, a, policy::INITIALIZER)));
+        assert_eq!(
+            keeps.contains(&(policy::INITIALIZER, a, "step0")),
+            policy::INITIALIZER_KEEPS.contains(&a)
+        );
+    }
     for (more, says) in [
         (
             &[Grant][..],

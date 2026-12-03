@@ -312,25 +312,30 @@ On seL4, each becomes a partition, and the parts meet:
   frames' (`frame_duplicates_copied`), and its untyped capabilities; no endpoint or notification
   capability is among what the proof says it holds (seL4/l4v at dae24f4c, `sys-init/Proof_SI.thy`,
   `sys_init`). rust-sel4's has no option for that, so ours is changed: it deletes its endpoint and
-  notification originals before the threads start. Measured on a debug kernel, its CNode held one
-  such capability before the change ran and none after
-  (`the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads`). What it keeps
-  confers Control, Read and Write (`cdl_cap_auth_conferred`); the derivation tree's edges, which a
-  description doesn't have, all run from it, since it makes every capability the description places
-  from its originals (`init_cspaces`), and give DeleteDerived, and Control unless the copy is
-  transferable (`csbta_cdt`); and its ASID pool, from which it gives every address space its ASID
-  (`init_asids`), gives AAuth over those ASIDs (`csata_asidpool`). The check gives it those over
-  every label, refuses an original it keeps that confers more, and refuses an endpoint or a
-  notification no CNode holds, which the change would delete. With those for the initializer,
-  step 0's policy is well formed, and with Grant, Receive, Call or Reply it is not
+  notification originals before the threads start. On a debug kernel, in a test run by hand, its
+  CNode held one such capability before the change ran and none after
+  (`the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads`). Over the
+  system's objects, what it keeps then confers Control, Read and Write (`cdl_cap_auth_conferred`),
+  the untyped capabilities it keeps from placing objects at fixed addresses among them
+  (`hold_slots.rs`). The derivation tree's edges, which a description doesn't have, all run from it,
+  since it makes every capability the description places from its originals (`init_cspaces`), and
+  give DeleteDerived, and Control unless the copy is transferable (`csbta_cdt`). Its ASID pool, from
+  which it gives every address space its ASID (`init_asids`), gives AAuth over those ASIDs
+  (`csata_asidpool`). Over its own label it has every authority, by the master reply capability seL4
+  gives its thread (`setupReplyMaster`, `src/kernel/boot.c`). The check gives it those over every
+  label of the policy and every authority over its own, and refuses an original it keeps that
+  confers more, an endpoint or a notification no CNode holds, which the change would delete, and a
+  domain capability in a CNode, which l4v counts as referring to every object, the initializer's
+  among them (`cdl_obj_refs`). With those for the initializer, step 0's policy is well formed, and
+  with Grant, Receive, Call or Reply over the partition it is not
   (`with_what_the_changed_initializer_keeps_step0_s_policy_is_well_formed_and_with_ipc_authority_not`).
   Whether its Control over every label stops l4v's confidentiality proof from applying, for step 5's
   secrets, is `unknown`.
 
-  Left out: interrupts, ASIDs and domains, which l4v's `pcs_refined` also covers, and two
-  partitions in one domain that the policy keeps apart (step 1's claims `policy-covers` and
-  `domains-apart`). The check reads the description: that rust-sel4's initializer builds what it
-  says is trusted ("The proof bar").
+  Left out: interrupts, domains, and of ASIDs all but the initializer's AAuth, which l4v's
+  `pcs_refined` also covers, and two partitions in one domain that the policy keeps apart (step 1's
+  claims `policy-covers` and `domains-apart`). The check reads the description: that rust-sel4's
+  initializer builds what it says is trusted ("The proof bar").
 
 ## What it borrows
 
@@ -465,8 +470,8 @@ the FPU would leave the verified configuration, and is for Jon to weigh against 
 Each step's claims, each with its grade and referent, are in `riscv-computer/steps.toml`. A step is
 closed there only when none of its claims is `unknown` and the steps before it are closed
 (`a_step_is_closed_only_when_none_of_its_claims_is_unknown`), and each test a claim names exists
-(`a_code_referent_names_code_that_exists`). Step 1's claims are written there, `unknown`, before
-its code.
+(`a_code_referent_names_code_that_exists`). Step 1's claims were written there, `unknown`, before
+its code; those its code meets carry their referents as it lands.
 
 The QEMU CPU for steps 0 and 1 is QEMU's bare `rv64i` with the U74's extensions turned on, and the
 supervisor and user modes and the MMU, which a bare `rv64i` leaves off:
@@ -709,15 +714,19 @@ On 2026-12-03, for how it is reviewed ("The system", "How it is reviewed") and s
 Later on 2026-12-03, for step 1's change to the initializer ("The system"):
 
 - **rust-sel4 at f631577e,** its head that day (GitHub's API): the rest of `initialize.rs`
-  (`run`, `init_vspace`, `copy`, `orig_cslot`), and `lib.rs` and `lib_main.rs`, which make none of
-  the initializer public.
+  (`run`, `init_vspace`, `init_irqs`, `init_tcbs`, `copy`, `orig_cslot`), `hold_slots.rs`, and
+  `lib.rs` and `lib_main.rs`, which make none of the initializer public.
 - **seL4/l4v at dae24f4c:** `sys-init/README.md` and `sys-init/Proof_SI.thy` (`sys_init`,
   `si_final_objects`, `frame_duplicates_copied`), through GitHub's API.
 - **seL4 at 3338f802:** `src/arch/riscv/object/objecttype.c` (`Arch_finaliseCap`: deleting a
-  mapped frame's capability unmaps it), `src/object/cnode.c` (Move takes any capability),
-  `config.cmake`'s debug and printing options, and
+  mapped frame's capability unmaps it), `src/object/cnode.c` (Move takes any capability;
+  `setupReplyMaster`), `src/kernel/boot.c` (the initial thread's master reply capability, and
+  `provide_untyped_cap`), `src/api/syscall.c` (`SysDebugCapIdentify`), `config.cmake`'s debug and
+  printing options and those that follow printing, and
   `include/arch/riscv/arch/64/mode/object/structures.bf`, for the capability tags the debug
   kernel's count reads.
+- **seL4/l4v at dae24f4c, from a review:** `proof/drefine/StateTranslation_D.thy` (`transform_cap`,
+  `transform_tcb`: a thread's master reply capability is `MasterReplyCap`, in its reply slot).
 
 Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
 beyond those above, and so what they assume beyond seL4's own pages on them, and why the MCS
