@@ -1,0 +1,11 @@
+[package]
+name = "tentzhen-ns16550"
+version = "0.0.0"
+description = "A polled output driver for the 16550 UART, the serial port of QEMU's virt machine"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Nothing: it goes into a partition on seL4, with no standard library.
+[dependencies]

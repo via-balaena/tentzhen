@@ -1,0 +1,20 @@
+# Project #7, a verifiable RISC-V computer (docs/riscv-computer.md). A workspace of its own, outside
+# the repo's, because it builds with rust-sel4's nightly compiler (rust-toolchain.toml).
+[workspace]
+resolver = "3"
+members = ["ns16550", "partition-abi", "step0", "system", "xtask"]
+# The partition is built only for seL4, by xtask; `cargo test` here tests the rest on the host.
+default-members = ["ns16550", "partition-abi", "system", "xtask"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/via-balaena/tentzhen"
+
+# rust-sel4 (BSD-2-Clause), at the commit docs/riscv-computer.md reads, pinned in full.
+[workspace.dependencies]
+sel4 = { git = "https://github.com/seL4/rust-sel4", rev = "f631577eb7def6fe6fb57fcaf7b8fd61bf144fcc", default-features = false }
+sel4-capdl-initializer-types = { git = "https://github.com/seL4/rust-sel4", rev = "f631577eb7def6fe6fb57fcaf7b8fd61bf144fcc", features = ["serde"] }
+
+[profile.release]
+panic = "abort"

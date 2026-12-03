@@ -133,6 +133,21 @@ jobs:
         run: cargo build -p tentzhen-enforcer --target thumbv8m.main-none-eabi --locked
       - name: The fab verifier's judge builds for the RP2350, with no standard library
         run: cargo build -p tentzhen-verifier --target thumbv8m.main-none-eabi --locked
+      # Project #7's workspace (riscv-computer/), on rust-sel4's nightly compiler, which its own
+      # rust-toolchain.toml pins: the serial driver, the system's description and the build tool,
+      # on the host. Its QEMU tests build seL4 and boot it, and run by hand (riscv-computer/README.md).
+      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: riscv-computer/target
+          key: riscv-computer-${{ runner.os }}-${{ hashFiles('riscv-computer/rust-toolchain.toml', 'riscv-computer/Cargo.lock') }}
+          restore-keys: riscv-computer-${{ runner.os }}-
+      - name: "Project #7's host tests, on rust-sel4's compiler"
+        working-directory: riscv-computer
+        run: |
+          rustup toolchain install && rustup show active-toolchain
+          cargo fmt --all --check
+          cargo clippy --all-targets --locked -- -D warnings
+          cargo test --locked
       - name: Kani checks the enforcer's rules
         # Kani is pinned here; `cargo kani setup` fetches the toolchain that release uses.
         run: |

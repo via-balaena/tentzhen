@@ -1,0 +1,22 @@
+# The Python packages seL4's kernel build imports (its tools/ and libsel4/tools/, at 3338f802), of
+# the list in its tools/python-deps/setup.py: seL4's build tools are Python as published, and
+# nothing here is ours. Each at the version the first build used (2026-12-02). uv reads this file;
+# uv.lock beside it pins every package, with hashes. xtask runs `uv sync --locked` on it.
+[project]
+name = "tentzhen-sel4-build"
+version = "0.0.0"
+description = "seL4's build tools' Python packages, for project #7's kernel build"
+requires-python = "==3.12.*"
+dependencies = [
+    "jinja2==3.1.6",
+    "jsonschema==4.26.0",
+    "lxml==6.2.1",
+    "ply==3.11",
+    "pyfdt==0.3",
+    "pyyaml==6.0.4",
+    "typing-extensions==4.16.0",
+]
+
+[tool.uv]
+# Not a package to install: seL4's build runs its own scripts with this environment's python3.
+package = false

@@ -475,7 +475,8 @@ If it does, a second answers whether twins report identical PCRs, and a third is
 
 The same board is project #7's first computer (`riscv-computer.md`). These checks run Fedora on it,
 and that project runs seL4 and its own system, each from its own SD card. Both run on the firmware
-in the board's flash, so a change to it for one is a change for the other.
+in the board's flash, so a change to it for one is a change for the other. Project #7's step 2 runs
+first, on the firmware the board arrives with (`riscv-computer.md`, "Rules for the board").
 
 **Its TPM:** ST's STPM4RasPIV21 board, ordering code SC-KTPM-RASPIKJ1, with an ST33KTPM2X (ST's data
 briefs DB5185 Rev 3 and DB5174 Rev 3).

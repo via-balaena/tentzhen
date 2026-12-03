@@ -1,0 +1,8 @@
+# rust-sel4's compiler (its own rust-toolchain.toml at f631577e), for everything in this workspace:
+# the partitions, rust-sel4's loader and initializer, built from source, and the host tools. Bump it
+# with rust-sel4's commit, in a commit of its own.
+[toolchain]
+channel = "nightly-2026-10-28"
+# rust-src builds core for seL4's targets (cargo's -Z build-std).
+components = ["rust-src", "rustfmt", "clippy"]
+profile = "minimal"

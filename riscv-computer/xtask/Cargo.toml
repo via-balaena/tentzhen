@@ -1,0 +1,12 @@
+[package]
+name = "xtask"
+version = "0.0.0"
+description = "Builds step 0's image from seL4, rust-sel4 and the partition, and boots it on QEMU"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+serde_json = "=1.0.154"
+tentzhen-system = { path = "../system" }

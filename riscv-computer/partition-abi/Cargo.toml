@@ -1,0 +1,10 @@
+[package]
+name = "tentzhen-partition-abi"
+version = "0.0.0"
+description = "What a partition's thread finds in its registers at its first instruction"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
