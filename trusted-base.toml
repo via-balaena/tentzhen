@@ -7,11 +7,12 @@
 #
 # An entry for code of our own that nothing proves lists its Rust files (`code`, from the repo
 # root, each in one entry at most) and how many lines of code they hold (`lines`: lines that,
-# trimmed, are neither empty nor start with `//`, before a file's first `#[cfg(test)]` line, which
-# is to start its test module, last in the file). CI recounts them, and refuses a file whose
-# `#[cfg(test)]` is followed by anything else (`our_trusted_code_has_the_lines_its_entry_gives`,
-# in crates/records). Code that isn't ours isn't counted by lines: seL4 counts as one entry
-# (docs/riscv-computer.md, "What carries from baleen").
+# trimmed, are neither empty nor start with `//`, before a file's first `#[cfg(test)]` line). CI
+# recounts them, and refuses a file in which that line is indented, or is followed by anything but
+# `mod tests;`, or `mod tests {` and its body as rustfmt lays it out, and then blank lines
+# (`tests_come_last` and `our_trusted_code_has_the_lines_its_entry_gives`, in crates/records).
+# Code that isn't ours isn't counted by lines: seL4 counts as one entry (docs/riscv-computer.md,
+# "What carries from baleen").
 
 [[entry]]
 id = "silicon"
@@ -24,8 +25,9 @@ assumes = "Yosys, nextpnr-ecp5, Project Trellis."
 [[entry]]
 id = "rustc"
 assumes = """
-rustc and LLVM, among them the nightly compiler project #7 builds with \
-(riscv-computer/rust-toolchain.toml)."""
+rustc and LLVM, among them the nightly project #7 builds with (riscv-computer/rust-toolchain.toml); \
+and the libraries Rust links into what it builds (`core`, `alloc` and `compiler_builtins`, and \
+`std` on a host), which project #7 builds for seL4's targets from that nightly's source."""
 
 [[entry]]
 id = "vexriscv"
@@ -96,21 +98,25 @@ id = "libclang"
 assumes = """
 libclang, Clang's library, which bindgen loads as rust-sel4's sel4-sys builds, to read libsel4's C \
 headers into the Rust types and constants that rust-sel4's crates and project #7's partition call \
-seL4 with: whichever libclang it finds on the computer that builds them. Which one step 0's build \
-loaded isn't recorded."""
+seL4 with: whichever libclang it finds on the computer that builds them. The one step 0's build \
+loads on the Mac is in riscv-computer/README.md."""
 
 [[entry]]
 id = "rust-sel4"
 assumes = """
 seL4/rust-sel4 at f631577e, as project #7 builds it: its kernel loader, which runs before seL4; its \
 capDL initializer, which runs with every capability and builds the system from its description; \
-and its crates and target specifications that our code builds with."""
+the tools that write that description, with our partitions' programs, into the initializer, and \
+seL4 and the initializer into the loader's image (`add-spec`, `add-payload`); and its crates and \
+target specifications that our code builds with."""
 
 [[entry]]
 id = "riscv-computer-crates"
 assumes = """
-The crates from crates.io that project #7's code and rust-sel4 build with, at the versions \
-riscv-computer/Cargo.lock and rust-sel4's own Cargo.lock pin."""
+The crates project #7's code and rust-sel4 build with that are neither ours nor rust-sel4's: from \
+crates.io, and the forks rust-sel4's workspace patches in for some of them (of those, step 0 builds \
+only hashbrown's), at the versions and commits riscv-computer/Cargo.lock and rust-sel4's own \
+Cargo.lock pin."""
 
 [[entry]]
 id = "qemu"

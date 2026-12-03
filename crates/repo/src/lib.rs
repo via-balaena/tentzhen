@@ -893,11 +893,123 @@ mod tests {
         }
     }
 
+    /// Whether a `tests.rs` holds only tests, from whether it is in a `bin/` folder, whose files
+    /// Cargo builds as programs, and from the module files beside it (`lib.rs`, `main.rs`,
+    /// `mod.rs`): they name `mod tests` once, as `#[cfg(test)] mod tests;` on lines of their own.
+    fn only_tests(in_bin: bool, beside: &[String]) -> bool {
+        !in_bin
+            && beside
+                .iter()
+                .map(|text| text.matches("mod tests").count())
+                .sum::<usize>()
+                == 1
+            && beside
+                .iter()
+                .any(|text| text.contains("\n#[cfg(test)]\nmod tests;\n"))
+    }
+
+    /// What in a Rust file of project #7 would build code the walk doesn't find by its name, or
+    /// keep rustfmt's layout, which the line count reads, off a part of it.
+    fn escapes_the_count(text: &str) -> Option<&'static str> {
+        ["#[path", "include!", "rustfmt::skip"]
+            .into_iter()
+            .find(|p| text.contains(p))
+    }
+
+    /// The files and folders a Cargo manifest names: every `path` and `build` string, at any depth,
+    /// and its workspace's `members`.
+    fn manifest_paths(value: &Value, out: &mut Vec<String>) {
+        match value {
+            Value::Table(table) => {
+                for (key, value) in table {
+                    match (key.as_str(), value) {
+                        ("path" | "build", Value::String(s)) => out.push(s.clone()),
+                        ("members", Value::Array(members)) => out.extend(
+                            members
+                                .iter()
+                                .map(|m| m.as_str().expect("a member is a string").to_string()),
+                        ),
+                        _ => manifest_paths(value, out),
+                    }
+                }
+            }
+            Value::Array(values) => values.iter().for_each(|v| manifest_paths(v, out)),
+            _ => {}
+        }
+    }
+
+    #[test]
+    fn what_could_escape_project_7_s_count_is_seen() {
+        let declared = "fn a() {}\n\n#[cfg(test)]\nmod tests;\n".to_string();
+        assert!(only_tests(false, std::slice::from_ref(&declared)));
+        for (in_bin, beside, why) in [
+            (true, vec![declared.clone()], "in a bin/ folder"),
+            (false, vec![], "declared by nothing beside it"),
+            (
+                false,
+                vec![declared.clone(), "mod tests; // also\n".to_string()],
+                "declared twice",
+            ),
+            (
+                false,
+                vec!["fn a() {}\nmod tests;\n".to_string()],
+                "declared outside #[cfg(test)]",
+            ),
+        ] {
+            assert!(!only_tests(in_bin, &beside), "{why}");
+        }
+
+        assert_eq!(
+            escapes_the_count(
+                "const A: &str = include_str!(\"a\");\nconst B: &[u8] = include_bytes!(\"b\");\n"
+            ),
+            None
+        );
+        for (text, what) in [
+            ("#[path = \"tests.rs\"]\nmod helpers;\n", "#[path"),
+            ("include!(\"code.in\");\n", "include!"),
+            ("#[rustfmt::skip]\nfn a() {}\n", "rustfmt::skip"),
+        ] {
+            assert_eq!(escapes_the_count(text), Some(what), "{text}");
+        }
+
+        let manifest: Value = toml::from_str(
+            r#"
+            [package]
+            name = "a"
+            version = "0.0.0"
+            build = "build.rs"
+            [lib]
+            path = "src/lib.rs"
+            [[bin]]
+            name = "b"
+            path = "src/b.rs"
+            [dependencies]
+            c = { path = "../c" }
+            d = "1"
+            [workspace]
+            members = ["e"]
+            [patch.crates-io]
+            f = { path = "../f" }
+            "#,
+        )
+        .unwrap();
+        let mut paths = Vec::new();
+        manifest_paths(&manifest, &mut paths);
+        paths.sort();
+        assert_eq!(
+            paths,
+            ["../c", "../f", "build.rs", "e", "src/b.rs", "src/lib.rs"]
+        );
+    }
+
     /// Project #7's code is ours and nothing proves it, so each of its Rust files is in an entry
     /// of trusted-base.toml, which gives its lines (docs/riscv-computer.md, "The proof bar"). A
-    /// file named `tests.rs` that the file beside it declares only as `#[cfg(test)] mod tests;`
-    /// holds tests, not code that runs or builds the system, and is left out. The workspace's
-    /// `target/`, which its builds write, is not walked.
+    /// `tests.rs` holds tests, not code that runs or builds the system, and is left out when
+    /// [`only_tests`] says so. So that the files Cargo builds are the ones found here by name, and
+    /// laid out as rustfmt lays them out, no file uses what [`escapes_the_count`] lists, and what
+    /// each manifest names ([`manifest_paths`]) is inside `riscv-computer/` and is no `tests.rs`.
+    /// The workspace's `target/`, which its builds write, is not walked.
     #[test]
     fn every_rust_file_of_project_7_is_in_the_trusted_base() {
         fn walk(dir: &Path, skip: &Path, out: &mut Vec<PathBuf>) {
@@ -907,26 +1019,12 @@ mod tests {
                     if path != skip {
                         walk(&path, skip, out);
                     }
-                } else if path.extension().is_some_and(|e| e == "rs") {
+                } else if path.extension().is_some_and(|e| e == "rs")
+                    || path.file_name().is_some_and(|n| n == "Cargo.toml")
+                {
                     out.push(path);
                 }
             }
-        }
-        /// Whether the module file beside a `tests.rs` declares it once, as `#[cfg(test)] mod tests;`.
-        fn only_under_test(tests: &Path) -> bool {
-            let beside: Vec<String> = ["lib.rs", "main.rs", "mod.rs"]
-                .iter()
-                .filter_map(|name| fs::read_to_string(tests.with_file_name(name)).ok())
-                .collect();
-            let declarations = beside
-                .iter()
-                .flat_map(|text| text.lines())
-                .filter(|l| l.trim_end().ends_with("mod tests;"))
-                .count();
-            declarations == 1
-                && beside
-                    .iter()
-                    .any(|text| text.contains("\n#[cfg(test)]\nmod tests;\n"))
         }
         let base = manifest(&root().join("trusted-base.toml"));
         let listed: BTreeSet<&str> = base["entry"]
@@ -940,15 +1038,43 @@ mod tests {
         let mut files = Vec::new();
         let project = root().join("riscv-computer");
         walk(&project, &project.join("target"), &mut files);
-        assert!(!files.is_empty());
+        let inside = project.canonicalize().unwrap();
+        let (mut rust, mut manifests) = (0, 0);
         for file in files {
             let rel = file.strip_prefix(root()).unwrap().to_string_lossy();
             let rel = rel.replace('\\', "/");
+            if file.ends_with("Cargo.toml") {
+                manifests += 1;
+                let mut paths = Vec::new();
+                manifest_paths(&Value::Table(manifest(&file)), &mut paths);
+                for named in paths {
+                    let at = file.parent().unwrap().join(&named).canonicalize();
+                    let at = at.unwrap_or_else(|e| panic!("{rel} names {named}: {e}"));
+                    assert!(
+                        at.starts_with(&inside)
+                            && !at.starts_with(inside.join("target"))
+                            && !at.ends_with("tests.rs"),
+                        "{rel} names {named}, which is outside riscv-computer/ or is a tests.rs"
+                    );
+                }
+                continue;
+            }
+            rust += 1;
+            let text = fs::read_to_string(&file).unwrap();
+            if let Some(what) = escapes_the_count(&text) {
+                panic!("{rel} uses {what}, which can build code this check doesn't find");
+            }
             if file.ends_with("tests.rs") {
+                let beside: Vec<String> = ["lib.rs", "main.rs", "mod.rs"]
+                    .iter()
+                    .filter_map(|name| fs::read_to_string(file.with_file_name(name)).ok())
+                    .collect();
+                let in_bin = file.parent().unwrap().ends_with("bin");
                 assert!(
-                    only_under_test(&file),
-                    "{rel} is left out of trusted-base.toml as tests only if the file beside it \
-                     declares it once, as `#[cfg(test)] mod tests;`"
+                    only_tests(in_bin, &beside),
+                    "{rel} is left out of trusted-base.toml as tests only outside a bin/ folder, \
+                     and if lib.rs, main.rs or mod.rs beside it names `mod tests` once, as \
+                     `#[cfg(test)] mod tests;`"
                 );
                 continue;
             }
@@ -957,6 +1083,7 @@ mod tests {
                 "{rel} is in no entry of trusted-base.toml"
             );
         }
+        assert!(rust > 0 && manifests > 0);
     }
 
     /// Each Python project under models/, and seL4's build tools' packages for project #7

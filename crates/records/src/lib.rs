@@ -1454,6 +1454,10 @@ mod tests {
                 "indented",
             ),
             (
+                format!("{code}    #[cfg(test)]\nmod tests;\n"),
+                "indented, on its module",
+            ),
+            (
                 format!("{code}#[cfg(test)]\nmod tests {{\nfn b() {{}}\n}}\n"),
                 "not as rustfmt lays it out",
             ),

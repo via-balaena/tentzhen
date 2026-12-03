@@ -74,6 +74,11 @@ them to `target/xtask/verified/versions.txt`):
 | qemu-system-riscv64 | 11.1.3 |
 | rustc | 1.101.0-nightly (41089d07a 2026-10-27) |
 
+The build also loads a libclang, as rust-sel4's `sel4-sys` builds, and a run doesn't record which.
+On 2026-12-03 a build of the partition with `DYLD_PRINT_LIBRARIES=1` loaded the one in Apple's
+Command Line Tools (`/Library/Developer/CommandLineTools/usr/lib/libclang.dylib`), whose `clang`
+reports Apple clang version 21.0.0 (clang-2100.4.1.1).
+
 The build tool looks for the GCC as `riscv64-elf-gcc`, then `riscv64-unknown-elf-gcc`, unless
 `CROSS_COMPILER_PREFIX` names another prefix. On Linux, the host tests run in the Quality Gate, on
 Ubuntu 24.04; the QEMU tests have not been run there yet.
