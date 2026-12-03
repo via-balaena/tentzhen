@@ -274,14 +274,48 @@ pub const DOCS: &str = "docs";
 
 /// An entry in the trusted base: something assumed, not shown. A claim that rests on it names its
 /// `id` as its `trusted` referent, and a `trusted` that names no entry is refused.
+///
+/// An entry for code of our own that nothing proves lists its files and how many lines of code
+/// they hold, which a test recounts from the files (`our_trusted_code_has_the_lines_its_entry_gives`):
+/// the size of what is trusted, counted in CI (`docs/riscv-computer.md`, "The proof bar"). Code that
+/// isn't ours is one entry, not counted by lines.
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Trusted {
     pub id: String,
     pub assumes: String,
+    /// Our own Rust files this entry is, from the repo root. A file is in one entry at most.
+    #[serde(default)]
+    pub code: Vec<String>,
+    /// How many lines of code the files in `code` hold, by [`lines_of_code`]. Given with `code`.
+    pub lines: Option<u32>,
     /// The file this came from, relative to the repo root. Set on load, never written in a record.
     #[serde(skip)]
     pub record: String,
+}
+
+/// How many lines of code a Rust file holds, as the trusted base counts them: its lines that,
+/// trimmed, are neither empty nor start with `//`, before its first line that is `#[cfg(test)]`.
+pub fn lines_of_code(text: &str) -> u32 {
+    let mut lines = 0;
+    for line in text.lines().map(str::trim) {
+        if line == "#[cfg(test)]" {
+            break;
+        }
+        if !line.is_empty() && !line.starts_with("//") {
+            lines += 1;
+        }
+    }
+    lines
+}
+
+/// A Rust file named from the repo root, as the trusted base lists one: `/`-separated parts, none
+/// empty, `.` or `..`, ending in `.rs`.
+fn rust_file(path: &str) -> bool {
+    path.ends_with(".rs")
+        && path
+            .split('/')
+            .all(|part| !matches!(part, "" | "." | "..") && !part.contains('\\'))
 }
 
 #[derive(Deserialize)]
@@ -588,6 +622,24 @@ impl Catalogue {
             }
             if e.assumes.is_empty() {
                 return Err(format!("{}: {} assumes nothing", base.path, e.id));
+            }
+            if e.code.is_empty() != e.lines.is_none() {
+                return Err(format!(
+                    "{}: {} gives its code and its lines together, or neither",
+                    base.path, e.id
+                ));
+            }
+            for (j, file) in e.code.iter().enumerate() {
+                if !rust_file(file) {
+                    return Err(format!(
+                        "{}: {}'s file {file:?} must be a Rust file named from the repo root",
+                        base.path, e.id
+                    ));
+                }
+                let mut earlier = trusted_base[..i].iter().flat_map(|d| &d.code);
+                if e.code[..j].contains(file) || earlier.any(|f| f == file) {
+                    return Err(format!("{}: file {file} is listed twice", base.path));
+                }
             }
         }
 
@@ -1269,6 +1321,106 @@ mod tests {
         let cat = Catalogue::from_sources(&src(TRUSTED_BASE, &two), &[], &[]).unwrap();
         let ids: Vec<&str> = cat.trusted_base.iter().map(|e| e.id.as_str()).collect();
         assert_eq!(ids, ["b", "a"], "entries keep the file's order");
+
+        // Code of ours: its files and their lines, together.
+        let ours = |id: &str, code: &str| format!("{}code = [{code}]\nlines = 3\n", entry(id, "x"));
+        let cat = Catalogue::from_sources(
+            &src(
+                TRUSTED_BASE,
+                &ours("a", "\"a/src/lib.rs\", \"a/src/main.rs\""),
+            ),
+            &[],
+            &[],
+        )
+        .unwrap();
+        assert_eq!(cat.trusted_base[0].code, ["a/src/lib.rs", "a/src/main.rs"]);
+        assert_eq!(cat.trusted_base[0].lines, Some(3));
+        let together = "gives its code and its lines together, or neither";
+        refused(&ours("a", ""), together);
+        refused(&format!("{}lines = 3\n", entry("a", "x")), together);
+        refused(&format!("{}code = [\"a.rs\"]\n", entry("a", "x")), together);
+        for bad in [
+            "/a.rs",
+            "a/../b.rs",
+            "./a.rs",
+            "a//b.rs",
+            "a\\\\b.rs",
+            "a.toml",
+            "a/",
+        ] {
+            refused(
+                &ours("a", &format!("\"{bad}\"")),
+                "must be a Rust file named from the repo root",
+            );
+        }
+        refused(
+            &ours("a", "\"a.rs\", \"a.rs\""),
+            "file a.rs is listed twice",
+        );
+        refused(
+            &format!(
+                "{}{}",
+                ours("a", "\"a.rs\""),
+                ours("b", "\"b.rs\", \"a.rs\"")
+            ),
+            "file a.rs is listed twice",
+        );
+    }
+
+    #[test]
+    fn a_line_of_code_is_neither_blank_nor_a_comment_and_comes_before_the_tests() {
+        let file = "//! A crate.\n\
+                    \n\
+                    /// A function.\n\
+                    fn a() {\n\
+                    \x20   // a comment\n\
+                    \x20   let x = 1; // counted\n\
+                    \x20   \n\
+                    }\n\
+                    \x20 #[cfg(test)]\n\
+                    mod tests {\n\
+                    \x20   fn b() {}\n\
+                    }\n";
+        assert_eq!(lines_of_code(file), 3);
+        assert_eq!(lines_of_code(""), 0);
+        assert_eq!(lines_of_code("#[cfg(test)]\nfn a() {}\n"), 0);
+        assert_eq!(
+            lines_of_code("#[cfg(not(test))]\nfn a() {}\n"),
+            2,
+            "only #[cfg(test)] starts the tests"
+        );
+    }
+
+    /// The size of what is trusted, counted in CI (`docs/riscv-computer.md`, "The proof bar"): each
+    /// entry for code of ours gives the lines of code its files hold, and they hold that many.
+    #[test]
+    fn our_trusted_code_has_the_lines_its_entry_gives() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cat = repo();
+        let ours: Vec<&Trusted> = cat
+            .trusted_base
+            .iter()
+            .filter(|e| !e.code.is_empty())
+            .collect();
+        assert!(!ours.is_empty(), "no entry gives code of ours");
+        for e in ours {
+            let lines: u32 = e
+                .code
+                .iter()
+                .map(|file| {
+                    let text = fs::read_to_string(root.join(file))
+                        .unwrap_or_else(|err| panic!("{TRUSTED_BASE}: {}: {file}: {err}", e.id));
+                    lines_of_code(&text)
+                })
+                .sum();
+            assert_eq!(
+                e.lines,
+                Some(lines),
+                "{TRUSTED_BASE}: {} gives {:?} lines; its files hold {lines}",
+                e.id,
+                e.lines
+            );
+        }
     }
 
     fn repo() -> Catalogue {

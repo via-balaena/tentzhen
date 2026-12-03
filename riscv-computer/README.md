@@ -51,6 +51,11 @@ What runs, in order: QEMU's OpenSBI; a 24-byte jump of ours to the image's entry
 `xtask/`); rust-sel4's kernel loader; seL4; rust-sel4's capDL initializer, which builds the system
 from `system/`'s description, starts it and stops itself; the partition's two threads.
 
+Nothing here is proved, so each of its Rust files but its tests is in an entry of
+`../trusted-base.toml`, which gives their lines of code (`../docs/riscv-computer.md`, "The proof
+bar"). The Quality Gate recounts them. After a change here, `cargo test -p tentzhen-records -p
+tentzhen-repo`, from the repo root, says which entry's count to change.
+
 ## Tools
 
 On the Mac, from Homebrew: `brew install cmake ninja dtc uv riscv64-elf-gcc qemu`. Then

@@ -28,9 +28,15 @@ pub fn load(conn: &mut Connection, cat: &Catalogue) -> duckdb::Result<()> {
     // The trusted base first: claims point at its entries.
     for (i, e) in (1u32..).zip(&cat.trusted_base) {
         tx.execute(
-            "INSERT INTO silver.trusted_entry VALUES (?, ?, ?, ?)",
-            params![e.id, i, e.assumes, e.record],
+            "INSERT INTO silver.trusted_entry VALUES (?, ?, ?, ?, ?)",
+            params![e.id, i, e.assumes, e.lines, e.record],
         )?;
+        for (j, path) in (1u32..).zip(&e.code) {
+            tx.execute(
+                "INSERT INTO silver.trusted_file VALUES (?, ?, ?)",
+                params![path, e.id, j],
+            )?;
+        }
     }
     for p in cat.parts.values() {
         tx.execute(
@@ -538,6 +544,41 @@ mod tests {
              WHERE t.record = 'elsewhere/trusted.toml'",
         );
         assert_eq!(traced, 1);
+    }
+
+    /// An entry for code of ours keeps its files, in its order, and its lines; any other has none.
+    #[test]
+    fn an_entry_for_our_code_keeps_its_files_and_lines() {
+        let base = src(
+            TRUSTED_BASE,
+            "[[entry]]\nid = \"a\"\nassumes = \"x\"\ncode = [\"b.rs\", \"a.rs\"]\nlines = 7\n\n\
+             [[entry]]\nid = \"b\"\nassumes = \"y\"\n",
+        );
+        let conn = warehouse(&Catalogue::from_sources(&base, &[], &[]).unwrap());
+        let files: String = conn
+            .query_row(
+                "SELECT string_agg(path, ' ' ORDER BY file_no) FROM silver.trusted_file \
+                 WHERE entry = 'a'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(files, "b.rs a.rs");
+        assert_eq!(one(&conn, "SELECT count(*) FROM silver.trusted_file"), 2);
+        assert_eq!(
+            one(
+                &conn,
+                "SELECT lines FROM silver.trusted_entry WHERE entry = 'a'"
+            ),
+            7
+        );
+        assert_eq!(
+            one(
+                &conn,
+                "SELECT count(*) FROM silver.trusted_entry WHERE entry = 'b' AND lines IS NULL"
+            ),
+            1
+        );
     }
 
     /// Schema first: a file in the records' folders is loaded, or CI fails; a record is parsed by its
@@ -1517,6 +1558,29 @@ mod tests {
             .map(|_| ()),
             "a limit rests on a claim that exists",
         );
+        // A file of ours is in one entry of the trusted base at most, one that exists, and an
+        // entry's lines are not negative.
+        conn.execute(
+            "INSERT INTO silver.trusted_file VALUES ('a.rs', 'entry', 1)",
+            [],
+        )
+        .unwrap();
+        for (sql, why) in [
+            (
+                "INSERT INTO silver.trusted_file VALUES ('a.rs', 'entry', 2)",
+                "a file is in one entry at most",
+            ),
+            (
+                "INSERT INTO silver.trusted_file VALUES ('b.rs', 'nope', 1)",
+                "a file's entry is in the trusted base",
+            ),
+            (
+                "INSERT INTO silver.trusted_entry VALUES ('less', 99, 'x', -1, 'trusted-base.toml')",
+                "an entry's lines are not negative",
+            ),
+        ] {
+            refused(conn.execute(sql, []).map(|_| ()), why);
+        }
         // Each was refused for what it names: rows for the same claim and limit naming what
         // exists are accepted.
         conn.execute_batch(

@@ -90,4 +90,7 @@ Everything assumed, not shown, is an entry in [`trusted-base.toml`](../trusted-b
 that rests on one names its id as its `trusted` referent (`trusted = "dps5005"`), and one that
 names no entry is refused: by `crates/records`
 (`a_trusted_referent_names_an_entry_in_the_trusted_base`) and by the warehouse's foreign keys
-(`the_database_refuses_what_the_records_refuse`). Shrinking the list is the long-term work.
+(`the_database_refuses_what_the_records_refuse`). An entry for code of our own that nothing proves
+lists its files and how many lines of code they hold, which CI recounts
+(`our_trusted_code_has_the_lines_its_entry_gives`); code that isn't ours is one entry. Shrinking
+the list is the long-term work.

@@ -335,9 +335,11 @@ retroactively". And its lessons, each with where it lands here:
   and its worst-case delay is measured on the board in step 3.
 - "A safety invariant does not see liveness": step 3 checks that every domain gets its turn in
   every cycle of the schedule, not only that none breaks isolation.
-- "The trusted layer grew larger than the verified one": the size of what is trusted (seL4 counted
-  as one entry, our unproved code by lines) is counted in CI from step 1, and our unproved code is
-  kept smaller than our proved code.
+- "The trusted layer grew larger than the verified one": the size of what is trusted is counted in
+  CI from step 0. seL4 counts as one entry in `trusted-base.toml`, and our code that nothing proves
+  by its lines, which its entries give and `our_trusted_code_has_the_lines_its_entry_gives`
+  (`crates/records`) recounts. Our unproved code is to be kept smaller than our proved code, which
+  can hold only once code of ours is proved: step 4 is the first step with a proof of ours.
 - "Verify per-architecture, per-board, per-component": every claim names its board and
   configuration.
 - "Check that revocation actually bites": a probe for each revocation, run, once namespaces change
@@ -455,7 +457,16 @@ tests run in the Quality Gate; the QEMU test isn't in CI yet ("Open"). What buil
 
 By "The proof bar", a step closes "when its own code is proved, or when each part of it that isn't
 is an entry in `trusted-base.toml`, its size counted in CI against the proved code". None of step
-0's own code is proved yet, so it closes when each part of it is an entry: left for a PR of its own.
+0's own code is proved, and each part of it is an entry, with its lines, which CI recounts: the
+partition, its driver and what its threads start with (`riscv-computer-partition`), the system's
+description (`riscv-computer-description`), and the build tool (`riscv-computer-build`). Nothing of
+ours is proved for them to count against. `every_rust_file_of_project_7_is_in_the_trusted_base`
+(`crates/repo`) holds each Rust file in `riscv-computer/` but its tests to an entry. So step 0
+closes. Of what "The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
+built here (`sel4`), the tools its build runs (`sel4-build`), rust-sel4 (`rust-sel4`), QEMU and its
+OpenSBI, which stand in for the board and its firmware (`qemu`), and the compilers (`riscv-gcc`,
+and `rustc` with the nightly). Beyond that list, so are the computers it is built and tested on,
+with git, Cargo and uv, which fetch what the build uses (`riscv-computer-host`).
 
 ## Rules for the board
 

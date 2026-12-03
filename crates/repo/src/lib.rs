@@ -843,13 +843,15 @@ mod tests {
     }
 
     /// docs/riscv-computer.md cites seL4 and rust-sel4 at the commits it read them at, and says
-    /// step 0 builds them "at the commits read here"; riscv-computer's README names them too. The
-    /// build tool fetches those commits: each commit cited right after a repo's name is a prefix of
-    /// the one it fetches. A commit cited bare ("at 3338f802") is not seen.
+    /// step 0 builds them "at the commits read here"; riscv-computer's README names them too, and
+    /// so do their entries in trusted-base.toml. The build tool fetches those commits: each commit
+    /// cited right after a repo's name is a prefix of the one it fetches. A commit cited bare ("at
+    /// 3338f802") is not seen.
     #[test]
     fn the_riscv_computer_spec_reads_the_commits_its_build_fetches() {
         let doc = fs::read_to_string(root().join("docs/riscv-computer.md")).unwrap();
         let readme = fs::read_to_string(root().join("riscv-computer/README.md")).unwrap();
+        let base = fs::read_to_string(root().join("trusted-base.toml")).unwrap();
         let code = fs::read_to_string(root().join("riscv-computer/xtask/src/lib.rs")).unwrap();
         let constant = |name: &str| {
             let (_, rest) = code
@@ -877,6 +879,7 @@ mod tests {
             for (file, text, repo) in [
                 ("docs/riscv-computer.md", &doc, in_doc),
                 ("riscv-computer/README.md", &readme, in_readme),
+                ("trusted-base.toml", &base, in_doc),
             ] {
                 let found = cited(text, repo);
                 assert!(!found.is_empty(), "{file} cites no commit after {repo:?}");
@@ -887,6 +890,46 @@ mod tests {
                     );
                 }
             }
+        }
+    }
+
+    /// Project #7's code is ours and nothing proves it, so each of its Rust files is in an entry
+    /// of trusted-base.toml, which gives its lines (docs/riscv-computer.md, "The proof bar"). A
+    /// file named `tests.rs` holds tests, not code that runs or builds the system, and is left out.
+    #[test]
+    fn every_rust_file_of_project_7_is_in_the_trusted_base() {
+        fn walk(dir: &Path, out: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if !path.ends_with("target") {
+                        walk(&path, out);
+                    }
+                } else if path.extension().is_some_and(|e| e == "rs") && !path.ends_with("tests.rs")
+                {
+                    out.push(path);
+                }
+            }
+        }
+        let base = manifest(&root().join("trusted-base.toml"));
+        let listed: BTreeSet<&str> = base["entry"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|e| e.get("code"))
+            .flat_map(|code| code.as_array().unwrap())
+            .map(|file| file.as_str().unwrap())
+            .collect();
+        let mut files = Vec::new();
+        walk(&root().join("riscv-computer"), &mut files);
+        assert!(!files.is_empty());
+        for file in files {
+            let rel = file.strip_prefix(root()).unwrap().to_string_lossy();
+            let rel = rel.replace('\\', "/");
+            assert!(
+                listed.contains(rel.as_str()),
+                "{rel} is in no entry of trusted-base.toml"
+            );
         }
     }
 

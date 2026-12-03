@@ -136,12 +136,24 @@ CREATE TABLE silver.trusted_entry (
     entry    TEXT PRIMARY KEY,
     entry_no INTEGER NOT NULL,
     assumes  TEXT NOT NULL,
+    lines    INTEGER CHECK (lines >= 0),
     record   TEXT NOT NULL
 );
 COMMENT ON TABLE silver.trusted_entry IS 'The trusted base, from trusted-base.toml: what is assumed, not shown. A trusted referent names an entry by its id.';
 COMMENT ON COLUMN silver.trusted_entry.entry IS 'Its id.';
 COMMENT ON COLUMN silver.trusted_entry.entry_no IS 'Its place in the file, from 1.';
+COMMENT ON COLUMN silver.trusted_entry.lines IS 'For code of ours that nothing proves: how many lines of code its files hold, which crates/records recounts from them. NULL for anything else.';
 COMMENT ON COLUMN silver.trusted_entry.record IS 'The file in bronze.record this row came from.';
+
+CREATE TABLE silver.trusted_file (
+    path    TEXT PRIMARY KEY,
+    entry   TEXT NOT NULL REFERENCES silver.trusted_entry (entry),
+    file_no INTEGER NOT NULL,
+    UNIQUE (entry, file_no)
+);
+COMMENT ON TABLE silver.trusted_file IS 'The files of an entry in the trusted base for code of ours, each in one entry at most.';
+COMMENT ON COLUMN silver.trusted_file.path IS 'The file, from the repo root.';
+COMMENT ON COLUMN silver.trusted_file.file_no IS 'Its place in the entry''s list, from 1.';
 
 -- DuckDB skips a foreign key when any of its columns is NULL, so the checks below also require
 -- build and version together.
