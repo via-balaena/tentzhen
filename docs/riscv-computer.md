@@ -16,8 +16,8 @@ it: a proved kernel, with a verified configuration for a board that has this boa
 on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
 That layer is this project's, in Rust.
 
-Nothing is built yet. Every claim here about the computer itself is `unknown` until a step below
-earns it a grade (`verification.md`). This page is the plan, for review before any code.
+Step 0 runs, on QEMU ("The steps"); nothing runs on the board yet. Every claim here about the
+computer itself is `unknown` until a step below earns it a grade (`verification.md`).
 
 ## The goal, layer by layer
 
@@ -180,11 +180,14 @@ IOMMU node. So, on this board, with what seL4 does about each (paths at seL4/seL
   channel needs: a probe reads each counter from a partition in step 1.
 - **No vector registers** (`v`).
 
-seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (`tools/dts/star64.dts`) and has an 8 GB
-overlay (`src/plat/star64/overlay-star64-8gb.dts`). seL4 hands out the memory that description
-names, built in (`avail_p_regs`, `src/arch/riscv/kernel/boot.c`), not what the board reports. The
-RAM of the board ordered isn't recorded here, so it is read when the board arrives, and no build
-naming more RAM than the board has is loaded. For the Star64, Microkit's manual gives the boot order
+seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (`tools/dts/star64.dts`), "by default"
+(`src/plat/star64/config.cmake`), and has an 8 GB overlay (`src/plat/star64/overlay-star64-8gb.dts`),
+added with `KernelCustomDTSOverlay` (`config.cmake`), which the verified configuration's file
+doesn't set. seL4 hands out the memory that description names, built in (`avail_p_regs`,
+`src/arch/riscv/kernel/boot.c`), not what the board reports. The board ordered has 8 GB (Jon,
+2026-12-02). Step 2 boots the 4 GB build first, then the overlay's; the RAM is read off the board
+when it arrives, and no build naming more RAM than the board has is loaded. Whether seL4's proofs
+assume anything of the 8 GB map is `unknown`. For the Star64, Microkit's manual gives the boot order
 as "OpenSBI", "U-Boot", "Operating System", and loads the system image with U-Boot's `bootm`
 (`docs/manual.md`, "Pine64 Star64"). Here the board's own U-Boot is to load the system image into
 RAM from an SD card or the network, writing nothing to the board's flash. The image is to be
@@ -395,7 +398,7 @@ the FPU would leave the verified configuration, and is for Jon to weigh against 
 
 | step | what it shows | checked by | needs |
 |---|---|---|---|
-| 0 | seL4, built with the verified configuration's options, the fast path off, for QEMU's `virt` platform (`src/plat/qemu-riscv-virt`), boots on QEMU with the U74's CPU (below), and rust-sel4's capDL initializer starts one partition in Rust that prints through QEMU's serial port, with a driver of its own (the kernel has no printing: "Built on seL4") | its output in a QEMU run, kept as a test; a probe that a floating-point instruction in a partition faults | nothing bought; rust-sel4's nightly compiler and seL4's build tools on the Mac |
+| 0 | seL4, built with the verified configuration's options, the fast path off, for QEMU's `virt` platform (`src/plat/qemu-riscv-virt`), boots on QEMU with the U74's CPU (below), and rust-sel4's capDL initializer starts one partition in Rust that prints through QEMU's serial port, with a driver of its own (the kernel has no printing: "Built on seL4") | its output in a QEMU run, kept as a test, in which a floating-point instruction in the partition faults (`step0_boots_and_the_fp_probe_is_stopped`), and the same run on a kernel with the FPU, in which it doesn't (`the_fp_probe_runs_on_a_kernel_with_an_fpu`) | nothing bought; rust-sel4's nightly compiler, seL4's build tools and a RISC-V GCC on the Mac |
 | 1 | two partitions in two domains, described in capDL, that can't reach each other's memory; the policy check; the counters probed | a QEMU test in CI: boot markers, a probe in which one partition reads the other's memory and is stopped, the policy test, and what each counter read does | step 0 |
 | 2 | the board: first seL4's Star64 build, with the options above and no more RAM than the board has, then step 1's system on it, loaded into RAM by its U-Boot | the serial log's boot markers and the probes, as measurement records; how seL4's build for the board differs from the Star64's, listed | the board in hand; its entry in `lab/targets.toml`, or Jon's approval each time ("Rules for the board"); the Debug Probe |
 | 3 | time: every domain gets its turn in every cycle of the schedule | a test over the schedule; the worst-case delay, the timer interrupt's path through OpenSBI included, measured on the board | step 2 |
@@ -404,17 +407,48 @@ the FPU would leave the verified configuration, and is for Jon to weigh against 
 | 6 | CortenForge's simulation in a partition, in software floating point | `sim-core` built for rust-sel4's `riscv64imac` target with `alloc`; the thermostat's results against its standard build, and the time each takes | step 5 |
 | later | namespaces that change while the system runs; disposable partitions; Microkit and MCS budgets, more cores (in one kernel, one domain: "Built on seL4"), the FPU and VMs, each when a proved configuration has it; the root of trust on the i9 | — | a newer board, in stock; an i9 free of instrument #1 |
 
-The QEMU CPU for steps 0 and 1 is QEMU's bare `rv64i` with the U74's extensions turned on:
+The QEMU CPU for steps 0 and 1 is QEMU's bare `rv64i` with the U74's extensions turned on, and the
+supervisor and user modes and the MMU, which a bare `rv64i` leaves off:
 
 ```
--cpu rv64i,m=true,a=true,f=true,d=true,c=true,zba=true,zbb=true,zicsr=true,zifencei=true,\
-zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false
+-cpu rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,\
+zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,mmu=true,pmp=true
 ```
+
+The line first written here had no `s`, `u`, `mmu` or `pmp`. On it QEMU 11.1.3 printed nothing at
+all; with `s` and `u`, OpenSBI booted, but QEMU ignored seL4's page tables and seL4 stopped at its
+first mapped address; `pmp` gives OpenSBI physical memory protection, of which it reports 16
+regions (2026-12-02). The step 0 test builds the kernel for this line and boots on it, and
+`the_riscv_computer_spec_names_the_cpu_its_qemu_test_runs` (`crates/repo`) holds the line here to
+the one it runs.
 
 QEMU 11.1.3's device tree for it lists `rv64imafdc` with `zba` and `zbb`, Sv39, and no `h`, `v`,
 `sstc` or `zicbom`. Its default `rv64` CPU lists `h`, `sstc` and `zicbom` and offers Sv57, so a
 system tested on it could use what the board lacks (both dumped 2026-12-02). That the board's cores
 have everything this CPU lists is `unknown` until step 2.
+
+**Step 0 runs** (`riscv-computer/`, its `README.md`): `cargo xtask test` builds seL4 and rust-sel4
+from source at the commits read here, the partition and the system's description, boots them on
+QEMU and checks what the partition prints. It is `tested` on the Mac by
+`step0_boots_and_the_fp_probe_is_stopped`, with QEMU 11.1.3 and GCC 16.2.0 (2026-12-02), and not yet
+in CI ("Open"). What building it found:
+
+- **seL4 is built with GCC.** With the fast path off, Clang 23.1.7 stops: `fastpath_call` and
+  `fastpath_reply_recv` are declared `static inline` (`include/arch/riscv/arch/fastpath/fastpath.h`)
+  and defined in `src/fastpath/fastpath.c`, which is compiled whatever the option says
+  (`src/config.cmake`), and with nothing calling them, `-Werror,-Wunused-function` refuses them.
+  Which GCC version seL4's verification used is `unknown`.
+- **QEMU starts the image through a jump of ours.** QEMU's `-kernel` hands OpenSBI the lowest
+  address an ELF loads at, not its entry point (`hw/riscv/boot.c`, QEMU v11.1.3), and rust-sel4's
+  loader image starts with its header, not code. So QEMU loads the image with `-device loader` and
+  starts a 24-byte jump to its entry (`jump_stub`, `riscv-computer/xtask`). On the board, U-Boot is
+  to start the image.
+- **The system's description is ours, in Rust** (`riscv-computer/system`): one address space, the
+  probe's and the fault handler's threads, and one capability each, to one endpoint, which the probe
+  can only send to and the handler only receive from. Its rules are its tests.
+
+By "The proof bar", step 0 closes once each part it runs that isn't proved, ours included, is an
+entry in `trusted-base.toml`, its size counted in CI. That is left for a PR of its own.
 
 ## Rules for the board
 
@@ -431,6 +465,10 @@ have everything this CPU lists is `unknown` until step 2.
   its own system, each from its own SD card. Both run on the firmware in the board's flash ("The
   board"), so a change to it for one is a change for the other, and each result records the
   firmware it ran on.
+- **The board's own firmware first.** Step 2 runs on the firmware the board arrives with, before
+  `fab-security.md`'s TPM check changes any of it (U-Boot can't reach a SPI TPM on this board
+  without a change: `fab-security.md`, "Its TPM"), so its first result is on firmware nothing of
+  ours has changed.
 
 ## Working with others
 
@@ -479,8 +517,9 @@ For Jon:
 - Whether to run seL4's proofs ourselves for the configuration we build, which would make the
   kernel `proven` rather than `trusted` here.
 - Whether and when to write to seL4's people.
-- The system's name, and where its code lives. Proposed: in Tentzhen, in a directory of its own
-  outside the Cargo workspace, with rust-sel4's toolchain file.
+- The system's name. Its code is in Tentzhen, in `riscv-computer/`, a Cargo workspace of its own
+  with rust-sel4's compiler (Jon, 2026-12-02).
+- Whether step 0's QEMU test also runs in CI.
 - Whether baleen's record gets an entry pointing here.
 - Which i9 the root of trust uses: instrument #1 has one (`scope.md`).
 - Which newer board. seL4 has verified configurations for the HiFive Premier P550, whose device

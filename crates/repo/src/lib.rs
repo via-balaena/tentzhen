@@ -18,21 +18,45 @@ mod tests {
         fs::read_to_string(path).unwrap().parse().unwrap()
     }
 
-    /// Every crate in the workspace, as its manifest's `members` names them: a directory, or
+    /// The Cargo workspaces, by directory: the repo's, and project #7's, which builds with
+    /// rust-sel4's compiler (riscv-computer/Cargo.toml).
+    const WORKSPACES: [&str; 2] = [".", "riscv-computer"];
+
+    /// `dir`, under the workspace `ws`, relative to the root.
+    fn under(ws: &str, dir: &str) -> String {
+        if ws == "." {
+            dir.to_string()
+        } else {
+            format!("{ws}/{dir}")
+        }
+    }
+
+    /// Every crate in the workspaces, as their manifests' `members` name them: a directory, or
     /// `<dir>/*` for each directory under it that has a manifest. Relative to the root.
     fn members() -> Vec<String> {
-        let ws = manifest(&root().join("Cargo.toml"));
         let mut out = Vec::new();
-        for m in ws["workspace"]["members"].as_array().unwrap() {
-            let m = m.as_str().unwrap();
-            let Some(parent) = m.strip_suffix("/*") else {
-                out.push(m.to_string());
-                continue;
-            };
-            for e in fs::read_dir(root().join(parent)).unwrap() {
-                let name = e.unwrap().file_name().to_string_lossy().into_owned();
-                if root().join(parent).join(&name).join("Cargo.toml").is_file() {
-                    out.push(format!("{parent}/{name}"));
+        for ws in WORKSPACES {
+            let manifest_path = root().join(under(ws, "Cargo.toml"));
+            for m in manifest(&manifest_path)["workspace"]["members"]
+                .as_array()
+                .unwrap()
+            {
+                let m = m.as_str().unwrap();
+                let Some(parent) = m.strip_suffix("/*") else {
+                    out.push(under(ws, m));
+                    continue;
+                };
+                let parent = under(ws, parent);
+                for e in fs::read_dir(root().join(&parent)).unwrap() {
+                    let name = e.unwrap().file_name().to_string_lossy().into_owned();
+                    if root()
+                        .join(&parent)
+                        .join(&name)
+                        .join("Cargo.toml")
+                        .is_file()
+                    {
+                        out.push(format!("{parent}/{name}"));
+                    }
                 }
             }
         }
@@ -40,12 +64,16 @@ mod tests {
         out
     }
 
-    /// The workspace's manifest and every crate's, by path.
+    /// Each workspace's manifest and every crate's, by path.
     fn manifests() -> Vec<(String, Table)> {
-        let mut out = vec![(
-            "Cargo.toml".to_string(),
-            manifest(&root().join("Cargo.toml")),
-        )];
+        let mut out: Vec<(String, Table)> = WORKSPACES
+            .iter()
+            .map(|ws| {
+                let at = under(ws, "Cargo.toml");
+                let m = manifest(&root().join(&at));
+                (at, m)
+            })
+            .collect();
         for m in members() {
             let path = format!("{m}/Cargo.toml");
             out.push((path.clone(), manifest(&root().join(path))));
@@ -710,13 +738,20 @@ mod tests {
         }
     }
 
-    /// Whether a dependency names exactly one version. None when its version is kept elsewhere: a
-    /// path in this workspace, or [workspace.dependencies], which is checked in its own right.
+    /// Whether a dependency names exactly one version: `=x.y.z`, or for one from git, a whole
+    /// commit id as its `rev`. None when its version is kept elsewhere: a path in this workspace,
+    /// or [workspace.dependencies], which is checked in its own right.
     fn pinned(spec: &Value) -> Option<bool> {
         let exact = |v: Option<&str>| v.is_some_and(|v| v.starts_with('='));
+        let commit = |v: Option<&str>| {
+            v.is_some_and(|v| v.len() == 40 && v.bytes().all(|b| b.is_ascii_hexdigit()))
+        };
         match spec {
             Value::String(v) => Some(exact(Some(v))),
             Value::Table(t) if t.contains_key("path") || t.contains_key("workspace") => None,
+            Value::Table(t) if t.contains_key("git") => {
+                Some(commit(t.get("rev").and_then(Value::as_str)))
+            }
             Value::Table(t) => Some(exact(t.get("version").and_then(Value::as_str))),
             _ => Some(false),
         }
@@ -730,6 +765,32 @@ mod tests {
         assert_eq!(pinned(&spec("d = \"1.2.3\"")), Some(false));
         assert_eq!(pinned(&spec("d = { version = \"^1\" }")), Some(false));
         assert_eq!(pinned(&spec("d = { git = \"https://x\" }")), Some(false));
+        let rev = "f631577eb7def6fe6fb57fcaf7b8fd61bf144fcc";
+        assert_eq!(
+            pinned(&spec(&format!(
+                "d = {{ git = \"https://x\", rev = \"{rev}\" }}"
+            ))),
+            Some(true)
+        );
+        assert_eq!(
+            pinned(&spec("d = { git = \"https://x\", rev = \"f631577e\" }")),
+            Some(false)
+        );
+        assert_eq!(
+            pinned(&spec("d = { git = \"https://x\", branch = \"main\" }")),
+            Some(false)
+        );
+        assert_eq!(
+            pinned(&spec("d = { git = \"https://x\", tag = \"v1.0.0\" }")),
+            Some(false)
+        );
+        let not_hex = "g631577eb7def6fe6fb57fcaf7b8fd61bf144fcc";
+        assert_eq!(
+            pinned(&spec(&format!(
+                "d = {{ git = \"https://x\", rev = \"{not_hex}\" }}"
+            ))),
+            Some(false)
+        );
         assert_eq!(pinned(&spec("d = { path = \"../d\" }")), None);
         assert_eq!(pinned(&spec("d = { workspace = true }")), None);
     }
@@ -740,9 +801,13 @@ mod tests {
         let found = manifests();
         assert!(
             found.len() > 3
-                && found
-                    .iter()
-                    .any(|(at, _)| at == "firmware/enforcer/Cargo.toml"),
+                && [
+                    "firmware/enforcer/Cargo.toml",
+                    "riscv-computer/Cargo.toml",
+                    "riscv-computer/step0/Cargo.toml"
+                ]
+                .iter()
+                .all(|want| found.iter().any(|(at, _)| at == want)),
             "found {:?}",
             found.iter().map(|(at, _)| at).collect::<Vec<_>>()
         );
@@ -756,15 +821,47 @@ mod tests {
         }
     }
 
-    /// Each Python project under models/ pins its own dependencies to one version each, its Python
-    /// to one release (`.python-version`) in the one series `requires-python` allows, and the rest
-    /// in the uv.lock beside it (CLAUDE.md: "Pin every dependency version"). That the lock matches
-    /// its pyproject.toml is held only where `uv sync --locked` runs, not here.
+    /// docs/riscv-computer.md names the QEMU CPU for steps 0 and 1, and riscv-computer's xtask is
+    /// what builds the kernel for it and boots it: the two say the same line.
+    #[test]
+    fn the_riscv_computer_spec_names_the_cpu_its_qemu_test_runs() {
+        let doc = fs::read_to_string(root().join("docs/riscv-computer.md")).unwrap();
+        let (_, after) = doc
+            .split_once("The QEMU CPU for steps 0 and 1 is")
+            .expect("the spec names the QEMU CPU");
+        let block = after.split("```").nth(1).expect("a code block after it");
+        let line = block.trim().replace("\\\n", "");
+        let in_doc = line
+            .strip_prefix("-cpu ")
+            .expect("the block is a -cpu option");
+        let code = fs::read_to_string(root().join("riscv-computer/xtask/src/lib.rs")).unwrap();
+        let (_, rest) = code
+            .split_once("pub const QEMU_CPU: &str = \"")
+            .expect("xtask has QEMU_CPU");
+        let in_code = &rest[..rest.find('"').unwrap()];
+        assert_eq!(in_doc, in_code);
+    }
+
+    /// Each Python project under models/, and seL4's build tools' packages for project #7
+    /// (riscv-computer/sel4-python), pins its own dependencies to one version each, its Python to
+    /// one release (`.python-version`) in the one series `requires-python` allows, and the rest in
+    /// the uv.lock beside it (CLAUDE.md: "Pin every dependency version"). That the lock matches its
+    /// pyproject.toml is held only where `uv sync --locked` runs, not here.
     #[test]
     fn every_python_dependency_is_pinned() {
         let mut projects = 0;
-        for entry in fs::read_dir(root().join("models")).unwrap() {
-            let dir = entry.unwrap().path();
+        let mut dirs: Vec<PathBuf> = fs::read_dir(root().join("models"))
+            .unwrap()
+            .map(|e| e.unwrap().path())
+            .collect();
+        let sel4 = root().join("riscv-computer/sel4-python");
+        assert!(
+            sel4.join("pyproject.toml").is_file(),
+            "no {}",
+            sel4.display()
+        );
+        dirs.push(sel4);
+        for dir in dirs {
             let file = dir.join("pyproject.toml");
             if !file.is_file() {
                 continue;
@@ -800,8 +897,8 @@ mod tests {
             assert!(dir.join("uv.lock").is_file(), "{at}: no uv.lock beside it");
         }
         assert!(
-            projects >= 1,
-            "found {projects} Python projects under models/"
+            projects >= 2,
+            "found {projects} Python projects under models/ and riscv-computer/"
         );
     }
 
