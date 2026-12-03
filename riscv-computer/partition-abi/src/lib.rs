@@ -3,8 +3,10 @@
 //! writes them before it starts the thread (`init_tcbs`, `tcb_write_all_registers`); the partition
 //! reads them as its entry function's arguments, in RISC-V's calling convention a0, a1, a2.
 //!
-//! Both sides read these constants, so they can't disagree on them; that the values arrive is
-//! `tested` by xtask's `step0_boots_and_the_fp_probe_is_stopped`.
+//! The description sets the registers these constants name. The partition takes them as its entry
+//! function's parameters, by position, and a check where it is compiled holds that order to these
+//! constants (`tentzhen-step0`), so a change to one that the other doesn't follow stops its build.
+//! That the values arrive is `tested` by xtask's `step0_boots_and_the_fp_probe_is_stopped`.
 #![no_std]
 
 /// a0: which of the partition's threads this is.

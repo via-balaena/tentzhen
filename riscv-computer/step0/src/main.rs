@@ -64,6 +64,11 @@ static UART: AtomicUsize = AtomicUsize::new(0);
 
 type Out = Uart<Mmio>;
 
+// `partition_main` takes a0, a1 and a2 by position: the registers `tentzhen-system` sets from
+// these constants.
+const _: () =
+    assert!(abi::ARG_ROLE == 0 && abi::ARG_IPC_BUFFER == 1 && abi::ARG_UART == 2 && abi::ARGS == 3);
+
 extern "C" fn partition_main(role: u64, ipc_buffer: u64, uart: u64) -> ! {
     UART.store(uart as usize, Ordering::Relaxed);
     // SAFETY: the description maps the serial port's registers here for the partition's life.

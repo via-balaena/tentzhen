@@ -1,7 +1,11 @@
+use std::collections::BTreeSet;
+
 use super::*;
 
-/// An image laid out as rust-lld lays out the partition: text, then read-only data, then data and
-/// bss, each starting on a page of its own.
+/// An image of three segments, each on pages of its own: text, then read-only data, then data and
+/// bss, whose memory runs past its file. rust-lld lays out step 0's partition otherwise: read-only
+/// data, then text, then bss alone, with no data (llvm-readobj on the partition built 2026-12-03);
+/// the QEMU test builds from that one.
 fn image() -> Image {
     let seg = |vaddr, mem_size, offset, file_size, read, write, execute| Segment {
         vaddr,
@@ -156,6 +160,7 @@ fn the_image_lands_where_its_segments_say() {
         for a in (s.vaddr..s.vaddr + s.mem_size).step_by(0x80) {
             let page = a / PAGE * PAGE;
             let frame = &maps[&page];
+            assert_eq!(frame.rights.read, s.read, "{a:#x}");
             assert_eq!(frame.rights.write, s.write, "{a:#x}");
             assert_eq!(frame.executable, s.execute, "{a:#x}");
             let Object::Frame(f) = &object(&spec, frame.object).object else {
@@ -228,19 +233,28 @@ fn each_stack_has_an_unmapped_page_on_either_side() {
 #[test]
 fn the_probe_can_only_send_to_the_fault_endpoint_and_the_handler_only_receive() {
     let (spec, _) = spec();
-    let endpoint_cap = |cnode: &str| {
-        let Object::CNode(c) = named(&spec, cnode) else {
+    // Each thread's CNode is the one its TCB's CSpace slot names, not one found by its name.
+    let endpoint_cap = |tcb: &str| {
+        let Object::Tcb(t) = named(&spec, tcb) else {
             panic!()
         };
-        assert_eq!(c.slots.len(), 1, "{cnode} holds one capability");
+        let cspace = t.slots.iter().find(|s| s.slot == obj::Tcb::SLOT_CSPACE);
+        let Some(Cap::CNode(cspace)) = cspace.map(|s| &s.cap) else {
+            panic!("{tcb} has no CSpace")
+        };
+        let Object::CNode(c) = &object(&spec, cspace.object).object else {
+            panic!()
+        };
+        assert_eq!(c.slots.len(), 1, "{tcb}'s CNode holds one capability");
         assert_eq!(u64::from(c.slots[0].slot.0), abi::FAULT_ENDPOINT_SLOT);
         let Cap::Endpoint(e) = &c.slots[0].cap else {
             panic!()
         };
-        e.clone()
+        (cspace.object, e.clone())
     };
-    let probe = endpoint_cap("cnode_probe");
-    let handler = endpoint_cap("cnode_fault_handler");
+    let (probe_cnode, probe) = endpoint_cap("tcb_probe");
+    let (handler_cnode, handler) = endpoint_cap("tcb_fault_handler");
+    assert_ne!(probe_cnode, handler_cnode);
     assert_eq!(probe.object, handler.object);
     let r = &probe.rights;
     assert!(r.write && r.grant_reply && !r.read && !r.grant);
@@ -255,6 +269,23 @@ fn the_probe_can_only_send_to_the_fault_endpoint_and_the_handler_only_receive() 
     };
     assert_eq!(fault_ep("tcb_probe"), abi::FAULT_ENDPOINT_SLOT);
     assert_eq!(fault_ep("tcb_fault_handler"), 0);
+}
+
+/// Step 0 is one partition, and leaves domains alone: it sets no thread's domain and no domain
+/// schedule. Step 1 puts its two partitions in two domains.
+#[test]
+fn step0_sets_no_domain_and_no_domain_schedule() {
+    let (spec, _) = spec();
+    let mut tcbs = 0;
+    for o in &spec.objects {
+        if let Object::Tcb(t) = &o.object {
+            assert_eq!(t.extra.domain, None, "{:?}", o.name);
+            tcbs += 1;
+        }
+    }
+    assert_eq!(tcbs, 2);
+    assert!(spec.domain_schedule.is_none() && spec.domain_set_start.is_none());
+    assert!(spec.domain_idx_shift.is_none());
 }
 
 #[test]
@@ -424,4 +455,315 @@ fn a_page_reaching_sel4_s_user_top_is_refused() {
     assert!(at(USER_TOP - PAGE).is_ok(), "the last page seL4 maps");
     assert!(at(USER_TOP).is_err(), "seL4 maps nothing from USER_TOP");
     assert!(at(PAGE + 8).is_err(), "not on a page");
+}
+
+fn step0_policy() -> policy::Policy {
+    policy::load(policy::STEP0).unwrap()
+}
+
+fn refused(result: Result<(), String>, says: &str) {
+    let e = result.expect_err(says);
+    assert!(e.contains(says), "refused for another reason: {e}");
+}
+
+#[test]
+fn step0_keeps_to_its_policy() {
+    policy::check(&spec().0, &step0_policy()).unwrap();
+}
+
+#[test]
+fn a_capability_confers_what_l4v_says_it_does() {
+    use policy::Auth::*;
+    let r = |read, write, grant, grant_reply| Rights {
+        read,
+        write,
+        grant,
+        grant_reply,
+    };
+    let ep = |rights| {
+        Cap::Endpoint(cap::Endpoint {
+            object: ObjectId(0),
+            badge: Word(0),
+            rights,
+        })
+    };
+    let ntfn = |rights| {
+        Cap::Notification(cap::Notification {
+            object: ObjectId(0),
+            badge: Word(0),
+            rights,
+        })
+    };
+    let frame = |rights| {
+        Cap::Frame(cap::Frame {
+            object: ObjectId(0),
+            rights,
+            cached: true,
+            executable: false,
+        })
+    };
+    let any = CapSlot(0);
+    let bound = obj::Tcb::SLOT_BOUND_NOTIFICATION;
+    for (cap, in_tcb, slot, auth) in [
+        (
+            ep(r(true, false, false, false)),
+            false,
+            any,
+            vec![Reset, Receive],
+        ),
+        (
+            ep(r(false, true, false, false)),
+            false,
+            any,
+            vec![Reset, SyncSend],
+        ),
+        (
+            ep(r(false, true, false, true)),
+            false,
+            any,
+            vec![Reset, SyncSend, Call],
+        ),
+        (ep(r(false, false, false, true)), false, any, vec![Reset]),
+        (
+            ep(r(false, false, true, false)),
+            false,
+            any,
+            policy::EVERY_AUTH.to_vec(),
+        ),
+        (
+            ntfn(r(true, true, true, true)),
+            false,
+            any,
+            vec![Reset, Receive, Notify],
+        ),
+        (
+            ntfn(r(false, true, false, false)),
+            true,
+            bound,
+            vec![Receive, Reset],
+        ),
+        (
+            ntfn(r(false, true, false, false)),
+            true,
+            any,
+            vec![Reset, Notify],
+        ),
+        (
+            frame(r(true, true, false, false)),
+            false,
+            any,
+            vec![Read, Write],
+        ),
+        (frame(r(true, false, true, true)), false, any, vec![Read]),
+        (
+            Cap::Tcb(cap::Tcb {
+                object: ObjectId(0),
+            }),
+            false,
+            any,
+            vec![Control],
+        ),
+        (
+            Cap::PageTable(cap::PageTable {
+                object: ObjectId(0),
+            }),
+            false,
+            any,
+            vec![Control],
+        ),
+    ] {
+        let want: BTreeSet<policy::Auth> = auth.into_iter().collect();
+        assert_eq!(
+            policy::conferred(&cap, in_tcb, slot).unwrap(),
+            want,
+            "{cap:?}"
+        );
+    }
+    let reply = Cap::Reply(cap::Reply {
+        object: ObjectId(0),
+        rights: r(true, true, false, false),
+    });
+    assert!(policy::conferred(&reply, false, any).is_err());
+}
+
+#[test]
+fn a_description_or_a_policy_that_don_t_match_are_refused() {
+    let (spec, _) = spec();
+    let edited = |from: &str, to: &str| {
+        let text = policy::STEP0.replace(from, to);
+        assert_ne!(text, policy::STEP0, "{from}");
+        policy::load(&text).unwrap()
+    };
+    let policy = step0_policy();
+
+    let mut more = spec.clone();
+    let uart = more
+        .objects
+        .iter()
+        .position(|o| o.name.as_deref() == Some("uart"))
+        .unwrap();
+    let probe = more
+        .objects
+        .iter_mut()
+        .find(|o| o.name.as_deref() == Some("cnode_probe"))
+        .unwrap();
+    let Object::CNode(cnode) = &mut probe.object else {
+        panic!("cnode_probe isn't a CNode")
+    };
+    cnode.slots.push(CapTableEntry {
+        slot: CapSlot(1),
+        cap: Cap::Tcb(cap::Tcb {
+            object: ObjectId(uart.try_into().unwrap()),
+        }),
+    });
+    refused(policy::check(&more, &policy), "not in the policy");
+    // The same capability, allowed: the policy then lets the partition control the serial port's
+    // label, which isn't well formed.
+    let allowing = edited(
+        "auth = [\"Read\", \"Write\"]",
+        "auth = [\"Control\", \"Read\", \"Write\"]",
+    );
+    refused(policy::check(&more, &allowing), "controls only itself");
+
+    refused(
+        policy::check(
+            &spec,
+            &edited("auth = [\"Read\", \"Write\"]", "auth = [\"Read\"]"),
+        ),
+        "not in the policy",
+    );
+    refused(
+        policy::check(
+            &spec,
+            &edited(
+                "auth = [\"Read\", \"Write\"]",
+                "auth = [\"Read\", \"Write\", \"Reset\"]",
+            ),
+        ),
+        "used by nothing",
+    );
+    refused(
+        policy::check(&spec, &edited("objects = [\"uart\"]", "objects = []")),
+        "uart: in no label",
+    );
+    refused(
+        policy::check(
+            &spec,
+            &edited("    \"vspace\",\n", "    \"vspace\",\n    \"uart\",\n"),
+        ),
+        "uart: in step0 and in serial",
+    );
+    refused(
+        policy::check(
+            &spec,
+            &edited("    \"vspace\",\n", "    \"vspace\",\n    \"nothing_*\",\n"),
+        ),
+        "nothing_* names no object",
+    );
+}
+
+#[test]
+fn a_policy_is_read_only_as_its_schema_says() {
+    let good = "[[label]]\nname = \"initializer\"\nobjects = []\n\n[[label]]\nname = \"a\"\nobjects = [\"x\"]\n";
+    assert!(policy::load(good).is_ok());
+    let allow = |from: &str, to: &str, auth: &str| {
+        format!("{good}\n[[allow]]\nfrom = \"{from}\"\nto = \"{to}\"\nauth = {auth}\n")
+    };
+    for (text, why) in [
+        (format!("{good}other = 1\n"), "an unknown field"),
+        (
+            good.replace("name = \"a\"", "name = \"initializer\""),
+            "a label twice",
+        ),
+        (
+            good.replace("name = \"a\"", "name = \"A\""),
+            "a name not in lowercase",
+        ),
+        (
+            good.replace("name = \"initializer\"", "name = \"init\""),
+            "no initializer",
+        ),
+        (
+            good.replace("objects = []", "objects = [\"y\"]"),
+            "an initializer holding objects",
+        ),
+        (allow("a", "b", "[\"Read\"]"), "a label it doesn't name"),
+        (allow("a", "a", "[\"Read\"]"), "a label to itself"),
+        (allow("a", "initializer", "[]"), "nothing allowed"),
+        (
+            allow("a", "initializer", "[\"Read\", \"Read\"]"),
+            "an auth twice",
+        ),
+        (
+            allow("a", "initializer", "[\"Look\"]"),
+            "an auth l4v doesn't have",
+        ),
+        (
+            format!(
+                "{}\n[[allow]]\nfrom = \"a\"\nto = \"initializer\"\nauth = [\"Write\"]\n",
+                allow("a", "initializer", "[\"Read\"]")
+            ),
+            "a pair twice",
+        ),
+    ] {
+        assert!(policy::load(&text).is_err(), "{why}");
+    }
+}
+
+#[test]
+fn a_policy_is_well_formed_as_l4v_says() {
+    use policy::Auth::*;
+    let with = |subject: &'static str, edges: &[policy::Edge<&'static str>]| {
+        let mut aag: BTreeSet<policy::Edge<&'static str>> = edges.iter().copied().collect();
+        aag.extend(policy::EVERY_AUTH.map(|a| (subject, a, subject)));
+        aag
+    };
+    policy::wellformed(&with("a", &[("a", Read, "b"), ("a", Write, "b")]), "a").unwrap();
+    let control_both = [("a", Control, "b"), ("b", Control, "a")];
+    policy::wellformed(&with("c", &control_both), "c").unwrap();
+    let mut no_self = with("a", &[]);
+    no_self.remove(&("a", Reset, "a"));
+    refused(
+        policy::wellformed(&no_self, "a"),
+        "may do anything to itself",
+    );
+    for (subject, edges, says) in [
+        ("a", vec![("a", Control, "b")], "controls only itself"),
+        ("c", vec![("a", Call, "b")], "Call needs SyncSend"),
+        (
+            "c",
+            vec![("a", Reply, "b")],
+            "Reply needs DeleteDerived back",
+        ),
+        (
+            "c",
+            vec![("b", Grant, "c"), ("a", Receive, "c")],
+            "Grant to what another receives on",
+        ),
+        (
+            "c",
+            vec![("a", Call, "c"), ("a", SyncSend, "c"), ("b", Receive, "c")],
+            "Reply back",
+        ),
+        (
+            "c",
+            vec![
+                ("a", Call, "c"),
+                ("a", SyncSend, "c"),
+                ("b", Receive, "c"),
+                ("b", Reply, "a"),
+                ("a", DeleteDerived, "b"),
+                ("b", Grant, "c"),
+                ("b", Control, "b"),
+            ],
+            "granting receiver",
+        ),
+        (
+            "c",
+            vec![("a", DeleteDerived, "b"), ("b", DeleteDerived, "a")],
+            "DeleteDerived is transitive",
+        ),
+    ] {
+        refused(policy::wellformed(&with(subject, &edges), subject), says);
+    }
 }

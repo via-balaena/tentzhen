@@ -10,6 +10,7 @@ pub mod fab;
 pub mod log;
 pub mod measurement;
 pub mod sourcing;
+pub mod steps;
 pub mod target;
 
 use serde::Deserialize;
@@ -483,6 +484,9 @@ pub struct Catalogue {
     /// Hacker Fab's stack beside the industry's, in the file's order. Set by
     /// [`Catalogue::with_fab`], which [`Catalogue::load`] calls; `from_sources` leaves it empty.
     pub fab: Vec<fab::Row>,
+    /// Project #7's steps and what each shows. Set by [`Catalogue::with_steps`], which
+    /// [`Catalogue::load`] calls; `from_sources` leaves it empty.
+    pub steps: Vec<steps::Step>,
 }
 
 impl Catalogue {
@@ -551,7 +555,8 @@ impl Catalogue {
             .with_log(log::read(root)?)?
             .with_measurements(measurement::read(root)?)?
             .with_sourcing(sourcing::read(root)?)?
-            .with_fab(fab::read(root)?)
+            .with_fab(fab::read(root)?)?
+            .with_steps(steps::read(root)?)
     }
 
     /// Adds the lab's limits, refusing what [`tentzhen_lab::Limits::check_with_claims`] refuses
@@ -613,6 +618,35 @@ impl Catalogue {
             l.check_in(&self)?;
         }
         self.sourcing = lines;
+        self.sources.push(file);
+        Ok(self)
+    }
+
+    /// Adds project #7's steps, after the trusted base and the measurement records, refusing what
+    /// [`steps::parse`] refuses, a `trusted` that names no entry and a `record` that names no
+    /// measurement record.
+    pub fn with_steps(mut self, file: Source) -> Result<Self, String> {
+        let steps = steps::parse(&file)?;
+        for s in &steps {
+            for c in &s.claim {
+                let at = format!("{}: step {}, claim {}", file.path, s.step, c.id);
+                if let Some(t) = c.trusted.as_deref().filter(|t| self.trusted(t).is_none()) {
+                    return Err(format!(
+                        "{at} is trusted to {t:?}, which is no entry in {TRUSTED_BASE}"
+                    ));
+                }
+                if let Some(r) = c
+                    .record
+                    .as_deref()
+                    .filter(|r| !self.measurements.contains_key(*r))
+                {
+                    return Err(format!(
+                        "{at} cites record {r:?}, which is no measurement record"
+                    ));
+                }
+            }
+        }
+        self.steps = steps;
         self.sources.push(file);
         Ok(self)
     }
@@ -727,6 +761,7 @@ impl Catalogue {
             measurements: BTreeMap::new(),
             sourcing: Vec::new(),
             fab: Vec::new(),
+            steps: Vec::new(),
         };
         for versions in cat.builds.values() {
             for b in versions {
@@ -1210,6 +1245,7 @@ mod tests {
             target::TARGETS,
             sourcing::SOURCING,
             fab::STACK,
+            steps::STEPS,
             DOCS,
         ] {
             copy(&repo.join(path), &root.join(path));
@@ -1417,6 +1453,66 @@ mod tests {
     }
 
     /// The count stops at a file's first `#[cfg(test)]`, so nothing but its tests may follow it.
+    /// Project #7's steps: in order, each saying what it shows with claims, closed only when no
+    /// claim is unknown and the step before is closed, and each `trusted` or `record` naming what
+    /// exists.
+    #[test]
+    fn a_step_is_closed_only_when_none_of_its_claims_is_unknown() {
+        let shown = "[[step.claim]]\nid = \"a\"\nsays = \"x\"\ntest = \"p t\"\n";
+        let unknown = "[[step.claim]]\nid = \"b\"\nsays = \"y\"\n";
+        let step = |n: u32, closed: bool, claims: &str| {
+            format!("[[step]]\nstep = {n}\nclosed = {closed}\nshows = \"s\"\n\n{claims}\n")
+        };
+        let parse = |text: String| steps::parse(&src(steps::STEPS, &text));
+        assert!(
+            parse(step(0, true, shown) + &step(1, false, &format!("{shown}{unknown}"))).is_ok()
+        );
+        for (text, why) in [
+            (step(1, true, shown), "a first step that isn't 0"),
+            (
+                step(0, true, shown) + &step(2, false, unknown),
+                "a step skipped",
+            ),
+            (
+                step(0, true, &format!("{shown}{unknown}")),
+                "closed with a claim unknown",
+            ),
+            (
+                step(0, false, unknown) + &step(1, true, shown),
+                "closed after an open step",
+            ),
+            (step(0, true, ""), "no claims"),
+            (
+                step(0, true, shown).replace("shows = \"s\"", "shows = \" \""),
+                "nothing shown",
+            ),
+            (
+                step(0, true, &shown.replace("id = \"a\"", "id = \"A\"")),
+                "a claim out of shape",
+            ),
+            (
+                step(0, true, shown).replace("closed", "done"),
+                "an unknown field",
+            ),
+        ] {
+            assert!(parse(text).is_err(), "{why}");
+        }
+        let with = |claims: &str| {
+            Catalogue::from_sources(&base(), &[], &[])
+                .unwrap()
+                .with_steps(src(steps::STEPS, &step(0, true, claims)))
+        };
+        let trusted =
+            |to: &str| format!("[[step.claim]]\nid = \"a\"\nsays = \"x\"\ntrusted = \"{to}\"\n");
+        assert!(with(&trusted("entry")).is_ok());
+        assert!(
+            with(&trusted("nothing")).is_err(),
+            "a trusted naming no entry"
+        );
+        let record = "[[step.claim]]\nid = \"a\"\nsays = \"x\"\nrecord = \"nothing\"\n";
+        assert!(with(record).is_err(), "a record naming no record");
+    }
+
     #[test]
     fn a_file_s_tests_come_last() {
         let code = "fn a() {}\n";

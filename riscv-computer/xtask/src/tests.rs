@@ -143,6 +143,74 @@ fn the_config_check_refuses_each_option_set_otherwise() {
     }
 }
 
+/// The include as seL4 at the pinned commit has it, written from the table: the fast path on, F and
+/// D off.
+fn include() -> String {
+    let mut text = String::from("include(${CMAKE_CURRENT_LIST_DIR}/../../tools/helpers.cmake)\n");
+    for (name, key) in INCLUDE_KEYS {
+        let value = match Kernel::Verified
+            .expected()
+            .into_iter()
+            .find(|(k, _)| *k == key)
+        {
+            _ if key == "FASTPATH" => "ON".to_string(),
+            Some((_, Value::Bool(b))) => if b { "ON" } else { "OFF" }.to_string(),
+            Some((_, Value::String(s))) => format!("\"{s}\""),
+            other => panic!("{key}: {other:?}"),
+        };
+        text += &format!("set({name} {value} CACHE STRING \"\")\n");
+    }
+    text
+}
+
+#[test]
+fn the_options_checked_are_the_ones_the_verified_include_sets() {
+    let good = include();
+    for kernel in [Kernel::Verified, Kernel::WithFpu] {
+        assert_eq!(check_include(&good, kernel), Ok(()));
+    }
+    let line = |name: &str| {
+        good.lines()
+            .find(|l| l.starts_with(&format!("set({name} ")))
+            .unwrap()
+            .to_string()
+    };
+    for (bad, says) in [
+        // An option the include stops setting, or starts setting.
+        (
+            good.replace(&line("KernelPrinting"), ""),
+            "no longer sets KernelPrinting",
+        ),
+        (
+            good.clone() + "set(KernelNewOption ON CACHE BOOL \"\")\n",
+            "doesn't know",
+        ),
+        // A value the include changes, on a key that keeps to it and on one that departs from it.
+        (
+            good.replace("set(KernelNumDomains \"16\"", "set(KernelNumDomains \"1\""),
+            "KernelNumDomains",
+        ),
+        (
+            good.replace("set(KernelFastpath ON", "set(KernelFastpath OFF"),
+            "KernelFastpath",
+        ),
+        (
+            good.replace(
+                "set(KernelPTLevels \"3\" CACHE",
+                "set(KernelPTLevels \"3\")",
+            ),
+            "can't read",
+        ),
+    ] {
+        let e = check_include(&bad, Kernel::Verified).unwrap_err();
+        assert!(e.contains(says), "{says}: {e}");
+    }
+    // F and D on in the include would be a departure the verified kernel doesn't make.
+    let f_on = good.replace("set(KernelRiscvExtF OFF", "set(KernelRiscvExtF ON");
+    assert!(check_include(&f_on, Kernel::Verified).is_err());
+    assert!(check_include(&f_on, Kernel::WithFpu).is_err());
+}
+
 #[test]
 fn the_control_differs_from_the_verified_kernel_only_in_the_fpu() {
     let differ: Vec<&str> = Kernel::Verified

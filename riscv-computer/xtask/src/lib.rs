@@ -5,7 +5,8 @@
 //!    sets (`configs/include/RISCV64_verified_include.cmake`) and the fast path off, for QEMU's
 //!    `virt` platform. It is built with GCC: Clang 23.1.7 stops on two functions only the fast
 //!    path calls (`-Werror,-Wunused-function` on `fastpath_call` and `fastpath_reply_recv`,
-//!    2026-12-02). The options are then read back from the kernel's generated configuration and
+//!    2026-12-02). The options the build checks are first held to the include itself
+//!    ([`check_include`]), and then read back from the kernel's generated configuration and
 //!    checked ([`Kernel::expected`]).
 //! 2. rust-sel4 at [`RUST_SEL4_COMMIT`]: its kernel loader, its capDL initializer and their two
 //!    host tools, built from source with its own Cargo.lock, and its targets
@@ -31,7 +32,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tentzhen_system::{Image, Sizes};
+use tentzhen_system::{Image, Sizes, policy};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -165,6 +166,80 @@ pub fn check_config(config: &Value, kernel: Kernel) -> Result<()> {
             kernel.name(),
             wrong.join("; ")
         ))
+    }
+}
+
+/// Where seL4's verified configuration for 64-bit RISC-V is, in seL4's tree.
+pub const VERIFIED_INCLUDE: &str = "configs/include/RISCV64_verified_include.cmake";
+
+/// Each option the verified include sets, by its CMake name, with the key it has in the kernel's
+/// generated configuration ([`Kernel::expected`]).
+pub const INCLUDE_KEYS: [(&str, &str); 19] = [
+    ("KernelSel4Arch", "SEL4_ARCH"),
+    ("KernelPTLevels", "PT_LEVELS"),
+    ("KernelVerificationBuild", "VERIFICATION_BUILD"),
+    ("KernelBinaryVerificationBuild", "BINARY_VERIFICATION_BUILD"),
+    (
+        "KernelOptimisationCloneFunctions",
+        "KERNEL_OPTIMISATION_CLONE_FUNCTIONS",
+    ),
+    ("KernelMaxNumNodes", "MAX_NUM_NODES"),
+    ("KernelOptimisation", "KERNEL_OPT_LEVEL"),
+    ("KernelRetypeFanOutLimit", "RETYPE_FAN_OUT_LIMIT"),
+    ("KernelBenchmarks", "KERNEL_BENCHMARK"),
+    ("KernelDangerousCodeInjection", "DANGEROUS_CODE_INJECTION"),
+    ("KernelFastpath", "FASTPATH"),
+    ("KernelPrinting", "PRINTING"),
+    ("KernelNumDomains", "NUM_DOMAINS"),
+    ("KernelRootCNodeSizeBits", "ROOT_CNODE_SIZE_BITS"),
+    (
+        "KernelMaxNumBootinfoUntypedCaps",
+        "MAX_NUM_BOOTINFO_UNTYPED_CAPS",
+    ),
+    ("KernelClzNoBuiltin", "CLZ_NO_BUILTIN"),
+    ("KernelCtzNoBuiltin", "CTZ_NO_BUILTIN"),
+    ("KernelRiscvExtF", "RISCV_EXT_F"),
+    ("KernelRiscvExtD", "RISCV_EXT_D"),
+];
+
+/// Checks seL4's verified include against [`INCLUDE_KEYS`] and [`Kernel::expected`], so the
+/// options the build checks are the ones seL4's verified configuration sets: each `set(...)` it has
+/// names an option the table has, the table has none it doesn't set, and [`Kernel::expected`] gives
+/// each the include's value, but for the fast path, which is turned off, and F and D, which the
+/// control turns on. Run on the include in seL4's tree before the kernel is configured.
+pub fn check_include(text: &str, kernel: Kernel) -> Result<()> {
+    let expected = kernel.expected();
+    let departs = |key: &str| key == "FASTPATH" || (kernel.fpu() && key.starts_with("RISCV_EXT_"));
+    let mut seen = Vec::new();
+    for line in text.lines() {
+        let Some(inside) = line.trim().strip_prefix("set(") else {
+            continue;
+        };
+        let words: Vec<&str> = inside.split_whitespace().collect();
+        let [name, value, "CACHE", ..] = words.as_slice() else {
+            return Err(format!("{VERIFIED_INCLUDE}: can't read {line:?}"));
+        };
+        let Some(&(_, key)) = INCLUDE_KEYS.iter().find(|(n, _)| n == name) else {
+            return Err(format!(
+                "{VERIFIED_INCLUDE} sets {name}, which the check doesn't know"
+            ));
+        };
+        let value = match *value {
+            "ON" => Value::Bool(true),
+            "OFF" => Value::Bool(false),
+            v => Value::String(v.trim_matches('"').to_string()),
+        };
+        let ours = expected.iter().find(|(k, _)| *k == key).map(|(_, v)| v);
+        if (ours == Some(&value)) == departs(key) {
+            return Err(format!(
+                "{VERIFIED_INCLUDE} sets {name} to {value}, and the check expects {key} {ours:?}"
+            ));
+        }
+        seen.push(*name);
+    }
+    match INCLUDE_KEYS.iter().find(|(n, _)| !seen.contains(n)) {
+        Some((name, _)) => Err(format!("{VERIFIED_INCLUDE} no longer sets {name}")),
+        None => Ok(()),
     }
 }
 
@@ -333,6 +408,11 @@ fn python(env: &Env) -> Result<()> {
 /// Builds and installs seL4; returns where (its `SEL4_PREFIX`).
 fn build_kernel(env: &Env, kernel: Kernel) -> Result<PathBuf> {
     let src = sel4_src(env);
+    let include = src.join(VERIFIED_INCLUDE);
+    check_include(
+        &fs::read_to_string(&include).map_err(|e| format!("{}: {e}", include.display()))?,
+        kernel,
+    )?;
     let dir = env.kernel_dir(kernel);
     let build = dir.join("kernel-build");
     let install = dir.join("kernel");
@@ -343,7 +423,7 @@ fn build_kernel(env: &Env, kernel: Kernel) -> Result<PathBuf> {
         .arg("-B")
         .arg(&build)
         .arg("-C")
-        .arg(src.join("configs/include/RISCV64_verified_include.cmake"))
+        .arg(&include)
         .arg(format!(
             "-DCMAKE_TOOLCHAIN_FILE={}",
             src.join("gcc.cmake").display()
@@ -484,6 +564,8 @@ pub fn build(env: &Env, kernel: Kernel) -> Result<Built> {
     fs::write(fill.join(&file), &elf).map_err(|e| e.to_string())?;
     let image = Image::parse(&file, &elf)?;
     let (spec, _) = tentzhen_system::step0(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
+    // The description the initializer gets keeps to step 0's policy, or nothing is built.
+    policy::check(&spec, &policy::load(policy::STEP0)?).map_err(|e| format!("policy: {e}"))?;
     let spec_path = dir.join("spec.json");
     fs::write(&spec_path, tentzhen_system::to_json(&spec)).map_err(|e| e.to_string())?;
 
