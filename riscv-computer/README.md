@@ -9,9 +9,10 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `ns16550/` | a polled output driver for the 16550 UART, QEMU `virt`'s serial port | seL4, in a partition; its tests on the host |
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
-| `system/` | the system's description, written as the spec rust-sel4's capDL initializer builds the system from | the host |
+| `system/` | the system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`) | the host |
 | `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
+| `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
 
 ## Step 0
 
@@ -77,7 +78,9 @@ them to `target/xtask/verified/versions.txt`):
 The build also loads a libclang, as rust-sel4's `sel4-sys` builds, and a run doesn't record which.
 On 2026-12-03 a build of the partition with `DYLD_PRINT_LIBRARIES=1` loaded the one in Apple's
 Command Line Tools (`/Library/Developer/CommandLineTools/usr/lib/libclang.dylib`), whose `clang`
-reports Apple clang version 21.0.0 (clang-2100.4.1.1).
+reports Apple clang version 21.0.0 (clang-2100.4.1.1). From the same Command Line Tools, `cc` links
+what runs on the Mac: rustc's linker there is `cc` (its host target's `linker-flavor` is
+`darwin-cc`), Apple clang 21.0.0, with `ld` ld-27106.1 (2026-12-03).
 
 The build tool looks for the GCC as `riscv64-elf-gcc`, then `riscv64-unknown-elf-gcc`, unless
 `CROSS_COMPILER_PREFIX` names another prefix. On Linux, the host tests run in the Quality Gate, on

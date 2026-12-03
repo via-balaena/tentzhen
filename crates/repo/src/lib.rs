@@ -1545,7 +1545,7 @@ mod tests {
         }
     }
 
-    /// Every claim in parts/ and builds/, as its record and its table.
+    /// Every claim in parts/, builds/ and project #7's steps, as its record and its table.
     fn claims() -> Vec<(String, Table)> {
         let mut files: Vec<PathBuf> = fs::read_dir(root().join("parts"))
             .unwrap()
@@ -1565,6 +1565,18 @@ mod tests {
         {
             let at = f.strip_prefix(root()).unwrap().display().to_string();
             for c in manifest(f)
+                .get("claim")
+                .and_then(Value::as_array)
+                .into_iter()
+                .flatten()
+            {
+                out.push((at.clone(), c.as_table().unwrap().clone()));
+            }
+        }
+        let steps = manifest(&root().join("riscv-computer/steps.toml"));
+        for s in steps["step"].as_array().unwrap() {
+            let at = format!("riscv-computer/steps.toml, step {}", s["step"]);
+            for c in s
                 .get("claim")
                 .and_then(Value::as_array)
                 .into_iter()

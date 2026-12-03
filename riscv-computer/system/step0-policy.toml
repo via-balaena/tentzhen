@@ -1,0 +1,31 @@
+# Step 0's policy: what each part of step 0's system may do to another, in the terms of seL4's
+# integrity proof (docs/riscv-computer.md, "The system"). `policy::check`, in system/src/policy.rs,
+# requires what the description's capabilities confer from one label to another to be exactly this,
+# and the policy to be well formed. What a label may do to its own objects is not in it, nor
+# rust-sel4's initializer, which holds none of the description's objects (policy.rs says why).
+# A label holds the objects it names; a name ending in `*` is a prefix. `auth` is l4v's `auth`.
+
+# The partition: its two threads, their CNodes, its address space and the endpoint between them.
+[[label]]
+name = "step0"
+objects = [
+    "tcb_*",
+    "cnode_*",
+    "fault_endpoint",
+    "vspace",
+    "pt_*",
+    "image_*",
+    "stack_*",
+    "ipc_buffer_*",
+]
+
+# The serial port's page.
+[[label]]
+name = "serial"
+objects = ["uart"]
+
+# The partition's driver reads and writes the port.
+[[allow]]
+from = "step0"
+to = "serial"
+auth = ["Read", "Write"]
