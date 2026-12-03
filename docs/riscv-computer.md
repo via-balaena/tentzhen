@@ -181,8 +181,9 @@ IOMMU node. So, on this board, with what seL4 does about each (paths at seL4/seL
 - **No vector registers** (`v`).
 
 seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (`tools/dts/star64.dts`), "by default"
-(`src/plat/star64/config.cmake`), and has an 8 GB overlay (`src/plat/star64/overlay-star64-8gb.dts`),
-added with `KernelCustomDTSOverlay` (`config.cmake`), which the verified configuration's file
+(`src/plat/star64/config.cmake`), and has an 8 GB overlay
+(`src/plat/star64/overlay-star64-8gb.dts`), added with `KernelCustomDTSOverlay` (seL4's top-level
+`config.cmake`), which the verified configuration's file (`configs/RISCV64_star64_verified.cmake`)
 doesn't set. seL4 hands out the memory that description names, built in (`avail_p_regs`,
 `src/arch/riscv/kernel/boot.c`), not what the board reports. The board ordered has 8 GB (Jon,
 2026-12-02). Step 2 boots the 4 GB build first, then the overlay's; the RAM is read off the board
@@ -348,9 +349,9 @@ retroactively". And its lessons, each with where it lands here:
 
 Three layers:
 
-- **seL4,** proved by its own team. Its proofs are an entry in `trusted-base.toml`, naming the
-  verified configuration and seL4's version, until we run them ourselves for the configuration we
-  build ("Open").
+- **seL4,** proved by its own team. Its proofs are to be an entry in `trusted-base.toml`, naming
+  the verified configuration and seL4's version, until we run them ourselves for the configuration
+  we build ("Open").
 - **Our parts,** in Verus: the 9P servers, the namespace partition and the secrets partition. seL4
   keeps partitions apart; our proofs are for what happens inside one: that a 9P message is parsed
   safely, that a namespace hands out only what the policy allows, that a key never leaves its
@@ -398,7 +399,7 @@ the FPU would leave the verified configuration, and is for Jon to weigh against 
 
 | step | what it shows | checked by | needs |
 |---|---|---|---|
-| 0 | seL4, built with the verified configuration's options, the fast path off, for QEMU's `virt` platform (`src/plat/qemu-riscv-virt`), boots on QEMU with the U74's CPU (below), and rust-sel4's capDL initializer starts one partition in Rust that prints through QEMU's serial port, with a driver of its own (the kernel has no printing: "Built on seL4") | its output in a QEMU run, kept as a test, in which a floating-point instruction in the partition faults (`step0_boots_and_the_fp_probe_is_stopped`), and the same run on a kernel with the FPU, in which it doesn't (`the_fp_probe_runs_on_a_kernel_with_an_fpu`) | nothing bought; rust-sel4's nightly compiler, seL4's build tools and a RISC-V GCC on the Mac |
+| 0 | seL4, built with the verified configuration's options, the fast path off, for QEMU's `virt` platform (`src/plat/qemu-riscv-virt`), boots on QEMU with the U74's CPU (below), and rust-sel4's capDL initializer starts one partition in Rust that prints through QEMU's serial port, with a driver of its own (the kernel has no printing: "Built on seL4") | its output in a QEMU run, kept as a test, in which a floating-point instruction in the partition faults (`step0_boots_and_the_fp_probe_is_stopped`), and the same run on a kernel with the FPU, in which it doesn't (`the_fp_probe_runs_on_a_kernel_with_an_fpu`) | nothing bought; rust-sel4's nightly compiler, seL4's build tools, a RISC-V GCC and QEMU on the Mac |
 | 1 | two partitions in two domains, described in capDL, that can't reach each other's memory; the policy check; the counters probed | a QEMU test in CI: boot markers, a probe in which one partition reads the other's memory and is stopped, the policy test, and what each counter read does | step 0 |
 | 2 | the board: first seL4's Star64 build, with the options above and no more RAM than the board has, then step 1's system on it, loaded into RAM by its U-Boot | the serial log's boot markers and the probes, as measurement records; how seL4's build for the board differs from the Star64's, listed | the board in hand; its entry in `lab/targets.toml`, or Jon's approval each time ("Rules for the board"); the Debug Probe |
 | 3 | time: every domain gets its turn in every cycle of the schedule | a test over the schedule; the worst-case delay, the timer interrupt's path through OpenSBI included, measured on the board | step 2 |
@@ -416,11 +417,11 @@ zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,mmu=true,pm
 ```
 
 The line first written here had no `s`, `u`, `mmu` or `pmp`. On it QEMU 11.1.3 printed nothing at
-all; with `s` and `u`, OpenSBI booted, but QEMU ignored seL4's page tables and seL4 stopped at its
-first mapped address; `pmp` gives OpenSBI physical memory protection, of which it reports 16
-regions (2026-12-02). The step 0 test builds the kernel for this line and boots on it, and
-`the_riscv_computer_spec_names_the_cpu_its_qemu_test_runs` (`crates/repo`) holds the line here to
-the one it runs.
+all; with `s` and `u`, OpenSBI booted, but QEMU ignored seL4's page tables, and seL4's first
+instruction fetch at one of its mapped addresses faulted; `pmp` gives OpenSBI physical memory
+protection, of which it reports 16 regions (2026-12-02). The step 0 test builds the kernel for this
+line and boots on it, and `the_riscv_computer_spec_names_the_cpu_its_qemu_test_runs` (`crates/repo`)
+holds the line here to the one it runs.
 
 QEMU 11.1.3's device tree for it lists `rv64imafdc` with `zba` and `zbb`, Sv39, and no `h`, `v`,
 `sstc` or `zicbom`. Its default `rv64` CPU lists `h`, `sstc` and `zicbom` and offers Sv57, so a
@@ -428,10 +429,10 @@ system tested on it could use what the board lacks (both dumped 2026-12-02). Tha
 have everything this CPU lists is `unknown` until step 2.
 
 **Step 0 runs** (`riscv-computer/`, its `README.md`): `cargo xtask test` builds seL4 and rust-sel4
-from source at the commits read here, the partition and the system's description, boots them on
-QEMU and checks what the partition prints. It is `tested` on the Mac by
-`step0_boots_and_the_fp_probe_is_stopped`, with QEMU 11.1.3 and GCC 16.2.0 (2026-12-02), and not yet
-in CI ("Open"). What building it found:
+from source at the commits read here, the partition and the system's description, boots them on QEMU
+and checks what the partition prints. It is `tested` on the Mac by
+`step0_boots_and_the_fp_probe_is_stopped`, with QEMU 11.1.3 and GCC 16.2.0 (2026-12-02). Its host
+tests run in the Quality Gate; the QEMU test isn't in CI yet ("Open"). What building it found:
 
 - **seL4 is built with GCC.** With the fast path off, Clang 23.1.7 stops: `fastpath_call` and
   `fastpath_reply_recv` are declared `static inline` (`include/arch/riscv/arch/fastpath/fastpath.h`)
@@ -446,9 +447,15 @@ in CI ("Open"). What building it found:
 - **The system's description is ours, in Rust** (`riscv-computer/system`): one address space, the
   probe's and the fault handler's threads, and one capability each, to one endpoint, which the probe
   can only send to and the handler only receive from. Its rules are its tests.
+- **"Uncached" changes nothing on RISC-V seL4.** The description marks the serial port's page
+  uncached, and rust-sel4's initializer gives seL4 the same attributes, 0, for cached and uncached
+  (`crates/sel4-capdl-initializer/types/src/when_sel4.rs`); seL4 writes no cache bit into a page's
+  entry (`makeUserPTE`, `src/arch/riscv/kernel/vspace.c`). Whether a device's page is cached is up
+  to the chip: on QEMU every line reached the port, and on the board it is `unknown`.
 
-By "The proof bar", step 0 closes once each part it runs that isn't proved, ours included, is an
-entry in `trusted-base.toml`, its size counted in CI. That is left for a PR of its own.
+By "The proof bar", a step closes "when its own code is proved, or when each part of it that isn't
+is an entry in `trusted-base.toml`, its size counted in CI against the proved code". None of step
+0's own code is proved yet, so it closes when each part of it is an entry: left for a PR of its own.
 
 ## Rules for the board
 
@@ -466,9 +473,9 @@ entry in `trusted-base.toml`, its size counted in CI. That is left for a PR of i
   board"), so a change to it for one is a change for the other, and each result records the
   firmware it ran on.
 - **The board's own firmware first.** Step 2 runs on the firmware the board arrives with, before
-  `fab-security.md`'s TPM check changes any of it (U-Boot can't reach a SPI TPM on this board
-  without a change: `fab-security.md`, "Its TPM"), so its first result is on firmware nothing of
-  ours has changed.
+  `fab-security.md`'s TPM check, which may change it: U-Boot can't reach a SPI TPM on this board
+  without a change, and which bus works for U-Boot and Linux both is `unknown` (`fab-security.md`,
+  "Its TPM"). So step 2's first result is on firmware nothing of ours has changed.
 
 ## Working with others
 

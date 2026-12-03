@@ -842,6 +842,54 @@ mod tests {
         assert_eq!(in_doc, in_code);
     }
 
+    /// docs/riscv-computer.md cites seL4 and rust-sel4 at the commits it read them at, and says
+    /// step 0 builds them "at the commits read here"; riscv-computer's README names them too. The
+    /// build tool fetches those commits: each commit cited right after a repo's name is a prefix of
+    /// the one it fetches. A commit cited bare ("at 3338f802") is not seen.
+    #[test]
+    fn the_riscv_computer_spec_reads_the_commits_its_build_fetches() {
+        let doc = fs::read_to_string(root().join("docs/riscv-computer.md")).unwrap();
+        let readme = fs::read_to_string(root().join("riscv-computer/README.md")).unwrap();
+        let code = fs::read_to_string(root().join("riscv-computer/xtask/src/lib.rs")).unwrap();
+        let constant = |name: &str| {
+            let (_, rest) = code
+                .split_once(&format!("pub const {name}: &str = \""))
+                .unwrap_or_else(|| panic!("xtask has {name}"));
+            rest[..40].to_string()
+        };
+        // The hex after each "<repo>", "<repo> at" or "<repo> (", seven digits or more.
+        let cited = |text: &str, repo: &str| -> Vec<String> {
+            text.match_indices(repo)
+                .filter_map(|(i, _)| {
+                    let rest = &text[i + repo.len()..];
+                    let rest = rest.strip_prefix(" at").unwrap_or(rest);
+                    let rest = rest.trim_start_matches([' ', '(']);
+                    let hex: String = rest.chars().take_while(char::is_ascii_hexdigit).collect();
+                    (hex.len() >= 7).then_some(hex)
+                })
+                .collect()
+        };
+        for (name, in_doc, in_readme) in [
+            ("SEL4_COMMIT", "seL4/seL4", "fetches seL4"),
+            ("RUST_SEL4_COMMIT", "seL4/rust-sel4", "and rust-sel4"),
+        ] {
+            let commit = constant(name);
+            for (file, text, repo) in [
+                ("docs/riscv-computer.md", &doc, in_doc),
+                ("riscv-computer/README.md", &readme, in_readme),
+            ] {
+                let found = cited(text, repo);
+                assert!(!found.is_empty(), "{file} cites no commit after {repo:?}");
+                for c in found {
+                    assert!(
+                        commit.starts_with(&c),
+                        "{file}: {repo} at {c}, not {commit}"
+                    );
+                }
+            }
+        }
+    }
+
     /// Each Python project under models/, and seL4's build tools' packages for project #7
     /// (riscv-computer/sel4-python), pins its own dependencies to one version each, its Python to
     /// one release (`.python-version`) in the one series `requires-python` allows, and the rest in

@@ -1,4 +1,4 @@
-//! Builds step 0's image and boots it on QEMU (`docs/riscv-computer.md`, "Steps"), from sources
+//! Builds step 0's image and boots it on QEMU (`docs/riscv-computer.md`, "The steps"), from sources
 //! fetched at pinned commits, on the Mac or on Linux:
 //!
 //! 1. seL4 at [`SEL4_COMMIT`], with the options seL4's verified configuration for 64-bit RISC-V
@@ -41,10 +41,11 @@ pub const RUST_SEL4_REPO: &str = "https://github.com/seL4/rust-sel4";
 /// Also the `rev` of the workspace's rust-sel4 dependencies (a test holds them equal).
 pub const RUST_SEL4_COMMIT: &str = "f631577eb7def6fe6fb57fcaf7b8fd61bf144fcc";
 
-/// QEMU's bare `rv64i` with the U74's extensions turned on (`docs/riscv-computer.md`, "Steps",
-/// which a test in crates/repo holds to this line). Without `s` and `u` QEMU 11.1.3 printed nothing
-/// at all; without `mmu` it ignored seL4's page tables and seL4 stopped at its first mapped
-/// address; `pmp` gives OpenSBI its physical memory protection (2026-12-02).
+/// QEMU's bare `rv64i` with the U74's extensions turned on (`docs/riscv-computer.md`, "The
+/// steps", which a test in crates/repo holds to this line). Without `s` and `u` QEMU 11.1.3 printed
+/// nothing at all; without `mmu` it ignored seL4's page tables, and seL4's first instruction fetch
+/// at one of its mapped addresses faulted; `pmp` gives OpenSBI its physical memory protection
+/// (2026-12-02).
 pub const QEMU_CPU: &str = "rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,mmu=true,pmp=true";
 
 /// seL4's default for 64-bit QEMU (`src/plat/qemu-riscv-virt/config.cmake`), given to both the
@@ -281,7 +282,8 @@ fn fetch(env: &Env, repo: &str, commit: &str, dir: &Path) -> Result<()> {
 /// Whether `dir` is a checkout of `commit` with nothing changed. Not a checkout, or another
 /// commit: false, and [`fetch`] fetches. That commit with a file changed or added (one its
 /// `.gitignore` doesn't list): an error, so a build never runs on sources edited by hand, and a
-/// fetch never overwrites the edits.
+/// fetch never overwrites the edits. Untracked files are listed whatever the user's git settings
+/// say (`status.showUntrackedFiles`, a global `core.excludesFile`).
 fn is_clean_checkout(git: &dyn Fn() -> Command, dir: &Path, commit: &str) -> Result<bool> {
     let output = |args: &[&str]| {
         git()
@@ -296,7 +298,13 @@ fn is_clean_checkout(git: &dyn Fn() -> Command, dir: &Path, commit: &str) -> Res
     if output(&["rev-parse", "HEAD"]).as_deref() != Some(commit) {
         return Ok(false);
     }
-    match output(&["status", "--porcelain"]) {
+    match output(&[
+        "-c",
+        "core.excludesFile=",
+        "status",
+        "--porcelain",
+        "--untracked-files=all",
+    ]) {
         Some(changes) if changes.is_empty() => Ok(true),
         Some(changes) => Err(format!(
             "{}: {commit} with changes; restore it, or delete the folder to fetch it again:\n{changes}",
@@ -593,7 +601,8 @@ pub fn check_lines(lines: &[String], expected: &[&str], forbidden: &[&str]) -> R
 }
 
 /// Boots the image on QEMU, reads its serial output until the last expected line and a second
-/// after, or the timeout, and checks it. The log is kept as `qemu.log` beside the image.
+/// after, or the timeout, and checks it. A forbidden line printed later than that second is not
+/// seen. The log is kept as `qemu.log` beside the image.
 pub fn boot(env: &Env, built: &Built, kernel: Kernel) -> Result<Vec<String>> {
     let (expected, forbidden) = kernel.markers();
     let mut child = env

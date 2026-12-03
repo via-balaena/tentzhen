@@ -1,4 +1,4 @@
-//! Step 0's partition (`docs/riscv-computer.md`, "Steps"): one address space and two threads,
+//! Step 0's partition (`docs/riscv-computer.md`, "The steps"): one address space and two threads,
 //! started by rust-sel4's capDL initializer from the description in `tentzhen-system`.
 //!
 //! - The fault handler starts first (it has the higher priority), says so, and waits on the fault
@@ -66,9 +66,10 @@ type Out = Uart<Mmio>;
 
 extern "C" fn partition_main(role: u64, ipc_buffer: u64, uart: u64) -> ! {
     UART.store(uart as usize, Ordering::Relaxed);
-    // SAFETY: the description maps the serial port's registers here, uncached, for the
-    // partition's life. Both threads print, but never at once: the handler prints only before
-    // the probe runs and after it has stopped.
+    // SAFETY: the description maps the serial port's registers here for the partition's life.
+    // That the CPU doesn't cache them is up to the chip, not the mapping (`tentzhen-system`): on
+    // QEMU every write reached the port, and on the board it is `unknown`. Both threads print, but
+    // never at once: the handler prints only before the probe runs and after it has stopped.
     let mut out = Uart::new(unsafe { Mmio::new(uart as *mut u8) });
     match role {
         abi::ROLE_FAULT_HANDLER => fault_handler(ipc_buffer, out),

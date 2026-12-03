@@ -1,7 +1,8 @@
 //! A polled output driver for the 16550 UART, the serial port of QEMU's `virt` machine: its device
 //! tree lists `serial@10000000`, `compatible = "ns16550a"`, `reg = <0x00 0x10000000 0x00 0x100>`
 //! and no `reg-shift`, so the registers are one byte apart (dumped from QEMU 11.1.3, 2026-12-02).
-//! Output only: step 0's partition prints and reads nothing (`docs/riscv-computer.md`, "Steps").
+//! Output only: step 0's partition prints and reads nothing (`docs/riscv-computer.md`, "The
+//! steps").
 //!
 //! The registers and the bit used are QEMU's model of the chip, `hw/char/serial.c` at v11.1.3
 //! (qemu/qemu 34105b22, read 2026-12-02): it takes only byte-wide accesses (`assert(size == 1 &&
@@ -17,6 +18,8 @@
 
 use core::fmt;
 
+/// A 16550 has eight registers, at offsets 0 to 7.
+pub const REGISTERS: usize = 8;
 /// The transmit holding register, written: the byte to send.
 pub const THR: usize = 0;
 /// The line status register, read.
@@ -47,11 +50,13 @@ impl Mmio {
 
 impl Registers for Mmio {
     fn read(&mut self, offset: usize) -> u8 {
-        // SAFETY: `new`'s caller mapped the registers, and every offset used is below 8.
+        assert!(offset < REGISTERS, "no register at {offset}");
+        // SAFETY: `new`'s caller mapped the registers, and the offset is one of them.
         unsafe { core::ptr::read_volatile(self.base.add(offset)) }
     }
 
     fn write(&mut self, offset: usize, value: u8) {
+        assert!(offset < REGISTERS, "no register at {offset}");
         // SAFETY: as in `read`.
         unsafe { core::ptr::write_volatile(self.base.add(offset), value) }
     }
@@ -149,6 +154,17 @@ mod tests {
         write!(uart, "seL4").unwrap();
         assert_eq!(uart.regs.sent, b"seL4");
         assert_eq!(uart.regs.status_reads, 4 * 3);
+    }
+
+    #[test]
+    #[should_panic(expected = "no register at 8")]
+    fn the_mapped_registers_refuse_an_offset_past_the_eighth() {
+        let mut registers = [0u8; REGISTERS];
+        // SAFETY: eight bytes, for as long as the test runs.
+        let mut mmio = unsafe { Mmio::new(registers.as_mut_ptr()) };
+        mmio.write(THR, b'x');
+        assert_eq!(mmio.read(THR), b'x');
+        mmio.read(REGISTERS);
     }
 
     #[test]

@@ -1,8 +1,8 @@
 use super::*;
 
-/// Step 0's test (`docs/riscv-computer.md`, "Steps"): seL4 with the verified configuration's
-/// options boots on QEMU, rust-sel4's capDL initializer starts the partition, the partition
-/// prints through its own serial driver, and its floating-point instruction faults.
+/// Step 0's test (`docs/riscv-computer.md`, "The steps"): seL4 with the verified configuration's
+/// options and the fast path off boots on QEMU, rust-sel4's capDL initializer starts the partition,
+/// the partition prints through its own serial driver, and its floating-point instruction faults.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn step0_boots_and_the_fp_probe_is_stopped() {
@@ -248,6 +248,30 @@ fn a_checkout_counts_only_at_its_commit_and_unchanged() {
     git(&["checkout", "--quiet", "--", "a.c"]);
     fs::write(dir.join("b.c"), "int b;\n").unwrap();
     assert!(check(&commit).unwrap_err().contains("b.c"), "a file added");
+    // Nor do a user's settings hide it.
+    let excludes = dir.join("excludes");
+    fs::write(&excludes, "*.c\nexcludes\n").unwrap();
+    let hiding = || {
+        let mut git = scratch_git();
+        git.arg("-c")
+            .arg("status.showUntrackedFiles=no")
+            .arg("-c")
+            .arg(format!("core.excludesFile={}", excludes.display()));
+        git
+    };
+    let hidden = hiding()
+        .arg("-C")
+        .arg(&dir)
+        .args(["status", "--porcelain"])
+        .output()
+        .unwrap();
+    assert!(
+        hidden.stdout.is_empty(),
+        "the settings hide it from a plain status"
+    );
+    let e = is_clean_checkout(&hiding, &dir, &commit).unwrap_err();
+    assert!(e.contains("b.c"), "{e}");
+    fs::remove_file(&excludes).unwrap();
     fs::remove_file(dir.join("b.c")).unwrap();
     fs::create_dir_all(dir.join("built")).unwrap();
     fs::write(dir.join("built").join("x.o"), "").unwrap();

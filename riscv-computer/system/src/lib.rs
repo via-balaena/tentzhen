@@ -9,7 +9,11 @@
 //! (`tentzhen-step0`). Each thread has a stack with an unmapped page on either side, an IPC buffer,
 //! and a CNode with one capability, to the one endpoint: the probe's can send with grant-reply,
 //! which is what seL4 needs to deliver the probe's faults there; the handler's can only receive.
-//! The serial port's page is the one device mapped, uncached and not executable. Each rule is a
+//! The serial port's page is the one device mapped, not executable, and marked uncached. On RISC-V
+//! the mark changes nothing: the initializer gives seL4 the same attributes, 0, for cached and
+//! uncached (`crates/sel4-capdl-initializer/types/src/when_sel4.rs`), and seL4 writes no cache bit
+//! into a page's entry (`makeUserPTE`, `src/arch/riscv/kernel/vspace.c`, seL4 at 3338f802). Whether
+//! the page is cached is up to the chip, not seL4, and on the board it is `unknown`. Each rule is a
 //! test below.
 //!
 //! The initializer creates the objects in the order listed (`create_objects`, in
@@ -158,6 +162,10 @@ pub struct Layout {
     pub uart: u64,
 }
 
+/// The first virtual address seL4 maps nothing at for a user, on 64-bit RISC-V with Sv39
+/// (`seL4_UserTop`, `libsel4/sel4_arch_include/riscv64/sel4/sel4_arch/constants.h`, at 3338f802).
+const USER_TOP: u64 = 0x3f_ffff_f000;
+
 /// One page of the image: its rights and what fills it.
 #[derive(Default)]
 struct ImagePage {
@@ -169,10 +177,18 @@ struct ImagePage {
 /// would share is refused, as is a page both writable and executable.
 fn image_pages(image: &Image) -> Result<BTreeMap<u64, ImagePage>, String> {
     let mut pages: BTreeMap<u64, ImagePage> = BTreeMap::new();
+    let mut spans = Vec::new();
     for s in image.segments.iter().filter(|s| s.mem_size > 0) {
         if s.file_size > s.mem_size {
             return Err(format!("segment at {:#x}: more file than memory", s.vaddr));
         }
+        let Some(end) = s.vaddr.checked_add(s.mem_size) else {
+            return Err(format!(
+                "segment at {:#x}: runs past the address space",
+                s.vaddr
+            ));
+        };
+        spans.push((s.vaddr, end));
         if s.write && s.execute {
             return Err(format!(
                 "segment at {:#x}: writable and executable",
@@ -181,7 +197,7 @@ fn image_pages(image: &Image) -> Result<BTreeMap<u64, ImagePage>, String> {
         }
         let rights = (s.read, s.write, s.execute);
         let mut page = s.vaddr / PAGE * PAGE;
-        while page < s.vaddr + s.mem_size {
+        while page < end {
             let p = pages.entry(page).or_default();
             match p.rights {
                 Some(r) if r != rights => {
@@ -205,11 +221,16 @@ fn image_pages(image: &Image) -> Result<BTreeMap<u64, ImagePage>, String> {
             page += PAGE;
         }
     }
-    for (page, p) in &mut pages {
+    // Segments' memory overlaps nowhere, so neither do their fills.
+    spans.sort();
+    if let Some(w) = spans.windows(2).find(|w| w[0].1 > w[1].0) {
+        return Err(format!(
+            "segments at {:#x} and {:#x} overlap",
+            w[0].0, w[1].0
+        ));
+    }
+    for p in pages.values_mut() {
         p.fill.sort_by_key(|f| f.range.start);
-        if p.fill.windows(2).any(|w| w[0].range.end > w[1].range.start) {
-            return Err(format!("page {page:#x}: two segments fill the same bytes"));
-        }
     }
     Ok(pages)
 }
@@ -243,8 +264,9 @@ impl Builder {
     fn page_tables(&mut self, maps: &BTreeMap<u64, cap::Frame>) -> Result<ObjectId, String> {
         let mut tree: BTreeMap<u64, BTreeMap<u64, BTreeMap<u64, cap::Frame>>> = BTreeMap::new();
         for (&vaddr, frame) in maps {
-            // Sv39's user half: below 2^38.
-            if vaddr >= 1 << 38 || vaddr % PAGE != 0 {
+            // seL4 refuses a page that reaches its USER_TOP (`vtop >= USER_TOP`, in
+            // `src/arch/riscv/kernel/vspace.c`).
+            if vaddr % PAGE != 0 || vaddr > USER_TOP - PAGE {
                 return Err(format!("can't map a page at {vaddr:#x}"));
             }
             let index = |level: u32| (vaddr >> (12 + 9 * (2 - level))) & 0x1ff;
@@ -430,6 +452,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
         cap::Frame {
             object: uart_frame,
             rights: rights(true, true),
+            // A mark only, on RISC-V: see the module's doc.
             cached: false,
             executable: false,
         },

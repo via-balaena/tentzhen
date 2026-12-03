@@ -39,11 +39,12 @@ tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's a
 
 On the kernel with the FPU, the last line was `tentzhen-step0: fp probe NOT stopped`.
 
-A run that goes wrong after the loader's `Entering kernel` prints nothing more: the verified
-configuration has no kernel printing (`PRINTING` off, which the build tool checks in the kernel's
-generated configuration), so neither seL4 nor the initializer can say what stopped them. With the
-endpoint's size in the description made wrong on purpose, the test waited its 120 s and failed on
-the first line the partition never printed (2026-12-02). Each run's whole output is in
+If seL4 or the initializer stops, nothing more is printed after the loader's `Entering kernel`: the
+verified configuration has no kernel printing (`PRINTING` off, which the build tool checks in the
+kernel's generated configuration), and rust-sel4 offers its printing only with it
+(`crates/sel4/src/lib.rs`, at f631577e), so neither can say what stopped it. With the endpoint's
+size in the description made wrong on purpose, the test waited its 120 s and failed on the first
+line the partition never printed (2026-12-02). Each run's whole output is in
 `target/xtask/<kernel>/qemu.log`.
 
 What runs, in order: QEMU's OpenSBI; a 24-byte jump of ours to the image's entry (`jump_stub` in
@@ -52,9 +53,10 @@ from `system/`'s description, starts it and stops itself; the partition's two th
 
 ## Tools
 
-On the Mac, from Homebrew: `brew install cmake ninja dtc uv riscv64-elf-gcc qemu`. rustup installs
-the compiler `rust-toolchain.toml` names. The versions step 0's tests ran with, on 2026-12-02 (a run
-writes them to `target/xtask/verified/versions.txt`):
+On the Mac, from Homebrew: `brew install cmake ninja dtc uv riscv64-elf-gcc qemu`. Then
+`rustup toolchain install`, run in this directory, installs the compiler `rust-toolchain.toml`
+names, as the Quality Gate does. The versions step 0's tests ran with, on 2026-12-02 (a run writes
+them to `target/xtask/verified/versions.txt`):
 
 | tool | version |
 |---|---|
@@ -67,5 +69,6 @@ writes them to `target/xtask/verified/versions.txt`):
 | qemu-system-riscv64 | 11.1.3 |
 | rustc | 1.101.0-nightly (41089d07a 2026-10-27) |
 
-On Linux the compiler is usually `riscv64-unknown-elf-gcc`, which the build tool also looks for;
-`CROSS_COMPILER_PREFIX` names another. It has not been run on Linux yet.
+The build tool looks for the GCC as `riscv64-elf-gcc`, then `riscv64-unknown-elf-gcc`, unless
+`CROSS_COMPILER_PREFIX` names another prefix. On Linux, the host tests run in the Quality Gate, on
+Ubuntu 24.04; the QEMU tests have not been run there yet.

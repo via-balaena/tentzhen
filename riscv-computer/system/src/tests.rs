@@ -198,7 +198,7 @@ fn no_page_is_both_writable_and_executable() {
 }
 
 #[test]
-fn the_serial_port_is_the_one_device_and_is_mapped_uncached() {
+fn the_serial_port_is_the_one_device_and_is_marked_uncached() {
     let (spec, layout) = spec();
     let maps = mappings(&spec);
     let devices: Vec<u64> = maps
@@ -376,4 +376,52 @@ fn an_image_for_another_machine_or_not_an_executable_is_refused() {
             .contains("executable")
     );
     assert!(Image::parse("p", b"not an elf").is_err());
+}
+
+#[test]
+fn a_segment_running_past_the_address_space_is_refused() {
+    let mut image = image();
+    image.segments[2].vaddr = u64::MAX - 0xfff;
+    assert!(
+        step0(&image, &Sizes::new(false))
+            .unwrap_err()
+            .contains("past the address space")
+    );
+}
+
+#[test]
+fn segments_whose_memory_overlaps_are_refused() {
+    // The data segment's bss reaching into the next segment's bytes, both with the same rights.
+    let mut image = image();
+    let data = image.segments[2].clone();
+    image.segments.push(Segment {
+        vaddr: data.vaddr + data.mem_size - 0x10,
+        offset: data.offset + 0x200,
+        file_size: 0x20,
+        mem_size: 0x20,
+        ..data
+    });
+    assert!(
+        step0(&image, &Sizes::new(false))
+            .unwrap_err()
+            .contains("overlap")
+    );
+}
+
+#[test]
+fn a_page_reaching_sel4_s_user_top_is_refused() {
+    let mut b = Builder {
+        objects: Vec::new(),
+    };
+    let object = b.frame("f", None, no_fill());
+    let frame = cap::Frame {
+        object,
+        rights: rights(true, false),
+        cached: true,
+        executable: false,
+    };
+    let mut at = |vaddr: u64| b.page_tables(&BTreeMap::from([(vaddr, frame.clone())]));
+    assert!(at(USER_TOP - PAGE).is_ok(), "the last page seL4 maps");
+    assert!(at(USER_TOP).is_err(), "seL4 maps nothing from USER_TOP");
+    assert!(at(PAGE + 8).is_err(), "not on a page");
 }
