@@ -134,10 +134,11 @@ one (its Nix files, `hacking/nix/scope/world/capdl/`). Here that step is ours, i
 writes the initializer's spec with rust-sel4's own types for it, `sel4-capdl-initializer-types`,
 which derive `serde`'s `Serialize` under their `serde` feature, as JSON for its
 `sel4-capdl-initializer-add-spec` (`--spec-json`). The policy test ("The system") reads that same
-JSON, so it checks what the initializer is given. rust-sel4's compiler is a nightly,
-`nightly-2026-10-28` (its `rust-toolchain.toml`), and Tentzhen's is 1.96.0, so this project's code
-stays outside Tentzhen's Cargo workspace, with a toolchain file of its own. The kernel is seL4's, in
-C; every part of ours is Rust.
+JSON, so it checks the objects and capabilities the initializer is given: `add-spec` changes only
+frames' contents (`traverse_frame_init_fallible`, `types/src/transform.rs`). rust-sel4's compiler is
+a nightly, `nightly-2026-10-28` (its `rust-toolchain.toml`), and Tentzhen's is 1.96.0, so this
+project's code stays outside Tentzhen's Cargo workspace, with a toolchain file of its own. The
+kernel is seL4's, in C; every part of ours is Rust.
 
 ## The board
 
@@ -200,14 +201,17 @@ Serial XMODEM loader" (`fab-security.md`, "Toward firmware with no binary after 
 
 Newer RISC-V chips add what this one lacks. In Linux's device trees at the same commit, SpacemiT's
 K3 lists the `h`, `v` and `sstc` extensions (`spacemit/k3.dtsi`), and ESWIN's EIC7700 lists `h`
-(`eswin/eic7700.dtsi`); neither file has an IOMMU node. seL4 has verified configurations for two
-boards with newer chips: `RISCV64_hifive-p550_verified`, for SiFive's HiFive Premier P550, with
-ESWIN's EIC7700X (`src/plat/eswin/`), and `RISCV64_bananapi-f3_verified`, for the Banana Pi
-BPI-F3, with SpacemiT's K1 (`src/plat/spacemit-k1/`). seL4's own device tree for the P550 lists
-`h` and an IOMMU, `compatible = "arm,smmu-v3"` (`tools/dts/hifive-p550.dts`), and seL4's page for
-the board says `virtualization: false` and `iommu: false` (seL4/docs, `Hardware/hifive-p550.md`);
-its tree for the BPI-F3 lists `sstc` and `v`, and neither `h` nor an IOMMU
-(`tools/dts/bananapi-f3.dts`). Whether any of these boards is in stock is `unknown`.
+(`eswin/eic7700.dtsi`); neither file has an IOMMU node. The K3's interrupt controllers are
+`riscv,aplic` and `riscv,imsics` (`k3.dtsi`), not a PLIC, and seL4's only RISC-V interrupt driver is
+for the PLIC (`include/drivers/irq/riscv_plic0.h`, at 3338f802), so the K3 waits for one. seL4 has
+verified configurations for two boards with newer chips: `RISCV64_hifive-p550_verified`, for
+SiFive's HiFive Premier P550, with ESWIN's EIC7700X (`src/plat/eswin/`), and
+`RISCV64_bananapi-f3_verified`, for the Banana Pi BPI-F3, with SpacemiT's K1
+(`src/plat/spacemit-k1/`). seL4's own device tree for the P550 lists `h` and an IOMMU, `compatible =
+"arm,smmu-v3"` (`tools/dts/hifive-p550.dts`), and seL4's page for the board says `virtualization:
+false` and `iommu: false` (seL4/docs, `Hardware/hifive-p550.md`); its tree for the BPI-F3 lists
+`sstc` and `v`, and neither `h` nor an IOMMU (`tools/dts/bananapi-f3.dts`). Whether any of these
+boards is in stock is `unknown`.
 
 So the system is built to move. Carried to another seL4 platform: our parts, their proofs, the
 system's description and the programs. Kept at the edge, one per board: seL4's platform for it and
@@ -295,7 +299,7 @@ From seL4 and Microkit:
   seL4"). seL4's MCS configuration makes CPU time a capability, a budget per period; its news,
   2026-06-29: "Functional correctness proof for MCS seL4 completed on RISC-V" (seL4/website,
   `_news-items/2026-06-29-mcs.html`). It waits for integrity and confidentiality proofs for MCS,
-  which aren't run or planned ("Built on seL4").
+  which aren't run and aren't on seL4's roadmap ("Built on seL4").
 - **One file describing the system,** as Microkit's: every partition, its memory and its channels,
   checked before boot.
 
