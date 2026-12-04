@@ -134,7 +134,18 @@ shows = "two partitions in two domains that can't reach each other's memory, che
 
 [[step.claim]]
 id = "two-partitions"
-says = "Two partitions run in two domains, described in capDL."
+says = "On a debug kernel, step 1's two partitions each say they are up, partition a through the serial port and then b through the kernel's console, after the initializer starts the domain schedule, which runs a's domain and then b's. Up to a second after b's line, the initializer doesn't log that it is done, and the kernel prints no fault, which it does for one no handler takes (a mutant in which b reads an address it doesn't map failed the test, 2026-12-04). On the verified kernel, which doesn't print, nothing shows that b runs."
+test = "xtask both_of_step1_s_partitions_run"
+
+[[step.claim]]
+id = "two-described"
+says = "Step 1's description, in capDL, is two partitions, a and b, each its own address space, mapped from one image in frames of its own, and one thread, with an empty CNode and no fault endpoint, a's in domain 1 and b's in domain 2; its schedule runs a's domain and then b's, five ticks each, from its first entry. Only a maps the serial port, and only a's thread is told where it is."
+test = "tentzhen-system step1_is_two_partitions_each_its_own_address_space_thread_and_domain"
+
+[[step.claim]]
+id = "verified-boots"
+says = "On the verified kernel, step 1's system boots and partition a says it is up through the serial port. Partition b's program prints only through the kernel's console, which that kernel doesn't have, so built for it, b has no line to print; the test forbids b's line all the same (a mutant whose b printed it through the port failed the test, 2026-12-04). It doesn't show that b runs there, or what would stop b if it tried to reach the port: b doesn't try (memory-apart)."
+test = "xtask step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up"
 
 [[step.claim]]
 id = "memory-apart"
@@ -142,7 +153,8 @@ says = "A probe in one partition that reads the other's memory is stopped."
 
 [[step.claim]]
 id = "policy"
-says = "The description keeps to step 1's policy, which keeps the two partitions apart, and the policy is well formed."
+says = "Step 1's description keeps to step 1's policy, which is well formed with each partition's label as the subject, and keeps the two partitions apart: no chain of allowances joins a's label and b's, each allowance counted both ways whatever authority it gives (policy::reach). A description in which a maps one of b's pages is refused. rust-sel4's initializer, which no policy names, keeps Control over both, as over step 0's partition (confidentiality-not-yet); and the check doesn't read where an object is, so two objects at one address, in two labels, would join them unseen (devices-named)."
+test = "tentzhen-system step1_keeps_to_its_policy_which_keeps_the_partitions_apart"
 
 [[step.claim]]
 id = "policy-covers"
@@ -249,7 +261,8 @@ trusted = "riscv-computer-initializer"
 
 [[step.claim]]
 id = "serial-one-holder"
-says = "The serial port is mapped into one partition only: the port keeps what is written to its registers (its scratch register, offset 7: QEMU 11.1.3's hw/char/serial.c), so a port two partitions share is a path between them."
+says = "In step 1's description, the serial port is mapped into partition a only. The check refuses a description in which b maps the port's object too, and a policy that allowed b the port would join the two partitions through it. The check doesn't see a frame of b's own at the port's address, since it never reads addresses (devices-named), so the test holds step 1's description to one object at a fixed address, the port's. The port keeps what is written to its registers (its scratch register, offset 7: QEMU 11.1.3's hw/char/serial.c, read), so a port two partitions shared would be a path between them."
+test = "tentzhen-system step1_keeps_to_its_policy_which_keeps_the_partitions_apart"
 
 [[step.claim]]
 id = "counters"
@@ -257,7 +270,7 @@ says = "What each counter read does in a partition is probed and written down."
 
 [[step.claim]]
 id = "qemu-in-ci"
-says = "The Quality Gate runs every ignored test of the build tool, three of them on QEMU 11.1.3, with every tool README.md names but git at its version there: binutils, GCC, dtc, QEMU, CMake, Ninja and uv built or unpacked from an archive checked against its sha256, and the pinned rustc; the step fails unless each version the tests record but git's is README.md's."
+says = "The Quality Gate runs every ignored test of the build tool, five of them on QEMU 11.1.3, with every tool README.md names but git at its version there: binutils, GCC, dtc, QEMU, CMake, Ninja and uv built or unpacked from an archive checked against its sha256, and the pinned rustc; the step fails unless each version the tests record but git's is README.md's."
 test = "tentzhen-repo the_gate_builds_project_7_s_tools_at_the_versions_its_readme_names"
 
 [[step.claim]]

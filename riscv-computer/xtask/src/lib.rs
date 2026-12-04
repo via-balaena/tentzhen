@@ -1,5 +1,6 @@
-//! Builds step 0's image and boots it on QEMU (`docs/riscv-computer.md`, "The steps"), from sources
-//! fetched at pinned commits, on the Mac or on Linux:
+//! Builds a step's system's image, step 0's or step 1's ([`System`]), and boots it on QEMU
+//! (`docs/riscv-computer.md`, "The steps"), from sources fetched at pinned commits, on the Mac or on
+//! Linux:
 //!
 //! 1. seL4 at [`SEL4_COMMIT`], with the options seL4's verified configuration for 64-bit RISC-V
 //!    sets (`configs/include/RISCV64_verified_include.cmake`) and the fast path off, for QEMU's
@@ -12,12 +13,13 @@
 //!    host tools, built from source with its own Cargo.lock, and its targets
 //!    (`support/targets/`). The initializer is built with our change
 //!    ([`INITIALIZER_MODULE`], [`change_initializer`]).
-//! 3. The partition, `tentzhen-step0`, for rust-sel4's `riscv64imac-sel4` target, which has no F or
-//!    D.
-//! 4. The system's description (`tentzhen-system`), as JSON, which `add-spec` embeds in the
-//!    initializer; `add-payload` puts that with seL4 into the loader. That is the image.
+//! 3. The system's partition program, `tentzhen-step0` or `tentzhen-step1`, for rust-sel4's
+//!    `riscv64imac-sel4` target, which has no F or D.
+//! 4. The system's description (`tentzhen-system`), checked against its policy, as JSON, which
+//!    `add-spec` embeds in the initializer; `add-payload` puts that with seL4 into the loader. That
+//!    is the image.
 //! 5. QEMU boots it ([`boot`]) on the CPU the spec names ([`QEMU_CPU`]), with the memory the kernel
-//!    was built for, and what the partition prints is checked ([`check_lines`]).
+//!    was built for, and what the system prints is checked ([`check_lines`]).
 //!
 //! Everything goes under `target/xtask/`. The tools it runs, and the versions it was run with,
 //! are in README.md.
@@ -34,7 +36,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tentzhen_system::{Image, Sizes, policy};
+use tentzhen_system::{Image, InputSpec, Sizes, policy};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -113,7 +115,97 @@ pub const QEMU_MEMORY_MIB: u32 = 3072;
 /// How long a boot may take before the run is failed.
 pub const BOOT_TIMEOUT: Duration = Duration::from_secs(120);
 
-const PARTITION: &str = "tentzhen-step0";
+/// Which system to build: its description, its policy, the partition program its description
+/// maps, and what it is to print.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum System {
+    /// Step 0's: one partition, whose floating-point probe is to be stopped.
+    Step0,
+    /// Step 1's: two partitions in two domains, one holding the serial port.
+    Step1,
+}
+
+impl System {
+    pub fn name(self) -> &'static str {
+        match self {
+            System::Step0 => "step0",
+            System::Step1 => "step1",
+        }
+    }
+
+    fn partition(self) -> &'static str {
+        match self {
+            System::Step0 => "tentzhen-step0",
+            System::Step1 => "tentzhen-step1",
+        }
+    }
+
+    fn policy(self) -> &'static str {
+        match self {
+            System::Step0 => policy::STEP0,
+            System::Step1 => policy::STEP1,
+        }
+    }
+
+    /// The description, for the partition image `image`.
+    fn describe(self, image: &Image, sizes: &Sizes) -> Result<InputSpec> {
+        match self {
+            System::Step0 => tentzhen_system::step0(image, sizes).map(|(spec, _)| spec),
+            System::Step1 => tentzhen_system::step1(image, sizes).map(|(spec, _)| spec),
+        }
+    }
+
+    /// Where what its build for `kernel` makes goes, its description, image and QEMU log among them:
+    /// step 0's in the kernel's folder, step 1's in a folder of its own there. The kernel,
+    /// rust-sel4's programs and the partition's Cargo build are the kernel folder's, for both.
+    fn dir(self, env: &Env, kernel: Kernel) -> PathBuf {
+        match self {
+            System::Step0 => env.kernel_dir(kernel),
+            System::Step1 => env.kernel_dir(kernel).join(self.name()),
+        }
+    }
+
+    /// The lines the system is to print on `kernel`, in order, and what must appear on no line;
+    /// `None` for a kernel it isn't run on.
+    pub fn markers(self, kernel: Kernel) -> Option<(Vec<&'static str>, Vec<&'static str>)> {
+        match self {
+            System::Step0 => Some(kernel.markers()),
+            System::Step1 => {
+                let a = "tentzhen-step1: partition a up";
+                let b = "tentzhen-step1: partition b up";
+                let mut forbidden = vec!["unknown role", "panic"];
+                match kernel {
+                    // Partition b's program prints only through the kernel's console, which the
+                    // verified kernel doesn't have, so built for it, it has no line to print: a
+                    // program that printed b's line here anyway would fail.
+                    Kernel::Verified => {
+                        forbidden.push(b);
+                        Some((vec![a], forbidden))
+                    }
+                    // Step 1's description has no endpoint and no notification. The schedule runs
+                    // a's domain first. As in step 0, the initializer starts the schedule last and
+                    // the schedule doesn't run its domain, so it is not to log that it is done.
+                    // Neither partition's thread has a fault handler, and the debug kernel prints a
+                    // fault that none handles.
+                    Kernel::Debug => {
+                        forbidden.push("CapDL initializer done");
+                        forbidden.push("fault");
+                        Some((
+                            vec![
+                                "tentzhen: the initializer's endpoint and notification capabilities: 0 before our change, 0 after",
+                                "DEBUG [sel4_capdl_initializer::initialize] Starting domain schedule",
+                                a,
+                                b,
+                            ],
+                            forbidden,
+                        ))
+                    }
+                    Kernel::WithFpu => None,
+                }
+            }
+        }
+    }
+}
 
 /// Which kernel to build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -125,9 +217,10 @@ pub enum Kernel {
     WithFpu,
     /// The verified configuration's options, the fast path off, but not a verification build: with
     /// debugging and printing, for what only such a kernel shows: the capabilities our change to
-    /// the initializer leaves it ([`INITIALIZER_MODULE`]), and the initializer's own lines, its
-    /// debug lines among them ([`Kernel::initializer_verbosity`]). Not a configuration anything
-    /// else uses.
+    /// the initializer leaves it ([`INITIALIZER_MODULE`]), the initializer's own lines, its debug
+    /// lines among them ([`Kernel::initializer_verbosity`]), a fault no handler takes, and step 1's
+    /// partition b's line, which it prints through the kernel's console. Not a configuration
+    /// anything else uses.
     Debug,
 }
 
@@ -215,8 +308,8 @@ impl Kernel {
         ]
     }
 
-    /// The lines the partition is to print, in order, and what must appear on no line.
-    pub fn markers(self) -> (Vec<&'static str>, Vec<&'static str>) {
+    /// The lines step 0's partition is to print, in order, and what must appear on no line.
+    fn markers(self) -> (Vec<&'static str>, Vec<&'static str>) {
         let mut expected = vec![
             "tentzhen-step0: fault handler waiting",
             "tentzhen-step0: fp probe start",
@@ -687,7 +780,7 @@ fn on_sel4(env: &Env, kernel: Kernel, sel4: &Path, krate: &str, target: &str) ->
         .ok_or_else(|| format!("{name}: not installed under {}", root.display()))
 }
 
-fn partition(env: &Env, kernel: Kernel, sel4: &Path) -> Result<PathBuf> {
+fn partition(env: &Env, kernel: Kernel, sel4: &Path, name: &str) -> Result<PathBuf> {
     let target_dir = env.kernel_dir(kernel).join("partition-build");
     run(env
         .command("cargo")
@@ -699,7 +792,7 @@ fn partition(env: &Env, kernel: Kernel, sel4: &Path) -> Result<PathBuf> {
             "--target",
             "riscv64imac-sel4",
             "-p",
-            PARTITION,
+            name,
         ])
         .arg("--target-dir")
         .arg(&target_dir)
@@ -709,7 +802,7 @@ fn partition(env: &Env, kernel: Kernel, sel4: &Path) -> Result<PathBuf> {
             rust_sel4_src(env).join("support/targets"),
         )
         .env("RUSTFLAGS", "-Zunstable-options"))?;
-    Ok(target_dir.join(format!("riscv64imac-sel4/release/{PARTITION}.elf")))
+    Ok(target_dir.join(format!("riscv64imac-sel4/release/{name}.elf")))
 }
 
 /// What a build leaves for a boot.
@@ -722,8 +815,8 @@ pub struct Built {
 /// Several builds at once would share the fetched sources and the host tools.
 static BUILDING: Mutex<()> = Mutex::new(());
 
-/// Builds the image for `kernel`.
-pub fn build(env: &Env, kernel: Kernel) -> Result<Built> {
+/// Builds `system`'s image for `kernel`.
+pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
     fetch(env, SEL4_REPO, SEL4_COMMIT, &sel4_src(env), no_changes)?;
     fetch(
@@ -750,18 +843,18 @@ pub fn build(env: &Env, kernel: Kernel) -> Result<Built> {
         "crates/sel4-capdl-initializer",
         "riscv64imac-sel4-minimal",
     )?;
-    let elf_path = partition(env, kernel, &sel4)?;
+    let elf_path = partition(env, kernel, &sel4, system.partition())?;
 
-    let dir = env.kernel_dir(kernel);
+    let dir = system.dir(env, kernel);
     let fill = dir.join("fill");
     fs::create_dir_all(&fill).map_err(|e| e.to_string())?;
-    let file = format!("{PARTITION}.elf");
+    let file = format!("{}.elf", system.partition());
     let elf = fs::read(&elf_path).map_err(|e| format!("{}: {e}", elf_path.display()))?;
     fs::write(fill.join(&file), &elf).map_err(|e| e.to_string())?;
     let image = Image::parse(&file, &elf)?;
-    let (spec, _) = tentzhen_system::step0(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
-    // The description the initializer gets keeps to step 0's policy, or nothing is built.
-    policy::check(&spec, &policy::load(policy::STEP0)?).map_err(|e| format!("policy: {e}"))?;
+    let spec = system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
+    // The description the initializer gets keeps to its system's policy, or nothing is built.
+    policy::check(&spec, &policy::load(system.policy())?).map_err(|e| format!("policy: {e}"))?;
     let spec_path = dir.join("spec.json");
     fs::write(&spec_path, tentzhen_system::to_json(&spec)).map_err(|e| e.to_string())?;
 
@@ -883,8 +976,12 @@ pub fn check_lines(lines: &[String], expected: &[&str], forbidden: &[&str]) -> R
 /// Boots the image on QEMU, reads its serial output until the last expected line and a second
 /// after, or the timeout, and checks it. A forbidden line printed later than that second is not
 /// seen. The log is kept as `qemu.log` beside the image.
-pub fn boot(env: &Env, built: &Built, kernel: Kernel) -> Result<Vec<String>> {
-    let (expected, forbidden) = kernel.markers();
+pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<Vec<String>> {
+    let (expected, forbidden) = system.markers(kernel).ok_or(format!(
+        "{} isn't run on the {} kernel",
+        system.name(),
+        kernel.name()
+    ))?;
     let mut child = env
         .command("qemu-system-riscv64")
         .args(qemu_args(built))
@@ -934,16 +1031,21 @@ pub fn boot(env: &Env, built: &Built, kernel: Kernel) -> Result<Vec<String>> {
     Ok(lines)
 }
 
-/// Builds the image for `kernel`, boots it and checks what it prints.
-pub fn build_and_boot(kernel: Kernel) -> Result<Vec<String>> {
+/// Builds `system`'s image for `kernel`, boots it and checks what it prints.
+pub fn build_and_boot(kernel: Kernel, system: System) -> Result<Vec<String>> {
+    system.markers(kernel).ok_or(format!(
+        "{} isn't run on the {} kernel",
+        system.name(),
+        kernel.name()
+    ))?;
     let (env, versions) = Env::new()?;
     for v in &versions {
         eprintln!("xtask: {v}");
     }
-    let built = build(&env, kernel)?;
+    let built = build(&env, kernel, system)?;
     fs::write(built.dir.join("versions.txt"), versions.join("\n") + "\n")
         .map_err(|e| e.to_string())?;
-    boot(&env, &built, kernel)
+    boot(&env, &built, kernel, system)
 }
 
 #[cfg(test)]

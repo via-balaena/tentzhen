@@ -1,0 +1,19 @@
+[package]
+name = "tentzhen-step1"
+version = "0.0.0"
+description = "Step 1's partitions: one holds the serial port and says it is up there; the other holds no device"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Built only for seL4, by xtask (rust-sel4's riscv64imac-sel4 target); `cargo test` leaves it out.
+[[bin]]
+name = "tentzhen-step1"
+test = false
+bench = false
+
+[dependencies]
+sel4 = { workspace = true }
+tentzhen-ns16550 = { path = "../ns16550" }
+tentzhen-partition-abi = { path = "../partition-abi" }

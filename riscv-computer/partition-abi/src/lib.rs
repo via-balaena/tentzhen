@@ -22,8 +22,13 @@ pub const ARGS: usize = 3;
 pub const ROLE_FAULT_HANDLER: u64 = 0;
 /// The thread that runs the floating-point probe.
 pub const ROLE_PROBE: u64 = 1;
+/// Step 1's partition a's thread, which holds the serial port (`tentzhen-step1`).
+pub const ROLE_A: u64 = 2;
+/// Step 1's partition b's thread, which holds no device.
+pub const ROLE_B: u64 = 3;
 
-/// The slot, in each thread's own CNode, of its one capability: the fault endpoint. The probe's
+/// The slot, in each of step 0's threads' own CNode, of its one capability: the fault endpoint.
+/// Step 1's threads' CNodes are empty. The probe's
 /// can send, with grant-reply, the rights seL4 looks for in the faulting thread's own CSpace before
 /// it delivers a fault (`sendFaultIPC`, `src/kernel/faulthandler.c`, seL4 at 3338f802); the
 /// handler's can only receive.

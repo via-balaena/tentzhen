@@ -137,6 +137,9 @@ pub const EVERY_AUTH: [Auth; 12] = [
 /// Step 0's policy.
 pub const STEP0: &str = include_str!("../step0-policy.toml");
 
+/// Step 1's policy.
+pub const STEP1: &str = include_str!("../step1-policy.toml");
+
 /// The label [`check`] gives rust-sel4's initializer, which a policy may not name.
 pub const INITIALIZER: &str = "initializer";
 
@@ -650,6 +653,40 @@ pub fn allowed(policy: &Policy) -> BTreeSet<Edge<&str>> {
                 .map(|&auth| (a.from.as_str(), auth, a.to.as_str()))
         })
         .collect()
+}
+
+/// The labels `from` reaches through what `policy` allows, `from` among them. Each allowance joins
+/// its two labels whichever way it runs and whatever authority it gives, which can only add paths:
+/// so a label `from` doesn't reach is joined to it by no chain of allowances. [`check`] holds what
+/// the description confers from one label to another to the allowances, so no chain of the
+/// capabilities it reads joins them either, but through the initializer, which no policy names and
+/// which keeps Control over every label. Where an object is, it never reads: two objects at one
+/// address, in two labels, would join them unseen (see the module's doc).
+pub fn reach<'p>(policy: &'p Policy, from: &str) -> BTreeSet<&'p str> {
+    let mut found: BTreeSet<&str> = policy
+        .label
+        .iter()
+        .map(|l| l.name.as_str())
+        .filter(|&name| name == from)
+        .collect();
+    loop {
+        let more: Vec<&str> = policy
+            .allow
+            .iter()
+            .filter_map(|a| {
+                let (f, t) = (a.from.as_str(), a.to.as_str());
+                match (found.contains(f), found.contains(t)) {
+                    (true, false) => Some(t),
+                    (false, true) => Some(f),
+                    _ => None,
+                }
+            })
+            .collect();
+        if more.is_empty() {
+            return found;
+        }
+        found.extend(more);
+    }
 }
 
 /// The initializer's original of `object`, which seL4 made with every right; `None` for an

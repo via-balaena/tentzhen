@@ -2,7 +2,7 @@
 # the repo's, because it builds with rust-sel4's nightly compiler (rust-toolchain.toml).
 [workspace]
 resolver = "3"
-members = ["ns16550", "partition-abi", "step0", "system", "xtask"]
+members = ["ns16550", "partition-abi", "step0", "step1", "system", "xtask"]
 # The partition is built only for seL4, by xtask; `cargo test` here tests the rest on the host.
 default-members = ["ns16550", "partition-abi", "system", "xtask"]
 

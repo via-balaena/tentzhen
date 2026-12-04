@@ -1,0 +1,35 @@
+# Step 1's policy: what each part of step 1's system may do to another, in the terms of seL4's
+# integrity proof, and the domain each part's threads run in, as its confidentiality proof asks
+# (docs/riscv-computer.md, "The system"). `policy::check`, in system/src/policy.rs, holds the
+# description to it as it holds step 0's to step0-policy.toml, which says how.
+# A label holds the objects it names; a name ending in `*` is a prefix. `auth` is l4v's `auth`.
+#
+# Two partitions, each its own label and its own domain. Nothing is allowed between them, and the
+# one label besides, the serial port's, is partition a's alone, so no chain of allowances joins
+# them (`policy::reach`; tentzhen-system's
+# `step1_keeps_to_its_policy_which_keeps_the_partitions_apart`).
+
+# Partition a: its thread, its CNode, its address space.
+[[label]]
+name = "a"
+domain = 1
+objects = ["a_*"]
+
+# Partition b: the same, in a domain of its own.
+[[label]]
+name = "b"
+domain = 2
+objects = ["b_*"]
+
+# The serial port's page.
+[[label]]
+name = "serial"
+objects = ["uart"]
+
+# Partition a's driver reads and writes the port. Partition b has no allowance: a port both
+# reached would be a path between them, since the port keeps what is written to its registers
+# (its scratch register, offset 7: QEMU 11.1.3's hw/char/serial.c).
+[[allow]]
+from = "a"
+to = "serial"
+auth = ["Read", "Write"]

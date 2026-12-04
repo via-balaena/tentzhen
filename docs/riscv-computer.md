@@ -292,7 +292,7 @@ On seL4, each becomes a partition, and the parts meet:
 - **Disposable partitions** start again from their image.
 - **One description and one policy,** written in the terms seL4's integrity proof is stated in:
   labels, the objects each holds, and what one label may do to another, in l4v's `auth`
-  (`riscv-computer/system/step0-policy.toml`; seL4/l4v at dae24f4c,
+  (`riscv-computer/system/step0-policy.toml`, `step1-policy.toml`; seL4/l4v at dae24f4c,
   `proof/access-control/Types.thy`). A check computes what the description's capabilities confer, as
   l4v's `cdl_state_objs_to_policy` does for a capDL state (`proof/dpolicy/Dpolicy.thy`), and
   requires what one label gets over another to be the policy, nothing more and nothing less (l4v's
@@ -380,6 +380,28 @@ On seL4, each becomes a partition, and the parts meet:
   that it was done (2026-12-04). How long each domain runs is not checked. Step 0's threads run in
   domain 1, which its schedule runs alone
   (`step0_s_threads_run_in_one_domain_and_its_schedule_runs_that_one_alone`).
+
+  Step 1's system is two partitions, a and b, each its own address space, mapped from one image in
+  frames of its own, and one thread, a's in domain 1 and b's in domain 2; its schedule runs a's
+  domain and then b's, five ticks each
+  (`step1_is_two_partitions_each_its_own_address_space_thread_and_domain`). Its policy
+  (`riscv-computer/system/step1-policy.toml`) allows nothing between them and gives the serial port
+  to a alone: the port keeps what is written to its registers (its scratch register, offset 7: QEMU
+  11.1.3's `hw/char/serial.c`), so a port both reached would be a path between them. No chain of
+  allowances joins a and b, each allowance counted both ways whatever authority it gives, which can
+  only add paths (`policy::reach`); and since the check holds what one label gets over another to
+  the allowances, neither does a chain of the capabilities it reads, but through the initializer,
+  which keeps Control over both (`step1_keeps_to_its_policy_which_keeps_the_partitions_apart`). The
+  check doesn't read where an object is, so two objects at one address, in two labels, would join
+  them unseen (`devices-named`); step 1's description has one object at a fixed address, the
+  port's. On the verified kernel, the system boots and a says it is up through the port
+  (`step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up`). b prints only through the
+  kernel's console, which that kernel doesn't have, so there b's program has no line to print. That b
+  runs is shown only on the debug kernel, where it says so through that console, after a
+  (`both_of_step1_s_partitions_run`); the console takes no capability (`handleUnknownSyscall`,
+  `src/api/syscall.c`), so there b reaches the port too. What stops a partition that reaches for the
+  port, or for the other's memory, no test shows yet: a probe that does is step 1's next claim
+  (`memory-apart`).
 
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an
