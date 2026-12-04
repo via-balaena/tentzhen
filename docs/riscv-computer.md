@@ -394,13 +394,14 @@ On seL4, each becomes a partition, and the parts meet:
   which keeps Control over both (`step1_keeps_to_its_policy_which_keeps_the_partitions_apart`). The
   check doesn't read where an object is, so two objects at one address, in two labels, would join
   them unseen (`devices-named`); step 1's description has one object at a fixed address, the
-  port's. On the verified kernel, a says it is up through the port and b's line never comes, since
-  b holds no device and the kernel doesn't print
-  (`step1_s_partition_a_runs_and_b_never_reaches_the_serial_port`). That b runs is shown only on the
-  debug kernel, where it says so through the kernel's console, after a
-  (`both_of_step1_s_partitions_run`); that console takes no capability (`handleUnknownSyscall`,
-  `src/api/syscall.c`), so there b reaches the port too. A probe that reads the other partition's
-  memory is step 1's next claim (`memory-apart`).
+  port's. On the verified kernel, the system boots and a says it is up through the port
+  (`step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up`). b prints only through the
+  kernel's console, which that kernel doesn't have, so there b's program has no line to print. That b
+  runs is shown only on the debug kernel, where it says so through that console, after a
+  (`both_of_step1_s_partitions_run`); the console takes no capability (`handleUnknownSyscall`,
+  `src/api/syscall.c`), so there b reaches the port too. What stops a partition that reaches for the
+  port, or for the other's memory, no test shows yet: a probe that does is step 1's next claim
+  (`memory-apart`).
 
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an

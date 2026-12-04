@@ -96,7 +96,8 @@ pub const STEP1_DOMAIN_TICKS: u64 = 5;
 /// current domain's (`chooseThread`, `src/kernel/thread.c`), so it decides nothing between them.
 pub const STEP1_PRIORITY: u8 = 100;
 
-/// Each thread's CNode holds two slots; only slot [`abi::FAULT_ENDPOINT_SLOT`] is used.
+/// Each thread's CNode holds two slots: step 0's threads use slot [`abi::FAULT_ENDPOINT_SLOT`],
+/// and step 1's none.
 const CNODE_BITS: u8 = 1;
 
 /// The sizes of seL4's objects in log2 bytes, for 64-bit RISC-V without MCS, from libsel4's

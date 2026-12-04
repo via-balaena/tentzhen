@@ -143,9 +143,9 @@ says = "Step 1's description, in capDL, is two partitions, a and b, each its own
 test = "tentzhen-system step1_is_two_partitions_each_its_own_address_space_thread_and_domain"
 
 [[step.claim]]
-id = "b-off-the-port"
-says = "On the verified kernel, step 1's partition a says it is up through the serial port, and partition b's line never comes, up to a second after a's: the kernel doesn't print and b holds no device, so b's line would have reached the port some other way. With b given the port, allowed it by the policy and printing through it, the test fails (a mutant, run 2026-12-04)."
-test = "xtask step1_s_partition_a_runs_and_b_never_reaches_the_serial_port"
+id = "verified-boots"
+says = "On the verified kernel, step 1's system boots and partition a says it is up through the serial port. Partition b's program prints only through the kernel's console, which that kernel doesn't have, so built for it, b has no line to print; the test forbids b's line all the same (a mutant whose b printed it through the port failed the test, 2026-12-04). It doesn't show that b runs there, or what would stop b if it tried to reach the port: b doesn't try (memory-apart)."
+test = "xtask step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up"
 
 [[step.claim]]
 id = "memory-apart"
@@ -261,7 +261,7 @@ trusted = "riscv-computer-initializer"
 
 [[step.claim]]
 id = "serial-one-holder"
-says = "In step 1, the serial port is mapped into partition a only: the check refuses a description in which b maps it too, and a policy that allowed b the port would join the two partitions through it. The port keeps what is written to its registers (its scratch register, offset 7: QEMU 11.1.3's hw/char/serial.c, read), so a port two partitions shared would be a path between them."
+says = "In step 1's description, the serial port is mapped into partition a only. The check refuses a description in which b maps the port's object too, and a policy that allowed b the port would join the two partitions through it. The check doesn't see a frame of b's own at the port's address, since it never reads addresses (devices-named), so the test holds step 1's description to one object at a fixed address, the port's. The port keeps what is written to its registers (its scratch register, offset 7: QEMU 11.1.3's hw/char/serial.c, read), so a port two partitions shared would be a path between them."
 test = "tentzhen-system step1_keeps_to_its_policy_which_keeps_the_partitions_apart"
 
 [[step.claim]]

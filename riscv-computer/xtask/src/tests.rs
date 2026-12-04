@@ -33,13 +33,15 @@ fn the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_th
     build_and_boot(Kernel::Debug, System::Step0).unwrap();
 }
 
-/// Step 1's test on the verified kernel: its partition a, which holds the serial port, says it is
-/// up through it, and partition b's line never comes. The kernel doesn't print, and b holds no
-/// device, so its line would have reached the port some other way. That b runs at all is shown
-/// only on the debug kernel ([`both_of_step1_s_partitions_run`]).
+/// Step 1's test on the verified kernel: its system boots, and partition a, which holds the serial
+/// port, says it is up through it. Partition b's program prints only through the kernel's console,
+/// which this kernel doesn't have, so built for it, b's program has no line to print; its line is
+/// forbidden all the same, so a program that printed it here would fail. Nothing here shows that b
+/// runs, which only the debug kernel shows ([`both_of_step1_s_partitions_run`]), nor what would
+/// stop b if it tried to reach the port: b doesn't try.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
-fn step1_s_partition_a_runs_and_b_never_reaches_the_serial_port() {
+fn step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up() {
     build_and_boot(Kernel::Verified, System::Step1).unwrap();
 }
 
@@ -47,8 +49,8 @@ fn step1_s_partition_a_runs_and_b_never_reaches_the_serial_port() {
 /// after, partition a says it is up through the serial port, and then partition b, in the next
 /// domain, through the kernel's console. Each line is read whole ([`check_lines`]), and none may
 /// report a fault, which the debug kernel prints for one no handler takes. The debug kernel's
-/// console takes no capability, so there b reaches the port as a does: this test shows
-/// that b runs, not that it is kept from the port, which the verified kernel's test shows.
+/// console takes no capability, so there b reaches the port as a does: this test shows that b
+/// runs, not that it is kept from the port.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn both_of_step1_s_partitions_run() {

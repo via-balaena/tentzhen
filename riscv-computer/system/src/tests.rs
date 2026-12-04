@@ -1622,9 +1622,10 @@ fn step1_is_two_partitions_each_its_own_address_space_thread_and_domain() {
     assert_eq!(devices(&b), Vec::<u64>::new());
     assert!(!a[&layout.uart].cached && !a[&layout.uart].executable);
 
+    // Five ticks, as the claim and the spec say.
     let turn = |domain| DomainSchedEntry {
         domain,
-        duration: DomainSchedDuration::Ticks(NonZero::new(STEP1_DOMAIN_TICKS).unwrap()),
+        duration: DomainSchedDuration::Ticks(NonZero::new(5).unwrap()),
     };
     assert_eq!(
         spec.domain_schedule,
@@ -1658,13 +1659,21 @@ fn mapped_in(spec: &InputSpec, prefix: &str, vaddr: u64, cap: cap::Frame) -> Inp
 
 /// Step 1's description keeps to step 1's policy, which keeps the two partitions apart: no chain of
 /// allowances joins a and b (`policy::reach`), and the serial port's label is a's alone. A
-/// description in which b maps the port too, or a maps one of b's pages, is refused; and a policy
-/// that let b map the port would join the two through it.
+/// description in which b maps the port's object too, or a maps one of b's pages, is refused; and a
+/// policy that let b map the port would join the two through it. A frame of b's own at the port's
+/// address the check doesn't see, since it never reads addresses (`devices-named`), so the test
+/// holds step 1's description to one object at a fixed address, the port's, whose label is serial.
 #[test]
 fn step1_keeps_to_its_policy_which_keeps_the_partitions_apart() {
     let (spec, layout) = step1_spec();
     let policy = step1_policy();
     policy::check(&spec, &policy).unwrap();
+    let fixed: Vec<(&str, u64)> = spec
+        .objects
+        .iter()
+        .filter_map(|o| Some((o.name.as_deref()?, o.object.paddr()?.0)))
+        .collect();
+    assert_eq!(fixed, [("uart", UART_PADDR)]);
     assert_eq!(policy::reach(&policy, "a"), BTreeSet::from(["a", "serial"]));
     assert_eq!(policy::reach(&policy, "b"), BTreeSet::from(["b"]));
 

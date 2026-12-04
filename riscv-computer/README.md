@@ -81,14 +81,17 @@ tentzhen-repo`, from the repo root, says which entry's count to change.
 
 Two partitions, a and b, each its own address space and one thread, from one program (`step1/`),
 a's thread in domain 1 and b's in domain 2; a holds the serial port, and b no device
-(`system/step1-policy.toml`). Each command takes the system's name, and without one builds step 0's:
+(`system/step1-policy.toml`). `build`, `run`, `test` and `debug` take the system's name, and without
+one build step 0's; `control`'s kernel is step 0's alone:
 
 ```
-cargo xtask test step1              # on the verified kernel: a's line, and never b's
+cargo xtask test step1              # on the verified kernel: a's line
 cargo xtask debug step1             # on the debug kernel: a's line, then b's
 ```
 
-Their builds go under `target/xtask/<kernel>/step1/`, beside step 0's, with the same kernel. On the
+What their builds make, the description, the image and the QEMU log among them, goes under
+`target/xtask/<kernel>/step1/`; the kernel, rust-sel4's programs and the partition's Cargo build are
+the kernel folder's, which step 0's builds use too. On the
 verified kernel, the one line after the loader's `Entering kernel` was a's, and on the debug kernel,
 after the initializer's `Starting domain schedule`, a's and then b's (2026-12-04):
 
@@ -99,8 +102,9 @@ tentzhen-step1: partition b up
 
 b prints through the kernel's console (`seL4_DebugPutChar`), which takes no capability (seL4's
 `handleUnknownSyscall`, `src/api/syscall.c`), so on the debug kernel b reaches the same port as a:
-that run shows b runs, and the verified kernel's, in which b can't print, shows that its line never
-reaches the port.
+that run shows b runs. Built for the verified kernel, which has no such console, b's program has no
+line to print, so that run shows the system boots and a runs, not what would stop b if it tried to
+reach the port (step 1's claim `memory-apart`).
 
 ## Tools
 

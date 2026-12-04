@@ -6,12 +6,12 @@
 //!   (`tentzhen-ns16550`).
 //! - Partition b holds no device. On a kernel that prints, the debug kernel, it says it is up
 //!   through the kernel's console (`seL4_DebugPutChar`, which takes no capability:
-//!   `handleUnknownSyscall`, `src/api/syscall.c`, seL4 at 3338f802). On the verified kernel, which
-//!   doesn't print, rust-sel4 leaves that call out (`sel4_cfg(PRINTING)`, `crates/sel4/src/lib.rs`),
-//!   and b says nothing.
+//!   `handleUnknownSyscall`, `src/api/syscall.c`, seL4 at 3338f802). rust-sel4 offers that call only
+//!   on a kernel that prints (`sel4_cfg(PRINTING)`, `crates/sel4/src/lib.rs`), so built for the
+//!   verified kernel, which doesn't, this program's `say` is empty, and b says nothing.
 //!
 //! Each then spins, in each of its domain's turns, for as long as the system runs. xtask's QEMU
-//! tests read what they print: `step1_s_partition_a_runs_and_b_never_reaches_the_serial_port` on the verified kernel,
+//! tests read what they print: `step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up` on the verified kernel,
 //! and `both_of_step1_s_partitions_run` on the debug kernel.
 #![no_std]
 #![no_main]

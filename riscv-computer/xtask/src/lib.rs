@@ -155,8 +155,9 @@ impl System {
         }
     }
 
-    /// Where its build for `kernel` goes: step 0's in the kernel's folder, step 1's in a folder of
-    /// its own there.
+    /// Where what its build for `kernel` makes goes, its description, image and QEMU log among them:
+    /// step 0's in the kernel's folder, step 1's in a folder of its own there. The kernel,
+    /// rust-sel4's programs and the partition's Cargo build are the kernel folder's, for both.
     fn dir(self, env: &Env, kernel: Kernel) -> PathBuf {
         match self {
             System::Step0 => env.kernel_dir(kernel),
@@ -174,8 +175,9 @@ impl System {
                 let b = "tentzhen-step1: partition b up";
                 let mut forbidden = vec!["unknown role", "panic"];
                 match kernel {
-                    // Partition b holds no device, and the verified kernel doesn't print: its line
-                    // would have reached the serial port some other way.
+                    // Partition b's program prints only through the kernel's console, which the
+                    // verified kernel doesn't have, so built for it, it has no line to print: a
+                    // program that printed b's line here anyway would fail.
                     Kernel::Verified => {
                         forbidden.push(b);
                         Some((vec![a], forbidden))
