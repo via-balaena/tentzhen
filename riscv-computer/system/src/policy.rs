@@ -30,8 +30,16 @@
 //! name it, and a thread the description sets no domain for is in it: seL4 gives a new thread the
 //! domain it is made in (`createObject`, `objecttype.c`), and that is 0 until the initializer
 //! starts the description's domain schedule (seL4's first schedule runs domain 0 alone: `boot.c`),
-//! the last thing it does. A label that names a domain but holds no thread is refused, as an
-//! allowance nothing uses is.
+//! the last thing it does. Those rules are l4v's two, a label's domain and one label to a domain,
+//! applied where seL4 puts threads; the rest are the check's own. A label that names a domain but
+//! holds no thread is refused, as an allowance nothing uses is, where l4v lets a domain with no
+//! thread be any label's. A domain past the kernel's [`NUM_DOMAINS`] is refused, which seL4 would
+//! refuse at boot. And the description's domain schedule is to run every domain the policy names
+//! and never the initializer's ([`schedule`]). seL4 runs only the current domain's threads
+//! (`chooseThread`, `src/kernel/thread.c`), so a domain the schedule leaves out never runs its
+//! threads; and with a schedule that ran domain 0 too, the initializer, with its capabilities, ran
+//! again: on a debug kernel, it logged that it was done (2026-12-04). How long each domain runs is
+//! not checked.
 //!
 //! rust-sel4's initializer is in the graph as a label of its own, [`INITIALIZER`], which holds no
 //! object of the description. It makes the objects, but for the frames `add-spec` embeds in its own
@@ -70,18 +78,25 @@
 //! Left out of `pcs_refined`: interrupts, and of ASIDs all but the initializer's AAuth
 //! (`cdl_state_irqs_to_policy`, `csata_asid` and `csata_asid_lookup` in
 //! `cdl_state_asids_to_policy`). Left out besides: where an object is. A label holds objects by
-//! their names, and the check never reads an object's address. And the confidentiality theorem's
-//! ask that every label be well formed as the subject, the initializer's among them
-//! (`pas_wellformed_noninterference`, `proof/infoflow/PasUpdates.thy`, which `valid_initial_state`
-//! assumes, `ADT_IF.thy`): with Control over every label, the initializer's is not
-//! (`the_initializer_s_label_is_not_well_formed_as_the_subject`).
+//! their names, and the check never reads an object's address. And two of what l4v's
+//! confidentiality theorem assumes of the system (`valid_initial_state_noenabled`, `ADT_IF.thy`),
+//! which it doesn't meet; whether it meets the rest is not checked. Every label but `SilcLabel`,
+//! l4v's label for capabilities shared between labels, which is in no domain, is to be well formed
+//! as the subject (`pas_wellformed_noninterference`, `proof/infoflow/PasUpdates.thy`): the
+//! initializer's label, which its thread in domain 0 puts in a domain, is not, with Control over
+//! every label (`the_initializer_s_label_is_not_well_formed_as_the_subject`). And no slot is to
+//! hold a domain capability or IRQ control (`domain_sep_inv False`,
+//! `proof/access-control/DomainSepInv.thy`): the initializer keeps both, as seL4 gives them to it
+//! (`create_domain_cap`, `src/kernel/boot.c`; `init_irqs`, `src/arch/riscv/kernel/boot.c`),
+//! deleting neither (`initialize.rs`; our change): read, not tested.
 //!
 //! This code is `tested` against l4v's definitions, not proved to match them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use sel4_capdl_initializer_types::{
-    Cap, CapSlot, CapTableEntry, InputSpec, Object, ObjectId, Rights, Word, cap, object as obj,
+    Cap, CapSlot, CapTableEntry, DomainSchedDuration, InputSpec, Object, ObjectId, Rights, Word,
+    cap, object as obj,
 };
 use serde::Deserialize;
 
@@ -170,8 +185,15 @@ pub type Edge<T> = (T, Auth, T);
 /// initializer's, and the one each thread it makes starts in: see [`domains`].
 pub const INITIALIZER_DOMAIN: u8 = 0;
 
+/// The domains the kernel has, 0 to 15: the verified configuration's `KernelNumDomains`, which the
+/// build tool's config check holds the kernel to (`the_check_s_domains_are_the_kernel_s`, in
+/// xtask). seL4 refuses to put a thread in a domain past them (`decodeDomainSetSetInvocation`,
+/// `src/object/domain.c`).
+pub const NUM_DOMAINS: u8 = 16;
+
 /// Reads a policy, and refuses one that names a label twice, in other than lowercase, or
-/// [`INITIALIZER`], or gives two labels one domain, or a label [`INITIALIZER_DOMAIN`], or allows
+/// [`INITIALIZER`], or gives two labels one domain, or a label [`INITIALIZER_DOMAIN`] or one past
+/// [`NUM_DOMAINS`], or allows
 /// between labels it doesn't name, from a label to itself, or nothing.
 pub fn load(text: &str) -> Result<Policy, String> {
     let policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
@@ -192,6 +214,12 @@ pub fn load(text: &str) -> Result<Policy, String> {
             return Err(format!("label {:?}: not a new lowercase name", label.name));
         }
         if let Some(d) = label.domain {
+            if d >= NUM_DOMAINS {
+                return Err(format!(
+                    "label {}: domain {d} is past the kernel's {NUM_DOMAINS}",
+                    label.name
+                ));
+            }
             if d == INITIALIZER_DOMAIN {
                 return Err(format!(
                     "label {}: domain {d} is the initializer's and the idle thread's",
@@ -553,6 +581,64 @@ pub fn domains(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
     Ok(())
 }
 
+/// Refuses a description whose domain schedule runs the initializer's domain, or never runs a
+/// domain the policy names; and, where the policy names one, a description with no schedule, or one
+/// the initializer never starts, under which only the initializer's domain runs (seL4's first
+/// schedule: `init_core_state`, `src/kernel/boot.c`). The schedule runs from its start entry to the
+/// first end marker, then from its start entry again (`nextDomain`, `src/kernel/thread.c`); an
+/// entry before the start or past that end marker never runs. A start that is no entry of the
+/// description, or is an end marker, is refused, and so is a shifted schedule, which no case here
+/// is written for. seL4 itself refuses a start past its own schedule's entries or at an end marker
+/// (`decodeDomainScheduleSetStart`, `src/object/domain.c`), but not one at its own first entry,
+/// which runs domain 0, where the description has none.
+pub fn schedule(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
+    let named: BTreeMap<u8, &str> = policy
+        .label
+        .iter()
+        .filter_map(|l| l.domain.map(|d| (d, l.name.as_str())))
+        .collect();
+    let Some(entries) = &spec.domain_schedule else {
+        return match named.first_key_value() {
+            None => Ok(()),
+            Some((d, label)) => Err(format!(
+                "no domain schedule: domain {d}, {label}'s, never runs"
+            )),
+        };
+    };
+    if spec.domain_idx_shift.is_some() {
+        return Err("a shifted domain schedule: no case written for it".to_string());
+    }
+    let Some(start) = spec.domain_set_start else {
+        return Err("a domain schedule never started".to_string());
+    };
+    let first = usize::try_from(start.0)
+        .ok()
+        .filter(|&i| i < entries.len())
+        .ok_or(format!(
+            "the schedule starts at entry {}, which it hasn't",
+            start.0
+        ))?;
+    let runs: Vec<u8> = entries[first..]
+        .iter()
+        .take_while(|e| e.duration != DomainSchedDuration::EndMarker)
+        .map(|e| e.domain)
+        .collect();
+    if runs.is_empty() {
+        return Err(format!(
+            "the schedule starts at entry {first}, an end marker"
+        ));
+    }
+    if runs.contains(&INITIALIZER_DOMAIN) {
+        return Err(format!(
+            "the schedule runs domain {INITIALIZER_DOMAIN}, the initializer's"
+        ));
+    }
+    if let Some((d, label)) = named.iter().find(|(d, _)| !runs.contains(d)) {
+        return Err(format!("the schedule never runs domain {d}, {label}'s"));
+    }
+    Ok(())
+}
+
 /// What `policy` allows, as edges.
 pub fn allowed(policy: &Policy) -> BTreeSet<Edge<&str>> {
     policy
@@ -662,6 +748,7 @@ pub fn check(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
         return Err(format!("{wrong:?}"));
     }
     domains(spec, policy)?;
+    schedule(spec, policy)?;
     let aag = with_initializer(&allowed, policy);
     for subject in subjects {
         wellformed(&subject_graph(&aag, &own, subject), subject)?;

@@ -1335,14 +1335,21 @@ fn each_thread_is_in_its_label_s_domain_and_no_domain_has_two_labels() {
         at_load(policy::STEP0.replace("domain = 1", "domain = 0")),
         "label step0: domain 0 is the initializer's and the idle thread's"
     );
+    assert_eq!(
+        at_load(policy::STEP0.replace("domain = 1", "domain = 16")),
+        "label step0: domain 16 is past the kernel's 16"
+    );
+    let last = policy::STEP0.replace("domain = 1", "domain = 15");
+    assert!(policy::load(&last).is_ok());
     let serial = "objects = [\"uart\"]";
     assert_eq!(
         at_load(policy::STEP0.replace(serial, &format!("{serial}\ndomain = 1"))),
         "label serial: domain 1 is step0's: one label to a domain"
     );
 
-    // A thread in another domain than its label's, or in none, which puts it in the initializer's.
-    let probe_in = |domain: Option<u8>| {
+    // A thread in another domain than its label's, or in none, which puts it in the initializer's;
+    // one the initializer never resumes too, since l4v counts every thread (`domtcbs`).
+    let probe_with = |domain: Option<u8>, resume: bool| {
         let mut s = spec.clone();
         let o = s
             .objects
@@ -1353,8 +1360,10 @@ fn each_thread_is_in_its_label_s_domain_and_no_domain_has_two_labels() {
             panic!("tcb_probe is not a thread");
         };
         t.extra.domain = domain;
+        t.extra.resume = resume;
         s
     };
+    let probe_in = |domain: Option<u8>| probe_with(domain, true);
     for (domain, says) in [
         (Some(2), "tcb_probe: in domain 2, not step0's, 1"),
         (
@@ -1368,6 +1377,10 @@ fn each_thread_is_in_its_label_s_domain_and_no_domain_has_two_labels() {
             Err(says.to_string())
         );
     }
+    assert_eq!(
+        policy::check(&probe_with(Some(2), false), &policy),
+        Err("tcb_probe: in domain 2, not step0's, 1".to_string())
+    );
 
     // A label that holds a thread and names no domain; one that names a domain and holds none.
     assert_eq!(
@@ -1396,12 +1409,15 @@ fn each_thread_is_in_its_label_s_domain_and_no_domain_has_two_labels() {
     );
 }
 
-/// l4v's confidentiality theorem assumes every label well formed as the subject, over the one
-/// policy (`pas_wellformed_noninterference`, `proof/infoflow/PasUpdates.thy`, which
-/// `valid_initial_state` assumes, `ADT_IF.thy`): so that policy gives each label every authority
-/// over itself. The initializer's label is among them, and holds a thread. With what the check
-/// gives the initializer, step 0's labels are well formed, and the initializer's, with Control over
-/// every label, is not: the theorem doesn't yet apply to step 0's system.
+/// l4v's confidentiality theorem assumes every label but `SilcLabel`, l4v's own for capabilities
+/// shared between labels, well formed as the subject, over the one policy
+/// (`pas_wellformed_noninterference`, `proof/infoflow/PasUpdates.thy`, which
+/// `valid_initial_state_noenabled` assumes, `ADT_IF.thy`): so that policy gives each label every
+/// authority over itself. The initializer's label is among them: its thread, in domain 0, puts it
+/// in a domain (`tcb_domain_map_wellformed`, in `pas_refined`, `proof/access-control/Access.thy`).
+/// With what the check gives the initializer, step 0's labels are well formed, and the
+/// initializer's, with Control over every label, is not: the theorem doesn't yet apply to step 0's
+/// system.
 #[test]
 fn the_initializer_s_label_is_not_well_formed_as_the_subject() {
     let policy = step0_policy();
@@ -1418,5 +1434,75 @@ fn the_initializer_s_label_is_not_well_formed_as_the_subject() {
             "not well formed: the subject controls only itself, at (\"initializer\", Control, \"serial\")"
                 .to_string()
         )
+    );
+}
+
+/// The schedule as seL4 runs it (`policy::schedule`'s doc): from its start entry to the first end
+/// marker, and round again. It is to run every domain the policy names, and never the
+/// initializer's; it must be there, and started, where the policy names one.
+#[test]
+fn the_schedule_runs_each_label_s_domain_and_never_the_initializer_s() {
+    let (spec, _) = spec();
+    let policy = step0_policy();
+    policy::schedule(&spec, &policy).unwrap();
+    let turn = |domain: u8| DomainSchedEntry {
+        domain,
+        duration: DomainSchedDuration::Ticks(NonZero::new(1).unwrap()),
+    };
+    let end = DomainSchedEntry {
+        domain: 0,
+        duration: DomainSchedDuration::EndMarker,
+    };
+    let with = |entries: Option<Vec<DomainSchedEntry>>, start: Option<u64>| {
+        let mut s = spec.clone();
+        s.domain_schedule = entries;
+        s.domain_set_start = start.map(Word);
+        s
+    };
+    // A domain no label names may run: no thread can be in it, so the idle thread does.
+    policy::check(&with(Some(vec![turn(1), turn(3)]), Some(0)), &policy).unwrap();
+    for (spec, says) in [
+        (
+            with(None, None),
+            "no domain schedule: domain 1, step0's, never runs",
+        ),
+        (
+            with(Some(vec![turn(1)]), None),
+            "a domain schedule never started",
+        ),
+        (
+            with(Some(vec![turn(1)]), Some(1)),
+            "the schedule starts at entry 1, which it hasn't",
+        ),
+        // seL4 would run its own first entry, domain 0.
+        (
+            with(Some(vec![]), Some(0)),
+            "the schedule starts at entry 0, which it hasn't",
+        ),
+        (
+            with(Some(vec![end, turn(1)]), Some(0)),
+            "the schedule starts at entry 0, an end marker",
+        ),
+        (
+            with(Some(vec![turn(1), turn(0)]), Some(0)),
+            "the schedule runs domain 0, the initializer's",
+        ),
+        // Before the start, and past the end marker, an entry never runs.
+        (
+            with(Some(vec![turn(1), turn(2)]), Some(1)),
+            "the schedule never runs domain 1, step0's",
+        ),
+        (
+            with(Some(vec![turn(2), end, turn(1)]), Some(0)),
+            "the schedule never runs domain 1, step0's",
+        ),
+    ] {
+        assert_eq!(policy::check(&spec, &policy), Err(says.to_string()));
+    }
+    let mut shifted = spec.clone();
+    shifted.domain_idx_shift = Some(Word(0));
+    assert_eq!(
+        policy::check(&shifted, &policy),
+        Err("a shifted domain schedule: no case written for it".to_string())
     );
 }

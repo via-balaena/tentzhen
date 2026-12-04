@@ -64,8 +64,8 @@ pub const STEP0_DOMAIN: u8 = 1;
 const _: () = assert!(STEP0_DOMAIN != policy::INITIALIZER_DOMAIN);
 
 /// How long, in kernel ticks, each turn of [`STEP0_DOMAIN`] lasts in step 0's domain schedule,
-/// which runs only that domain: one turn follows another, so the length changes nothing about
-/// which threads run.
+/// which runs only that domain, one turn after another. The policy check doesn't read it, and what
+/// another length would change is `unknown`.
 pub const STEP0_DOMAIN_TICKS: u64 = 1;
 
 /// Each thread's CNode holds two slots; only slot [`abi::FAULT_ENDPOINT_SLOT`] is used.

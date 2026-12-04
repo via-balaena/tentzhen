@@ -219,8 +219,18 @@ says = "No partition holds a capability to memory at a device's address that the
 
 [[step.claim]]
 id = "domains-apart"
-says = "The check refuses a thread that is not in the domain the policy names for its label, a policy that names one domain for two labels or names domain 0, where seL4 starts the initializer's thread and l4v puts the idle thread, and a label that names a domain but holds no thread; a thread with no domain set is in domain 0 (l4v's cdl_tcb_domain_map_wellformed and pas_domains_distinct)."
+says = "The check refuses a thread that is not in the domain the policy names for its label, and a policy that names one domain for two labels, or domain 0, which holds the initializer's thread, where seL4 starts it, and l4v's idle thread (l4v's cdl_tcb_domain_map_wellformed and pas_domains_distinct); a thread with no domain set is in domain 0, where seL4 makes it until the schedule starts. Of its own, the check also refuses a domain past the kernel's 16, and a label that names a domain but holds no thread."
 test = "tentzhen-system each_thread_is_in_its_label_s_domain_and_no_domain_has_two_labels"
+
+[[step.claim]]
+id = "domains-the-kernel-s"
+says = "The check's count of domains, 16, is the one the build holds each kernel's configuration to (NUM_DOMAINS)."
+test = "xtask the_check_s_domains_are_the_kernel_s"
+
+[[step.claim]]
+id = "domain-schedule"
+says = "The check refuses a description whose domain schedule, read as seL4 runs it, from its start entry to its first end marker and round again, runs domain 0 or never runs a domain the policy names; where the policy names a domain, it refuses one with no schedule, or a schedule never started, started at no entry or at an end marker, or shifted. How long a domain runs, it doesn't read."
+test = "tentzhen-system the_schedule_runs_each_label_s_domain_and_never_the_initializer_s"
 
 [[step.claim]]
 id = "initializer-runs-no-more"
@@ -229,8 +239,13 @@ test = "xtask the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_i
 
 [[step.claim]]
 id = "confidentiality-not-yet"
-says = "l4v's confidentiality theorem assumes every label well formed as the subject, over one policy (pas_wellformed_noninterference); with what the check gives rust-sel4's initializer, step 0's labels are, and the initializer's, with Control over every label, is not, so the theorem doesn't yet apply to step 0's system."
+says = "l4v's confidentiality theorem assumes every label but SilcLabel, its own for capabilities shared between labels, well formed as the subject, over one policy (pas_wellformed_noninterference); the initializer's label is among them, its thread being in domain 0 (tcb_domain_map_wellformed, read). With what the check gives rust-sel4's initializer, step 0's labels are well formed, and the initializer's, with Control over every label, is not, so the theorem doesn't yet apply to step 0's system."
 test = "tentzhen-system the_initializer_s_label_is_not_well_formed_as_the_subject"
+
+[[step.claim]]
+id = "initializer-keeps-global-caps"
+says = "rust-sel4's initializer keeps the domain capability and IRQ control seL4 gives it at boot, deleting neither (initialize.rs at f631577e; our change deletes only endpoints and notifications), and l4v's confidentiality theorem assumes no slot holds either (domain_sep_inv, which valid_initial_state_noenabled assumes, ADT_IF.thy at dae24f4c): so this too stops the theorem from applying to step 0's system."
+trusted = "riscv-computer-initializer"
 
 [[step.claim]]
 id = "serial-one-holder"

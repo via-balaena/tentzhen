@@ -48,12 +48,13 @@ tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's a
 ```
 
 On the kernel with the FPU, the last line was `tentzhen-step0: fp probe NOT stopped`. On the debug
-kernel, before the partition's lines, the initializer printed `tentzhen: the initializer's
-endpoint and notification capabilities: 1 before our change, 0 after`, and the kernel printed
-`Kernel init: Too many untyped regions for boot info` 15 times (2026-12-03). Past its fiftieth
-untyped region (`MAX_NUM_BOOTINFO_UNTYPED_CAPS`, as the verified kernel has it too), seL4 gives a
-region no capability and goes on booting (`src/kernel/boot.c`); which regions those were, device
-or memory, is `unknown`.
+kernel, before the partition's lines, the kernel printed `Kernel init: Too many untyped regions for
+boot info` 15 times, and the initializer 12 lines, from `Starting CapDL initializer` to `Starting
+domain schedule`, our change's `tentzhen: the initializer's endpoint and notification capabilities:
+1 before our change, 0 after` among them (2026-12-04). Past its fiftieth untyped region
+(`MAX_NUM_BOOTINFO_UNTYPED_CAPS`, as the verified kernel has it too), seL4 gives a region no
+capability and goes on booting (`src/kernel/boot.c`); which regions those were, device or memory, is
+`unknown`.
 
 If seL4 or the initializer stops, nothing more is printed after the loader's `Entering kernel`: the
 verified configuration has no kernel printing (`PRINTING` off, which the build tool checks in the
@@ -67,7 +68,8 @@ line the partition never printed (2026-12-02). Each run's whole output is in
 What runs, in order: QEMU's OpenSBI; a 24-byte jump of ours to the image's entry (`jump_stub` in
 `xtask/`); rust-sel4's kernel loader; seL4; rust-sel4's capDL initializer, which builds the system
 from `system/`'s description, deletes its endpoint and notification capabilities (our change,
-`initializer/`), starts it and stops itself; the partition's two threads.
+`initializer/`), starts it, and last starts the domain schedule, which doesn't run the initializer's
+domain, so it runs no more; the partition's two threads.
 
 Nothing here is proved, so each of its Rust files but its tests is in an entry of
 `../trusted-base.toml`, which gives their lines of code (`../docs/riscv-computer.md`, "The proof

@@ -595,3 +595,22 @@ fn the_initializer_change_refuses_a_file_without_each_place_once() {
         assert!(e.contains("not once"), "{what}: {e}");
     }
 }
+
+/// The policy check refuses a domain past the kernel's; the count it refuses by is the one the
+/// config check holds each kernel to.
+#[test]
+fn the_check_s_domains_are_the_kernel_s() {
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+        let domains = kernel
+            .expected()
+            .into_iter()
+            .find(|(key, _)| *key == "NUM_DOMAINS")
+            .map(|(_, value)| value);
+        assert_eq!(
+            domains,
+            Some(Value::from(policy::NUM_DOMAINS.to_string())),
+            "{}",
+            kernel.name()
+        );
+    }
+}
