@@ -205,8 +205,8 @@ trusted = "riscv-computer-initializer"
 
 [[step.claim]]
 id = "whole-system-caps"
-says = "Of the global capabilities seL4 gives its first thread on RISC-V, IRQ control, ASID control and the domain capability, the check passes none: capDL has no kind for the first two, and the check refuses a domain capability in any object that holds capabilities, even in a description of one label, since it refers to every object, the initializer's among them; nor does it pass an untyped capability that covers another label's object, even where the policy allows the holder Control over that label."
-test = "tentzhen-system no_global_capability_nor_untyped_one_over_another_label_passes_the_check"
+says = "The check passes neither IRQ control nor ASID control, which rust-sel4's capDL types have no kind for, nor a domain capability in a CNode, a thread or a page table, even in a description of one label, since it refers to every object, the initializer's among them; and an untyped capability that covers another label's object, directly or through an untyped object it covers, passes only where the policy allows its holder Control over that label, which, for a label that holds a thread, is not well formed."
+test = "tentzhen-system no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check"
 
 [[step.claim]]
 id = "initializer-names"

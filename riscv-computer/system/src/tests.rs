@@ -770,16 +770,18 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
 }
 
 /// seL4 gives its first thread, rust-sel4's initializer, three global capabilities on RISC-V: IRQ
-/// control, ASID control and the domain capability (seL4's `libsel4/include/sel4/bootinfo_types.h`,
-/// whose other global ones are null there). The check passes none of them. Of the kinds of
-/// capability capDL has, it takes eight, and none is IRQ control or ASID control, which capDL has
-/// no kind for. It refuses a domain capability in every object that holds capabilities, even in a
-/// description of one label: the capability refers to every object, the initializer's among them
-/// (`cdl_obj_refs`), which no policy may name. Nor does it pass an untyped capability that covers
-/// another label's object, even where the policy allows the holder Control over that label, since a
-/// policy that does is not well formed.
+/// control (seL4's `src/arch/riscv/kernel/boot.c`), the domain capability and ASID control
+/// (`src/kernel/boot.c`); only x86's and Arm's boot code write its other global ones. The check
+/// passes none of them. Of the kinds of capability in rust-sel4's capDL types it takes eight, and
+/// the types have none for IRQ control or ASID control, which l4v's capDL has. It refuses a domain
+/// capability in a CNode, a thread or a page table, the objects it takes that hold capabilities,
+/// even in a description of one label: the capability refers to every object, the initializer's
+/// among them (`cdl_obj_refs`), which no policy may name. An untyped capability that covers
+/// another label's object, directly or through an untyped object it covers, passes only where the
+/// policy allows its holder Control over that label, which, for a label that holds a thread, is not
+/// well formed.
 #[test]
-fn no_global_capability_nor_untyped_one_over_another_label_passes_the_check() {
+fn no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check() {
     let o = ObjectId(0);
     let all = Rights {
         read: true,
@@ -833,8 +835,8 @@ fn no_global_capability_nor_untyped_one_over_another_label_passes_the_check() {
         }),
         Cap::DomainSet(cap::DomainSet { object: o }),
     ];
-    // Every kind capDL has, at the commit of rust-sel4 that Cargo.lock pins: with no `_` arm, a
-    // kind added there stops this compiling, and then needs a capability in `every`.
+    // Every kind rust-sel4's capDL types have, at the commit Cargo.lock pins: with no `_` arm, a
+    // kind added there stops this compiling. Nothing checks that it is then added to `every` too.
     let kind = |cap: &Cap| match cap {
         Cap::Untyped(_) => "Untyped",
         Cap::Endpoint(_) => "Endpoint",
@@ -913,11 +915,11 @@ fn no_global_capability_nor_untyped_one_over_another_label_passes_the_check() {
         );
         refused(
             policy::check(&domain, &policy),
-            "(\"step0\", Control, \"serial\")",
+            "{\"not in the policy\": [(\"step0\", Control, \"initializer\"), (\"step0\", Control, \"serial\")]}",
         );
         refused(
             policy::check(&domain, &one),
-            "(\"step0\", Control, \"initializer\")",
+            "{\"not in the policy\": [(\"step0\", Control, \"initializer\")]}",
         );
     }
 
@@ -937,6 +939,43 @@ fn no_global_capability_nor_untyped_one_over_another_label_passes_the_check() {
     );
     refused(
         policy::check(&covering, &policy),
+        "(\"step0\", Control, \"serial\")",
+    );
+    // Through an untyped object it covers: l4v gives an untyped capability its whole range.
+    let mut nested = with_cap(
+        &spec,
+        Object::Untyped(obj::Untyped {
+            size_bits: 14,
+            paddr: None,
+        }),
+        "cnode_untyped",
+        false,
+        "cnode_probe",
+        CapSlot(2),
+        untyped_cap,
+    );
+    let outer = ObjectId((nested.objects.len() - 1).try_into().unwrap());
+    let inner = ObjectId(nested.objects.len().try_into().unwrap());
+    nested.objects.push(NamedObject {
+        name: Some("cnode_untyped_inner".into()),
+        object: untyped.clone(),
+    });
+    let uart = nested
+        .objects
+        .iter()
+        .position(|o| o.name.as_deref() == Some("uart"))
+        .unwrap();
+    let uart = ObjectId(uart.try_into().unwrap());
+    nested.untyped_covers.push(UntypedCover {
+        parent: outer,
+        children: inner..ObjectId(inner.0 + 1),
+    });
+    nested.untyped_covers.push(UntypedCover {
+        parent: inner,
+        children: uart..ObjectId(uart.0 + 1),
+    });
+    refused(
+        policy::check(&nested, &policy),
         "(\"step0\", Control, \"serial\")",
     );
     let allowing = edited(

@@ -251,21 +251,30 @@ fn names_its_kind<D>(cap: &Cap, object: &Object<D>) -> bool {
 }
 
 /// What `cap` refers to, as `cdl_obj_refs` says (`Dpolicy.thy`): the domain capability, every
-/// object (the initializer's too, which [`derive`] adds); an untyped one, itself and the objects
-/// it covers; any other, its object.
+/// object (the initializer's too, which [`derive`] adds); an untyped one, itself, the objects it
+/// covers, and those they cover in turn; any other, its object. l4v gives an untyped capability its
+/// whole range of memory (`transform_cap`, `proof/drefine/StateTranslation_D.thy`); this check,
+/// which never reads an address, takes the range to hold what the description's covers list.
 fn refs(spec: &InputSpec, cap: &Cap) -> Vec<ObjectId> {
     match cap {
         Cap::DomainSet(_) => (0..spec.objects.len())
             .map(|i| ObjectId(i.try_into().unwrap()))
             .collect(),
-        Cap::Untyped(_) => std::iter::once(cap.obj())
-            .chain(
-                spec.untyped_covers
-                    .iter()
-                    .filter(|c| c.parent == cap.obj())
-                    .flat_map(|c| (c.children.start.0..c.children.end.0).map(ObjectId)),
-            )
-            .collect(),
+        Cap::Untyped(_) => {
+            let mut found = vec![cap.obj()];
+            let mut next = 0;
+            while let Some(&parent) = found.get(next) {
+                for c in spec.untyped_covers.iter().filter(|c| c.parent == parent) {
+                    for child in (c.children.start.0..c.children.end.0).map(ObjectId) {
+                        if !found.contains(&child) {
+                            found.push(child);
+                        }
+                    }
+                }
+                next += 1;
+            }
+            found
+        }
         _ => vec![cap.obj()],
     }
 }
@@ -440,8 +449,8 @@ pub fn derive<'p>(
         }
     }
     // A domain capability refers to every object (`cdl_obj_refs`), the initializer's among them,
-    // which no policy may name: so a description that places one, in any object that holds
-    // capabilities, is refused. `graph` has refused an object `slots` has no case for.
+    // which no policy may name: so a description that places one, in any object `slots` reads, is
+    // refused. `graph` has refused an object `slots` has no case for.
     for (i, named) in spec.objects.iter().enumerate() {
         if slots(&named.object)
             .unwrap_or_default()

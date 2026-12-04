@@ -293,10 +293,11 @@ On seL4, each becomes a partition, and the parts meet:
   `policy_wellformed` says (`proof/access-control/Access.thy`), for each label that holds a thread
   (`step0_keeps_to_its_policy`, from step 0). It refuses a capability or an object it has no case
   for, among them every interrupt's and ASID's, and a capability naming an object of another kind:
-  of the 21 kinds of capability capDL has, it takes eight, and capDL has none for IRQ control or
-  ASID control (`no_global_capability_nor_untyped_one_over_another_label_passes_the_check`). The check is ours, written
-  from l4v's definitions and `tested`, not proved to match them. The build tool runs it on the
-  description it builds, which no test sees (`build-runs-checks` in `riscv-computer/steps.toml`,
+  of the 21 kinds of capability in rust-sel4's capDL types, it takes eight, and the types have none
+  for IRQ control or ASID control, which l4v's capDL has
+  (`no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check`). The check is ours,
+  written from l4v's definitions and `tested`, not proved to match them. The build tool runs it on
+  the description it builds, which no test sees (`build-runs-checks` in `riscv-computer/steps.toml`,
   `trusted`). So a change to what one label can reach of another is a change to the policy file,
   which review sees. What a label can do to its own objects is not in the policy: step 0's rules for
   that are the description's tests (`riscv-computer/system`).
@@ -327,7 +328,7 @@ On seL4, each becomes a partition, and the parts meet:
   gives its thread (`setupReplyMaster`, `src/kernel/boot.c`). The check gives it those over every
   label of the policy and every authority over its own, and refuses an original it keeps that
   confers more, an endpoint or a notification no CNode holds, which the change would delete, and a
-  domain capability in any object that holds capabilities, which l4v counts as referring to every
+  domain capability in a CNode, a thread or a page table, which l4v counts as referring to every
   object, the initializer's among them (`cdl_obj_refs`). With those for the initializer, step 0's
   policy is well formed, and with Grant, Receive, Call or Reply over the partition it is not
   (`with_what_the_changed_initializer_keeps_step0_s_policy_is_well_formed_and_with_ipc_authority_not`).
