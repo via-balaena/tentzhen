@@ -332,6 +332,151 @@ mod tests {
         );
     }
 
+    /// docs/fab.md's "Resolution: one formula" works each row's k₁ out of its table as
+    /// CD · NA / λ, to two places, and a CD its source gives as "≤" gives a k₁ that is "≤" too. No
+    /// row is under ASML's limit of 0.25. The sums its levers make are held as well: Hacker Fab's
+    /// k₁ is twice the Rayleigh criterion's 0.61; every ASML row is at or below the k₁ the text
+    /// gives; and the wider objective's CD and share of the depth of focus follow from the two
+    /// equations, on Hacker Fab's light and NA.
+    #[test]
+    fn the_fab_spec_s_k1_is_worked_out_from_its_rows() {
+        let doc = fs::read_to_string(root().join("docs/fab.md")).unwrap();
+        assert!(
+            doc.contains("`the_fab_spec_s_k1_is_worked_out_from_its_rows`"),
+            "docs/fab.md names the test that holds its table"
+        );
+        let (_, section) = doc
+            .split_once("\n## Resolution: one formula\n")
+            .expect("docs/fab.md has its resolution section");
+        let section = &section[..section.find("\n## ").unwrap_or(section.len())];
+        let start = section
+            .find("| tool | λ | NA | CD | k₁ |")
+            .expect("the section has its table");
+        let rows: Vec<Vec<&str>> = section[start..]
+            .lines()
+            .skip(2)
+            .take_while(|line| line.starts_with('|'))
+            .map(|line| {
+                line.trim()
+                    .trim_matches('|')
+                    .split('|')
+                    .map(str::trim)
+                    .collect()
+            })
+            .collect();
+        // "410 nm", "2 µm" or "≤ 350 nm": whether it is a bound, and the length in metres.
+        let length = |cell: &str| -> (bool, f64) {
+            let (bound, rest) = match cell.strip_prefix("≤ ") {
+                Some(rest) => (true, rest),
+                None => (false, cell),
+            };
+            let (number, unit) = rest
+                .split_once(' ')
+                .unwrap_or_else(|| panic!("{cell} has a unit"));
+            let scale = match unit {
+                "nm" => 1e-9,
+                "µm" => 1e-6,
+                _ => panic!("{cell}'s unit is nm or µm"),
+            };
+            (bound, number.parse::<f64>().unwrap() * scale)
+        };
+        // A figure given to two places is the sum's, rounded either way at a tie.
+        let to_two_places = |given: &str, worked: f64| -> bool {
+            (given.parse::<f64>().unwrap() - worked).abs() <= 0.005 + 1e-9
+        };
+        let mut asml = Vec::new();
+        let mut hacker_fab = None;
+        for row in &rows {
+            let tool = row[0];
+            let (lambda_bound, lambda) = length(row[1]);
+            assert!(!lambda_bound, "{tool}'s λ is a value, not a bound");
+            let na: f64 = row[2].parse().unwrap();
+            let (bound, cd) = length(row[3]);
+            let k1 = cd * na / lambda;
+            let given = match row[4].strip_prefix("≤ ") {
+                Some(rest) => {
+                    assert!(bound, "{tool}'s k₁ is a bound only when its CD is");
+                    rest
+                }
+                None => {
+                    assert!(!bound, "{tool}'s CD is a bound, so its k₁ is one too");
+                    row[4]
+                }
+            };
+            assert!(
+                to_two_places(given, k1),
+                "{tool}'s k₁ is {k1:.4}, given as {given}"
+            );
+            assert!(
+                k1 >= 0.25,
+                "{tool}'s k₁ is {k1:.4}, under ASML's limit of 0.25"
+            );
+            if tool.starts_with("ASML ") {
+                asml.push(given.parse::<f64>().unwrap());
+            }
+            if tool == "Hacker Fab's stepper" {
+                hacker_fab = Some((lambda, na, given.parse::<f64>().unwrap()));
+            }
+        }
+        assert_eq!(
+            rows.len(),
+            7,
+            "the table's rows: two Hacker Fab steppers and five ASML tools"
+        );
+        let (lambda, na, k1) = hacker_fab.expect("the table has Hacker Fab's stepper");
+
+        let text = section.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(text.contains(&format!("a k₁ of {k1:.2}")));
+        assert_eq!(
+            (k1 / 0.61).round(),
+            2.0,
+            "Hacker Fab's k₁ is twice the Rayleigh criterion's"
+        );
+        assert!(text.contains("prints at twice what its optics resolve"));
+        let (_, rest) = text
+            .split_once("every ASML tool in the table is at ")
+            .expect("lever 1 gives ASML's k₁");
+        let ceiling = rest.split(' ').next().unwrap();
+        let highest = asml.iter().cloned().fold(0.0, f64::max);
+        assert_eq!(
+            ceiling,
+            format!("{highest:.2}"),
+            "the highest ASML k₁ in the table"
+        );
+
+        // "At 410 nm, an objective of NA 0.4 at a k₁ of 0.6 would give 0.62 µm, and keep
+        // (0.25 / 0.4)² = 0.39 of the depth of focus": its numbers, in order.
+        let (before, sum) = text
+            .split_once(" nm, an objective of NA ")
+            .expect("lever 2 gives its sum");
+        let at: f64 = before.rsplit(' ').next().unwrap().parse().unwrap();
+        let numbers: Vec<&str> = sum
+            .split(|c: char| !(c.is_ascii_digit() || c == '.'))
+            .map(|s| s.trim_end_matches('.'))
+            .filter(|s| !s.is_empty())
+            .take(6)
+            .collect();
+        let [wide, wide_k1, cd, from, to, share] = numbers[..] else {
+            panic!("lever 2's sum has six numbers: {numbers:?}");
+        };
+        let [wide, wide_k1, from, to]: [f64; 4] =
+            [wide, wide_k1, from, to].map(|n| n.parse().unwrap());
+        assert_eq!(at * 1e-9, lambda, "the sum is on Hacker Fab's light");
+        assert_eq!(
+            (from, to),
+            (na, wide),
+            "from Hacker Fab's NA to the wider objective's"
+        );
+        assert!(
+            to_two_places(cd, wide_k1 * at / wide / 1000.0),
+            "its CD in µm is {cd}"
+        );
+        assert!(
+            to_two_places(share, (from / to).powi(2)),
+            "its share of the depth of focus"
+        );
+    }
+
     /// docs/littlebit.md's table of Clean Up's policy follows from its shapes: a layer's weights
     /// are kernel x kernel x channels in x channels out, its multiply-accumulates are its weights
     /// times the positions it runs at, and the totals are the sums. So do the shares, the ratio to
