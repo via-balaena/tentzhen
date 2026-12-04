@@ -167,7 +167,7 @@ Project #7's system description, ours, which nothing proves (riscv-computer/syst
 it writes is what rust-sel4's initializer builds, every capability included; and the check that it \
 keeps to its policy, written from l4v's definitions, which nothing proves it matches."""
 code = ["riscv-computer/system/src/lib.rs", "riscv-computer/system/src/policy.rs"]
-lines = 924
+lines = 930
 
 [[entry]]
 id = "riscv-computer-build"

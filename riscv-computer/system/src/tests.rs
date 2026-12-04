@@ -615,14 +615,64 @@ fn a_capability_confers_what_l4v_says_it_does() {
     }
 }
 
+/// Step 0's policy with `from` replaced by `to`, which must change it.
+fn edited(from: &str, to: &str) -> policy::Policy {
+    let text = policy::STEP0.replace(from, to);
+    assert_ne!(text, policy::STEP0, "{from}");
+    policy::load(&text).unwrap()
+}
+
+/// `spec` with `object` added as `name`, covering the serial port's page if `covers`, and the
+/// capability `make` gives for it in slot `slot` of the object named `holder`.
+fn with_cap(
+    spec: &InputSpec,
+    object: Object<Data>,
+    name: &str,
+    covers: bool,
+    holder: &str,
+    slot: CapSlot,
+    make: fn(ObjectId) -> Cap,
+) -> InputSpec {
+    let mut s = spec.clone();
+    let id = ObjectId(s.objects.len().try_into().unwrap());
+    s.objects.push(NamedObject {
+        name: Some(name.to_string()),
+        object,
+    });
+    if covers {
+        let uart = s
+            .objects
+            .iter()
+            .position(|o| o.name.as_deref() == Some("uart"))
+            .unwrap();
+        let uart = ObjectId(uart.try_into().unwrap());
+        s.untyped_covers.push(UntypedCover {
+            parent: id,
+            children: uart..ObjectId(uart.0 + 1),
+        });
+    }
+    let found = s
+        .objects
+        .iter_mut()
+        .find(|o| o.name.as_deref() == Some(holder))
+        .unwrap();
+    let slots = match &mut found.object {
+        Object::CNode(o) => &mut o.slots,
+        Object::Tcb(o) => &mut o.slots,
+        Object::PageTable(o) => &mut o.slots,
+        _ => panic!("{holder} holds no capabilities"),
+    };
+    assert!(slots.iter().all(|e| e.slot != slot), "{holder}: {slot:?}");
+    slots.push(CapTableEntry {
+        slot,
+        cap: make(id),
+    });
+    s
+}
+
 #[test]
 fn a_description_or_a_policy_that_don_t_match_are_refused() {
     let (spec, _) = spec();
-    let edited = |from: &str, to: &str| {
-        let text = policy::STEP0.replace(from, to);
-        assert_ne!(text, policy::STEP0, "{from}");
-        policy::load(&text).unwrap()
-    };
     let policy = step0_policy();
 
     let mut more = spec.clone();
@@ -648,79 +698,17 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
     // A thread capability to the serial port's page names an object of another kind.
     refused(policy::check(&more, &policy), "another kind");
 
-    // The domain capability refers to every object, and an untyped one to those it covers
-    // (`cdl_obj_refs`): either, in the partition's CNode, reaches the serial port's label.
-    let uart_id = ObjectId(uart.try_into().unwrap());
-    let with_cap = |object: Object<Data>, name: &str, covers: bool, make: fn(ObjectId) -> Cap| {
-        let mut s = spec.clone();
-        let id = ObjectId(s.objects.len().try_into().unwrap());
-        s.objects.push(NamedObject {
-            name: Some(name.to_string()),
-            object,
-        });
-        if covers {
-            s.untyped_covers.push(UntypedCover {
-                parent: id,
-                children: uart_id..ObjectId(uart_id.0 + 1),
-            });
-        }
-        let probe = s
-            .objects
-            .iter_mut()
-            .find(|o| o.name.as_deref() == Some("cnode_probe"))
-            .unwrap();
-        let Object::CNode(cnode) = &mut probe.object else {
-            panic!()
-        };
-        cnode.slots.push(CapTableEntry {
-            slot: CapSlot(2),
-            cap: make(id),
-        });
-        s
-    };
-    let domain = with_cap(Object::DomainSet, "cnode_domain", false, |object| {
-        Cap::DomainSet(cap::DomainSet { object })
-    });
-    refused(
-        policy::check(&domain, &policy),
-        "(\"step0\", Control, \"serial\")",
-    );
-    // It refers to the initializer's objects too, which no policy may name: so even a description
-    // with one label would be refused.
-    refused(
-        policy::check(&domain, &policy),
-        "(\"step0\", Control, \"initializer\")",
-    );
-    let untyped = Object::Untyped(obj::Untyped {
-        size_bits: 12,
-        paddr: None,
-    });
-    let covering = with_cap(untyped.clone(), "cnode_untyped", true, |object| {
-        Cap::Untyped(cap::Untyped { object })
-    });
-    refused(
-        policy::check(&covering, &policy),
-        "(\"step0\", Control, \"serial\")",
-    );
-    // The same capability, allowed: the policy then lets the partition control the serial port's
-    // label, which isn't well formed.
-    let allowing = edited(
-        "auth = [\"Read\", \"Write\"]",
-        "auth = [\"Control\", \"Read\", \"Write\"]",
-    );
-    refused(policy::check(&covering, &allowing), "controls only itself");
-    let not_covering = with_cap(untyped, "cnode_untyped", false, |object| {
-        Cap::Untyped(cap::Untyped { object })
-    });
-    policy::check(&not_covering, &policy).unwrap();
     // A capability naming an object of another kind: a frame capability to a CNode.
     let wrong_kind = with_cap(
+        &spec,
         Object::CNode(obj::CNode {
             size_bits: 1,
             slots: Vec::new(),
         }),
         "cnode_other",
         false,
+        "cnode_probe",
+        CapSlot(2),
         |object| {
             Cap::Frame(cap::Frame {
                 object,
@@ -779,6 +767,193 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
         ),
         "nothing_* names no object",
     );
+}
+
+/// seL4 gives its first thread, rust-sel4's initializer, three global capabilities on RISC-V: IRQ
+/// control, ASID control and the domain capability (seL4's `libsel4/include/sel4/bootinfo_types.h`,
+/// whose other global ones are null there). The check passes none of them. Of the kinds of
+/// capability capDL has, it takes eight, and none is IRQ control or ASID control, which capDL has
+/// no kind for. It refuses a domain capability in every object that holds capabilities, even in a
+/// description of one label: the capability refers to every object, the initializer's among them
+/// (`cdl_obj_refs`), which no policy may name. Nor does it pass an untyped capability that covers
+/// another label's object, even where the policy allows the holder Control over that label, since a
+/// policy that does is not well formed.
+#[test]
+fn no_global_capability_nor_untyped_one_over_another_label_passes_the_check() {
+    let o = ObjectId(0);
+    let all = Rights {
+        read: true,
+        write: true,
+        grant: true,
+        grant_reply: true,
+    };
+    let every = [
+        Cap::Untyped(cap::Untyped { object: o }),
+        Cap::Endpoint(cap::Endpoint {
+            object: o,
+            badge: Word(0),
+            rights: all,
+        }),
+        Cap::Notification(cap::Notification {
+            object: o,
+            badge: Word(0),
+            rights: all,
+        }),
+        Cap::CNode(cap::CNode {
+            object: o,
+            guard: Word(0),
+            guard_size: 0,
+        }),
+        Cap::Tcb(cap::Tcb { object: o }),
+        Cap::IrqHandler(cap::IrqHandler { object: o }),
+        Cap::VCpu(cap::VCpu { object: o }),
+        Cap::Frame(cap::Frame {
+            object: o,
+            rights: all,
+            cached: true,
+            executable: true,
+        }),
+        Cap::PageTable(cap::PageTable { object: o }),
+        Cap::AsidPool(cap::AsidPool { object: o }),
+        Cap::IOSpace(cap::IOSpace { object: o }),
+        Cap::IOPageTable(cap::IOPageTable { object: o }),
+        Cap::ArmIrqHandler(cap::ArmIrqHandler { object: o }),
+        Cap::IrqMsiHandler(cap::IrqMsiHandler { object: o }),
+        Cap::IrqIOApicHandler(cap::IrqIOApicHandler { object: o }),
+        Cap::RiscvIrqHandler(cap::RiscvIrqHandler { object: o }),
+        Cap::IOPorts(cap::IOPorts { object: o }),
+        Cap::SchedContext(cap::SchedContext { object: o }),
+        Cap::Reply(cap::Reply {
+            object: o,
+            rights: all,
+        }),
+        Cap::ArmSmc(cap::ArmSmc {
+            object: o,
+            badge: Word(0),
+        }),
+        Cap::DomainSet(cap::DomainSet { object: o }),
+    ];
+    // Every kind capDL has, at the commit of rust-sel4 that Cargo.lock pins: with no `_` arm, a
+    // kind added there stops this compiling, and then needs a capability in `every`.
+    let kind = |cap: &Cap| match cap {
+        Cap::Untyped(_) => "Untyped",
+        Cap::Endpoint(_) => "Endpoint",
+        Cap::Notification(_) => "Notification",
+        Cap::CNode(_) => "CNode",
+        Cap::Tcb(_) => "Tcb",
+        Cap::IrqHandler(_) => "IrqHandler",
+        Cap::VCpu(_) => "VCpu",
+        Cap::Frame(_) => "Frame",
+        Cap::PageTable(_) => "PageTable",
+        Cap::AsidPool(_) => "AsidPool",
+        Cap::IOSpace(_) => "IOSpace",
+        Cap::IOPageTable(_) => "IOPageTable",
+        Cap::ArmIrqHandler(_) => "ArmIrqHandler",
+        Cap::IrqMsiHandler(_) => "IrqMsiHandler",
+        Cap::IrqIOApicHandler(_) => "IrqIOApicHandler",
+        Cap::RiscvIrqHandler(_) => "RiscvIrqHandler",
+        Cap::IOPorts(_) => "IOPorts",
+        Cap::SchedContext(_) => "SchedContext",
+        Cap::Reply(_) => "Reply",
+        Cap::ArmSmc(_) => "ArmSmc",
+        Cap::DomainSet(_) => "DomainSet",
+    };
+    assert_eq!(every.iter().map(kind).collect::<BTreeSet<_>>().len(), 21);
+    let taken: Vec<_> = every
+        .iter()
+        .filter(|&c| policy::conferred(c, false, CapSlot(0)).is_ok())
+        .map(kind)
+        .collect();
+    assert_eq!(
+        taken,
+        [
+            "Untyped",
+            "Endpoint",
+            "Notification",
+            "CNode",
+            "Tcb",
+            "Frame",
+            "PageTable",
+            "DomainSet"
+        ]
+    );
+
+    let (spec, _) = spec();
+    let policy = step0_policy();
+    // Step 0's policy with the serial port's page in the partition's label: one label.
+    let one = policy::load(
+        &policy::STEP0
+            .split("# The serial port's page.")
+            .next()
+            .unwrap()
+            .replace("    \"vspace\",\n", "    \"vspace\",\n    \"uart\",\n"),
+    )
+    .unwrap();
+    policy::check(&spec, &one).unwrap();
+    let Object::PageTable(root) = named(&spec, "vspace") else {
+        panic!("vspace isn't a page table")
+    };
+    let free = (0..)
+        .map(CapSlot)
+        .find(|s| root.slots.iter().all(|e| e.slot != *s))
+        .unwrap();
+    for (holder, slot) in [
+        ("cnode_probe", CapSlot(2)),
+        ("tcb_probe", obj::Tcb::SLOT_VCPU),
+        ("vspace", free),
+    ] {
+        let domain = with_cap(
+            &spec,
+            Object::DomainSet,
+            "cnode_domain",
+            false,
+            holder,
+            slot,
+            |object| Cap::DomainSet(cap::DomainSet { object }),
+        );
+        refused(
+            policy::check(&domain, &policy),
+            "(\"step0\", Control, \"serial\")",
+        );
+        refused(
+            policy::check(&domain, &one),
+            "(\"step0\", Control, \"initializer\")",
+        );
+    }
+
+    let untyped = Object::Untyped(obj::Untyped {
+        size_bits: 12,
+        paddr: None,
+    });
+    let untyped_cap = |object| Cap::Untyped(cap::Untyped { object });
+    let covering = with_cap(
+        &spec,
+        untyped.clone(),
+        "cnode_untyped",
+        true,
+        "cnode_probe",
+        CapSlot(2),
+        untyped_cap,
+    );
+    refused(
+        policy::check(&covering, &policy),
+        "(\"step0\", Control, \"serial\")",
+    );
+    let allowing = edited(
+        "auth = [\"Read\", \"Write\"]",
+        "auth = [\"Control\", \"Read\", \"Write\"]",
+    );
+    refused(policy::check(&covering, &allowing), "controls only itself");
+    let not_covering = with_cap(
+        &spec,
+        untyped,
+        "cnode_untyped",
+        false,
+        "cnode_probe",
+        CapSlot(2),
+        untyped_cap,
+    );
+    policy::check(&not_covering, &policy).unwrap();
 }
 
 #[test]
