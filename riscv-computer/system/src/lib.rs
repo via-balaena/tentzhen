@@ -17,6 +17,11 @@
 //! run in one scheduler domain, [`STEP0_DOMAIN`], not the initializer's, and the domain schedule
 //! runs that domain alone. Each rule is a test below.
 //!
+//! Step 1's system ([`step1`]) is two partitions, each built as step 0's is ([`partition`]), from
+//! one image, in frames of its own: a, which maps the serial port, and b, which maps no device, each
+//! with one thread, in domains of their own, which the schedule runs in turn. Its rules are tests
+//! below too.
+//!
 //! The initializer creates the objects in the order listed (`create_objects`, in
 //! `crates/sel4-capdl-initializer/src/initialize.rs`, rust-sel4 at f631577e): first those at a
 //! fixed physical address, in address order, then the rest from the largest to the smallest, and
@@ -30,10 +35,11 @@ use std::num::NonZero;
 use object::LittleEndian;
 use object::elf;
 use object::read::elf::{ElfFile64, FileHeader, ProgramHeader};
+pub use sel4_capdl_initializer_types::InputSpec;
 use sel4_capdl_initializer_types::{
     Cap, CapSlot, CapTableEntry, DomainSchedDuration, DomainSchedEntry, Fill, FillEntry,
-    FillEntryContent, FillEntryContentFileOffset, InputSpec, NamedObject, Object, ObjectId, Rights,
-    Spec, Word, cap, object as obj,
+    FillEntryContent, FillEntryContentFileOffset, NamedObject, Object, ObjectId, Rights, Spec,
+    Word, cap, object as obj,
 };
 use tentzhen_partition_abi as abi;
 
@@ -67,6 +73,28 @@ const _: () = assert!(STEP0_DOMAIN != policy::INITIALIZER_DOMAIN);
 /// which runs only that domain, one turn after another. The policy check doesn't read it, and what
 /// another length would change is `unknown`.
 pub const STEP0_DOMAIN_TICKS: u64 = 1;
+
+/// The scheduler domains step 1's two partitions run in, a's and b's, which step 1's policy names
+/// for them. Neither is the initializer's, and they differ: one label to a domain.
+pub const STEP1_A_DOMAIN: u8 = 1;
+pub const STEP1_B_DOMAIN: u8 = 2;
+const _: () = assert!(
+    STEP1_A_DOMAIN != policy::INITIALIZER_DOMAIN
+        && STEP1_B_DOMAIN != policy::INITIALIZER_DOMAIN
+        && STEP1_A_DOMAIN != STEP1_B_DOMAIN
+);
+
+/// How long, in kernel ticks, each turn of step 1's domain schedule lasts: 5 ticks, 10 ms at the
+/// 2 ms tick the kernels here are built with (`TIMER_TICK_MS` in their generated configuration,
+/// 2026-12-04: seL4's default, which the verified include doesn't set). Each partition prints at
+/// most one line, as its first turn starts, and then only spins, so a turn is to be long enough for
+/// that line, or the other partition's could land inside it. The debug kernel's QEMU test of step 1
+/// reads both lines whole, so a split line fails it; how short a turn could be is `unknown`.
+pub const STEP1_DOMAIN_TICKS: u64 = 5;
+
+/// The priority of each of step 1's threads. Each domain holds one thread, and seL4 runs only the
+/// current domain's (`chooseThread`, `src/kernel/thread.c`), so it decides nothing between them.
+pub const STEP1_PRIORITY: u8 = 100;
 
 /// Each thread's CNode holds two slots; only slot [`abi::FAULT_ENDPOINT_SLOT`] is used.
 const CNODE_BITS: u8 = 1;
@@ -177,6 +205,15 @@ pub struct Layout {
     pub uart: u64,
 }
 
+/// Where step 1's description puts each partition's thread's pieces, and where partition a maps
+/// the serial port, for its tests.
+#[derive(Clone, Copy, Debug)]
+pub struct Step1Layout {
+    pub a: ThreadLayout,
+    pub b: ThreadLayout,
+    pub uart: u64,
+}
+
 /// The first virtual address seL4 maps nothing at for a user, on 64-bit RISC-V with Sv39
 /// (`seL4_UserTop`, `libsel4/sel4_arch_include/riscv64/sel4/sel4_arch/constants.h`, at 3338f802).
 const USER_TOP: u64 = 0x3f_ffff_f000;
@@ -276,7 +313,11 @@ impl Builder {
     }
 
     /// Sv39's three levels of page tables for `maps`, each a 4 KiB frame at a virtual address.
-    fn page_tables(&mut self, maps: &BTreeMap<u64, cap::Frame>) -> Result<ObjectId, String> {
+    fn page_tables(
+        &mut self,
+        prefix: &str,
+        maps: &BTreeMap<u64, cap::Frame>,
+    ) -> Result<ObjectId, String> {
         let mut tree: BTreeMap<u64, BTreeMap<u64, BTreeMap<u64, cap::Frame>>> = BTreeMap::new();
         for (&vaddr, frame) in maps {
             // seL4 refuses a page that reaches its USER_TOP (`vtop >= USER_TOP`, in
@@ -300,16 +341,16 @@ impl Builder {
                     .map(|(i2, frame)| entry(i2, Cap::Frame(frame)))
                     .collect();
                 let base = (i0 << 30) | (i1 << 21);
-                let leaf = self.add(format!("pt_{base:#x}"), page_table(2, leaf_slots));
+                let leaf = self.add(format!("{prefix}pt_{base:#x}"), page_table(2, leaf_slots));
                 middle_slots.push(entry(i1, Cap::PageTable(cap::PageTable { object: leaf })));
             }
             let middle = self.add(
-                format!("pt_{:#x}_l1", i0 << 30),
+                format!("{prefix}pt_{:#x}_l1", i0 << 30),
                 page_table(1, middle_slots),
             );
             root_slots.push(entry(i0, Cap::PageTable(cap::PageTable { object: middle })));
         }
-        Ok(self.add("vspace", page_table(0, root_slots)))
+        Ok(self.add(format!("{prefix}vspace"), page_table(0, root_slots)))
     }
 
     /// Sorts the objects into the initializer's order and renumbers every capability to match.
@@ -385,8 +426,30 @@ fn no_fill() -> Data {
     }
 }
 
-/// Step 0's system, for the partition image `image`, and where it maps things.
-pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String> {
+/// A thread [`partition`] makes.
+struct Thread<'a> {
+    name: &'a str,
+    role: u64,
+    priority: u8,
+    /// The capabilities its CNode holds.
+    caps: Vec<CapTableEntry>,
+    /// Its fault endpoint's slot in its CNode, or 0, a null capability pointer: then a fault of its
+    /// own stops it.
+    fault_endpoint: u64,
+}
+
+/// One partition, its objects' names starting with `prefix`: an address space mapped from `image`;
+/// for each of `threads` a stack, an IPC buffer and a CNode; and the serial port's frame, `uart`,
+/// if it is given. Its threads run in `domain`. Returns where each thread's pieces are, in
+/// `threads`' order, and where the serial port is mapped, or 0 if it isn't.
+fn partition(
+    b: &mut Builder,
+    prefix: &str,
+    image: &Image,
+    threads: Vec<Thread>,
+    uart: Option<ObjectId>,
+    domain: u8,
+) -> Result<(Vec<ThreadLayout>, u64), String> {
     let pages = image_pages(image)?;
     let image_end = pages.keys().next_back().map_or(0, |p| p + PAGE);
     let in_image = |a: u64| pages.contains_key(&(a / PAGE * PAGE));
@@ -397,14 +460,11 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
         ));
     }
 
-    let mut b = Builder {
-        objects: Vec::new(),
-    };
     let mut maps: BTreeMap<u64, cap::Frame> = BTreeMap::new();
     for (&vaddr, page) in &pages {
         let (read, write, execute) = page.rights.unwrap();
         let frame = b.frame(
-            format!("image_{vaddr:#x}"),
+            format!("{prefix}image_{vaddr:#x}"),
             None,
             Fill {
                 entries: page.fill.clone(),
@@ -424,10 +484,12 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
     // After the image, an unmapped page; then for each thread its stack, an unmapped page, its IPC
     // buffer and an unmapped page; then the serial port.
     let mut cursor = image_end + PAGE;
-    let mut thread = |b: &mut Builder, name: &str| {
+    let mut layouts = Vec::new();
+    let mut ipc_caps = Vec::new();
+    for t in &threads {
         let stack_bottom = cursor;
         for i in 0..STACK_PAGES {
-            let frame = b.frame(format!("stack_{name}_{i}"), None, no_fill());
+            let frame = b.frame(format!("{prefix}stack_{}_{i}", t.name), None, no_fill());
             maps.insert(
                 stack_bottom + i * PAGE,
                 cap::Frame {
@@ -440,7 +502,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
         }
         let stack_top = stack_bottom + STACK_PAGES * PAGE;
         let ipc_buffer = stack_top + PAGE;
-        let ipc_frame = b.frame(format!("ipc_buffer_{name}"), None, no_fill());
+        let ipc_frame = b.frame(format!("{prefix}ipc_buffer_{}", t.name), None, no_fill());
         let ipc_cap = cap::Frame {
             object: ipc_frame,
             rights: rights(true, true),
@@ -449,83 +511,52 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
         };
         maps.insert(ipc_buffer, ipc_cap.clone());
         cursor = ipc_buffer + 2 * PAGE;
-        (
-            ThreadLayout {
-                stack_bottom,
-                stack_top,
-                ipc_buffer,
-            },
-            ipc_cap,
-        )
+        layouts.push(ThreadLayout {
+            stack_bottom,
+            stack_top,
+            ipc_buffer,
+        });
+        ipc_caps.push(ipc_cap);
+    }
+    let uart_vaddr = match uart {
+        Some(frame) => {
+            maps.insert(
+                cursor,
+                cap::Frame {
+                    object: frame,
+                    rights: rights(true, true),
+                    // A mark only, on RISC-V: see the module's doc.
+                    cached: false,
+                    executable: false,
+                },
+            );
+            cursor
+        }
+        None => 0,
     };
-    let (handler_layout, handler_ipc) = thread(&mut b, "fault_handler");
-    let (probe_layout, probe_ipc) = thread(&mut b, "probe");
-    let uart = cursor;
-    let uart_frame = b.frame("uart", Some(UART_PADDR), no_fill());
-    maps.insert(
-        uart,
-        cap::Frame {
-            object: uart_frame,
-            rights: rights(true, true),
-            // A mark only, on RISC-V: see the module's doc.
-            cached: false,
-            executable: false,
-        },
-    );
-    let vspace = b.page_tables(&maps)?;
+    let vspace = b.page_tables(prefix, &maps)?;
 
-    let endpoint = b.add("fault_endpoint", Object::Endpoint);
-    let cnode = |b: &mut Builder, name: &str, rights: Rights| {
-        b.add(
-            format!("cnode_{name}"),
+    let mut cnodes = Vec::new();
+    for t in &threads {
+        cnodes.push(b.add(
+            format!("{prefix}cnode_{}", t.name),
             Object::CNode(obj::CNode {
                 size_bits: CNODE_BITS,
-                slots: vec![entry(
-                    abi::FAULT_ENDPOINT_SLOT,
-                    Cap::Endpoint(cap::Endpoint {
-                        object: endpoint,
-                        badge: Word(0),
-                        rights,
-                    }),
-                )],
+                slots: t.caps.clone(),
             }),
-        )
-    };
-    let handler_cnode = cnode(
-        &mut b,
-        "fault_handler",
-        Rights {
-            read: true,
-            write: false,
-            grant: false,
-            grant_reply: false,
-        },
-    );
-    let probe_cnode = cnode(
-        &mut b,
-        "probe",
-        Rights {
-            read: false,
-            write: true,
-            grant: false,
-            grant_reply: true,
-        },
-    );
-
-    let tcb = |b: &mut Builder,
-               name: &str,
-               role: u64,
-               layout: &ThreadLayout,
-               cnode: ObjectId,
-               ipc: cap::Frame,
-               prio: u8,
-               fault_endpoint: u64| {
+        ));
+    }
+    for ((t, layout), (cnode, ipc)) in threads
+        .iter()
+        .zip(&layouts)
+        .zip(cnodes.into_iter().zip(ipc_caps))
+    {
         let mut gprs = vec![Word(0); abi::ARGS];
-        gprs[abi::ARG_ROLE] = Word(role);
+        gprs[abi::ARG_ROLE] = Word(t.role);
         gprs[abi::ARG_IPC_BUFFER] = Word(layout.ipc_buffer);
-        gprs[abi::ARG_UART] = Word(uart);
+        gprs[abi::ARG_UART] = Word(uart_vaddr);
         b.add(
-            format!("tcb_{name}"),
+            format!("{prefix}tcb_{}", t.name),
             Object::Tcb(obj::Tcb {
                 slots: vec![
                     CapTableEntry {
@@ -548,56 +579,135 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
                 extra: Box::new(obj::TcbExtraInfo {
                     ipc_buffer_addr: Word(layout.ipc_buffer),
                     affinity: Word(0),
-                    prio,
+                    prio: t.priority,
                     max_prio: 0,
                     // The kernel has no FPU to turn off for a thread.
                     fpu_disabled: false,
                     resume: true,
-                    domain: Some(STEP0_DOMAIN),
+                    domain: Some(domain),
                     ip: Word(image.entry),
                     sp: Word(layout.stack_top),
                     gprs,
-                    master_fault_ep: Some(Word(fault_endpoint)),
+                    master_fault_ep: Some(Word(t.fault_endpoint)),
                 }),
             }),
-        )
+        );
+    }
+    Ok((layouts, uart_vaddr))
+}
+
+/// A domain schedule that runs each of `domains` in turn, `ticks` kernel ticks a turn, from its
+/// first entry. The initializer writes it, and starts it last (`init_domain_schedule`,
+/// `start_domain_schedule`); seL4 then switches to its first entry at once, and never back to the
+/// initializer's domain, which no schedule here runs.
+fn schedule(spec: &mut InputSpec, domains: &[u8], ticks: u64) {
+    spec.domain_schedule = Some(
+        domains
+            .iter()
+            .map(|&domain| DomainSchedEntry {
+                domain,
+                duration: DomainSchedDuration::Ticks(NonZero::new(ticks).unwrap()),
+            })
+            .collect(),
+    );
+    spec.domain_set_start = Some(Word(0));
+}
+
+/// Step 0's system, for the partition image `image`, and where it maps things.
+pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String> {
+    let mut b = Builder {
+        objects: Vec::new(),
+    };
+    let uart = b.frame("uart", Some(UART_PADDR), no_fill());
+    let endpoint = b.add("fault_endpoint", Object::Endpoint);
+    let endpoint_cap = |rights: Rights| {
+        vec![entry(
+            abi::FAULT_ENDPOINT_SLOT,
+            Cap::Endpoint(cap::Endpoint {
+                object: endpoint,
+                badge: Word(0),
+                rights,
+            }),
+        )]
     };
     // The handler has no fault endpoint (a null capability pointer): a fault of its own stops it.
-    tcb(
-        &mut b,
-        "fault_handler",
-        abi::ROLE_FAULT_HANDLER,
-        &handler_layout,
-        handler_cnode,
-        handler_ipc,
-        FAULT_HANDLER_PRIORITY,
-        0,
-    );
-    tcb(
-        &mut b,
-        "probe",
-        abi::ROLE_PROBE,
-        &probe_layout,
-        probe_cnode,
-        probe_ipc,
-        PROBE_PRIORITY,
-        abi::FAULT_ENDPOINT_SLOT,
-    );
-
+    let threads = vec![
+        Thread {
+            name: "fault_handler",
+            role: abi::ROLE_FAULT_HANDLER,
+            priority: FAULT_HANDLER_PRIORITY,
+            caps: endpoint_cap(Rights {
+                read: true,
+                write: false,
+                grant: false,
+                grant_reply: false,
+            }),
+            fault_endpoint: 0,
+        },
+        Thread {
+            name: "probe",
+            role: abi::ROLE_PROBE,
+            priority: PROBE_PRIORITY,
+            caps: endpoint_cap(Rights {
+                read: false,
+                write: true,
+                grant: false,
+                grant_reply: true,
+            }),
+            fault_endpoint: abi::FAULT_ENDPOINT_SLOT,
+        },
+    ];
+    let (layouts, uart) = partition(&mut b, "", image, threads, Some(uart), STEP0_DOMAIN)?;
     let layout = Layout {
-        fault_handler: handler_layout,
-        probe: probe_layout,
+        fault_handler: layouts[0],
+        probe: layouts[1],
         uart,
     };
     let mut spec = b.finish(sizes)?;
-    // The schedule runs step 0's domain alone, from its first entry. The initializer writes it, and
-    // starts it last (`init_domain_schedule`, `start_domain_schedule`); seL4 then switches to it at
-    // once, and never back to the initializer's domain, which the schedule doesn't run.
-    spec.domain_schedule = Some(vec![DomainSchedEntry {
-        domain: STEP0_DOMAIN,
-        duration: DomainSchedDuration::Ticks(NonZero::new(STEP0_DOMAIN_TICKS).unwrap()),
-    }]);
-    spec.domain_set_start = Some(Word(0));
+    // The schedule runs step 0's domain alone.
+    schedule(&mut spec, &[STEP0_DOMAIN], STEP0_DOMAIN_TICKS);
+    Ok((spec, layout))
+}
+
+/// Step 1's system, for the partition image `image`: two partitions, `a` and `b`, each its own
+/// address space and one thread, both from `image`, which the role register tells apart. Partition
+/// a holds the serial port; partition b holds no device. Partition a's thread runs in
+/// [`STEP1_A_DOMAIN`], b's in [`STEP1_B_DOMAIN`], and the domain schedule runs the two in turn,
+/// a first. Neither thread has a capability in its CNode, nor a fault endpoint: a fault stops it.
+pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), String> {
+    let mut b = Builder {
+        objects: Vec::new(),
+    };
+    let uart = b.frame("uart", Some(UART_PADDR), no_fill());
+    let main = |role| {
+        vec![Thread {
+            name: "main",
+            role,
+            priority: STEP1_PRIORITY,
+            caps: Vec::new(),
+            fault_endpoint: 0,
+        }]
+    };
+    let (a, a_uart) = partition(
+        &mut b,
+        "a_",
+        image,
+        main(abi::ROLE_A),
+        Some(uart),
+        STEP1_A_DOMAIN,
+    )?;
+    let (b_layout, _) = partition(&mut b, "b_", image, main(abi::ROLE_B), None, STEP1_B_DOMAIN)?;
+    let layout = Step1Layout {
+        a: a[0],
+        b: b_layout[0],
+        uart: a_uart,
+    };
+    let mut spec = b.finish(sizes)?;
+    schedule(
+        &mut spec,
+        &[STEP1_A_DOMAIN, STEP1_B_DOMAIN],
+        STEP1_DOMAIN_TICKS,
+    );
     Ok((spec, layout))
 }
 

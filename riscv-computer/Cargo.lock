@@ -520,6 +520,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-step1"
+version = "0.0.0"
+dependencies = [
+ "sel4",
+ "tentzhen-ns16550",
+ "tentzhen-partition-abi",
+]
+
+[[package]]
 name = "tentzhen-system"
 version = "0.0.0"
 dependencies = [

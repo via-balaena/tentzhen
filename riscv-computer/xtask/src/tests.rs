@@ -6,7 +6,7 @@ use super::*;
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn step0_boots_and_the_fp_probe_is_stopped() {
-    let lines = build_and_boot(Kernel::Verified).unwrap();
+    let lines = build_and_boot(Kernel::Verified, System::Step0).unwrap();
     assert!(
         lines.iter().any(|l| l.starts_with("OpenSBI")),
         "QEMU's firmware printed nothing"
@@ -18,7 +18,7 @@ fn step0_boots_and_the_fp_probe_is_stopped() {
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_fp_probe_runs_on_a_kernel_with_an_fpu() {
-    build_and_boot(Kernel::WithFpu).unwrap();
+    build_and_boot(Kernel::WithFpu, System::Step0).unwrap();
 }
 
 /// On a debug kernel, the initializer counts the endpoint and notification capabilities in its
@@ -30,7 +30,29 @@ fn the_fp_probe_runs_on_a_kernel_with_an_fpu() {
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_the_schedule() {
-    build_and_boot(Kernel::Debug).unwrap();
+    build_and_boot(Kernel::Debug, System::Step0).unwrap();
+}
+
+/// Step 1's test on the verified kernel: its partition a, which holds the serial port, says it is
+/// up through it, and partition b's line never comes. The kernel doesn't print, and b holds no
+/// device, so its line would have reached the port some other way. That b runs at all is shown
+/// only on the debug kernel ([`both_of_step1_s_partitions_run`]).
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn step1_s_partition_a_runs_and_b_never_reaches_the_serial_port() {
+    build_and_boot(Kernel::Verified, System::Step1).unwrap();
+}
+
+/// Step 1's test on the debug kernel: the initializer starts the domain schedule and logs nothing
+/// after, partition a says it is up through the serial port, and then partition b, in the next
+/// domain, through the kernel's console. Each line is read whole ([`check_lines`]), and none may
+/// report a fault, which the debug kernel prints for one no handler takes. The debug kernel's
+/// console takes no capability, so there b reaches the port as a does: this test shows
+/// that b runs, not that it is kept from the port, which the verified kernel's test shows.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn both_of_step1_s_partitions_run() {
+    build_and_boot(Kernel::Debug, System::Step1).unwrap();
 }
 
 /// Each kernel's whole generated configuration against the verified kernel's: they differ only in
@@ -41,7 +63,7 @@ fn the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_th
 fn each_kernel_s_whole_configuration_differs_from_the_verified_one_only_where_the_check_expects() {
     let (env, _) = Env::new().unwrap();
     let config = |kernel| -> serde_json::Map<String, Value> {
-        let built = build(&env, kernel).unwrap();
+        let built = build(&env, kernel, System::Step0).unwrap();
         let file = built
             .dir
             .join("kernel/libsel4/include/kernel/gen_config.json");

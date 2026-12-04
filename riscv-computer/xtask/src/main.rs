@@ -1,26 +1,38 @@
-//! `cargo xtask <command>`, from riscv-computer/ (see README.md).
+//! `cargo xtask <command> [<system>]`, from riscv-computer/ (see README.md).
 
 use std::process::{Command, ExitCode};
 
-use xtask::{Env, Kernel};
+use xtask::{Env, Kernel, System};
 
-const USAGE: &str = "usage: cargo xtask <command>
-  build    build step 0's image (target/xtask/verified/image.elf)
+const USAGE: &str = "usage: cargo xtask <command> [step0 | step1], step 0's system if none is named
+  build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
+           target/xtask/verified/step1/image.elf)
   run      build it and boot it on QEMU, in this terminal (Ctrl-A then X quits)
-  test     build it, boot it, and check what it prints: the probe is to be stopped
-  control  the same on a kernel with the FPU: the probe is to run
-  debug    the same on a debug kernel: the initializer is to hold no endpoint or notification";
+  test     build it, boot it, and check what it prints: step 0's probe is to be stopped, and
+           step 1's partition a is to say it is up, and b nothing
+  control  step 0's on a kernel with the FPU: the probe is to run
+  debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
+           notification, and step 1's partitions are each to say they are up";
 
 fn main() -> ExitCode {
-    let command = std::env::args().nth(1).unwrap_or_default();
+    let mut args = std::env::args().skip(1);
+    let command = args.next().unwrap_or_default();
+    let system = match args.next().as_deref() {
+        None | Some("step0") => System::Step0,
+        Some("step1") => System::Step1,
+        Some(_) => {
+            eprintln!("{USAGE}");
+            return ExitCode::FAILURE;
+        }
+    };
     let result = match command.as_str() {
         "build" => Env::new().and_then(|(env, _)| {
-            xtask::build(&env, Kernel::Verified).map(|b| {
+            xtask::build(&env, Kernel::Verified, system).map(|b| {
                 println!("{}", b.image.display());
             })
         }),
         "run" => Env::new().and_then(|(env, _)| {
-            let built = xtask::build(&env, Kernel::Verified)?;
+            let built = xtask::build(&env, Kernel::Verified, system)?;
             let status = Command::new("qemu-system-riscv64")
                 .args(xtask::qemu_args(&built))
                 .status()
@@ -31,9 +43,9 @@ fn main() -> ExitCode {
                 Err(format!("QEMU: {status}"))
             }
         }),
-        "test" => xtask::build_and_boot(Kernel::Verified).map(|lines| print(&lines)),
-        "control" => xtask::build_and_boot(Kernel::WithFpu).map(|lines| print(&lines)),
-        "debug" => xtask::build_and_boot(Kernel::Debug).map(|lines| print(&lines)),
+        "test" => xtask::build_and_boot(Kernel::Verified, system).map(|lines| print(&lines)),
+        "control" => xtask::build_and_boot(Kernel::WithFpu, system).map(|lines| print(&lines)),
+        "debug" => xtask::build_and_boot(Kernel::Debug, system).map(|lines| print(&lines)),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;

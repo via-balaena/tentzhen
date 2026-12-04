@@ -150,15 +150,16 @@ the runner's image then has, which the restore installs none of (which ones is n
 [[entry]]
 id = "riscv-computer-partition"
 assumes = """
-Project #7's code in step 0's partition, ours, which nothing proves: the partition \
-(riscv-computer/step0), its serial driver (ns16550), and what its threads find in their registers \
-at their first instruction (partition-abi)."""
+Project #7's code in its partitions, ours, which nothing proves: step 0's partition \
+(riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), and what \
+their threads find in their registers at their first instruction (partition-abi)."""
 code = [
     "riscv-computer/step0/src/main.rs",
+    "riscv-computer/step1/src/main.rs",
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
 ]
-lines = 162
+lines = 222
 
 [[entry]]
 id = "riscv-computer-description"
@@ -167,7 +168,7 @@ Project #7's system description, ours, which nothing proves (riscv-computer/syst
 it writes is what rust-sel4's initializer builds, every capability included; and the check that it \
 keeps to its policy, written from l4v's definitions, which nothing proves it matches."""
 code = ["riscv-computer/system/src/lib.rs", "riscv-computer/system/src/policy.rs"]
-lines = 1058
+lines = 1157
 
 [[entry]]
 id = "riscv-computer-build"
@@ -178,7 +179,7 @@ the kernel's options and of the description's policy on what it builds, and stop
 (no test sees that it calls them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 813
+lines = 900
 
 [[entry]]
 id = "riscv-computer-initializer"

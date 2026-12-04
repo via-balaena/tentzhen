@@ -9,7 +9,8 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `ns16550/` | a polled output driver for the 16550 UART, QEMU `virt`'s serial port | seL4, in a partition; its tests on the host |
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
-| `system/` | the system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`) | the host |
+| `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints | seL4 |
+| `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
 | `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
@@ -26,8 +27,8 @@ cargo xtask control                 # the same on a kernel with the FPU, where t
 cargo xtask debug                   # the same on a debug kernel, where the initializer counts its
                                     # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
-cargo test -p xtask -- --ignored    # the three QEMU runs, as tests, and the three kernels'
-                                    # whole configurations compared
+cargo test -p xtask -- --ignored    # the QEMU runs, step 0's three and step 1's two, as
+                                    # tests, and the three kernels' whole configurations compared
 ```
 
 `cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, makes our change to
@@ -75,6 +76,31 @@ Nothing here is proved, so each of its Rust files but its tests is in an entry o
 `../trusted-base.toml`, which gives their lines of code (`../docs/riscv-computer.md`, "The proof
 bar"). The Quality Gate recounts them. After a change here, `cargo test -p tentzhen-records -p
 tentzhen-repo`, from the repo root, says which entry's count to change.
+
+## Step 1
+
+Two partitions, a and b, each its own address space and one thread, from one program (`step1/`),
+a's thread in domain 1 and b's in domain 2; a holds the serial port, and b no device
+(`system/step1-policy.toml`). Each command takes the system's name, and without one builds step 0's:
+
+```
+cargo xtask test step1              # on the verified kernel: a's line, and never b's
+cargo xtask debug step1             # on the debug kernel: a's line, then b's
+```
+
+Their builds go under `target/xtask/<kernel>/step1/`, beside step 0's, with the same kernel. On the
+verified kernel, the one line after the loader's `Entering kernel` was a's, and on the debug kernel,
+after the initializer's `Starting domain schedule`, a's and then b's (2026-12-04):
+
+```
+tentzhen-step1: partition a up
+tentzhen-step1: partition b up
+```
+
+b prints through the kernel's console (`seL4_DebugPutChar`), which takes no capability (seL4's
+`handleUnknownSyscall`, `src/api/syscall.c`), so on the debug kernel b reaches the same port as a:
+that run shows b runs, and the verified kernel's, in which b can't print, shows that its line never
+reaches the port.
 
 ## Tools
 
