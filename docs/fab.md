@@ -11,6 +11,8 @@ up to scrappily and in public, to show what is possible.
   grows from there. Tentzhen as a whole is to become "its own simulated shenzhen like city"
   (Jon, 2026-11-25; `vision.md`).
 - **Safety comes first:** "the towns safety is 100% the most important thing" (Jon, 2026-11-24).
+- **One formula sets how small it prints:** CD = k₁ · λ / NA. Every change to the stepper is
+  placed on it ("Resolution: one formula").
 
 Nothing here is built. Every step below is a proposal, and its claims are `unknown` until they
 earn a grade. What already exists is in `prior-art.md`, "Open fabs, and chips made outside one".
@@ -66,6 +68,71 @@ chemicals, heat, high voltage, vacuum or pressure starts outside them.
    it, so it needs its own. How the Hacker Fabs share that work with their universities is
    `unknown` here.
 
+## Resolution: one formula
+
+How small a lithography tool prints comes down to one equation, as ASML states it:
+"CD = k1 • λ / NA" (asml.com, "The Rayleigh criterion", read 2026-12-03).
+
+- **CD** is "the critical dimension, or smallest possible feature size".
+- **λ** is the wavelength of the light.
+- **NA**, the numerical aperture of the optics, defines "how much light they can collect".
+- **k₁** "is a coefficient that depends on many factors related to the chip manufacturing
+  process", and "The physical limit lithography is k1 = 0.25".
+
+Its counterweight is the depth of focus, DOF = k₂ · λ / NA², where k₂ is another process factor
+(Wikipedia, "Photolithography", read 2026-12-03). A wider lens resolves finer lines, but leaves
+the chip less room to be out of focus, by the square of NA.
+
+So the stepper has three levers. λ and NA come from its parts and CD is measured; k₁ is worked out
+from those three, never assumed. A CD given as "≤" is a maker's upper bound, so its k₁ is one too.
+Most of the sources don't say whether their figure is one line's width or half the pitch of dense
+lines, and Wikipedia's article calls CD the half-pitch. Each row is as its source gives it; ours
+will give each as a row of its own, saying which in "CD is". A test holds each k₁ to its row, and
+each row to ASML's limit of 0.25, except a row of one line's width, since ASML's page doesn't say
+which CD its limit is for (`the_fab_spec_s_k1_is_worked_out_from_its_rows`).
+
+| tool | λ | NA | CD | k₁ | CD is | source |
+|---|---|---|---|---|---|---|
+| Hacker Fab's stepper | 410 nm | 0.25 | 2 µm | 1.22 | developed, in resist | arXiv 2510.15082v2, Table 1 and Equation 1 |
+| Toronto Hacker Fab's stepper | 400 nm | 0.25 | 1.1 µm | 0.69 | modelled; nothing built | uofthackerfab/lithography-stepper-3d-cad at 631a33b3, `README.md` |
+| ASML TWINSCAN XT:400M | 365 nm | 0.65 | ≤ 350 nm | ≤ 0.62 | the maker's; 220 nm "with an optional hardware add-on" | asml.com, read 2026-12-03 |
+| ASML TWINSCAN XT:1060K | 248 nm | 0.93 | ≤ 80 nm | ≤ 0.30 | the maker's | asml.com, read 2026-12-03 |
+| ASML TWINSCAN NXT:2150i | 193 nm | 1.35 | ≤ 38 nm | ≤ 0.27 | the maker's | asml.com, read 2026-12-03 |
+| ASML TWINSCAN NXE:3800E | 13.5 nm | 0.33 | 13 nm | 0.32 | the maker's | asml.com, read 2026-12-03 |
+| ASML TWINSCAN EXE:5200B | 13.5 nm | 0.55 | 8 nm | 0.33 | the maker's | asml.com, read 2026-12-03 |
+
+The two steppers' rows name the same LED, Lumileds L1F3-U400200012000: Hacker Fab gives it as 410
+nm, and Toronto's `docs/optics.md` as 400 nm "from the LED part number". Its datasheet wasn't read,
+so which is right is `unknown`.
+
+What the table says, lever by lever:
+
+1. **k₁ first: Hacker Fab's stepper prints at twice what its optics resolve.** By its paper's own
+   Equation 1, CD = 0.61 · λ / NA, its 410 nm light and 0.25 NA give "a theoretical critical
+   dimension (CD) of 1 µm"; it prints 2 µm, a k₁ of 1.22, where every ASML tool in the table is at
+   0.62 or below. What makes up the difference (vibration, focus, dose, the resist, the lens's own
+   faults) has not been measured apart: `unknown`. Closing it changes neither λ nor NA. It is what
+   "Improving Hacker Fab's stepper" works on, vibration first.
+2. **Then NA.** Toronto Hacker Fab's design keeps NA 0.25. Its mirrors land 0.54 µm apart on the
+   chip, and its model's spot of light from each is larger: "Thus the objective sets the smallest
+   detail, not the mirrors" (its `docs/optics.md`). CD falls as 1/NA, and the depth of focus as
+   1/NA². At Hacker Fab's 410 nm and its k₁ of 1.22, an objective of NA 0.4 would give 1.25 µm, and
+   keep (0.25 / 0.4)² = 0.39 of the depth of focus at NA 0.25, at the same k₂. That is arithmetic
+   from the two equations, not a measurement. Whether an objective of NA 0.4 keeps 10×, and so the
+   field, is `unknown` here.
+3. **λ last.** The XT:400M's 365 nm comes from a "Mercury vapor light source"; below it are 248 nm,
+   193 nm and EUV's 13.5 nm. Reducing the wavelength "requires new lithography machines with new
+   light sources – as well as new (optical and resist) materials and new processes" (ASML, "The
+   Rayleigh criterion"). How far down this budget goes is `unknown` (`fab/stack.toml`, its first
+   lithography row).
+
+**How each change is judged.** A change to the stepper becomes a new row. Its λ and NA come from its
+parts, its CD is measured on a calibration target (steps 4a and 4b), and its k₁ is worked out from
+them. A smaller CD is better, and k₁ says where it came from: a lower k₁ at the same λ and NA is a
+better process. A higher NA shrinks the depth of focus by its square, so focus is measured with it
+(step 4a). Overlay between two layers is the other half of the score ("Judged by overlay, and by
+k₁").
+
 ## What it builds, and why fidelity matters
 
 A simulation predicts a conflict only if its agents act as the trained ones do. That is why
@@ -100,14 +167,28 @@ A p-bit chip, project #6's last step, would be made on the silicon track too (`p
 | 1 | a network hardwired on the i9 | the bench's i9 | now (`littlebit.md`) |
 | 2 | our design made on a shuttle, on an open PDK | a shuttle slot, which costs money: Jon's decision | the chip computes what the golden model does |
 | 3 | test gear: probe station, microscope, curve tracer | project #1's bench | it measures a bought transistor's curves |
-| 4 | lithography: a maskless stepper on Hacker Fab's open design, patterning photoresist on bought wafers | resist and a hydroxide developer, under its safety plan; no acids or furnace | the smallest line it prints, and its overlay error between two layers, measured on a calibration target |
+| 4a | lithography without resist: a maskless stepper on Hacker Fab's open design, its image measured through its own camera on a calibration target | the stepper, bought in the order "Value engineering" gives (Jon's decision); the enclosure with its UV interlock (rule 2); a safety plan for its near-UV light, and for the soldering and hot plate its LED board's build uses (rule 1); no resist or developer | the smallest line its image resolves, as finely as its camera sees, 586 nm a pixel at the chip on V2.1 (its build page); its focus, distortion and stitching; and k₁ worked out ("Resolution: one formula") |
+| 4b | lithography in resist: the same stepper, patterning photoresist on bought wafers | resist and a hydroxide developer, under its safety plan; no acids or furnace | the smallest line it prints and its k₁, and its overlay error between two layers, measured on a calibration target |
 | 5 | NMOS transistors on bought wafers | a furnace, spin-on dopant and hydrofluoric acid, each under its safety plan | measured threshold, leakage and yield |
 | 6 | a small chip: a hardwired network of a few hundred to a thousand transistors | step 5's process | it computes what the golden model does |
 
-Hacker Fab's lithography stepper costs about $3,000 and resolves under 2 µm (arXiv 2510.15082).
-Its March 2026 update reports NMOS chips of 952 transistors each, with 5 µm gates, a 1.26 V
-threshold and 94 % yield, from over 1,500 transistors made by eight students. Both are their
-figures, read in their own text (`prior-art.md`).
+Hacker Fab's lithography stepper costs about $3,000. Its paper gives "an optical resolution of under
+2 microns" in its abstract, and 2 µm developed in its Table 1 (arXiv 2510.15082v2). Hacker Fab's
+March 2026 update reports NMOS chips of 952 transistors each, with 5 µm gates, a 1.26 V threshold
+and 94 % yield, from over 1,500 transistors made by eight students. Both are their figures, read in
+their own text (`prior-art.md`).
+
+Toronto Hacker Fab, "A student-run project at the University of Toronto" (hackerfab.ca, read
+2026-12-03), is designing one for "<1 µm features", with a 10× objective of NA 0.25 and a 1080p
+micromirror chip. Its README said that day: "The current work is CAD and simulation. The printed
+parts have not been printed or fit-tested yet, and there are no measured exposure results in this
+repo." GitHub's API gives its repository no licence of its own (it carries the Open
+Micro-Manipulator's, as `cad/data/LICENSE-MicroManipulatorStepper`), so it is read and cited here,
+not copied; whether to ask for one is Jon's (below). Hacker Fab's paper bases its stage on 0x23's
+Open Micro-Manipulator "with several improvements", and Toronto's design uses it too. That licence
+is MIT's text, widened to its hardware design and "concept", and its notice goes in "products or
+derivative works based on the presented concepts, designs, or arrangements, even if the original
+design files are not directly used" (`prior-art.md`).
 
 ### Printed
 
@@ -195,8 +276,9 @@ far faster than a camera takes frames. A real stepper's vibration, measured that
 the model. Until then the model's figures are `unknown`. Measuring needs a stepper, either built
 here (about $3,000, Jon's decision) or measured with a Hacker Fab.
 
-**Judged by overlay.** Each change to the stepper is judged by its overlay error between two
-layers, measured on a calibration target before and after the change (step 4).
+**Judged by overlay, and by k₁.** Each change to the stepper is judged by its overlay error between
+two layers and by its k₁ ("Resolution: one formula"), measured on a calibration target before and
+after the change (steps 4a and 4b).
 
 **Where it doesn't fit: the projector.** CortenForge has no optics. The projector's problems, and
 the stage's timing, point at the i9 instead.
@@ -233,7 +315,10 @@ a PC, an Arduino and the projector's own board each do today:
      resonances (Klipper3d/klipper, `docs/Resonance_Compensation.md`). Klipper is GPL-3.0 and
      this repo is MIT or Apache-2.0, so the method is taken from its docs, not its code. Whether
      it shortens the stepper's settling is `unknown`.
-   - It would replace GRBL on the Arduino, whose settings Hacker Fab ties to its backlash. The
+   - V2.1's build drives its stage with GRBL on an Arduino, whose settings Hacker Fab ties to its
+     backlash. The paper's stepper bases its stage on the Open Micro-Manipulator, and its "Motion
+     control runs on a Raspberry Pi Pico 2 (RP2350); however, any sufficiently strong MCU should
+     suffice" (arXiv 2510.15082v2). Which of the two the i9 replaces, or works beside, is open. The
      gateware would be checked as the bench's cores are, with SymbiYosys and cocotb.
 
 **What stays on the PC:** the camera and its fiducial detection (RF-DETR), which does the
@@ -253,10 +338,10 @@ Shops' per-item prices are left out (CLAUDE.md). Nothing has been priced or boug
 | item | what it does | instead | saves | what it does to quality |
 |---|---|---|---|---|
 | the TI evaluation module, the largest item | the image | a whole resin printer, taken apart for its projector, fed by the i9 | about $1,050: Hacker Fab prices the TI alternative at $1,300 and the resin printer at $250 | **better:** no stray UV, no pop-ups, in stock. **Worse:** its 0.3" chip, against 0.47", gives each exposure about 40 % of the area, if the optics are the same (the ratio squared). So there would be 2.4 times as many stitched exposures. Its resolution through V2.1's optics is `unknown` |
-| the camera | alignment and inspection | a cheaper camera with a smaller sensor, behind a reduction lens of about $50, which Hacker Fab says was tested at UC Irvine | depends on the camera | **a risk:** alignment rests on it. Decided after measuring what the alignment needs |
+| the camera | alignment and inspection | a cheaper camera with a smaller sensor, behind a reduction lens of about $50, which Hacker Fab says was tested at UC Irvine | depends on the camera | **a risk:** alignment rests on it, and so does step 4a's measure, since a reduction lens "to increase the effective FOV" spreads each pixel over more of the chip. Decided after measuring what the alignment needs |
 | the Arduino and its CNC shield | the stage, through GRBL | the i9, already here | a little | **better:** no GRBL settings to tune. The stepper-motor drivers stay |
 | the Thorlabs tubes and adapters | the optical path | generic tubes and adapters with the same SM1 thread | `unknown`: Hacker Fab's Thorlabs list gives part numbers, not prices | **neutral**, if the beamsplitter, the cube and the post stay Thorlabs. They set alignment and stiffness |
-| the 10× objective | sets the resolution | keep it, or upgrade it (below) | — | — |
+| the 10× objective | with the light, sets the smallest line the optics can image: 1 µm at 410 nm, by Hacker Fab's paper ("Resolution: one formula") | keep it, or upgrade it (below) | — | — |
 
 **Where to spend, in order:**
 1. **An enclosure with a UV interlock.** Safety comes first (rule 2), so it isn't optional. It
@@ -357,7 +442,7 @@ Tentzhen's route across it. Where both sides have a number, the warehouse works 
   - an Arduino Uno, then a Pico 2, for the sputter tool's pressure;
   - a Teensy 4.1 for the impedance matcher, and another for the quartz-crystal thickness monitor;
   - an Arduino Nano on V3's interferometer;
-  - GRBL on an Arduino for the stepper's stage;
+  - GRBL on an Arduino for V2.1's stepper stage, and a Pico 2 for the paper's;
   - a Raspberry Pi hat for the resin printer's projector;
   - an STM32 and a Pi for the Raman spectrometer.
 - **Ours:** one design across the tools, in the bench's pattern: limits held below the agent, and
@@ -496,3 +581,6 @@ Whether our process could make its parts is `unknown`.
 - The training's compute (`littlebit.md`, "The training needs more compute").
 - Whether the hub may send alerts out of the lab network while no one is there
   (`fab-security.md`, "The network"). CLAUDE.md keeps the lab network closed without approval.
+- Whether to ask Toronto Hacker Fab to license its stepper's design, in Jon's own words, and
+  whether step 4a's stepper is bought and built, after the resin-printer test that "Value
+  engineering" puts first.

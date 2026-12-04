@@ -765,6 +765,11 @@ pub fn render_fab(conn: &Connection) -> duckdb::Result<String> {
          <p class=\"spec-does\">Hacker Fab's open stack beside the industry's, row by row, and the gap \
          between them. Our tools are to be engineered and built here, in Rust and CortenForge \
          where they can be, but for those the safety rules keep bought.</p>\n\
+         <p>How small a stepper prints comes down to one formula, <b>CD = k₁ · λ / NA</b>: the \
+         wavelength λ of its light, the numerical aperture NA of its lens, and k₁, which the \
+         process sets. Each change to our stepper becomes a row in that section's table, its k₁ \
+         worked out from the smallest line it makes (<a href=\"../docs/fab/index.html#resolution-one-formula\">fab.md</a>, \
+         \"Resolution: one formula\").</p>\n\
          <p class=\"muted\">We build on Hacker Fab's open designs and send back what we add. We are \
          not part of Hacker Fab, and it has not reviewed this page. Safety comes first: tools on \
          mains are bought, listed and legal, and every step runs under its own safety plan \
