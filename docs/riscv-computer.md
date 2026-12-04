@@ -91,13 +91,13 @@ What the proofs leave out, from seL4's own pages:
   "Unverified Features").
 - **Assembly, caches and TLB:** the kernel's assembly, "mainly entry to and exit from the kernel",
   and its cache and TLB management are assumed correct (`Verification/assumptions.html`).
-- **The system's start:** a proved capDL initialiser is listed only for 32-bit Arm, as
-  "model-level functional correctness of the capDL user-level system initialiser/root task"
+- **The system's start:** a proved capDL initialiser is listed only for 32-bit Arm, as "model-level
+  functional correctness of the capDL user-level system initialiser/root task"
   (`verified-configurations.md`). On RISC-V, rust-sel4's initializer, which runs with every
-  capability and builds the system, is trusted, with a change of ours: before it starts the
-  threads, it deletes its capabilities to the system's endpoints and notifications
-  (`riscv-computer/initializer`), so that the policy can be well formed once it has suspended ("The
-  system").
+  capability and builds the system, is trusted, with a change of ours: before it starts the threads,
+  it deletes its capabilities to the system's endpoints and notifications
+  (`riscv-computer/initializer`), so that, once it is done, the policy can be well formed with each
+  partition's label as the subject ("The system").
 - **Our build:** "The formal verification of seL4 applies to a specific set of seL4 configuration
   only" (`docs/manual.md`, "Proofs"). Whether a build for the VisionFive 2 stays inside the Star64's
   configuration is `unknown` until step 2. seL4's roadmap item "Automated Platform Port
@@ -108,9 +108,16 @@ What the proofs leave out, from seL4's own pages:
 What the proofs ask of a system: "The security theorem statements provide requirements on how the
 system must be set up. For instance, for integrity to hold, isolated components cannot be given
 write access to each other, and confidentiality holds between security domains of seL4's domain
-scheduler, not between arbitrary threads" (seL4/website, `Verification/proofs.html`). So
-partitions that must not learn from each other go in different domains, of which this
-configuration has 16, and between partitions that share one, only integrity is proved.
+scheduler, not between arbitrary threads" (seL4/website, `Verification/proofs.html`). Of a system,
+l4v's confidentiality theorem assumes, among more (`valid_initial_state_noenabled`,
+`proof/infoflow/ADT_IF.thy`, l4v at dae24f4c): that each domain holds the threads of one label
+(`pas_domains_distinct`, `InfoFlow.thy`); that every label is well formed as the subject but
+`SilcLabel`, l4v's own label for capabilities shared between labels, which no domain may hold
+(`pas_wellformed_noninterference`, `PasUpdates.thy`); and that no capability is a domain capability,
+IRQ control or an interrupt handler, and no interrupt but the kernel's own is on (`domain_sep_inv`,
+`proof/access-control/DomainSepInv.thy`). Where one fails, it says nothing of the system. So
+partitions that must not learn from each other have labels of their own, each in a domain of its
+own, of which this configuration has 16, domain 0 the initializer's ("The system").
 
 **Not Microkit, for now.** Microkit is seL4's framework for "statically structured systems"
 (seL4/docs, `projects/microkit/index.md`), and seL4's docs recommend it for production code
@@ -302,13 +309,18 @@ On seL4, each becomes a partition, and the parts meet:
   which review sees. What a label can do to its own objects is not in the policy: step 0's rules for
   that are the description's tests (`riscv-computer/system`).
 
-  rust-sel4's initializer is in the check as a label of its own. It suspends itself keeping the
+  rust-sel4's initializer is in the check as a label of its own. Once it is done, it keeps the
   originals it made the system's objects with, each with every right (seL4's `createObject`), and
-  the capabilities it was given at boot (`initialize.rs`). An endpoint's original confers every
-  authority, Grant among them, and a notification's Receive, and with either no policy is well
-  formed for a partition: the partition may do anything to its own label, so another label that
-  grants or receives there needs Control both ways with it, and the partition may control only
-  itself (`policy_wellformed`'s first three clauses;
+  the capabilities it was given at boot (`initialize.rs`). The last thing it does is start the
+  domain schedule, and seL4 switches to the schedule at once (`invokeDomainScheduleSetStart`,
+  `src/object/domain.c`): step 0's doesn't run the initializer's domain, so the initializer runs no
+  more and doesn't reach its suspend. On a debug kernel it logs that it starts the schedule, and
+  not, up to a second after the partition's last line, that it is done
+  (`the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_the_schedule`). An
+  endpoint's original confers every authority, Grant among them, and a notification's Receive, and
+  with either no policy is well formed for a partition: the partition may do anything to its own
+  label, so another label that grants or receives there needs Control both ways with it, and the
+  partition may control only itself (`policy_wellformed`'s first three clauses;
   `with_what_the_unchanged_initializer_keeps_step0_s_policy_is_not_well_formed`). l4v's proved
   initializer, for 32-bit Arm, ends with as many of its free slots empty as the description has
   objects, copies of its capabilities to the CNodes and threads (`si_final_objects`) and of the
@@ -317,34 +329,64 @@ On seL4, each becomes a partition, and the parts meet:
   `sys_init`). rust-sel4's has no option for that, so ours is changed: it deletes its endpoint and
   notification originals before the threads start. On a debug kernel, in a test the Quality Gate
   runs, its CNode holds one such capability before the change runs and none after
-  (`the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads`). Over the
-  system's objects, what it keeps then confers Control, Read and Write (`cdl_cap_auth_conferred`),
-  the untyped capabilities it keeps from placing objects at fixed addresses among them
-  (`hold_slots.rs`). The derivation tree's edges, which a description doesn't have, all run from it,
-  since it makes every capability the description places from its originals (`init_cspaces`), and
-  give DeleteDerived, and Control unless the copy is transferable (`csbta_cdt`). Its ASID pool, from
-  which it gives every address space its ASID (`init_asids`), gives AAuth over those ASIDs
-  (`csata_asidpool`). Over its own label it has every authority, by the master reply capability seL4
-  gives its thread (`setupReplyMaster`, `src/kernel/boot.c`). The check gives it those over every
-  label of the policy and every authority over its own, and refuses an original it keeps that
-  confers more, an endpoint or a notification no CNode holds, which the change would delete, and a
-  domain capability in a CNode, a thread or a page table, which l4v counts as referring to every
-  object, the initializer's among them (`cdl_obj_refs`). With those for the initializer, step 0's
-  policy is well formed, and with Grant, Receive, Call or Reply over the partition it is not
+  (`the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_the_schedule`). Over
+  the system's objects, what it keeps then confers Control, Read and Write
+  (`cdl_cap_auth_conferred`), the untyped capabilities it keeps from placing objects at fixed
+  addresses among them (`hold_slots.rs`). The derivation tree's edges, which a description doesn't
+  have, all run from it, since it makes every capability the description places from its originals
+  (`init_cspaces`), and give DeleteDerived, and Control unless the copy is transferable
+  (`csbta_cdt`). Its ASID pool, from which it gives every address space its ASID (`init_asids`),
+  gives AAuth over those ASIDs (`csata_asidpool`). Over its own label it has every authority, by the
+  master reply capability seL4 gives its thread (`setupReplyMaster`, `src/kernel/boot.c`). The check
+  gives it those over every label of the policy and every authority over its own, and refuses an
+  original it keeps that confers more, an endpoint or a notification no CNode holds, which the
+  change would delete, and a domain capability in a CNode, a thread or a page table, which l4v
+  counts as referring to every object, the initializer's among them (`cdl_obj_refs`). With those for
+  the initializer, step 0's policy is well formed with each of its labels as the subject, and with
+  Grant, Receive, Call or Reply over the partition it is not
   (`with_what_the_changed_initializer_keeps_step0_s_policy_is_well_formed_and_with_ipc_authority_not`).
   On RISC-V, of what seL4 gives the initializer, a description can name only that domain capability
   and the frames of its own image that `add-spec` embeds; the initializer makes every other object
   the description names, an untyped one from its own untyped memory (`orig_cslot` and
-  `create_objects`, `initialize.rs`; step 1's claim `initializer-names`, `trusted`). Whether its
-  Control over every label stops l4v's confidentiality proof from applying, for step 5's secrets, is
-  `unknown`.
+  `create_objects`, `initialize.rs`; step 1's claim `initializer-names`, `trusted`). What it keeps
+  fails two of what l4v's confidentiality theorem assumes ("Built on seL4"), either enough to stop
+  it applying; whether the system meets the rest is not checked. Its Control over every label: its
+  label, which its thread in domain 0 puts in a domain (`tcb_domain_map_wellformed`, in
+  `pas_refined`, which the theorem assumes too), is not well formed as the subject, while step 0's
+  labels are (`the_initializer_s_label_is_not_well_formed_as_the_subject`). And the domain
+  capability and IRQ control seL4 gives it at boot (`create_domain_cap`, `src/kernel/boot.c`;
+  `init_irqs`, `src/arch/riscv/kernel/boot.c`), neither of which it deletes: read, not tested (step
+  1's claim `initializer-keeps-global-caps`, `trusted`). For step 5's secrets, both are open.
 
-  Left out: interrupts, domains, and of ASIDs all but the initializer's AAuth, which l4v's
-  `pcs_refined` also covers, and two partitions in one domain that the policy keeps apart (step 1's
-  claims `policy-covers` and `domains-apart`); and where an object is: the check labels an object by
-  its name and never reads its address, so a frame or an untyped object at a device's address is in
-  whichever label its name puts it in (step 1's claim `devices-named`). The check reads the
-  description: that rust-sel4's initializer builds what it says is trusted ("The proof bar").
+  Domains are checked as l4v's `pcs_refined` and its confidentiality theorem ask
+  (`cdl_tcb_domain_map_wellformed`, `pas_domains_distinct`): the policy names the one domain each
+  label that holds a thread runs in, one label to a domain, and the check refuses a thread outside
+  its label's domain. Domain 0 is the initializer's: seL4 starts its thread there
+  (`create_initial_thread`, `src/kernel/boot.c`), and l4v puts the idle thread there too, in
+  `default_domain`, which is 0 (`domidle`, `Dpolicy.thy`; `Structures_A.thy`), so no label may name
+  it. A thread with no domain set is in it, since seL4 gives a new thread the domain it is made in
+  (`createObject`), and that is 0 until the initializer starts the schedule
+  (`each_thread_is_in_its_label_s_domain_and_no_domain_has_two_labels`). The check's own rules
+  besides: a label that names a domain but holds no thread is refused, where l4v lets a domain that
+  holds no thread be any one label's, and so is a domain past the kernel's 16, which seL4 would
+  refuse at boot (`the_check_s_domains_are_the_kernel_s`, in `riscv-computer/xtask`, holds the
+  check's count to the kernel's). And the description's domain schedule, read as seL4 runs it, from
+  its start entry to its first end marker and round again (`nextDomain`, `src/kernel/thread.c`),
+  must run each domain the policy names and never domain 0; where the policy names a domain, there
+  must be a schedule, and started
+  (`the_schedule_runs_each_label_s_domain_and_never_the_initializer_s`). seL4 runs only the current
+  domain's threads (`chooseThread`), so a domain the schedule leaves out never runs its threads, and
+  with a schedule that ran domain 0 too, the initializer ran again: on a debug kernel, it logged
+  that it was done (2026-12-04). How long each domain runs is not checked. Step 0's threads run in
+  domain 1, which its schedule runs alone
+  (`step0_s_threads_run_in_one_domain_and_its_schedule_runs_that_one_alone`).
+
+  Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
+  covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an
+  object is: the check labels an object by its name and never reads its address, so a frame or an
+  untyped object at a device's address is in whichever label its name puts it in (step 1's claim
+  `devices-named`). The check reads the description: that rust-sel4's initializer builds what it
+  says is trusted ("The proof bar").
 
 ## What it borrows
 
@@ -711,9 +753,9 @@ On 2026-12-03, for how it is reviewed ("The system", "How it is reviewed") and s
   and writes Isabelle theories, XML, a Graphviz graph, C and JSON (`Main.hs`'s options). Not taken
   now: our description is written in Rust as rust-sel4's JSON, not as capDL's text. Whether its
   Isabelle output could let l4v itself check a policy is `unknown`.
-- **rust-sel4 at f631577e:** `crates/sel4-capdl-initializer/src/initialize.rs`, which suspends the
-  initializer when it is done, and `add-spec`'s `main.rs` and `reserialize_spec.rs` and
-  `types/src/transform.rs`, for what `add-spec` changes.
+- **rust-sel4 at f631577e:** `crates/sel4-capdl-initializer/src/initialize.rs`, which starts the
+  domain schedule and then suspends the initializer, and `add-spec`'s `main.rs` and
+  `reserialize_spec.rs` and `types/src/transform.rs`, for what `add-spec` changes.
 - **QEMU v11.1.3:** `hw/char/serial.c`, through GitHub's mirror (qemu/qemu), for the serial port's
   scratch register.
 - Web searches, three: a capability report from Microkit's tool (none found), capDL's tools and a

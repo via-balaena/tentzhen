@@ -3,9 +3,9 @@
 //! notifications. The build tool puts this file into rust-sel4's checkout as a module of its
 //! `initialize.rs`, and adds the call (`change_initializer`, in riscv-computer/xtask).
 //!
-//! Unchanged, the initializer suspends keeping the original of every object it made, each with
-//! every right. An original of an endpoint confers every authority over its object's label, and
-//! one of a notification Receive (l4v's `cap_rights_to_auth`); with either, no policy is well
+//! Unchanged, the initializer keeps, once it is done, the original of every object it made, each
+//! with every right. An original of an endpoint confers every authority over its object's label,
+//! and one of a notification Receive (l4v's `cap_rights_to_auth`); with either, no policy is well
 //! formed for a partition that receives on its own label (system/src/policy.rs says why). Over the
 //! system's objects, the capabilities it keeps then confer only Control, Read and Write
 //! (`cdl_cap_auth_conferred`).
