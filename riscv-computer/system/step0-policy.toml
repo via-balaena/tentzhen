@@ -1,14 +1,18 @@
 # Step 0's policy: what each part of step 0's system may do to another, in the terms of seL4's
-# integrity proof (docs/riscv-computer.md, "The system"). `policy::check`, in system/src/policy.rs,
-# requires what the description's capabilities confer from one label to another to be exactly this,
-# and the policy to be well formed. What a label may do to its own objects is not in it, nor what
-# rust-sel4's initializer keeps over every label once it suspends, which the check adds (policy.rs
-# says what, and why).
+# integrity proof, and the domain each part's threads run in, as its confidentiality proof asks
+# (docs/riscv-computer.md, "The system"). `policy::check`, in system/src/policy.rs, requires what
+# the description's capabilities confer from one label to another to be exactly this, each thread to
+# be in its label's domain, and the policy to be well formed. What a label may do to its own objects
+# is not in it, nor what rust-sel4's initializer keeps over every label once it is done, which the
+# check adds (policy.rs says what, and why).
 # A label holds the objects it names; a name ending in `*` is a prefix. `auth` is l4v's `auth`.
 
 # The partition: its two threads, their CNodes, its address space and the endpoint between them.
+# Its threads run in domain 1: a label that holds a thread names its domain, one label to a domain,
+# and none names domain 0, the initializer's (policy.rs says why).
 [[label]]
 name = "step0"
+domain = 1
 objects = [
     "tcb_*",
     "cnode_*",

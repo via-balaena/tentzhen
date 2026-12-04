@@ -24,10 +24,12 @@ fn the_fp_probe_runs_on_a_kernel_with_an_fpu() {
 /// On a debug kernel, the initializer counts the endpoint and notification capabilities in its
 /// CNode before our change deletes them and after: the first count shows the sweep sees an
 /// endpoint. Step 0 has no notification, so that a notification's tag is counted is read
-/// (`structures.bf`), not seen.
+/// (`structures.bf`), not seen. Last, it logs that it starts the domain schedule, which doesn't run
+/// its domain, and then the partition runs; it never logs that it is done, up to a second after
+/// the partition's last line ([`boot`]).
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
-fn the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads() {
+fn the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_the_schedule() {
     build_and_boot(Kernel::Debug).unwrap();
 }
 

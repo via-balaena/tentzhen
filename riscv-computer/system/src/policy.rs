@@ -19,16 +19,33 @@
 //! and a capability naming an object of another kind. Interrupts and ASIDs are among them: their
 //! capabilities and objects are refused.
 //!
+//! Domains are as `pcs_refined` and l4v's confidentiality theorem ask
+//! (`cdl_tcb_domain_map_wellformed`, `Dpolicy.thy`; `pas_domains_distinct`,
+//! `proof/infoflow/InfoFlow.thy`): a policy names the one domain each label that holds a thread
+//! runs in, one label to a domain, and [`check`] requires each thread of the description to be in
+//! its label's ([`domains`]). l4v lets a label run in several domains; a policy here names one.
+//! Domain 0, [`INITIALIZER_DOMAIN`], is the initializer's: seL4 starts its thread there
+//! (`create_initial_thread`, `boot.c`), and l4v puts the idle thread there too, in
+//! `default_domain`, which is 0 (`domidle`, `Dpolicy.thy`; `Structures_A.thy`). So no label may
+//! name it, and a thread the description sets no domain for is in it: seL4 gives a new thread the
+//! domain it is made in (`createObject`, `objecttype.c`), and that is 0 until the initializer
+//! starts the description's domain schedule (seL4's first schedule runs domain 0 alone: `boot.c`),
+//! the last thing it does. A label that names a domain but holds no thread is refused, as an
+//! allowance nothing uses is.
+//!
 //! rust-sel4's initializer is in the graph as a label of its own, [`INITIALIZER`], which holds no
 //! object of the description. It makes the objects, but for the frames `add-spec` embeds in its own
 //! image (`can_embed`, `types/src/transform.rs`), each original with every right (seL4's
 //! `createObject`, `objecttype.c`); copies or mints each capability in a CNode from its original
-//! (`init_cspaces`); and suspends itself, keeping its capabilities (`initialize.rs`, rust-sel4 at
-//! f631577e). An original of an endpoint confers every authority over its label, and one of a
-//! notification Receive, and with either, no policy is well formed for a partition: the subject
-//! may do anything to itself (`policy_wellformed`'s second clause), Grant among it, so whatever
-//! else receives on its label, or grants to it while it receives there, needs Control both ways
-//! with it (the third), and the subject may control only itself (the first)
+//! (`init_cspaces`); and, last, starts the description's domain schedule, keeping its capabilities
+//! (`initialize.rs`, rust-sel4 at f631577e). It then suspends itself, or, under a schedule that
+//! doesn't run its domain, as step 0's doesn't, runs no more, since seL4 switches domains as the
+//! schedule starts (`invokeDomainScheduleSetStart`, `domain.c`). An original of an endpoint confers
+//! every authority over its label, and one of a notification Receive, and with either, no policy is
+//! well formed for a partition: the subject may do anything to itself (`policy_wellformed`'s second
+//! clause), Grant among it, so whatever else receives on its label, or grants to it while it
+//! receives there, needs Control both ways with it (the third), and the subject may control only
+//! itself (the first)
 //! (`with_what_the_unchanged_initializer_keeps_step0_s_policy_is_not_well_formed`). So our change
 //! to the initializer (riscv-computer/initializer) deletes those originals before the threads
 //! start, and [`check`] refuses an endpoint or a notification that no CNode holds, which that would
@@ -41,8 +58,8 @@
 //! Control unless the copy is transferable. Its ASID pool, from which it gives every address space
 //! its ASID (`init_asids`), gives AAuth over those ASIDs (`csata_asidpool`). Over its own label it
 //! has every authority, by the master reply capability seL4 gives its thread (`setupReplyMaster`,
-//! seL4's `boot.c`; `MasterReplyCap`). [`check`] gives it [`INITIALIZER_KEEPS`] over every label
-//! of the policy and every authority over its own, and judges each subject's well-formedness with
+//! seL4's `boot.c`; `MasterReplyCap`). [`check`] gives it [`INITIALIZER_KEEPS`] over every label of
+//! the policy and every authority over its own, and judges each subject's well-formedness with
 //! that. With those, a policy well formed without the initializer stays well formed, as read from
 //! `policy_wellformed`: no label has authority over the initializer, since a policy may not name
 //! it, and a domain capability, which would give it, gives an edge no policy can allow
@@ -50,10 +67,14 @@
 //! edges to itself, which carry every authority, and DeleteDerived stays transitive, since it has
 //! that over every label.
 //!
-//! Left out of `pcs_refined`: interrupts, domains, and of ASIDs all but the initializer's AAuth
+//! Left out of `pcs_refined`: interrupts, and of ASIDs all but the initializer's AAuth
 //! (`cdl_state_irqs_to_policy`, `csata_asid` and `csata_asid_lookup` in
-//! `cdl_state_asids_to_policy`, `cdl_tcb_domain_map_wellformed`). Left out besides: where an object
-//! is. A label holds objects by their names, and the check never reads an object's address.
+//! `cdl_state_asids_to_policy`). Left out besides: where an object is. A label holds objects by
+//! their names, and the check never reads an object's address. And the confidentiality theorem's
+//! ask that every label be well formed as the subject, the initializer's among them
+//! (`pas_wellformed_noninterference`, `proof/infoflow/PasUpdates.thy`, which `valid_initial_state`
+//! assumes, `ADT_IF.thy`): with Control over every label, the initializer's is not
+//! (`the_initializer_s_label_is_not_well_formed_as_the_subject`).
 //!
 //! This code is `tested` against l4v's definitions, not proved to match them.
 
@@ -104,7 +125,7 @@ pub const STEP0: &str = include_str!("../step0-policy.toml");
 /// The label [`check`] gives rust-sel4's initializer, which a policy may not name.
 pub const INITIALIZER: &str = "initializer";
 
-/// What the initializer keeps over every label of the policy once it suspends, with our change:
+/// What the initializer keeps over every label of the policy once it is done, with our change:
 /// see the module's doc. Over its own label it has every authority ([`with_initializer`]).
 pub const INITIALIZER_KEEPS: [Auth; 5] = [
     Auth::Control,
@@ -129,6 +150,8 @@ pub struct Policy {
 pub struct Label {
     pub name: String,
     pub objects: Vec<String>,
+    /// The scheduler domain its threads run in (`pasDomainAbs`, `Types.thy`): see [`domains`].
+    pub domain: Option<u8>,
 }
 
 /// What `from` may do to `to`.
@@ -143,11 +166,17 @@ pub struct Allow {
 /// An edge of an authority graph.
 pub type Edge<T> = (T, Auth, T);
 
+/// The domain seL4 starts its initial thread in (`create_initial_thread`, `src/kernel/boot.c`), the
+/// initializer's, and the one each thread it makes starts in: see [`domains`].
+pub const INITIALIZER_DOMAIN: u8 = 0;
+
 /// Reads a policy, and refuses one that names a label twice, in other than lowercase, or
-/// [`INITIALIZER`], or allows between labels it doesn't name, from a label to itself, or nothing.
+/// [`INITIALIZER`], or gives two labels one domain, or a label [`INITIALIZER_DOMAIN`], or allows
+/// between labels it doesn't name, from a label to itself, or nothing.
 pub fn load(text: &str) -> Result<Policy, String> {
     let policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
     let mut names = BTreeSet::new();
+    let mut domains = BTreeMap::new();
     for label in &policy.label {
         if label.name == INITIALIZER {
             return Err(format!(
@@ -161,6 +190,20 @@ pub fn load(text: &str) -> Result<Policy, String> {
                 .all(|c| c.is_ascii_lowercase() || c.is_ascii_digit() || c == '-');
         if !good || !names.insert(label.name.as_str()) {
             return Err(format!("label {:?}: not a new lowercase name", label.name));
+        }
+        if let Some(d) = label.domain {
+            if d == INITIALIZER_DOMAIN {
+                return Err(format!(
+                    "label {}: domain {d} is the initializer's and the idle thread's",
+                    label.name
+                ));
+            }
+            if let Some(other) = domains.insert(d, label.name.as_str()) {
+                return Err(format!(
+                    "label {}: domain {d} is {other}'s: one label to a domain",
+                    label.name
+                ));
+            }
         }
     }
     let mut pairs = BTreeSet::new();
@@ -470,6 +513,46 @@ pub fn derive<'p>(
     Ok(((across, own), subjects))
 }
 
+/// Refuses a thread of `spec` that is not in its label's domain, as `policy` names it, and a label
+/// that names a domain but holds no thread. A thread with no domain set is in the domain it is made
+/// in, [`INITIALIZER_DOMAIN`], which no label may name.
+pub fn domains(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
+    let of = labels(spec, policy)?;
+    let mut used = BTreeSet::new();
+    for (named, &label) in spec.objects.iter().zip(&of) {
+        let Object::Tcb(tcb) = &named.object else {
+            continue;
+        };
+        let name = named.name.as_deref().unwrap_or("an object with no name");
+        let (domain, how) = match tcb.extra.domain {
+            Some(d) => (d, ""),
+            None => (INITIALIZER_DOMAIN, ", as it sets none"),
+        };
+        let wanted = policy
+            .label
+            .iter()
+            .find(|l| l.name == label)
+            .and_then(|l| l.domain);
+        match wanted {
+            None => return Err(format!("{name}: its label, {label}, names no domain")),
+            Some(d) if d != domain => {
+                return Err(format!(
+                    "{name}: in domain {domain}{how}, not {label}'s, {d}"
+                ));
+            }
+            Some(_) => used.insert(label),
+        };
+    }
+    if let Some(l) = policy
+        .label
+        .iter()
+        .find(|l| l.domain.is_some() && !used.contains(l.name.as_str()))
+    {
+        return Err(format!("{}: names a domain, but holds no thread", l.name));
+    }
+    Ok(())
+}
+
 /// What `policy` allows, as edges.
 pub fn allowed(policy: &Policy) -> BTreeSet<Edge<&str>> {
     policy
@@ -578,6 +661,7 @@ pub fn check(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
     if !wrong.is_empty() {
         return Err(format!("{wrong:?}"));
     }
+    domains(spec, policy)?;
     let aag = with_initializer(&allowed, policy);
     for subject in subjects {
         wellformed(&subject_graph(&aag, &own, subject), subject)?;

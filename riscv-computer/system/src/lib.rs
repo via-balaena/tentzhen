@@ -13,8 +13,9 @@
 //! the mark changes nothing: the initializer gives seL4 the same attributes, 0, for cached and
 //! uncached (`crates/sel4-capdl-initializer/types/src/when_sel4.rs`), and seL4 writes no cache bit
 //! into a page's entry (`makeUserPTE`, `src/arch/riscv/kernel/vspace.c`, seL4 at 3338f802). Whether
-//! the page is cached is up to the chip, not seL4, and on the board it is `unknown`. Each rule is a
-//! test below.
+//! the page is cached is up to the chip, not seL4, and on the board it is `unknown`. Both threads
+//! run in one scheduler domain, [`STEP0_DOMAIN`], not the initializer's, and the domain schedule
+//! runs that domain alone. Each rule is a test below.
 //!
 //! The initializer creates the objects in the order listed (`create_objects`, in
 //! `crates/sel4-capdl-initializer/src/initialize.rs`, rust-sel4 at f631577e): first those at a
@@ -24,13 +25,15 @@
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
+use std::num::NonZero;
 
 use object::LittleEndian;
 use object::elf;
 use object::read::elf::{ElfFile64, FileHeader, ProgramHeader};
 use sel4_capdl_initializer_types::{
-    Cap, CapSlot, CapTableEntry, Fill, FillEntry, FillEntryContent, FillEntryContentFileOffset,
-    InputSpec, NamedObject, Object, ObjectId, Rights, Spec, Word, cap, object as obj,
+    Cap, CapSlot, CapTableEntry, DomainSchedDuration, DomainSchedEntry, Fill, FillEntry,
+    FillEntryContent, FillEntryContentFileOffset, InputSpec, NamedObject, Object, ObjectId, Rights,
+    Spec, Word, cap, object as obj,
 };
 use tentzhen_partition_abi as abi;
 
@@ -50,10 +53,20 @@ pub const UART_PADDR: u64 = 0x1000_0000;
 pub const STACK_PAGES: u64 = 4;
 
 /// The handler's priority is above the probe's, so the handler runs first and is waiting before
-/// the probe starts. Both are below the initializer's, 255, which it gives up when it is done.
+/// the probe starts.
 pub const FAULT_HANDLER_PRIORITY: u8 = 200;
 pub const PROBE_PRIORITY: u8 = 100;
 const _: () = assert!(FAULT_HANDLER_PRIORITY > PROBE_PRIORITY);
+
+/// The scheduler domain step 0's threads run in, which step 0's policy names for its partition.
+/// Not domain 0, the initializer's (`policy::INITIALIZER_DOMAIN`).
+pub const STEP0_DOMAIN: u8 = 1;
+const _: () = assert!(STEP0_DOMAIN != policy::INITIALIZER_DOMAIN);
+
+/// How long, in kernel ticks, each turn of [`STEP0_DOMAIN`] lasts in step 0's domain schedule,
+/// which runs only that domain: one turn follows another, so the length changes nothing about
+/// which threads run.
+pub const STEP0_DOMAIN_TICKS: u64 = 1;
 
 /// Each thread's CNode holds two slots; only slot [`abi::FAULT_ENDPOINT_SLOT`] is used.
 const CNODE_BITS: u8 = 1;
@@ -540,7 +553,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
                     // The kernel has no FPU to turn off for a thread.
                     fpu_disabled: false,
                     resume: true,
-                    domain: None,
+                    domain: Some(STEP0_DOMAIN),
                     ip: Word(image.entry),
                     sp: Word(layout.stack_top),
                     gprs,
@@ -576,7 +589,16 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
         probe: probe_layout,
         uart,
     };
-    Ok((b.finish(sizes)?, layout))
+    let mut spec = b.finish(sizes)?;
+    // The schedule runs step 0's domain alone, from its first entry. The initializer writes it, and
+    // starts it last (`init_domain_schedule`, `start_domain_schedule`); seL4 then switches to it at
+    // once, and never back to the initializer's domain, which the schedule doesn't run.
+    spec.domain_schedule = Some(vec![DomainSchedEntry {
+        domain: STEP0_DOMAIN,
+        duration: DomainSchedDuration::Ticks(NonZero::new(STEP0_DOMAIN_TICKS).unwrap()),
+    }]);
+    spec.domain_set_start = Some(Word(0));
+    Ok((spec, layout))
 }
 
 /// The spec as `add-spec --spec-json` reads it.

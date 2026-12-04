@@ -84,8 +84,8 @@ test = "xtask step0_boots_and_the_fp_probe_is_stopped"
 
 [[step.claim]]
 id = "one-domain"
-says = "Step 0 sets no thread's domain and no domain schedule."
-test = "tentzhen-system step0_sets_no_domain_and_no_domain_schedule"
+says = "Step 0's threads run in one domain, not the initializer's, and its domain schedule runs that domain alone."
+test = "tentzhen-system step0_s_threads_run_in_one_domain_and_its_schedule_runs_that_one_alone"
 
 [[step.claim]]
 id = "policy"
@@ -146,7 +146,7 @@ says = "The description keeps to step 1's policy, which keeps the two partitions
 
 [[step.claim]]
 id = "policy-covers"
-says = "The policy check covers interrupts, ASIDs and domains, as l4v's pcs_refined does, where step 0's refuses their capabilities and objects."
+says = "The policy check covers interrupts and ASIDs, as l4v's pcs_refined does, where step 0's refuses their capabilities and objects."
 
 [[step.claim]]
 id = "initializer-after"
@@ -161,7 +161,7 @@ test = "tentzhen-system with_what_the_unchanged_initializer_keeps_step0_s_policy
 [[step.claim]]
 id = "initializer-drops-ipc"
 says = "On a debug kernel, the changed initializer's CNode holds one endpoint or notification capability before the change runs (step 0 has one endpoint and no notification), and none once it has."
-test = "xtask the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads"
+test = "xtask the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_the_schedule"
 
 [[step.claim]]
 id = "initializer-keeps"
@@ -219,7 +219,18 @@ says = "No partition holds a capability to memory at a device's address that the
 
 [[step.claim]]
 id = "domains-apart"
-says = "No two partitions the policy keeps apart are in one domain."
+says = "The check refuses a thread that is not in the domain the policy names for its label, a policy that names one domain for two labels or names domain 0, where seL4 starts the initializer's thread and l4v puts the idle thread, and a label that names a domain but holds no thread; a thread with no domain set is in domain 0 (l4v's cdl_tcb_domain_map_wellformed and pas_domains_distinct)."
+test = "tentzhen-system each_thread_is_in_its_label_s_domain_and_no_domain_has_two_labels"
+
+[[step.claim]]
+id = "initializer-runs-no-more"
+says = "On a debug kernel, the initializer logs that it starts the domain schedule, which doesn't run its domain, then the partition runs, and the initializer doesn't log that it is done, up to a second after the partition's last line."
+test = "xtask the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_the_schedule"
+
+[[step.claim]]
+id = "confidentiality-not-yet"
+says = "l4v's confidentiality theorem assumes every label well formed as the subject, over one policy (pas_wellformed_noninterference); with what the check gives rust-sel4's initializer, step 0's labels are, and the initializer's, with Control over every label, is not, so the theorem doesn't yet apply to step 0's system."
+test = "tentzhen-system the_initializer_s_label_is_not_well_formed_as_the_subject"
 
 [[step.claim]]
 id = "serial-one-holder"

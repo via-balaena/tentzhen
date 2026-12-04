@@ -124,8 +124,10 @@ pub enum Kernel {
     /// run on it. Not a configuration anything else uses.
     WithFpu,
     /// The verified configuration's options, the fast path off, but not a verification build: with
-    /// debugging and printing, for what only such a kernel shows, the capabilities our change to
-    /// the initializer leaves it ([`INITIALIZER_MODULE`]). Not a configuration anything else uses.
+    /// debugging and printing, for what only such a kernel shows: the capabilities our change to
+    /// the initializer leaves it ([`INITIALIZER_MODULE`]), and the initializer's own lines, its
+    /// debug lines among them ([`Kernel::initializer_verbosity`]). Not a configuration anything
+    /// else uses.
     Debug,
 }
 
@@ -144,6 +146,13 @@ impl Kernel {
 
     fn fpu(self) -> bool {
         self == Kernel::WithFpu
+    }
+
+    /// What the initializer logs, as `add-spec`'s `--initializer-verbosity` counts it: 3, its
+    /// default, is up to info lines, and 4 up to debug lines, among them that it starts the domain
+    /// schedule and that it is done (`initialize.rs`). Only the debug kernel prints them.
+    pub fn initializer_verbosity(self) -> u8 {
+        if self.debug() { 4 } else { 3 }
     }
 
     fn cmake_options(self) -> Vec<String> {
@@ -217,14 +226,22 @@ impl Kernel {
             Kernel::Debug => {
                 // Step 0's description has one endpoint and no notification
                 // (`step0_has_one_endpoint_and_no_notification`, in tentzhen-system).
-                expected.insert(
-                    0,
-                    "tentzhen: the initializer's endpoint and notification capabilities: 1 before our change, 0 after",
+                expected.splice(
+                    0..0,
+                    [
+                        "tentzhen: the initializer's endpoint and notification capabilities: 1 before our change, 0 after",
+                        // It starts the schedule last, and the schedule doesn't run its
+                        // domain (tentzhen-system's
+                        // `step0_s_threads_run_in_one_domain_and_its_schedule_runs_that_one_alone`):
+                        // it runs no more, so it is not to log that it is done.
+                        "DEBUG [sel4_capdl_initializer::initialize] Starting domain schedule",
+                    ],
                 );
                 expected.push(
                     "tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address",
                 );
                 forbidden.push("NOT stopped");
+                forbidden.push("CapDL initializer done");
             }
             Kernel::Verified => {
                 expected.push(
@@ -759,7 +776,9 @@ pub fn build(env: &Env, kernel: Kernel) -> Result<Built> {
         .arg(&fill)
         .arg("-o")
         .arg(&app)
-        .args(["-n", "2"]))?;
+        .args(["-n", "2"])
+        .arg("--initializer-verbosity")
+        .arg(kernel.initializer_verbosity().to_string()))?;
     let image_path = dir.join("image.elf");
     run(env
         .command(host.join("sel4-kernel-loader-add-payload"))
