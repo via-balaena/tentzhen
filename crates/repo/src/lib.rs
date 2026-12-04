@@ -333,11 +333,12 @@ mod tests {
     }
 
     /// docs/fab.md's "Resolution: one formula" works each row's k₁ out of its table as
-    /// CD · NA / λ, to two places, and a CD its source gives as "≤" gives a k₁ that is "≤" too. No
-    /// row is under ASML's limit of 0.25. The sums its levers make are held as well: Hacker Fab's
-    /// k₁ is twice the Rayleigh criterion's 0.61; every ASML row is at or below the k₁ the text
-    /// gives; and the wider objective's CD and share of the depth of focus follow from the two
-    /// equations, on Hacker Fab's light and NA.
+    /// CD · NA / λ, given to two places, and a CD given as "≤" gives a k₁ that is "≤" too. Every
+    /// row says what its CD is, and none is under ASML's limit of 0.25 but a row of one line's
+    /// width. Rows may be added. The figures its levers take from the table are the table's:
+    /// Hacker Fab's λ, NA and k₁, which is twice its paper's Rayleigh factor; the highest ASML k₁;
+    /// and the XT:400M's λ. The wider objective's CD and share of the depth of focus follow from
+    /// the two equations.
     #[test]
     fn the_fab_spec_s_k1_is_worked_out_from_its_rows() {
         let doc = fs::read_to_string(root().join("docs/fab.md")).unwrap();
@@ -350,7 +351,7 @@ mod tests {
             .expect("docs/fab.md has its resolution section");
         let section = &section[..section.find("\n## ").unwrap_or(section.len())];
         let start = section
-            .find("| tool | λ | NA | CD | k₁ |")
+            .find("| tool | λ | NA | CD | k₁ | CD is |")
             .expect("the section has its table");
         let rows: Vec<Vec<&str>> = section[start..]
             .lines()
@@ -381,11 +382,8 @@ mod tests {
             (bound, number.parse::<f64>().unwrap() * scale)
         };
         // A figure given to two places is the sum's, rounded either way at a tie.
-        let to_two_places = |given: &str, worked: f64| -> bool {
-            (given.parse::<f64>().unwrap() - worked).abs() <= 0.005 + 1e-9
-        };
+        let to_two_places = |given: f64, worked: f64| (given - worked).abs() <= 0.005 + 1e-9;
         let mut asml = Vec::new();
-        let mut hacker_fab = None;
         for row in &rows {
             let tool = row[0];
             let (lambda_bound, lambda) = length(row[1]);
@@ -403,72 +401,99 @@ mod tests {
                     row[4]
                 }
             };
+            assert_eq!(
+                given.split_once('.').map(|(_, places)| places.len()),
+                Some(2),
+                "{tool}'s k₁ is given to two places"
+            );
+            let given: f64 = given.parse().unwrap();
             assert!(
                 to_two_places(given, k1),
                 "{tool}'s k₁ is {k1:.4}, given as {given}"
             );
-            assert!(
-                k1 >= 0.25,
-                "{tool}'s k₁ is {k1:.4}, under ASML's limit of 0.25"
-            );
-            if tool.starts_with("ASML ") {
-                asml.push(given.parse::<f64>().unwrap());
+            assert!(!row[5].is_empty(), "{tool}'s row says what its CD is");
+            if !row[5].starts_with("one line's width") {
+                assert!(
+                    k1 >= 0.25,
+                    "{tool}'s k₁ is {k1:.4}, under ASML's limit of 0.25"
+                );
             }
-            if tool == "Hacker Fab's stepper" {
-                hacker_fab = Some((lambda, na, given.parse::<f64>().unwrap()));
+            if tool.starts_with("ASML ") {
+                asml.push(given);
             }
         }
-        assert_eq!(
-            rows.len(),
-            7,
-            "the table's rows: two Hacker Fab steppers and five ASML tools"
-        );
-        let (lambda, na, k1) = hacker_fab.expect("the table has Hacker Fab's stepper");
-
+        let row = |name: &str| {
+            rows.iter()
+                .find(|row| row[0] == name)
+                .unwrap_or_else(|| panic!("the table has {name}"))
+        };
         let text = section.split_whitespace().collect::<Vec<_>>().join(" ");
-        assert!(text.contains(&format!("a k₁ of {k1:.2}")));
-        assert_eq!(
-            (k1 / 0.61).round(),
-            2.0,
-            "Hacker Fab's k₁ is twice the Rayleigh criterion's"
-        );
-        assert!(text.contains("prints at twice what its optics resolve"));
-        let (_, rest) = text
-            .split_once("every ASML tool in the table is at ")
-            .expect("lever 1 gives ASML's k₁");
-        let ceiling = rest.split(' ').next().unwrap();
-        let highest = asml.iter().cloned().fold(0.0, f64::max);
-        assert_eq!(
-            ceiling,
-            format!("{highest:.2}"),
-            "the highest ASML k₁ in the table"
-        );
 
-        // "At 410 nm, an objective of NA 0.4 at a k₁ of 0.6 would give 0.62 µm, and keep
-        // (0.25 / 0.4)² = 0.39 of the depth of focus": its numbers, in order.
-        let (before, sum) = text
-            .split_once(" nm, an objective of NA ")
+        // Lever 1: Hacker Fab's light, NA and k₁, twice its paper's Rayleigh factor.
+        let hacker_fab = row("Hacker Fab's stepper");
+        let (na, k1): (f64, f64) = (
+            hacker_fab[2].parse().unwrap(),
+            hacker_fab[4].parse().unwrap(),
+        );
+        assert!(
+            text.contains(&format!(
+                "its {} light and {} NA",
+                hacker_fab[1], hacker_fab[2]
+            )),
+            "lever 1 gives Hacker Fab's λ and NA"
+        );
+        assert!(text.contains(&format!("a k₁ of {}, where", hacker_fab[4])));
+        let (_, rest) = text
+            .split_once("Equation 1, CD = ")
+            .expect("lever 1 gives its paper's equation");
+        let rayleigh: f64 = rest.split(' ').next().unwrap().parse().unwrap();
+        assert!(text.contains("prints at twice what its optics resolve"));
+        assert!(
+            (k1 / rayleigh - 2.0).abs() < 0.05,
+            "Hacker Fab's k₁, {k1}, is twice its paper's {rayleigh}"
+        );
+        let highest = asml.iter().cloned().fold(0.0, f64::max);
+        assert!(
+            text.contains(&format!(
+                "every ASML tool in the table is at {highest:.2} or below"
+            )),
+            "the highest ASML k₁ in the table is {highest:.2}"
+        );
+        // Lever 3 names the XT:400M's light.
+        let light = row("ASML TWINSCAN XT:400M")[1];
+        assert!(text.contains(&format!("The XT:400M's {light} comes")));
+
+        // Lever 2: "At Hacker Fab's 410 nm and its k₁ of 1.22, an objective of NA 0.4 would give
+        // 1.25 µm, and keep (0.25 / 0.4)² = 0.39 of the depth of focus": its numbers, in order.
+        let (_, sum) = text
+            .split_once("At Hacker Fab's ")
             .expect("lever 2 gives its sum");
-        let at: f64 = before.rsplit(' ').next().unwrap().parse().unwrap();
-        let numbers: Vec<&str> = sum
+        let sum = &sum[..sum
+            .find(" of the depth of focus")
+            .expect("lever 2's sum ends at the depth of focus")];
+        let numbers: Vec<f64> = sum
             .split(|c: char| !(c.is_ascii_digit() || c == '.'))
             .map(|s| s.trim_end_matches('.'))
             .filter(|s| !s.is_empty())
-            .take(6)
+            .map(|s| s.parse().unwrap())
             .collect();
-        let [wide, wide_k1, cd, from, to, share] = numbers[..] else {
-            panic!("lever 2's sum has six numbers: {numbers:?}");
+        let [at, sum_k1, wide, cd, from, to, share] = numbers[..] else {
+            panic!("lever 2's sum has seven numbers: {numbers:?}");
         };
-        let [wide, wide_k1, from, to]: [f64; 4] =
-            [wide, wide_k1, from, to].map(|n| n.parse().unwrap());
-        assert_eq!(at * 1e-9, lambda, "the sum is on Hacker Fab's light");
+        assert_eq!(
+            format!("{at} nm"),
+            hacker_fab[1],
+            "the sum is on Hacker Fab's light"
+        );
+        assert_eq!(sum_k1, k1, "at Hacker Fab's k₁");
         assert_eq!(
             (from, to),
             (na, wide),
             "from Hacker Fab's NA to the wider objective's"
         );
+        assert!(sum.contains(" µm, and keep "), "its CD is in µm");
         assert!(
-            to_two_places(cd, wide_k1 * at / wide / 1000.0),
+            to_two_places(cd, sum_k1 * at / wide / 1000.0),
             "its CD in µm is {cd}"
         );
         assert!(
