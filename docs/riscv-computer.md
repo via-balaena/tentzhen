@@ -497,9 +497,9 @@ have everything this CPU lists is `unknown` until step 2.
 from source at the commits read here, the partition and the system's description, boots them on QEMU
 and checks what the partition prints. It is `tested` on the Mac by
 `step0_boots_and_the_fp_probe_is_stopped`, with QEMU 11.1.3 and GCC 16.2.0 (2026-12-02). Its host
-tests run in the Quality Gate, and from step 1 its QEMU tests do too, on Ubuntu 24.04, with the tools
-the README names, at its versions, built there from their sources (`qemu-in-ci`). What building it
-found:
+tests run in the Quality Gate, and from step 1 its QEMU tests do too, on Ubuntu 24.04, with GCC,
+binutils, dtc and QEMU at the README's versions, built there from their sources (`qemu-in-ci`).
+What building it found:
 
 - **seL4 is built with GCC.** With the fast path off, Clang 23.1.7 stops: `fastpath_call` and
   `fastpath_reply_recv` are declared `static inline` (`include/arch/riscv/arch/fastpath/fastpath.h`)

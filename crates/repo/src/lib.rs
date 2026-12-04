@@ -907,12 +907,12 @@ mod tests {
     }
 
     /// The Quality Gate's step "Which steps this run needs": on a pull request, project #7's QEMU
-    /// tests run when it changes a file they read, and only then: `riscv-computer/`, the
-    /// workflows, a .cargo folder at the root, which Cargo reads from every folder below it, or
+    /// tests run when it changes one of the paths the step lists, and only then: `riscv-computer/`,
+    /// the workflows, a .cargo folder at the root, which Cargo reads from every folder below it, or
     /// `.gitattributes`, which changes the bytes git checks out; on a push to main or a run started
-    /// by hand, always.
+    /// by hand, always. That the tests read nothing else in the repo is not tested.
     #[test]
-    fn the_gate_runs_project_7_s_qemu_tests_on_a_pull_request_only_when_it_changes_what_they_read()
+    fn the_gate_runs_project_7_s_qemu_tests_on_a_pull_request_only_when_it_changes_a_path_it_lists()
     {
         let repo = Scratch::new("plan-qemu", "Which steps this run needs");
         repo.write("riscv-computer/README.md", "r\n");
@@ -1128,18 +1128,22 @@ mod tests {
     }
 
     /// The Quality Gate builds project #7's tools at the versions riscv-computer/README.md's table
-    /// gives: each archive it fetches is one of the tools' at that version, and is checked against
-    /// a sha256 the step holds; the cache it keeps them in has a key naming each version, so a
-    /// version changed is a cache missed; and its QEMU step runs every ignored test of the build
-    /// tool, which are all of project #7's, with those tools first on the PATH. Step 1's claim
-    /// `qemu-in-ci` names the same QEMU.
+    /// gives: each URL in the step is one of the tools' archives at that version, fetched by its
+    /// one curl, and each is checked against a sha256 the step holds; the cache it keeps them in
+    /// has a key naming each version, so a version changed is a cache missed; and its QEMU step
+    /// runs every ignored test of the build tool, which are all of project #7's, with those tools
+    /// first on the PATH, then fails unless each tool's version the tests recorded is the table's,
+    /// git's alone excepted, and then removes the kernels' builds. No step of the gate continues
+    /// on an error, and neither of these two steps' scripts lets a command fail. The claims in
+    /// steps.toml and trusted-base.toml name the same QEMU. Not seen: a URL put together by the
+    /// shell, a fetch by another program than curl, an attribute split over lines.
     #[test]
     fn the_gate_builds_project_7_s_tools_at_the_versions_its_readme_names() {
         let readme = fs::read_to_string(root().join("riscv-computer/README.md")).unwrap();
         let (_, table) = readme
             .split_once("| tool | version |\n|---|---|\n")
             .expect("the README has its table of tools");
-        let versions: BTreeMap<&str, &str> = table
+        let rows: Vec<(&str, &str)> = table
             .lines()
             .take_while(|l| l.starts_with('|'))
             .map(|l| {
@@ -1147,6 +1151,7 @@ mod tests {
                 (cells[1], cells[2].split_whitespace().next().unwrap())
             })
             .collect();
+        let versions: BTreeMap<&str, &str> = rows.iter().copied().collect();
         let v = |tool: &str| {
             *versions
                 .get(tool)
@@ -1176,11 +1181,15 @@ mod tests {
         ];
         let build = gate_step("\"Project #7's tools, built from their sources\"");
         let urls: Vec<&str> = build
-            .lines()
-            .map(|l| l.trim().trim_end_matches('\\').trim())
-            .filter(|l| l.starts_with("https://"))
+            .split_whitespace()
+            .filter(|w| w.contains("://"))
             .collect();
         assert_eq!(urls, fetched, "the archives the step fetches");
+        assert_eq!(
+            build.matches("curl").count(),
+            1,
+            "the step fetches with one curl"
+        );
         let (_, sums) = build
             .split_once("sha256sum -c - <<'EOF'\n")
             .expect("the step checks the archives' sha256");
@@ -1243,6 +1252,45 @@ mod tests {
             .position(|l| *l == "cargo test --locked -p xtask -- --ignored")
             .expect("every ignored test of the build tool runs");
         assert!(path < run);
+        let check = lines
+            .iter()
+            .position(|l| *l == "while read -r tool version; do")
+            .expect("the step checks the versions the tests ran with");
+        assert_eq!(
+            lines[check + 1..check + 4],
+            [
+                r#"  grep -qE "^$tool: (.*[^0-9.])?${version//./\\.}([^0-9]|\$)" target/xtask/verified/versions.txt ||"#,
+                r#"    { echo "$tool is not at $version"; exit 1; }"#,
+                "done <<'EOF'",
+            ],
+            "the check fails on a tool not at its version"
+        );
+        let checked: Vec<(&str, &str)> = lines[check + 4..]
+            .iter()
+            .take_while(|l| **l != "EOF")
+            .map(|l| l.split_once(' ').expect("`<tool> <version>`"))
+            .collect();
+        let expected: Vec<(&str, &str)> =
+            rows.iter().copied().filter(|(t, _)| *t != "git").collect();
+        assert_eq!(
+            checked, expected,
+            "the versions checked are the README's, but git's"
+        );
+        let rm = lines
+            .iter()
+            .position(|l| *l == "rm -rf target/xtask")
+            .expect("the step removes the kernels' builds");
+        assert!(run < check && check < rm);
+        assert!(
+            !workflow.contains("continue-on-error"),
+            "a step of the gate continues on an error"
+        );
+        for script in [&build, &tests] {
+            assert!(script.starts_with("set -euo pipefail\n"), "{script}");
+            for weak in ["set +", "|| true", "|| :"] {
+                assert!(!script.contains(weak), "{weak:?} lets a command fail");
+            }
+        }
         // That runs every QEMU test only while each ignored test is the build tool's.
         fn ignored_outside(dir: &Path, xtask: &Path, target: &Path, out: &mut Vec<PathBuf>) {
             for entry in fs::read_dir(dir).unwrap() {
@@ -1252,7 +1300,10 @@ mod tests {
                         ignored_outside(&path, xtask, target, out);
                     }
                 } else if path.extension().is_some_and(|e| e == "rs")
-                    && fs::read_to_string(&path).unwrap().contains("#[ignore")
+                    && fs::read_to_string(&path).unwrap().lines().any(|l| {
+                        let l = l.trim();
+                        l.starts_with("#[") && l.contains("ignore")
+                    })
                 {
                     out.push(path);
                 }
@@ -1280,6 +1331,20 @@ mod tests {
             says.contains(&format!("QEMU {qemu}")),
             "qemu-in-ci says {says:?}"
         );
+        let base = fs::read_to_string(root().join("trusted-base.toml")).unwrap();
+        for (file, text) in [("steps.toml", &steps), ("trusted-base.toml", &base)] {
+            for (i, _) in text.match_indices("QEMU ") {
+                let named: String = text[i + 5..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                    .collect();
+                let named = named.trim_end_matches('.');
+                assert!(
+                    named.is_empty() || named == qemu,
+                    "{file} names QEMU {named}"
+                );
+            }
+        }
     }
 
     /// docs/riscv-computer.md cites seL4 and rust-sel4 at the commits it read them at, and says

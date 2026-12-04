@@ -143,7 +143,9 @@ build uses at the commit, hash or version it pins; Homebrew, which installs its 
 whatever version it has then (riscv-computer/README.md lists those step 0 ran with); and, in the \
 Quality Gate, GitHub's Ubuntu 24.04 runner, with the packages the gate installs from Ubuntu at \
 whatever version the archive has then, curl, which fetches the tools' archives that the gate \
-checks against their sha256, and the C compiler that builds them."""
+checks against their sha256, the C compiler that builds them, and GitHub's Actions cache, from \
+which a run may restore them instead, unchecked; restored, they load whatever shared libraries \
+the runner's image then has, which the restore installs none of (which ones is not recorded)."""
 
 [[entry]]
 id = "riscv-computer-partition"
