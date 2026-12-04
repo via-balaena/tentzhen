@@ -10,7 +10,8 @@
 //!    checked ([`Kernel::expected`]).
 //! 2. rust-sel4 at [`RUST_SEL4_COMMIT`]: its kernel loader, its capDL initializer and their two
 //!    host tools, built from source with its own Cargo.lock, and its targets
-//!    (`support/targets/`).
+//!    (`support/targets/`). The initializer is built with our change
+//!    ([`INITIALIZER_MODULE`], [`change_initializer`]).
 //! 3. The partition, `tentzhen-step0`, for rust-sel4's `riscv64imac-sel4` target, which has no F or
 //!    D.
 //! 4. The system's description (`tentzhen-system`), as JSON, which `add-spec` embeds in the
@@ -21,6 +22,7 @@
 //! Everything goes under `target/xtask/`. The tools it runs, and the versions it was run with,
 //! are in README.md.
 
+use std::collections::BTreeSet;
 use std::env;
 use std::ffi::OsString;
 use std::fs;
@@ -41,6 +43,60 @@ pub const SEL4_COMMIT: &str = "3338f802e7ce004972720ffbd44396ba6347b6a2";
 pub const RUST_SEL4_REPO: &str = "https://github.com/seL4/rust-sel4";
 /// Also the `rev` of the workspace's rust-sel4 dependencies (a test holds them equal).
 pub const RUST_SEL4_COMMIT: &str = "f631577eb7def6fe6fb57fcaf7b8fd61bf144fcc";
+
+/// Our change to rust-sel4's capDL initializer, riscv-computer/initializer/tentzhen.rs: before it
+/// starts the threads, it deletes its capabilities to the description's endpoints and
+/// notifications. The build puts it in rust-sel4's checkout at [`INITIALIZER_MODULE_PATH`], a
+/// module of [`INITIALIZER_SOURCE_PATH`], which [`change_initializer`] changes.
+pub const INITIALIZER_MODULE: &str = include_str!("../../initializer/tentzhen.rs");
+pub const INITIALIZER_SOURCE_PATH: &str = "crates/sel4-capdl-initializer/src/initialize.rs";
+pub const INITIALIZER_MODULE_PATH: &str =
+    "crates/sel4-capdl-initializer/src/initialize/tentzhen.rs";
+
+/// rust-sel4's `initialize.rs` with our module declared, after the file's last `use`, and called
+/// just before the initializer starts the threads. Refuses a file in which either place is not
+/// found exactly once.
+pub fn change_initializer(source: &str) -> Result<String> {
+    let after = "use crate::memory::{CopyAddrs, get_user_image_frame_slot};\n";
+    let before = "        self.start_threads()?;\n";
+    for anchor in [after, before] {
+        let found = source.matches(anchor).count();
+        if found != 1 {
+            return Err(format!(
+                "{INITIALIZER_SOURCE_PATH}: {anchor:?} found {found} times, not once"
+            ));
+        }
+    }
+    Ok(source
+        .replacen(after, &format!("{after}\nmod tentzhen;\n"), 1)
+        .replacen(
+            before,
+            &format!("        self.tentzhen_drop_ipc_caps()?;\n{before}"),
+            1,
+        ))
+}
+
+/// The files a build changes in a checkout, given what a file holds at the commit: each one's
+/// path, and what it is to hold.
+type Changes = fn(&dyn Fn(&str) -> Result<String>) -> Result<Vec<(&'static str, String)>>;
+
+/// seL4's: none.
+fn no_changes(_: &dyn Fn(&str) -> Result<String>) -> Result<Vec<(&'static str, String)>> {
+    Ok(Vec::new())
+}
+
+/// rust-sel4's: our change to its initializer.
+fn rust_sel4_changes(
+    at_commit: &dyn Fn(&str) -> Result<String>,
+) -> Result<Vec<(&'static str, String)>> {
+    Ok(vec![
+        (
+            INITIALIZER_SOURCE_PATH,
+            change_initializer(&at_commit(INITIALIZER_SOURCE_PATH)?)?,
+        ),
+        (INITIALIZER_MODULE_PATH, INITIALIZER_MODULE.to_string()),
+    ])
+}
 
 /// QEMU's bare `rv64i` with the U74's extensions turned on (`docs/riscv-computer.md`, "The
 /// steps", which a test in crates/repo holds to this line). Without `s` and `u` QEMU 11.1.3 printed
@@ -67,6 +123,10 @@ pub enum Kernel {
     /// The same with the FPU (F and D) on: the control for the floating-point probe, which is to
     /// run on it. Not a configuration anything else uses.
     WithFpu,
+    /// The verified configuration's options, the fast path off, but not a verification build: with
+    /// debugging and printing, for what only such a kernel shows, the capabilities our change to
+    /// the initializer leaves it ([`INITIALIZER_MODULE`]). Not a configuration anything else uses.
+    Debug,
 }
 
 impl Kernel {
@@ -74,7 +134,12 @@ impl Kernel {
         match self {
             Kernel::Verified => "verified",
             Kernel::WithFpu => "with-fpu",
+            Kernel::Debug => "debug",
         }
+    }
+
+    fn debug(self) -> bool {
+        self == Kernel::Debug
     }
 
     fn fpu(self) -> bool {
@@ -92,19 +157,26 @@ impl Kernel {
             o.push("-DKernelRiscvExtF=ON".to_string());
             o.push("-DKernelRiscvExtD=ON".to_string());
         }
+        if self.debug() {
+            o.push("-DKernelVerificationBuild=OFF".to_string());
+            o.push("-DKernelDebugBuild=ON".to_string());
+            o.push("-DKernelPrinting=ON".to_string());
+        }
         o
     }
 
     /// What the kernel's `gen_config.json` must say: every option the verified include sets, in
-    /// its order, with the fast path off (the include turns it on), and F and D on only for the
-    /// control; then the platform, no MCS, no debug build.
+    /// its order, with the fast path off (the include turns it on), F and D on only for the
+    /// control, and verification off and printing on only for the debug kernel; then the platform,
+    /// no MCS, and a debug build only for the debug kernel, and the three options that follow
+    /// printing.
     pub fn expected(self) -> Vec<(&'static str, Value)> {
-        let fpu = self.fpu();
+        let (fpu, debug) = (self.fpu(), self.debug());
         vec![
             ("SEL4_ARCH", "riscv64".into()),
             ("PT_LEVELS", "3".into()),
-            ("VERIFICATION_BUILD", true.into()),
-            ("BINARY_VERIFICATION_BUILD", true.into()),
+            ("VERIFICATION_BUILD", (!debug).into()),
+            ("BINARY_VERIFICATION_BUILD", (!debug).into()),
             ("KERNEL_OPTIMISATION_CLONE_FUNCTIONS", false.into()),
             ("MAX_NUM_NODES", "1".into()),
             ("KERNEL_OPT_LEVEL", "-O2".into()),
@@ -112,7 +184,7 @@ impl Kernel {
             ("KERNEL_BENCHMARK", "none".into()),
             ("DANGEROUS_CODE_INJECTION", false.into()),
             ("FASTPATH", false.into()),
-            ("PRINTING", false.into()),
+            ("PRINTING", debug.into()),
             ("NUM_DOMAINS", "16".into()),
             ("ROOT_CNODE_SIZE_BITS", "19".into()),
             ("MAX_NUM_BOOTINFO_UNTYPED_CAPS", "50".into()),
@@ -123,7 +195,14 @@ impl Kernel {
             ("HAVE_FPU", fpu.into()),
             ("PLAT", "qemu-riscv-virt".into()),
             ("KERNEL_MCS", false.into()),
-            ("DEBUG_BUILD", false.into()),
+            ("DEBUG_BUILD", debug.into()),
+            // Three that follow printing (seL4's `config.cmake`), so on only for the debug kernel.
+            ("COLOUR_PRINTING", debug.into()),
+            ("IRQ_REPORTING", debug.into()),
+            (
+                "USER_STACK_TRACE_LENGTH",
+                if debug { "16" } else { "0" }.into(),
+            ),
         ]
     }
 
@@ -135,6 +214,18 @@ impl Kernel {
         ];
         let mut forbidden = vec!["unexpected", "panic", "unknown role"];
         match self {
+            Kernel::Debug => {
+                // Step 0's description has one endpoint and no notification
+                // (`step0_has_one_endpoint_and_no_notification`, in tentzhen-system).
+                expected.insert(
+                    0,
+                    "tentzhen: the initializer's endpoint and notification capabilities: 1 before our change, 0 after",
+                );
+                expected.push(
+                    "tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address",
+                );
+                forbidden.push("NOT stopped");
+            }
             Kernel::Verified => {
                 expected.push(
                     "tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address",
@@ -214,11 +305,22 @@ const INCLUDE_OTHER_LINES: [&str; 2] = [
 /// `set(<name> <value> CACHE <STRING or BOOL> "")`; any other line is refused, so no other way of
 /// setting an option, or of hiding one, gets past it. Each option it sets is one the table has,
 /// once; the table has none it doesn't set; and [`Kernel::expected`] gives each the include's value,
-/// but for the fast path, which is turned off, and F and D, which the control turns on. Run on the
-/// include in seL4's tree before the kernel is configured.
+/// but for the fast path, which is turned off, F and D, which the control turns on, and
+/// verification, binary verification and printing, which the debug kernel turns the other way.
+/// Run on the include in seL4's tree before the kernel is configured.
 pub fn check_include(text: &str, kernel: Kernel) -> Result<()> {
     let expected = kernel.expected();
-    let departs = |key: &str| key == "FASTPATH" || (kernel.fpu() && key.starts_with("RISCV_EXT_"));
+    let departs = |key: &str| {
+        key == "FASTPATH"
+            || (kernel.fpu() && key.starts_with("RISCV_EXT_"))
+            || (kernel.debug()
+                && [
+                    "VERIFICATION_BUILD",
+                    "BINARY_VERIFICATION_BUILD",
+                    "PRINTING",
+                ]
+                .contains(&key))
+    };
     let mut seen = Vec::new();
     for line in text.lines() {
         let line = line.trim();
@@ -345,23 +447,50 @@ fn run(command: &mut Command) -> Result<()> {
     }
 }
 
-/// Fetches one commit of a repository into `dir`, and checks that it is the commit, unchanged.
-fn fetch(env: &Env, repo: &str, commit: &str, dir: &Path) -> Result<()> {
+/// Fetches one commit of a repository into `dir`, makes the build's `changes` to it, and checks
+/// that it is the commit, changed by those alone. The files the build changes are written each
+/// time; a checkout changed in any other file is refused ([`is_clean_checkout`]).
+fn fetch(env: &Env, repo: &str, commit: &str, dir: &Path, changes: Changes) -> Result<()> {
     let git = || env.command("git");
-    if dir.join(".git").is_dir() && is_clean_checkout(&git, dir, commit)? {
-        return Ok(());
+    let at = dir.join(".git").is_dir() && head(&git, dir).as_deref() == Some(commit);
+    if !at {
+        fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
+        run(git().arg("-C").arg(dir).arg("init").arg("--quiet"))?;
+        run(git()
+            .arg("-C")
+            .arg(dir)
+            .args(["fetch", "--quiet", "--depth", "1", repo, commit]))?;
+        run(git()
+            .arg("-C")
+            .arg(dir)
+            .args(["checkout", "--quiet", "--detach", "FETCH_HEAD"]))
+        .map_err(|e| {
+            format!(
+                "{e}\n{}: could not check out {commit}, as when an earlier build changed a file \
+                 the commit changes too; delete the folder to fetch it again",
+                dir.display()
+            )
+        })?;
     }
-    fs::create_dir_all(dir).map_err(|e| format!("{}: {e}", dir.display()))?;
-    run(git().arg("-C").arg(dir).arg("init").arg("--quiet"))?;
-    run(git()
-        .arg("-C")
-        .arg(dir)
-        .args(["fetch", "--quiet", "--depth", "1", repo, commit]))?;
-    run(git()
-        .arg("-C")
-        .arg(dir)
-        .args(["checkout", "--quiet", "--detach", "FETCH_HEAD"]))?;
-    if is_clean_checkout(&git, dir, commit)? {
+    let at_commit = |path: &str| {
+        git_output(&git, dir, &["show", &format!("{commit}:{path}")])
+            .ok_or(format!("{}: no {path} at {commit}", dir.display()))
+    };
+    let changes = changes(&at_commit)?;
+    // As fetched, or changed only in the files the build changes (by an earlier build, with an
+    // earlier change of ours): make the changes.
+    let status = git_output(&git, dir, &STATUS).unwrap_or_default();
+    let ours = |line: &str| changes.iter().any(|&(path, _)| line.get(3..) == Some(path));
+    if status.lines().all(ours) {
+        for (path, content) in &changes {
+            let file = dir.join(path);
+            if let Some(parent) = file.parent() {
+                fs::create_dir_all(parent).map_err(|e| format!("{}: {e}", parent.display()))?;
+            }
+            fs::write(&file, content).map_err(|e| format!("{}: {e}", file.display()))?;
+        }
+    }
+    if is_clean_checkout(&git, dir, commit, &changes)? {
         Ok(())
     } else {
         Err(format!(
@@ -371,38 +500,64 @@ fn fetch(env: &Env, repo: &str, commit: &str, dir: &Path) -> Result<()> {
     }
 }
 
-/// Whether `dir` is a checkout of `commit` with nothing changed. Not a checkout, or another
-/// commit: false, and [`fetch`] fetches. That commit with a file changed or added (one its
-/// `.gitignore` doesn't list): an error, so a build never runs on sources edited by hand, and a
-/// fetch never overwrites the edits. Untracked files are listed whatever the user's git settings
-/// say (`status.showUntrackedFiles`, a global `core.excludesFile`).
-fn is_clean_checkout(git: &dyn Fn() -> Command, dir: &Path, commit: &str) -> Result<bool> {
-    let output = |args: &[&str]| {
-        git()
-            .arg("-C")
-            .arg(dir)
-            .args(args)
-            .output()
-            .ok()
-            .filter(|o| o.status.success())
-            .map(|o| String::from_utf8_lossy(&o.stdout).trim().to_string())
-    };
-    if output(&["rev-parse", "HEAD"]).as_deref() != Some(commit) {
+/// What git prints, as it prints it, if it succeeds.
+fn git_output(git: &dyn Fn() -> Command, dir: &Path, args: &[&str]) -> Option<String> {
+    git()
+        .arg("-C")
+        .arg(dir)
+        .args(args)
+        .output()
+        .ok()
+        .filter(|o| o.status.success())
+        .map(|o| String::from_utf8_lossy(&o.stdout).into_owned())
+}
+
+/// The commit `dir` is checked out at.
+fn head(git: &dyn Fn() -> Command, dir: &Path) -> Option<String> {
+    git_output(git, dir, &["rev-parse", "HEAD"]).map(|out| out.trim().to_string())
+}
+
+/// Every file changed or added, whatever the user's git settings say (`status.showUntrackedFiles`,
+/// a global `core.excludesFile`); not those the checkout's own `.gitignore` or its
+/// `.git/info/exclude` lists, nor a change to a file marked `skip-worktree` or `assume-unchanged`.
+/// So it finds edits made by hand, not edits hidden from git on purpose.
+const STATUS: [&str; 5] = [
+    "-c",
+    "core.excludesFile=",
+    "status",
+    "--porcelain",
+    "--untracked-files=all",
+];
+
+/// Whether `dir` is a checkout of `commit` with nothing changed but `changes`, each file holding
+/// exactly what it is to hold. Not a checkout, or another commit: false, and [`fetch`] fetches.
+/// That commit changed otherwise (a file changed or added that `changes` doesn't name, one it
+/// names holding anything else, or missing): an error, so a build never runs on sources edited
+/// by hand, and a fetch never overwrites the edits, but to the files `changes` names.
+fn is_clean_checkout(
+    git: &dyn Fn() -> Command,
+    dir: &Path,
+    commit: &str,
+    changes: &[(&str, String)],
+) -> Result<bool> {
+    if head(git, dir).as_deref() != Some(commit) {
         return Ok(false);
     }
-    match output(&[
-        "-c",
-        "core.excludesFile=",
-        "status",
-        "--porcelain",
-        "--untracked-files=all",
-    ]) {
-        Some(changes) if changes.is_empty() => Ok(true),
-        Some(changes) => Err(format!(
-            "{}: {commit} with changes; restore it, or delete the folder to fetch it again:\n{changes}",
-            dir.display()
-        )),
-        None => Err(format!("{}: git status failed", dir.display())),
+    let status =
+        git_output(git, dir, &STATUS).ok_or(format!("{}: git status failed", dir.display()))?;
+    let listed: BTreeSet<&str> = status.lines().map(|l| l.get(3..).unwrap_or(l)).collect();
+    let named: BTreeSet<&str> = changes.iter().map(|&(path, _)| path).collect();
+    let as_changed = changes.iter().all(|(path, content)| {
+        fs::read(dir.join(path)).ok().as_deref() == Some(content.as_bytes())
+    });
+    if listed == named && as_changed {
+        Ok(true)
+    } else {
+        Err(format!(
+            "{}: {commit}, changed other than by the build ({:?}); restore it, or delete the folder to fetch it again:\n{status}",
+            dir.display(),
+            named,
+        ))
     }
 }
 
@@ -552,8 +707,14 @@ static BUILDING: Mutex<()> = Mutex::new(());
 /// Builds the image for `kernel`.
 pub fn build(env: &Env, kernel: Kernel) -> Result<Built> {
     let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
-    fetch(env, SEL4_REPO, SEL4_COMMIT, &sel4_src(env))?;
-    fetch(env, RUST_SEL4_REPO, RUST_SEL4_COMMIT, &rust_sel4_src(env))?;
+    fetch(env, SEL4_REPO, SEL4_COMMIT, &sel4_src(env), no_changes)?;
+    fetch(
+        env,
+        RUST_SEL4_REPO,
+        RUST_SEL4_COMMIT,
+        &rust_sel4_src(env),
+        rust_sel4_changes,
+    )?;
     python(env)?;
     let sel4 = build_kernel(env, kernel)?;
     let host = host_tools(env)?;

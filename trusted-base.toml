@@ -107,7 +107,8 @@ loads on the Mac is in riscv-computer/README.md."""
 id = "rust-sel4"
 assumes = """
 seL4/rust-sel4 at f631577e, as project #7 builds it: its kernel loader, which runs before seL4; its \
-capDL initializer, which runs with every capability and builds the system from its description; \
+capDL initializer, which runs with every capability and builds the system from its description, \
+with our change to it (riscv-computer-initializer); \
 the tools that write that description, with our partitions' programs, into the initializer, and \
 seL4 and the initializer into the loader's image (`add-spec`, `add-payload`); and its crates and \
 target specifications that our code builds with."""
@@ -156,14 +157,27 @@ Project #7's system description, ours, which nothing proves (riscv-computer/syst
 it writes is what rust-sel4's initializer builds, every capability included; and the check that it \
 keeps to its policy, written from l4v's definitions, which nothing proves it matches."""
 code = ["riscv-computer/system/src/lib.rs", "riscv-computer/system/src/policy.rs"]
-lines = 836
+lines = 924
 
 [[entry]]
 id = "riscv-computer-build"
 assumes = """
 Project #7's build tool, ours, which nothing proves (riscv-computer/xtask): it fetches seL4 and \
-rust-sel4 at the commits it pins, runs its checks of the kernel's options and of the description's \
-policy on what it builds, and stops on a refusal (no test sees that it calls them), and starts the \
-image on QEMU through a 24-byte jump of its own."""
+rust-sel4 at the commits it pins, makes our change to rust-sel4's initializer, runs its checks of \
+the kernel's options and of the description's policy on what it builds, and stops on a refusal \
+(no test sees that it calls them), and starts the image on QEMU through a 24-byte jump of its \
+own."""
 code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 680
+lines = 803
+
+[[entry]]
+id = "riscv-computer-initializer"
+assumes = """
+Our change to rust-sel4's capDL initializer, which nothing proves (riscv-computer/initializer): \
+before it starts the threads, it deletes its capabilities to the system's endpoints and \
+notifications; and that what it keeps then is its originals of the other objects, the copies it \
+maps frames with, the untyped capabilities it holds from placing objects at fixed addresses, and \
+the capabilities seL4 gives it at boot, its thread's master reply capability among them (read in \
+rust-sel4's `initialize.rs` and `hold_slots.rs`, and seL4's `boot.c`)."""
+code = ["riscv-computer/initializer/tentzhen.rs"]
+lines = 40

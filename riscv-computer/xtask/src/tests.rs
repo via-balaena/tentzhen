@@ -21,6 +21,50 @@ fn the_fp_probe_runs_on_a_kernel_with_an_fpu() {
     build_and_boot(Kernel::WithFpu).unwrap();
 }
 
+/// On a debug kernel, the initializer counts the endpoint and notification capabilities in its
+/// CNode before our change deletes them and after: the first count shows the sweep sees an
+/// endpoint. Step 0 has no notification, so that a notification's tag is counted is read
+/// (`structures.bf`), not seen.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads() {
+    build_and_boot(Kernel::Debug).unwrap();
+}
+
+/// Each kernel's whole generated configuration against the verified kernel's: they differ only in
+/// options [`Kernel::expected`] lists, and there only where it expects them to, so the options it
+/// doesn't list are the same for all three.
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn each_kernel_s_whole_configuration_differs_from_the_verified_one_only_where_the_check_expects() {
+    let (env, _) = Env::new().unwrap();
+    let config = |kernel| -> serde_json::Map<String, Value> {
+        let built = build(&env, kernel).unwrap();
+        let file = built
+            .dir
+            .join("kernel/libsel4/include/kernel/gen_config.json");
+        serde_json::from_str(&fs::read_to_string(file).unwrap()).unwrap()
+    };
+    let verified = config(Kernel::Verified);
+    for kernel in [Kernel::WithFpu, Kernel::Debug] {
+        let other = config(kernel);
+        let differ: BTreeSet<String> = verified
+            .keys()
+            .chain(other.keys())
+            .filter(|k| verified.get(*k) != other.get(*k))
+            .cloned()
+            .collect();
+        let expected: BTreeSet<String> = Kernel::Verified
+            .expected()
+            .into_iter()
+            .zip(kernel.expected())
+            .filter(|(a, b)| a != b)
+            .map(|(a, _)| a.0.to_string())
+            .collect();
+        assert_eq!(differ, expected, "{}", kernel.name());
+    }
+}
+
 fn lines(s: &[&str]) -> Vec<String> {
     s.iter().map(|l| l.to_string()).collect()
 }
@@ -118,7 +162,7 @@ fn the_entry_is_read_from_a_risc_v_elf_and_others_are_refused() {
 
 #[test]
 fn the_config_check_refuses_each_option_set_otherwise() {
-    for kernel in [Kernel::Verified, Kernel::WithFpu] {
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
         let good: serde_json::Map<String, Value> = kernel
             .expected()
             .into_iter()
@@ -170,7 +214,7 @@ fn include() -> String {
 #[test]
 fn the_options_checked_are_the_ones_the_verified_include_sets() {
     let good = include();
-    for kernel in [Kernel::Verified, Kernel::WithFpu] {
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
         assert_eq!(check_include(&good, kernel), Ok(()));
     }
     let line = |name: &str| {
@@ -256,6 +300,13 @@ fn the_options_checked_are_the_ones_the_verified_include_sets() {
     let f_on = good.replace("set(KernelRiscvExtF OFF", "set(KernelRiscvExtF ON");
     assert!(check_include(&f_on, Kernel::Verified).is_err());
     assert!(check_include(&f_on, Kernel::WithFpu).is_err());
+    assert!(check_include(&f_on, Kernel::Debug).is_err());
+    // So would printing on: the debug kernel turns it on, and it departs only from an include
+    // that has it off.
+    let printing_on = good.replace("set(KernelPrinting OFF", "set(KernelPrinting ON");
+    assert_ne!(printing_on, good);
+    assert!(check_include(&printing_on, Kernel::Verified).is_err());
+    assert!(check_include(&printing_on, Kernel::Debug).is_err());
 }
 
 #[test]
@@ -268,6 +319,29 @@ fn the_control_differs_from_the_verified_kernel_only_in_the_fpu() {
         .map(|(a, _)| a.0)
         .collect();
     assert_eq!(differ, ["RISCV_EXT_F", "RISCV_EXT_D", "HAVE_FPU"]);
+}
+
+#[test]
+fn the_debug_kernel_differs_from_the_verified_kernel_only_in_verification_debugging_and_printing() {
+    let differ: Vec<&str> = Kernel::Verified
+        .expected()
+        .into_iter()
+        .zip(Kernel::Debug.expected())
+        .filter(|(a, b)| a != b)
+        .map(|(a, _)| a.0)
+        .collect();
+    assert_eq!(
+        differ,
+        [
+            "VERIFICATION_BUILD",
+            "BINARY_VERIFICATION_BUILD",
+            "PRINTING",
+            "DEBUG_BUILD",
+            "COLOUR_PRINTING",
+            "IRQ_REPORTING",
+            "USER_STACK_TRACE_LENGTH"
+        ]
+    );
 }
 
 #[test]
@@ -342,7 +416,7 @@ fn a_checkout_counts_only_at_its_commit_and_unchanged() {
         assert!(out.status.success(), "git {args:?}: {out:?}");
         String::from_utf8_lossy(&out.stdout).trim().to_string()
     };
-    let check = |commit: &str| is_clean_checkout(&scratch_git, &dir, commit);
+    let check = |commit: &str| is_clean_checkout(&scratch_git, &dir, commit, &[]);
 
     let not_a_commit = "0".repeat(40);
     git(&["init", "--quiet"]);
@@ -384,7 +458,7 @@ fn a_checkout_counts_only_at_its_commit_and_unchanged() {
         hidden.stdout.is_empty(),
         "the settings hide it from a plain status"
     );
-    let e = is_clean_checkout(&hiding, &dir, &commit).unwrap_err();
+    let e = is_clean_checkout(&hiding, &dir, &commit, &[]).unwrap_err();
     assert!(e.contains("b.c"), "{e}");
     fs::remove_file(&excludes).unwrap();
     fs::remove_file(dir.join("b.c")).unwrap();
@@ -397,4 +471,125 @@ fn a_checkout_counts_only_at_its_commit_and_unchanged() {
     );
 
     fs::remove_dir_all(&dir).unwrap();
+}
+
+#[test]
+fn a_checkout_counts_changed_only_by_the_changes_given_each_exactly() {
+    let dir = env::temp_dir().join(format!("tentzhen-xtask-changed-{}", std::process::id()));
+    let _ = fs::remove_dir_all(&dir);
+    fs::create_dir_all(&dir).unwrap();
+    let git = |args: &[&str]| {
+        let out = scratch_git()
+            .arg("-C")
+            .arg(&dir)
+            .args(args)
+            .output()
+            .unwrap();
+        assert!(out.status.success(), "git {args:?}: {out:?}");
+        String::from_utf8_lossy(&out.stdout).trim().to_string()
+    };
+    git(&["init", "--quiet"]);
+    fs::write(dir.join("a.c"), "int a;\n").unwrap();
+    git(&["add", "a.c"]);
+    git(&["commit", "--quiet", "-m", "one"]);
+    let commit = git(&["rev-parse", "HEAD"]);
+    let changes = [
+        ("a.c", "int a;\nint c;\n".to_string()),
+        ("new/b.c", "int b;\n".to_string()),
+    ];
+    let check = || is_clean_checkout(&scratch_git, &dir, &commit, &changes);
+
+    let e = check().unwrap_err();
+    assert!(e.contains("a.c") && e.contains("new/b.c"), "unchanged: {e}");
+    fs::write(dir.join("a.c"), "int a;\nint c;\n").unwrap();
+    assert!(check().is_err(), "one change of two");
+    fs::create_dir_all(dir.join("new")).unwrap();
+    fs::write(dir.join("new/b.c"), "int b;\n").unwrap();
+    assert_eq!(check(), Ok(true), "both, each exactly");
+
+    fs::write(dir.join("a.c"), "int a;\nint d;\n").unwrap();
+    assert!(check().is_err(), "a changed file holding something else");
+    fs::write(dir.join("a.c"), "int a;\nint c;\n").unwrap();
+    fs::write(dir.join("new/b.c"), "int e;\n").unwrap();
+    assert!(check().is_err(), "an added file holding something else");
+    fs::write(dir.join("new/b.c"), "int b;\n").unwrap();
+    fs::write(dir.join("d.c"), "int d;\n").unwrap();
+    let e = check().unwrap_err();
+    assert!(e.contains("d.c"), "a file added besides: {e}");
+    fs::remove_file(dir.join("d.c")).unwrap();
+    assert_eq!(check(), Ok(true), "the control");
+
+    fs::remove_dir_all(&dir).unwrap();
+}
+
+/// Enough of rust-sel4's `initialize.rs` to hold the two places [`change_initializer`] changes.
+const INITIALIZE_RS: &str = "use crate::memory::{CopyAddrs, get_user_image_frame_slot};\n\
+    \n\
+    fn run() {\n\
+    \x20       self.init_domain_schedule()?;\n\
+    \n\
+    \x20       self.start_threads()?;\n\
+    \x20       self.start_domain_schedule()?;\n\
+    }\n";
+
+#[test]
+fn the_initializer_declares_our_module_and_calls_it_before_the_threads_start() {
+    assert_eq!(
+        change_initializer(INITIALIZE_RS).unwrap(),
+        "use crate::memory::{CopyAddrs, get_user_image_frame_slot};\n\
+         \n\
+         mod tentzhen;\n\
+         \n\
+         fn run() {\n\
+         \x20       self.init_domain_schedule()?;\n\
+         \n\
+         \x20       self.tentzhen_drop_ipc_caps()?;\n\
+         \x20       self.start_threads()?;\n\
+         \x20       self.start_domain_schedule()?;\n\
+         }\n"
+    );
+    assert!(
+        INITIALIZER_MODULE
+            .contains("    pub(super) fn tentzhen_drop_ipc_caps(&self) -> Result<()> {\n"),
+        "the module has the method the change calls"
+    );
+    assert_eq!(
+        INITIALIZER_MODULE_PATH,
+        INITIALIZER_SOURCE_PATH.replace(".rs", "/tentzhen.rs"),
+        "the module is where `mod tentzhen;` in that file looks for it"
+    );
+}
+
+#[test]
+fn the_initializer_change_refuses_a_file_without_each_place_once() {
+    for (what, source) in [
+        (
+            "no use line",
+            INITIALIZE_RS.replacen("use crate::memory", "use crate::other", 1),
+        ),
+        (
+            "no call",
+            INITIALIZE_RS.replacen("self.start_threads()?;", "self.start()?;", 1),
+        ),
+        (
+            "the use line twice",
+            INITIALIZE_RS.replacen(
+                "\n\nfn run",
+                "\nuse crate::memory::{CopyAddrs, get_user_image_frame_slot};\n\nfn run",
+                1,
+            ),
+        ),
+        (
+            "the call twice",
+            INITIALIZE_RS.replacen(
+                "        self.start_domain_schedule()?;\n",
+                "        self.start_domain_schedule()?;\n        self.start_threads()?;\n",
+                1,
+            ),
+        ),
+    ] {
+        assert_ne!(source, INITIALIZE_RS, "{what}: the fixture changed");
+        let e = change_initializer(&source).unwrap_err();
+        assert!(e.contains("not once"), "{what}: {e}");
+    }
 }

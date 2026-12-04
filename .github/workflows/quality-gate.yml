@@ -136,6 +136,8 @@ jobs:
       # Project #7's workspace (riscv-computer/), on rust-sel4's nightly compiler, which its own
       # rust-toolchain.toml pins: the serial driver, the system's description and the build tool,
       # on the host. Its QEMU tests build seL4 and boot it, and run by hand (riscv-computer/README.md).
+      # Our change to rust-sel4's initializer is in no workspace: here it is only formatted, and it
+      # compiles only in the QEMU tests' build.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: riscv-computer/target
@@ -146,6 +148,7 @@ jobs:
         run: |
           rustup toolchain install && rustup show active-toolchain
           cargo fmt --all --check
+          rustfmt --edition 2024 --check initializer/tentzhen.rs
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --locked
       - name: Kani checks the enforcer's rules

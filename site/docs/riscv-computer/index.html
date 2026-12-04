@@ -126,7 +126,10 @@ and its cache and TLB management are assumed correct (<code>Verification/assumpt
 <li><strong>The system's start:</strong> a proved capDL initialiser is listed only for 32-bit Arm, as
 "model-level functional correctness of the capDL user-level system initialiser/root task"
 (<code>verified-configurations.md</code>). On RISC-V, rust-sel4's initializer, which runs with every
-capability and builds the system, is trusted.</li>
+capability and builds the system, is trusted, with a change of ours: before it starts the
+threads, it deletes its capabilities to the system's endpoints and notifications
+(<code>riscv-computer/initializer</code>), so that the policy can be well formed once it has suspended ("The
+system").</li>
 <li><strong>Our build:</strong> "The formal verification of seL4 applies to a specific set of seL4 configuration
 only" (<code>docs/manual.md</code>, "Proofs"). Whether a build for the VisionFive 2 stays inside the Star64's
 configuration is <code>unknown</code> until step 2. seL4's roadmap item "Automated Platform Port
@@ -325,15 +328,42 @@ The build tool runs it on the description it builds, which no test sees (<code>b
 <code>riscv-computer/steps.toml</code>, <code>trusted</code>). So a change to what one label can reach of another is a
 change to the policy file, which review sees. What a label can do to its own objects is not in
 the policy: step 0's rules for that are the description's tests (<code>riscv-computer/system</code>).</p>
-<p>Left out: the derivation tree's edges, which a description doesn't have; interrupts, ASIDs and
-domains, which l4v's <code>pcs_refined</code> also covers; two partitions in one domain that the policy
-keeps apart; and rust-sel4's initializer, which holds none of the description's objects. It
-suspends itself keeping the capabilities it made the system with (<code>initialize.rs</code>), among them
-the fault endpoint's original, with every right (seL4's <code>createObject</code>), and with that
-authority step 0's policy is not well formed for the partition
-(<code>with_the_initializer_s_authority_step0_s_policy_is_not_well_formed</code>). Step 1 is to settle it
-(its claim <code>initializer-after</code>). The check reads the description: that rust-sel4's initializer
-builds what it says is trusted ("The proof bar").</p>
+<p>rust-sel4's initializer is in the check as a label of its own. It suspends itself keeping the
+originals it made the system's objects with, each with every right (seL4's <code>createObject</code>), and
+the capabilities it was given at boot (<code>initialize.rs</code>). An endpoint's original confers every
+authority, Grant among them, and a notification's Receive, and with either no policy is well
+formed for a partition: the partition may do anything to its own label, so another label that
+grants or receives there needs Control both ways with it, and the partition may control only
+itself (<code>policy_wellformed</code>'s first three clauses;
+<code>with_what_the_unchanged_initializer_keeps_step0_s_policy_is_not_well_formed</code>). l4v's proved
+initializer, for 32-bit Arm, ends with as many of its free slots empty as the description has
+objects, copies of its capabilities to the CNodes and threads (<code>si_final_objects</code>) and of the
+frames' (<code>frame_duplicates_copied</code>), and its untyped capabilities; no endpoint or notification
+capability is among what the proof says it holds (seL4/l4v at dae24f4c, <code>sys-init/Proof_SI.thy</code>,
+<code>sys_init</code>). rust-sel4's has no option for that, so ours is changed: it deletes its endpoint and
+notification originals before the threads start. On a debug kernel, in a test run by hand, its
+CNode held one such capability before the change ran and none after
+(<code>the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads</code>). Over the
+system's objects, what it keeps then confers Control, Read and Write (<code>cdl_cap_auth_conferred</code>),
+the untyped capabilities it keeps from placing objects at fixed addresses among them
+(<code>hold_slots.rs</code>). The derivation tree's edges, which a description doesn't have, all run from it,
+since it makes every capability the description places from its originals (<code>init_cspaces</code>), and
+give DeleteDerived, and Control unless the copy is transferable (<code>csbta_cdt</code>). Its ASID pool, from
+which it gives every address space its ASID (<code>init_asids</code>), gives AAuth over those ASIDs
+(<code>csata_asidpool</code>). Over its own label it has every authority, by the master reply capability seL4
+gives its thread (<code>setupReplyMaster</code>, <code>src/kernel/boot.c</code>). The check gives it those over every
+label of the policy and every authority over its own, and refuses an original it keeps that
+confers more, an endpoint or a notification no CNode holds, which the change would delete, and a
+domain capability in a CNode, which l4v counts as referring to every object, the initializer's
+among them (<code>cdl_obj_refs</code>). With those for the initializer, step 0's policy is well formed, and
+with Grant, Receive, Call or Reply over the partition it is not
+(<code>with_what_the_changed_initializer_keeps_step0_s_policy_is_well_formed_and_with_ipc_authority_not</code>).
+Whether its Control over every label stops l4v's confidentiality proof from applying, for step 5's
+secrets, is <code>unknown</code>.</p>
+<p>Left out: interrupts, domains, and of ASIDs all but the initializer's AAuth, which l4v's
+<code>pcs_refined</code> also covers, and two partitions in one domain that the policy keeps apart (step 1's
+claims <code>policy-covers</code> and <code>domains-apart</code>). The check reads the description: that rust-sel4's
+initializer builds what it says is trusted ("The proof bar").</p>
 </li>
 </ul>
 <h2 id="what-it-borrows">What it borrows</h2>
@@ -342,10 +372,12 @@ GPL-2.0-only (for example <code>configs/RISCV64_star64_verified.cmake</code>), a
 seL4 publishes it, not copied into ours. If step 2 shows the board needs a platform of its own, its
 files are kept apart in our repository under seL4's licence, outside the verified configuration.
 rust-sel4's files read are marked BSD-2-Clause (its <code>rust-toolchain.toml</code>), and it is to be a
-dependency. sDDF has drivers for this chip's serial port (<code>starfive,jh7110-uart</code>), timer
-(<code>starfive,jh7110-timer</code>) and Ethernet (<code>snps,dwmac-5.10a</code>) (au-ts/sddf at 30e0a87,
-<code>docs/drivers.md</code>), the three drivers' files read are marked BSD-2-Clause, and it builds on Microkit
-(its <code>README.md</code>, "Dependencies"); ours are to be written in Rust, with sDDF's read as references.</p>
+dependency; our build changes its initializer at the pinned commit, with a file of ours
+(<code>riscv-computer/initializer</code>, "The system"). sDDF has drivers for this chip's serial port
+(<code>starfive,jh7110-uart</code>), timer (<code>starfive,jh7110-timer</code>) and Ethernet (<code>snps,dwmac-5.10a</code>)
+(au-ts/sddf at 30e0a87, <code>docs/drivers.md</code>), the three drivers' files read are marked BSD-2-Clause,
+and it builds on Microkit (its <code>README.md</code>, "Dependencies"); ours are to be written in Rust, with
+sDDF's read as references.</p>
 <p>From seL4 and Microkit:</p>
 <ul>
 <li><strong>Capabilities.</strong> A partition can use only what it has been handed, and revoking a capability
@@ -423,7 +455,7 @@ board");</li>
 <li>seL4's boot code, its assembly, and its cache and TLB management, which its proofs assume
 correct ("Built on seL4");</li>
 <li>rust-sel4's kernel loader, which runs before seL4, and its capDL initializer, which runs with
-every capability and builds the system ("Built on seL4", "The board");</li>
+every capability and builds the system, with our change to it ("Built on seL4", "The board");</li>
 <li>drivers for devices that write memory directly, on this board ("The board");</li>
 <li>timing channels, which seL4's confidentiality proof leaves out ("Built on seL4");</li>
 <li>the tools: Atmosphere's trusted base lists "The Verus frontend", "The underlying SMT solver
@@ -456,8 +488,8 @@ the FPU would leave the verified configuration, and is for Jon to weigh against 
 <p>Each step's claims, each with its grade and referent, are in <code>riscv-computer/steps.toml</code>. A step is
 closed there only when none of its claims is <code>unknown</code> and the steps before it are closed
 (<code>a_step_is_closed_only_when_none_of_its_claims_is_unknown</code>), and each test a claim names exists
-(<code>a_code_referent_names_code_that_exists</code>). Step 1's claims are written there, <code>unknown</code>, before
-its code.</p>
+(<code>a_code_referent_names_code_that_exists</code>). Step 1's claims were written there, <code>unknown</code>, before
+its code; those its code meets carry their referents as it lands.</p>
 <p>The QEMU CPU for steps 0 and 1 is QEMU's bare <code>rv64i</code> with the U74's extensions turned on, and the
 supervisor and user modes and the MMU, which a bare <code>rv64i</code> leaves off:</p>
 <pre><code>-cpu rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,\
@@ -606,7 +638,9 @@ aren't proved ("Built on seL4").</li>
 <li>The FPU for CortenForge, once step 6 has measured software floating point.</li>
 <li>Whether to run seL4's proofs ourselves for the configuration we build, which would make the
 kernel <code>proven</code> rather than <code>trusted</code> here.</li>
-<li>Whether and when to write to seL4's people.</li>
+<li>Whether and when to write to seL4's people, and whether that includes asking rust-sel4's
+initializer for an option to delete its endpoint and notification capabilities before it starts
+the threads, which our change does now ("The system").</li>
 <li>The system's name. Its code is in Tentzhen, in <code>riscv-computer/</code>, a Cargo workspace of its own
 with rust-sel4's compiler (Jon, 2026-12-02).</li>
 <li>Whether step 0's QEMU test also runs in CI.</li>
@@ -682,6 +716,23 @@ scratch register.</li>
 graph of a capDL description, and requirements kept as text beside code. The last named
 StrictDoc, OpenFastTrace and Doorstop, which keep requirements as text files; none was read.
 Not taken: Tentzhen's claims already carry referents that its tests hold, in Rust.</li>
+</ul>
+<p>Later on 2026-12-03, for step 1's change to the initializer ("The system"):</p>
+<ul>
+<li><strong>rust-sel4 at f631577e,</strong> its head that day (GitHub's API): the rest of <code>initialize.rs</code>
+(<code>run</code>, <code>init_vspace</code>, <code>init_irqs</code>, <code>init_tcbs</code>, <code>copy</code>, <code>orig_cslot</code>), <code>hold_slots.rs</code>, and
+<code>lib.rs</code> and <code>lib_main.rs</code>, which make none of the initializer public.</li>
+<li><strong>seL4/l4v at dae24f4c:</strong> <code>sys-init/README.md</code> and <code>sys-init/Proof_SI.thy</code> (<code>sys_init</code>,
+<code>si_final_objects</code>, <code>frame_duplicates_copied</code>), through GitHub's API.</li>
+<li><strong>seL4 at 3338f802:</strong> <code>src/arch/riscv/object/objecttype.c</code> (<code>Arch_finaliseCap</code>: deleting a
+mapped frame's capability unmaps it), <code>src/object/cnode.c</code> (Move takes any capability;
+<code>setupReplyMaster</code>), <code>src/kernel/boot.c</code> (the initial thread's master reply capability, and
+<code>provide_untyped_cap</code>), <code>src/api/syscall.c</code> (<code>SysDebugCapIdentify</code>), <code>config.cmake</code>'s debug and
+printing options and those that follow printing, and
+<code>include/arch/riscv/arch/64/mode/object/structures.bf</code>, for the capability tags the debug
+kernel's count reads.</li>
+<li><strong>seL4/l4v at dae24f4c, from a review:</strong> <code>proof/drefine/StateTranslation_D.thy</code> (<code>transform_cap</code>,
+<code>transform_tcb</code>: a thread's master reply capability is <code>MasterReplyCap</code>, in its reply slot).</li>
 </ul>
 <p>Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
 beyond those above, and so what they assume beyond seL4's own pages on them, and why the MCS
