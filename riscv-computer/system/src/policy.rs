@@ -15,8 +15,8 @@
 //! a thread, as the subject, the one label that may do anything to itself.
 //!
 //! It refuses what it has no case for, so that the case is written, from l4v, before a description
-//! uses it: an object of a kind [`graph`] doesn't take, a capability [`conferred`] doesn't take, and
-//! a capability naming an object of another kind. Interrupts and ASIDs are among them: their
+//! uses it: an object of a kind [`slots`] has no case for, a capability [`conferred`] doesn't take,
+//! and a capability naming an object of another kind. Interrupts and ASIDs are among them: their
 //! capabilities and objects are refused.
 //!
 //! rust-sel4's initializer is in the graph as a label of its own, [`INITIALIZER`], which holds no
@@ -52,14 +52,15 @@
 //!
 //! Left out of `pcs_refined`: interrupts, domains, and of ASIDs all but the initializer's AAuth
 //! (`cdl_state_irqs_to_policy`, `csata_asid` and `csata_asid_lookup` in
-//! `cdl_state_asids_to_policy`, `cdl_tcb_domain_map_wellformed`).
+//! `cdl_state_asids_to_policy`, `cdl_tcb_domain_map_wellformed`). Left out besides: where an object
+//! is. A label holds objects by their names, and the check never reads an object's address.
 //!
 //! This code is `tested` against l4v's definitions, not proved to match them.
 
 use std::collections::{BTreeMap, BTreeSet};
 
 use sel4_capdl_initializer_types::{
-    Cap, CapSlot, InputSpec, Object, ObjectId, Rights, Word, cap, object as obj,
+    Cap, CapSlot, CapTableEntry, InputSpec, Object, ObjectId, Rights, Word, cap, object as obj,
 };
 use serde::Deserialize;
 
@@ -250,45 +251,60 @@ fn names_its_kind<D>(cap: &Cap, object: &Object<D>) -> bool {
 }
 
 /// What `cap` refers to, as `cdl_obj_refs` says (`Dpolicy.thy`): the domain capability, every
-/// object (the initializer's too, which [`derive`] adds); an untyped one, itself and the objects
-/// it covers; any other, its object.
+/// object (the initializer's too, which [`derive`] adds); an untyped one, itself, the objects it
+/// covers, and those they cover in turn; any other, its object. l4v gives an untyped capability its
+/// whole range of memory (`transform_cap`, `proof/drefine/StateTranslation_D.thy`); this check,
+/// which never reads an address, takes the range to hold what the description's covers list.
 fn refs(spec: &InputSpec, cap: &Cap) -> Vec<ObjectId> {
     match cap {
         Cap::DomainSet(_) => (0..spec.objects.len())
             .map(|i| ObjectId(i.try_into().unwrap()))
             .collect(),
-        Cap::Untyped(_) => std::iter::once(cap.obj())
-            .chain(
-                spec.untyped_covers
-                    .iter()
-                    .filter(|c| c.parent == cap.obj())
-                    .flat_map(|c| (c.children.start.0..c.children.end.0).map(ObjectId)),
-            )
-            .collect(),
+        Cap::Untyped(_) => {
+            let mut found = vec![cap.obj()];
+            let mut next = 0;
+            while let Some(&parent) = found.get(next) {
+                for c in spec.untyped_covers.iter().filter(|c| c.parent == parent) {
+                    for child in (c.children.start.0..c.children.end.0).map(ObjectId) {
+                        if !found.contains(&child) {
+                            found.push(child);
+                        }
+                    }
+                }
+                next += 1;
+            }
+            found
+        }
         _ => vec![cap.obj()],
     }
 }
 
+/// The capabilities `object` holds in its slots, for each kind of object [`graph`] takes; `None`
+/// for a kind it has no case for (an interrupt's, or an ASID pool, among them).
+fn slots<D>(object: &Object<D>) -> Option<&[CapTableEntry]> {
+    Some(match object {
+        Object::CNode(o) => &o.slots[..],
+        Object::Tcb(o) => &o.slots[..],
+        Object::PageTable(o) => &o.slots[..],
+        Object::Untyped(_)
+        | Object::Endpoint
+        | Object::Notification
+        | Object::Frame(_)
+        | Object::DomainSet => &[],
+        _ => return None,
+    })
+}
+
 /// What the description's capabilities confer, object to object: `(holder, auth, object)` for
 /// each capability an object holds in a slot (`csbta_caps`, `Dpolicy.thy`). Refuses an object of a
-/// kind it has no case for (an interrupt's, or an ASID pool, among them) and a capability that
-/// names an object of another kind.
+/// kind [`slots`] has no case for and a capability that names an object of another kind.
 pub fn graph(spec: &InputSpec) -> Result<BTreeSet<Edge<ObjectId>>, String> {
     let mut edges = BTreeSet::new();
     for (i, named) in spec.objects.iter().enumerate() {
         let holder = ObjectId(i.try_into().unwrap());
         let name = named.name.as_deref().unwrap_or("an object with no name");
-        let slots = match &named.object {
-            Object::CNode(o) => &o.slots[..],
-            Object::Tcb(o) => &o.slots[..],
-            Object::PageTable(o) => &o.slots[..],
-            Object::Untyped(_)
-            | Object::Endpoint
-            | Object::Notification
-            | Object::Frame(_)
-            | Object::DomainSet => &[],
-            _ => return Err(format!("{name}: no case written for its kind of object")),
-        };
+        let slots = slots(&named.object)
+            .ok_or(format!("{name}: no case written for its kind of object"))?;
         let in_tcb = matches!(named.object, Object::Tcb(_));
         for entry in slots {
             let auth = conferred(&entry.cap, in_tcb, entry.slot)?;
@@ -433,10 +449,13 @@ pub fn derive<'p>(
         }
     }
     // A domain capability refers to every object (`cdl_obj_refs`), the initializer's among them,
-    // which no policy may name: so a description that places one is refused.
+    // which no policy may name: so a description that places one, in any object `slots` reads, is
+    // refused. `graph` has refused an object `slots` has no case for.
     for (i, named) in spec.objects.iter().enumerate() {
-        if let Object::CNode(c) = &named.object
-            && c.slots.iter().any(|e| matches!(e.cap, Cap::DomainSet(_)))
+        if slots(&named.object)
+            .unwrap_or_default()
+            .iter()
+            .any(|e| matches!(e.cap, Cap::DomainSet(_)))
         {
             across.insert((of[i], Auth::Control, INITIALIZER));
         }

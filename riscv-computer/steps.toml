@@ -205,7 +205,17 @@ trusted = "riscv-computer-initializer"
 
 [[step.claim]]
 id = "whole-system-caps"
-says = "No partition holds a capability over the whole system that the policy doesn't name for it: the domain capability, IRQ control, ASID control, untyped memory."
+says = "The check passes neither IRQ control nor ASID control, which rust-sel4's capDL types have no kind for, nor a domain capability in a CNode, a thread or a page table, even in a description of one label, since it refers to every object, the initializer's among them; and an untyped capability that covers another label's object, directly or through an untyped object it covers, passes only where the policy allows its holder Control over that label, which, for a label that holds a thread, is not well formed."
+test = "tentzhen-system no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check"
+
+[[step.claim]]
+id = "initializer-names"
+says = "On RISC-V, of the capabilities seL4 gives rust-sel4's initializer, a description can name only the domain capability and the frames of the initializer's image that add-spec embeds; the initializer makes each other object the description names, an untyped one from its own untyped memory (orig_cslot and create_objects, initialize.rs at f631577e)."
+trusted = "rust-sel4"
+
+[[step.claim]]
+id = "devices-named"
+says = "No partition holds a capability to memory at a device's address that the policy doesn't name for it."
 
 [[step.claim]]
 id = "domains-apart"

@@ -286,18 +286,21 @@ On seL4, each becomes a partition, and the parts meet:
 - **One description and one policy,** written in the terms seL4's integrity proof is stated in:
   labels, the objects each holds, and what one label may do to another, in l4v's `auth`
   (`riscv-computer/system/step0-policy.toml`; seL4/l4v at dae24f4c,
-  `proof/access-control/Types.thy`). A check computes what the description's capabilities
-  confer, as l4v's `cdl_state_objs_to_policy` does for a capDL state (`proof/dpolicy/Dpolicy.thy`),
-  and requires what one label gets over another to be the policy, nothing more and nothing less
-  (l4v's `pcs_refined` asks only for nothing more). It also requires the policy to be well formed,
-  as `policy_wellformed` says (`proof/access-control/Access.thy`), for each label that holds a
-  thread (`step0_keeps_to_its_policy`, from step 0). It refuses a capability or an object it has no
-  case for, among them every interrupt's and ASID's, and a capability naming an object of another
-  kind. The check is ours, written from l4v's definitions and `tested`, not proved to match them.
-  The build tool runs it on the description it builds, which no test sees (`build-runs-checks` in
-  `riscv-computer/steps.toml`, `trusted`). So a change to what one label can reach of another is a
-  change to the policy file, which review sees. What a label can do to its own objects is not in
-  the policy: step 0's rules for that are the description's tests (`riscv-computer/system`).
+  `proof/access-control/Types.thy`). A check computes what the description's capabilities confer, as
+  l4v's `cdl_state_objs_to_policy` does for a capDL state (`proof/dpolicy/Dpolicy.thy`), and
+  requires what one label gets over another to be the policy, nothing more and nothing less (l4v's
+  `pcs_refined` asks only for nothing more). It also requires the policy to be well formed, as
+  `policy_wellformed` says (`proof/access-control/Access.thy`), for each label that holds a thread
+  (`step0_keeps_to_its_policy`, from step 0). It refuses a capability or an object it has no case
+  for, among them every interrupt's and ASID's, and a capability naming an object of another kind:
+  of the 21 kinds of capability in rust-sel4's capDL types, it takes eight, and the types have none
+  for IRQ control or ASID control, which l4v's capDL has
+  (`no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check`). The check is ours,
+  written from l4v's definitions and `tested`, not proved to match them. The build tool runs it on
+  the description it builds, which no test sees (`build-runs-checks` in `riscv-computer/steps.toml`,
+  `trusted`). So a change to what one label can reach of another is a change to the policy file,
+  which review sees. What a label can do to its own objects is not in the policy: step 0's rules for
+  that are the description's tests (`riscv-computer/system`).
 
   rust-sel4's initializer is in the check as a label of its own. It suspends itself keeping the
   originals it made the system's objects with, each with every right (seL4's `createObject`), and
@@ -325,17 +328,23 @@ On seL4, each becomes a partition, and the parts meet:
   gives its thread (`setupReplyMaster`, `src/kernel/boot.c`). The check gives it those over every
   label of the policy and every authority over its own, and refuses an original it keeps that
   confers more, an endpoint or a notification no CNode holds, which the change would delete, and a
-  domain capability in a CNode, which l4v counts as referring to every object, the initializer's
-  among them (`cdl_obj_refs`). With those for the initializer, step 0's policy is well formed, and
-  with Grant, Receive, Call or Reply over the partition it is not
+  domain capability in a CNode, a thread or a page table, which l4v counts as referring to every
+  object, the initializer's among them (`cdl_obj_refs`). With those for the initializer, step 0's
+  policy is well formed, and with Grant, Receive, Call or Reply over the partition it is not
   (`with_what_the_changed_initializer_keeps_step0_s_policy_is_well_formed_and_with_ipc_authority_not`).
-  Whether its Control over every label stops l4v's confidentiality proof from applying, for step 5's
-  secrets, is `unknown`.
+  On RISC-V, of what seL4 gives the initializer, a description can name only that domain capability
+  and the frames of its own image that `add-spec` embeds; the initializer makes every other object
+  the description names, an untyped one from its own untyped memory (`orig_cslot` and
+  `create_objects`, `initialize.rs`; step 1's claim `initializer-names`, `trusted`). Whether its
+  Control over every label stops l4v's confidentiality proof from applying, for step 5's secrets, is
+  `unknown`.
 
   Left out: interrupts, domains, and of ASIDs all but the initializer's AAuth, which l4v's
   `pcs_refined` also covers, and two partitions in one domain that the policy keeps apart (step 1's
-  claims `policy-covers` and `domains-apart`). The check reads the description: that rust-sel4's
-  initializer builds what it says is trusted ("The proof bar").
+  claims `policy-covers` and `domains-apart`); and where an object is: the check labels an object by
+  its name and never reads its address, so a frame or an untyped object at a device's address is in
+  whichever label its name puts it in (step 1's claim `devices-named`). The check reads the
+  description: that rust-sel4's initializer builds what it says is trusted ("The proof bar").
 
 ## What it borrows
 
