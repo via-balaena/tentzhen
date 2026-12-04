@@ -6,7 +6,7 @@
 //! Both sides read these constants: the description sets each register by its constant, and the
 //! partition takes a0 to a2 as an array of [`ARGS`] and reads each by its constant
 //! (`tentzhen-step0`). That the values arrive is `tested` by xtask's
-//! `step0_boots_and_the_fp_probe_is_stopped`, run by hand.
+//! `step0_boots_and_the_fp_probe_is_stopped`, which the Quality Gate runs.
 #![no_std]
 
 /// a0: which of the partition's threads this is.

@@ -665,10 +665,10 @@ mod tests {
 
         /// What the step "Which steps this run needs" says, on a run of `event` against `base`, of
         /// a pull request that makes `edits` (a file's new text, or None to remove it), committed
-        /// on a branch off main as GitHub's checkout has it: whether the cocotb tests run, or None
-        /// when the step fails. The step's output file is named relative to the scratch repo, so
-        /// WSL's bash finds it too.
-        fn plan(&self, event: &str, base: &str, edits: &[(&str, Option<&str>)]) -> Option<bool> {
+        /// on a branch off main as GitHub's checkout has it: whether the cocotb tests run and
+        /// whether project #7's QEMU tests do, or None when the step fails. The step's output file
+        /// is named relative to the scratch repo, so WSL's bash finds it too.
+        fn plan(&self, event: &str, base: &str, edits: &[(&str, Option<&str>)]) -> Option<Plan> {
             self.git(&["switch", "-q", "-c", "pr"]);
             for (path, text) in edits {
                 match text {
@@ -704,12 +704,49 @@ mod tests {
             if !ok {
                 return None;
             }
-            match said.as_str() {
-                "cocotb=true\n" => Some(true),
-                "cocotb=false\n" => Some(false),
-                other => panic!("the step wrote {other:?}"),
-            }
+            let flag =
+                |line: Option<&str>, name: &str| match line.and_then(|l| l.strip_prefix(name)) {
+                    Some("=true") => true,
+                    Some("=false") => false,
+                    _ => panic!("the step wrote {said:?}"),
+                };
+            let mut lines = said.lines();
+            let plan = Plan {
+                cocotb: flag(lines.next(), "cocotb"),
+                qemu: flag(lines.next(), "qemu"),
+            };
+            assert_eq!(lines.next(), None, "the step wrote {said:?}");
+            Some(plan)
         }
+    }
+
+    impl Scratch {
+        /// Whether the plan runs the cocotb tests ([`Scratch::plan`]).
+        fn runs_cocotb(
+            &self,
+            event: &str,
+            base: &str,
+            edits: &[(&str, Option<&str>)],
+        ) -> Option<bool> {
+            self.plan(event, base, edits).map(|p| p.cocotb)
+        }
+
+        /// Whether the plan runs project #7's QEMU tests ([`Scratch::plan`]).
+        fn runs_qemu(
+            &self,
+            event: &str,
+            base: &str,
+            edits: &[(&str, Option<&str>)],
+        ) -> Option<bool> {
+            self.plan(event, base, edits).map(|p| p.qemu)
+        }
+    }
+
+    /// What the step "Which steps this run needs" decides.
+    #[derive(Debug, PartialEq)]
+    struct Plan {
+        cocotb: bool,
+        qemu: bool,
     }
 
     impl Drop for Scratch {
@@ -813,7 +850,7 @@ mod tests {
             ("nothing", vec![]),
         ] {
             assert_eq!(
-                repo.plan("pull_request", "main", &edits),
+                repo.runs_cocotb("pull_request", "main", &edits),
                 Some(false),
                 "{why}"
             );
@@ -839,37 +876,99 @@ mod tests {
             "gateware/é b.py",
         ] {
             assert_eq!(
-                repo.plan("pull_request", "main", &[doc, (path, Some("x\n"))]),
+                repo.runs_cocotb("pull_request", "main", &[doc, (path, Some("x\n"))]),
                 Some(true),
                 "{path}"
             );
         }
         let moved = [("gateware/sim.py", None), ("docs/sim.py", Some("sim\n"))];
         assert_eq!(
-            repo.plan("pull_request", "main", &moved),
+            repo.runs_cocotb("pull_request", "main", &moved),
             Some(true),
             "a file moved out of gateware/"
         );
         assert_eq!(
-            repo.plan("pull_request", "main", &[("gateware/sim.py", None)]),
+            repo.runs_cocotb("pull_request", "main", &[("gateware/sim.py", None)]),
             Some(true),
             "a file removed from gateware/"
         );
         for event in ["push", "workflow_dispatch"] {
-            assert_eq!(repo.plan(event, "main", &[doc]), Some(true), "{event}");
+            assert_eq!(
+                repo.runs_cocotb(event, "main", &[doc]),
+                Some(true),
+                "{event}"
+            );
         }
         assert_eq!(
-            repo.plan("pull_request", "no-such-base", &[doc]),
+            repo.runs_cocotb("pull_request", "no-such-base", &[doc]),
             None,
             "a base it can't compare with"
         );
     }
 
-    /// The cocotb tests, and the step that restores OSS CAD Suite's archive for them, follow the
-    /// step "Which steps this run needs", which comes before them; their `if:` is exactly that,
-    /// and no other step reads it, so the plan skips nothing else.
+    /// The Quality Gate's step "Which steps this run needs": on a pull request, project #7's QEMU
+    /// tests run when it changes one of the paths the step lists, and only then: `riscv-computer/`,
+    /// the workflows, a .cargo folder at the root, which Cargo reads from every folder below it, or
+    /// `.gitattributes`, which changes the bytes git checks out; on a push to main or a run started
+    /// by hand, always. That the tests read nothing else in the repo is not tested.
     #[test]
-    fn only_the_cocotb_steps_follow_the_plan() {
+    fn the_gate_runs_project_7_s_qemu_tests_on_a_pull_request_only_when_it_changes_a_path_it_lists()
+    {
+        let repo = Scratch::new("plan-qemu", "Which steps this run needs");
+        repo.write("riscv-computer/README.md", "r\n");
+        repo.write("docs/a.md", "a\n");
+        repo.commit("main with project #7 and a doc");
+        let doc = ("docs/a.md", Some("b\n"));
+        for (why, edits) in [
+            ("a doc", vec![doc]),
+            ("the spec", vec![("docs/riscv-computer.md", Some("x\n"))]),
+            ("the gateware", vec![("gateware/sim.py", Some("x\n"))]),
+            ("the root workspace", vec![("Cargo.lock", Some("x\n"))]),
+            ("the trusted base", vec![("trusted-base.toml", Some("x\n"))]),
+            ("nothing", vec![]),
+        ] {
+            assert_eq!(
+                repo.runs_qemu("pull_request", "main", &edits),
+                Some(false),
+                "{why}"
+            );
+        }
+        for path in [
+            "riscv-computer/README.md",
+            "riscv-computer/xtask/src/lib.rs",
+            "riscv-computer/initializer/tentzhen.rs",
+            ".github/workflows/quality-gate.yml",
+            ".cargo/config.toml",
+            ".gitattributes",
+            "riscv-computer/é b.rs",
+        ] {
+            assert_eq!(
+                repo.runs_qemu("pull_request", "main", &[doc, (path, Some("x\n"))]),
+                Some(true),
+                "{path}"
+            );
+        }
+        let moved = [
+            ("riscv-computer/README.md", None),
+            ("docs/README.md", Some("r\n")),
+        ];
+        assert_eq!(
+            repo.runs_qemu("pull_request", "main", &moved),
+            Some(true),
+            "a file moved out of riscv-computer/"
+        );
+        for event in ["push", "workflow_dispatch"] {
+            assert_eq!(repo.runs_qemu(event, "main", &[doc]), Some(true), "{event}");
+        }
+    }
+
+    /// The cocotb tests, and the step that restores OSS CAD Suite's archive for them, follow the
+    /// step "Which steps this run needs", which comes before them, and so do project #7's QEMU
+    /// tests and the two steps that give them their tools; each one's `if:` is exactly its part
+    /// of the plan (the tools are built only when the cache has none), and no other step reads
+    /// the plan, so it skips nothing else.
+    #[test]
+    fn only_the_cocotb_and_qemu_steps_follow_the_plan() {
         let (_, gate) = workflows()
             .into_iter()
             .find(|(f, _)| f == "quality-gate.yml")
@@ -890,22 +989,38 @@ mod tests {
         ] {
             assert!(steps[plan].contains(needed), "the plan lacks {needed:?}");
         }
-        let cocotb = [
-            named("OSS CAD Suite's archive, from the cache\n"),
-            named("The gateware's cocotb tests"),
+        let cocotb = "        if: steps.plan.outputs.cocotb == 'true'";
+        let qemu = "        if: steps.plan.outputs.qemu == 'true'";
+        let expected = [
+            (named("OSS CAD Suite's archive, from the cache\n"), cocotb),
+            (named("The gateware's cocotb tests"), cocotb),
+            (named("\"Project #7's tools, from the cache\"\n"), qemu),
+            (
+                named("\"Project #7's tools, built from their sources\"\n"),
+                "        if: steps.plan.outputs.qemu == 'true' && steps.riscv-tools.outputs.cache-hit != 'true'",
+            ),
+            (named("\"Project #7's QEMU tests"), qemu),
         ];
         let following: Vec<usize> = (0..steps.len())
             .filter(|&i| steps[i].contains("steps.plan"))
             .collect();
-        assert_eq!(following, cocotb, "only the cocotb steps read the plan");
-        for i in cocotb {
+        assert_eq!(
+            following,
+            expected.iter().map(|(i, _)| *i).collect::<Vec<_>>(),
+            "only the cocotb and QEMU steps read the plan"
+        );
+        for (i, if_) in expected {
             assert!(plan < i, "the plan comes first");
             let ifs: Vec<&str> = steps[i]
                 .lines()
                 .filter(|l| l.trim_start().starts_with("if:"))
                 .collect();
-            assert_eq!(ifs, ["        if: steps.plan.outputs.cocotb == 'true'"]);
+            assert_eq!(ifs, [if_]);
         }
+        assert!(
+            steps[expected[2].0].contains("\n        id: riscv-tools\n"),
+            "the cache step is the one the build's `if:` reads"
+        );
     }
 
     /// Whether a dependency names exactly one version: `=x.y.z`, or for one from git, a whole
@@ -1010,6 +1125,226 @@ mod tests {
             .expect("xtask has QEMU_CPU");
         let in_code = &rest[..rest.find('"').unwrap()];
         assert_eq!(in_doc, in_code);
+    }
+
+    /// The Quality Gate builds project #7's tools at the versions riscv-computer/README.md's table
+    /// gives: each URL in the step is one of the tools' archives at that version, fetched by its
+    /// one curl, and each is checked against a sha256 the step holds; the cache it keeps them in
+    /// has a key naming each version, so a version changed is a cache missed; and its QEMU step
+    /// runs every ignored test of the build tool, which are all of project #7's, with those tools
+    /// first on the PATH, then fails unless each tool's version the tests recorded is the table's,
+    /// git's alone excepted, and then removes the kernels' builds. No step of the gate continues
+    /// on an error, and neither of these two steps' scripts lets a command fail. The claims in
+    /// steps.toml and trusted-base.toml name the same QEMU. Not seen: a URL put together by the
+    /// shell, a fetch by another program than curl, an attribute split over lines.
+    #[test]
+    fn the_gate_builds_project_7_s_tools_at_the_versions_its_readme_names() {
+        let readme = fs::read_to_string(root().join("riscv-computer/README.md")).unwrap();
+        let (_, table) = readme
+            .split_once("| tool | version |\n|---|---|\n")
+            .expect("the README has its table of tools");
+        let rows: Vec<(&str, &str)> = table
+            .lines()
+            .take_while(|l| l.starts_with('|'))
+            .map(|l| {
+                let cells: Vec<&str> = l.split('|').map(str::trim).collect();
+                (cells[1], cells[2].split_whitespace().next().unwrap())
+            })
+            .collect();
+        let versions: BTreeMap<&str, &str> = rows.iter().copied().collect();
+        let v = |tool: &str| {
+            *versions
+                .get(tool)
+                .unwrap_or_else(|| panic!("the README's table has no {tool}"))
+        };
+        let (binutils, gcc, dtc, qemu) = (
+            v("riscv64-elf-ld"),
+            v("riscv64-elf-gcc"),
+            v("dtc"),
+            v("qemu-system-riscv64"),
+        );
+        let (cmake, ninja, uv) = (v("cmake"), v("ninja"), v("uv"));
+        let fetched = [
+            format!("https://ftp.gnu.org/gnu/binutils/binutils-{binutils}.tar.xz"),
+            format!("https://ftp.gnu.org/gnu/gcc/gcc-{gcc}/gcc-{gcc}.tar.xz"),
+            format!("https://mirrors.edge.kernel.org/pub/software/utils/dtc/dtc-{dtc}.tar.xz"),
+            format!("https://download.qemu.org/qemu-{qemu}.tar.xz"),
+            format!(
+                "https://github.com/Kitware/CMake/releases/download/v{cmake}/cmake-{cmake}-linux-x86_64.tar.gz"
+            ),
+            format!(
+                "https://github.com/ninja-build/ninja/releases/download/v{ninja}/ninja-linux.zip"
+            ),
+            format!(
+                "https://github.com/astral-sh/uv/releases/download/{uv}/uv-x86_64-unknown-linux-gnu.tar.gz"
+            ),
+        ];
+        let build = gate_step("\"Project #7's tools, built from their sources\"");
+        let urls: Vec<&str> = build
+            .split_whitespace()
+            .filter(|w| w.contains("://"))
+            .collect();
+        assert_eq!(urls, fetched, "the archives the step fetches");
+        assert_eq!(
+            build.matches("curl").count(),
+            1,
+            "the step fetches with one curl"
+        );
+        let (_, sums) = build
+            .split_once("sha256sum -c - <<'EOF'\n")
+            .expect("the step checks the archives' sha256");
+        let sums: Vec<(&str, &str)> = sums
+            .lines()
+            .take_while(|l| *l != "EOF")
+            .map(|l| l.split_once("  ").expect("`<sha256>  <file>`"))
+            .collect();
+        let files: Vec<&str> = fetched
+            .iter()
+            .map(|u| u.rsplit('/').next().unwrap())
+            .collect();
+        assert_eq!(
+            sums.iter().map(|(_, f)| *f).collect::<Vec<_>>(),
+            files,
+            "each archive fetched is checked, and nothing else"
+        );
+        for (sum, file) in sums {
+            assert!(
+                sum.len() == 64 && sum.bytes().all(|b| b.is_ascii_hexdigit()),
+                "{file}: {sum:?} is no sha256"
+            );
+        }
+        let workflow =
+            fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
+        let (_, cache) = workflow
+            .split_once("- name: \"Project #7's tools, from the cache\"\n")
+            .expect("the gate caches project #7's tools");
+        let cache = &cache[..cache.find("\n      - ").unwrap()];
+        assert!(cache.contains("\n          path: ~/riscv-computer-tools\n"));
+        let key = cache
+            .lines()
+            .find_map(|l| l.trim().strip_prefix("key: "))
+            .expect("the cache has a key");
+        for (name, version) in [
+            ("binutils", binutils),
+            ("gcc", gcc),
+            ("dtc", dtc),
+            ("qemu", qemu),
+            ("cmake", cmake),
+            ("ninja", ninja),
+            ("uv", uv),
+        ] {
+            assert!(
+                key.contains(&format!("-{name}-{version}-")),
+                "the cache's key {key:?} doesn't name {name} {version}"
+            );
+        }
+        assert!(build.contains("\ntools=\"$HOME/riscv-computer-tools\"\n"));
+        let tests = gate_step(
+            "\"Project #7's QEMU tests: its system built from source and booted on QEMU\"",
+        );
+        let lines: Vec<&str> = tests.lines().collect();
+        let path = lines
+            .iter()
+            .position(|l| *l == "export PATH=\"$HOME/riscv-computer-tools/bin:$PATH\"")
+            .expect("the tools go first on the PATH");
+        let run = lines
+            .iter()
+            .position(|l| *l == "cargo test --locked -p xtask -- --ignored")
+            .expect("every ignored test of the build tool runs");
+        assert!(path < run);
+        let check = lines
+            .iter()
+            .position(|l| *l == "while read -r tool version; do")
+            .expect("the step checks the versions the tests ran with");
+        assert_eq!(
+            lines[check + 1..check + 4],
+            [
+                r#"  grep -qE "^$tool: (.*[^0-9.])?${version//./\\.}([^0-9]|\$)" target/xtask/verified/versions.txt ||"#,
+                r#"    { echo "$tool is not at $version"; exit 1; }"#,
+                "done <<'EOF'",
+            ],
+            "the check fails on a tool not at its version"
+        );
+        let checked: Vec<(&str, &str)> = lines[check + 4..]
+            .iter()
+            .take_while(|l| **l != "EOF")
+            .map(|l| l.split_once(' ').expect("`<tool> <version>`"))
+            .collect();
+        let expected: Vec<(&str, &str)> =
+            rows.iter().copied().filter(|(t, _)| *t != "git").collect();
+        assert_eq!(
+            checked, expected,
+            "the versions checked are the README's, but git's"
+        );
+        let rm = lines
+            .iter()
+            .position(|l| *l == "rm -rf target/xtask")
+            .expect("the step removes the kernels' builds");
+        assert!(run < check && check < rm);
+        assert!(
+            !workflow.contains("continue-on-error"),
+            "a step of the gate continues on an error"
+        );
+        for script in [&build, &tests] {
+            assert!(script.starts_with("set -euo pipefail\n"), "{script}");
+            for weak in ["set +", "|| true", "|| :"] {
+                assert!(!script.contains(weak), "{weak:?} lets a command fail");
+            }
+        }
+        // That runs every QEMU test only while each ignored test is the build tool's.
+        fn ignored_outside(dir: &Path, xtask: &Path, target: &Path, out: &mut Vec<PathBuf>) {
+            for entry in fs::read_dir(dir).unwrap() {
+                let path = entry.unwrap().path();
+                if path.is_dir() {
+                    if path != xtask && path != target {
+                        ignored_outside(&path, xtask, target, out);
+                    }
+                } else if path.extension().is_some_and(|e| e == "rs")
+                    && fs::read_to_string(&path).unwrap().lines().any(|l| {
+                        let l = l.trim();
+                        l.starts_with("#[") && l.contains("ignore")
+                    })
+                {
+                    out.push(path);
+                }
+            }
+        }
+        let project = root().join("riscv-computer");
+        let mut outside = Vec::new();
+        ignored_outside(
+            &project,
+            &project.join("xtask"),
+            &project.join("target"),
+            &mut outside,
+        );
+        assert_eq!(
+            outside,
+            Vec::<PathBuf>::new(),
+            "ignored tests the gate doesn't run"
+        );
+        let steps = fs::read_to_string(root().join("riscv-computer/steps.toml")).unwrap();
+        let (_, claim) = steps
+            .split_once("id = \"qemu-in-ci\"\n")
+            .expect("steps.toml has qemu-in-ci");
+        let says = claim.lines().next().unwrap();
+        assert!(
+            says.contains(&format!("QEMU {qemu}")),
+            "qemu-in-ci says {says:?}"
+        );
+        let base = fs::read_to_string(root().join("trusted-base.toml")).unwrap();
+        for (file, text) in [("steps.toml", &steps), ("trusted-base.toml", &base)] {
+            for (i, _) in text.match_indices("QEMU ") {
+                let named: String = text[i + 5..]
+                    .chars()
+                    .take_while(|c| c.is_ascii_digit() || *c == '.')
+                    .collect();
+                let named = named.trim_end_matches('.');
+                assert!(
+                    named.is_empty() || named == qemu,
+                    "{file} names QEMU {named}"
+                );
+            }
+        }
     }
 
     /// docs/riscv-computer.md cites seL4 and rust-sel4 at the commits it read them at, and says

@@ -2,9 +2,10 @@
 # claim's grade comes from its referent, as on a part: `test` is tested, `trusted` names an entry in
 # trusted-base.toml, and a claim with none is unknown. A step is closed only when none of its claims
 # is unknown. The schema, and what holds it, is in crates/records/src/steps.rs. A `test` is
-# `<package> <test>`; the QEMU ones build seL4 and boot it, and run by hand (README.md) until
-# step 1 runs them in CI. tentzhen-system's tests run the description on a test image, not the
-# partition's; the QEMU build runs it on the partition's. A claim says what its test shows.
+# `<package> <test>`; the QEMU ones build seL4 and boot it, and run in the Quality Gate
+# (`qemu-in-ci`) and by hand (README.md). tentzhen-system's tests run the description on a test
+# image, not the partition's; the QEMU build runs it on the partition's. A claim says what its test
+# shows.
 
 [[step]]
 step = 0
@@ -220,7 +221,13 @@ says = "What each counter read does in a partition is probed and written down."
 
 [[step.claim]]
 id = "qemu-in-ci"
-says = "The QEMU tests run in CI, on QEMU 11.1.3."
+says = "The Quality Gate runs every ignored test of the build tool, three of them on QEMU 11.1.3, with every tool README.md names but git at its version there: binutils, GCC, dtc, QEMU, CMake, Ninja and uv built or unpacked from an archive checked against its sha256, and the pinned rustc; the step fails unless each version the tests record but git's is README.md's."
+test = "tentzhen-repo the_gate_builds_project_7_s_tools_at_the_versions_its_readme_names"
+
+[[step.claim]]
+id = "qemu-in-ci-when"
+says = "On a pull request, the Quality Gate runs the QEMU tests when it changes riscv-computer/, .github/, a .cargo folder at the root or .gitattributes, and only then; on main and by hand, always. That the list holds everything they read is unknown."
+test = "tentzhen-repo the_gate_runs_project_7_s_qemu_tests_on_a_pull_request_only_when_it_changes_a_path_it_lists"
 
 [[step.claim]]
 id = "inventory"

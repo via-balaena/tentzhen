@@ -78,8 +78,12 @@ tentzhen-repo`, from the repo root, says which entry's count to change.
 
 On the Mac, from Homebrew: `brew install cmake ninja dtc uv riscv64-elf-gcc qemu`. Then
 `rustup toolchain install`, run in this directory, installs the compiler `rust-toolchain.toml`
-names, as the Quality Gate does. The versions step 0's tests ran with, on 2026-12-02 (a run writes
-them to `target/xtask/verified/versions.txt`):
+names, as the Quality Gate does. The versions step 0's tests ran with, on 2026-12-02, and
+binutils', read on 2026-12-03 (a run writes them to `target/xtask/verified/versions.txt`). Homebrew
+installs the version it has then, and by 2026-12-03 it had moved QEMU on to 11.1.4. The Quality Gate
+uses these versions of all but git, and fails unless its run records them (below);
+`the_gate_builds_project_7_s_tools_at_the_versions_its_readme_names` (`crates/repo`) holds the gate
+to this table:
 
 | tool | version |
 |---|---|
@@ -89,6 +93,7 @@ them to `target/xtask/verified/versions.txt`):
 | dtc | 1.8.1 |
 | uv | 0.13.7 |
 | riscv64-elf-gcc | 16.2.0 |
+| riscv64-elf-ld | 2.47 (binutils; it reports 2.47.20260726) |
 | qemu-system-riscv64 | 11.1.3 |
 | rustc | 1.101.0-nightly (41089d07a 2026-10-27) |
 
@@ -100,5 +105,16 @@ what runs on the Mac: rustc's linker there is `cc` (its host target's `linker-fl
 `darwin-cc`), Apple clang 21.0.0, with `ld` ld-27106.1 (2026-12-03).
 
 The build tool looks for the GCC as `riscv64-elf-gcc`, then `riscv64-unknown-elf-gcc`, unless
-`CROSS_COMPILER_PREFIX` names another prefix. On Linux, the host tests run in the Quality Gate, on
-Ubuntu 24.04; the QEMU tests have not been run there yet.
+`CROSS_COMPILER_PREFIX` names another prefix.
+
+On Linux, the Quality Gate shows the way, on Ubuntu 24.04 (`../.github/workflows/quality-gate.yml`,
+its steps "Project #7's tools, built from their sources" and "Project #7's QEMU tests"): it builds
+binutils, GCC, dtc and QEMU from their makers' source archives at the versions above, unpacks
+CMake's, Ninja's and uv's own Linux builds, checks each archive against its sha256, and installs
+Ubuntu's `libxml2-utils` and LLVM 18's libclang, which `LIBCLANG_PATH` names. It runs the host tests
+on every pull request, and the QEMU tests on main and on a pull request that changes this folder,
+`.github/`, a `.cargo` folder at the root or `.gitattributes` (`../docs/architecture.md`, "Rules").
+On GitHub's four-core runner, building the tools took 25 minutes in a trial of the same builds and
+18 in the gate run of the pull request that added these steps (#85), and the QEMU tests' step 5.5
+and 3.7 (2026-12-03); the gate keeps the tools it built in its cache, and the next run restored
+them in 10 s.

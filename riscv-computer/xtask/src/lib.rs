@@ -406,6 +406,7 @@ impl Env {
             ("dtc", "--version"),
             ("uv", "--version"),
             (&format!("{gcc_prefix}gcc") as &str, "--version"),
+            (&format!("{gcc_prefix}ld") as &str, "--version"),
             ("qemu-system-riscv64", "--version"),
             ("rustc", "--version"),
         ] {

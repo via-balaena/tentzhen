@@ -312,8 +312,8 @@ On seL4, each becomes a partition, and the parts meet:
   frames' (`frame_duplicates_copied`), and its untyped capabilities; no endpoint or notification
   capability is among what the proof says it holds (seL4/l4v at dae24f4c, `sys-init/Proof_SI.thy`,
   `sys_init`). rust-sel4's has no option for that, so ours is changed: it deletes its endpoint and
-  notification originals before the threads start. On a debug kernel, in a test run by hand, its
-  CNode held one such capability before the change ran and none after
+  notification originals before the threads start. On a debug kernel, in a test the Quality Gate
+  runs, its CNode holds one such capability before the change runs and none after
   (`the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads`). Over the
   system's objects, what it keeps then confers Control, Read and Write (`cdl_cap_auth_conferred`),
   the untyped capabilities it keeps from placing objects at fixed addresses among them
@@ -497,7 +497,9 @@ have everything this CPU lists is `unknown` until step 2.
 from source at the commits read here, the partition and the system's description, boots them on QEMU
 and checks what the partition prints. It is `tested` on the Mac by
 `step0_boots_and_the_fp_probe_is_stopped`, with QEMU 11.1.3 and GCC 16.2.0 (2026-12-02). Its host
-tests run in the Quality Gate; the QEMU test isn't in CI yet ("Open"). What building it found:
+tests run in the Quality Gate, and from step 1 its QEMU tests do too, on Ubuntu 24.04, with GCC,
+binutils, dtc and QEMU at the README's versions, built there from their sources (`qemu-in-ci`).
+What building it found:
 
 - **seL4 is built with GCC.** With the fast path off, Clang 23.1.7 stops: `fastpath_call` and
   `fastpath_reply_recv` are declared `static inline` (`include/arch/riscv/arch/fastpath/fastpath.h`)
@@ -561,9 +563,9 @@ findings, and how many of them the previous pass's own fixes wrote.
 
 Step 0's review, on 2026-12-03, left the last open: the QEMU tests, which hold its boot, the
 registers its threads start with and the objects' sizes, and the build they run, which checks the
-kernel's options against seL4's include, run by hand until step 1 runs them in CI (its claim
-`qemu-in-ci`); and that the build runs its checks at all is read, not tested
-(`build-runs-checks`, `trusted`).
+kernel's options against seL4's include, ran by hand, until step 1's `qemu-in-ci` put them in the
+Quality Gate; and that the build runs its checks at all is read, not tested (`build-runs-checks`,
+`trusted`).
 
 ## Rules for the board
 
@@ -636,7 +638,6 @@ For Jon:
   the threads, which our change does now ("The system").
 - The system's name. Its code is in Tentzhen, in `riscv-computer/`, a Cargo workspace of its own
   with rust-sel4's compiler (Jon, 2026-12-02).
-- Whether step 0's QEMU test also runs in CI.
 - Whether baleen's record gets an entry pointing here.
 - Which i9 the root of trust uses: instrument #1 has one (`scope.md`).
 - Which newer board. seL4 has verified configurations for the HiFive Premier P550, whose device
@@ -727,6 +728,19 @@ Later on 2026-12-03, for step 1's change to the initializer ("The system"):
   kernel's count reads.
 - **seL4/l4v at dae24f4c, from a review:** `proof/drefine/StateTranslation_D.thy` (`transform_cap`,
   `transform_tcb`: a thread's master reply capability is `MasterReplyCap`, in its reply slot).
+
+Later on 2026-12-03, for step 1's QEMU tests in the Quality Gate (`qemu-in-ci`):
+
+- **The tools' archives,** downloaded, each sha256 computed, and each held against a second source:
+  binutils 2.47's and GCC 16.2.0's against their signatures with GNU's keyring
+  (ftp.gnu.org/gnu/gnu-keyring.gpg), and QEMU 11.1.3's and dtc 1.8.1's against their signatures
+  with the keys those name, fetched from keys.openpgp.org; GCC's and dtc's sha256 are also those
+  of Homebrew's formulae, and CMake's, Ninja's and uv's those GitHub gives for their release
+  assets.
+- **Homebrew's formulae** for riscv64-elf-gcc 16.2.0, riscv64-elf-binutils 2.47, QEMU 11.1.3 and
+  dtc 1.8.1, as installed on the Mac, for how each is configured; GCC 16.2.0's
+  `contrib/download_prerequisites`, which fetches GMP, MPFR, MPC and gettext and checks them
+  against the sha512s GCC's archive holds.
 
 Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
 beyond those above, and so what they assume beyond seL4's own pages on them, and why the MCS
