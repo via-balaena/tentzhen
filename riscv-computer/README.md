@@ -116,4 +116,5 @@ on every pull request, and the QEMU tests on main and on a pull request that cha
 `.github/`, a `.cargo` folder at the root or `.gitattributes` (`../docs/architecture.md`, "Rules").
 On GitHub's four-core runner, building the tools took 25 minutes in a trial of the same builds and
 18 in the gate run of the pull request that added these steps (#85), and the QEMU tests' step 5.5
-and 3.7 (2026-12-03); the gate keeps the tools it built in its cache.
+and 3.7 (2026-12-03); the gate keeps the tools it built in its cache, and the next run restored
+them in 10 s.

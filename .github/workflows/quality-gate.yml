@@ -35,7 +35,8 @@ jobs:
     # is `unknown`.
     # Building project #7's tools took 18 and 25 minutes in the first two runs that built them
     # (their steps' comment, below), and the gate run of the pull request that added them 47 in
-    # all; a run that restores them from the cache instead has not been timed.
+    # all; its next run restored them from the cache in 10 s and took 27 minutes in all
+    # (47266383134, 2026-12-03).
     timeout-minutes: 90
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
