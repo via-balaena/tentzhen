@@ -341,8 +341,8 @@ objects, copies of its capabilities to the CNodes and threads (<code>si_final_ob
 frames' (<code>frame_duplicates_copied</code>), and its untyped capabilities; no endpoint or notification
 capability is among what the proof says it holds (seL4/l4v at dae24f4c, <code>sys-init/Proof_SI.thy</code>,
 <code>sys_init</code>). rust-sel4's has no option for that, so ours is changed: it deletes its endpoint and
-notification originals before the threads start. On a debug kernel, in a test run by hand, its
-CNode held one such capability before the change ran and none after
+notification originals before the threads start. On a debug kernel, in a test the Quality Gate
+runs, its CNode holds one such capability before the change runs and none after
 (<code>the_initializer_holds_no_endpoint_or_notification_once_it_starts_the_threads</code>). Over the
 system's objects, what it keeps then confers Control, Read and Write (<code>cdl_cap_auth_conferred</code>),
 the untyped capabilities it keeps from placing objects at fixed addresses among them
@@ -509,7 +509,9 @@ have everything this CPU lists is <code>unknown</code> until step 2.</p>
 from source at the commits read here, the partition and the system's description, boots them on QEMU
 and checks what the partition prints. It is <code>tested</code> on the Mac by
 <code>step0_boots_and_the_fp_probe_is_stopped</code>, with QEMU 11.1.3 and GCC 16.2.0 (2026-12-02). Its host
-tests run in the Quality Gate; the QEMU test isn't in CI yet ("Open"). What building it found:</p>
+tests run in the Quality Gate, and from step 1 its QEMU tests do too, on Ubuntu 24.04, with the tools
+the README names, at its versions, built there from their sources (<code>qemu-in-ci</code>). What building it
+found:</p>
 <ul>
 <li><strong>seL4 is built with GCC.</strong> With the fast path off, Clang 23.1.7 stops: <code>fastpath_call</code> and
 <code>fastpath_reply_recv</code> are declared <code>static inline</code> (<code>include/arch/riscv/arch/fastpath/fastpath.h</code>)
@@ -570,9 +572,9 @@ findings, and how many of them the previous pass's own fixes wrote.</p>
 </ul>
 <p>Step 0's review, on 2026-12-03, left the last open: the QEMU tests, which hold its boot, the
 registers its threads start with and the objects' sizes, and the build they run, which checks the
-kernel's options against seL4's include, run by hand until step 1 runs them in CI (its claim
-<code>qemu-in-ci</code>); and that the build runs its checks at all is read, not tested
-(<code>build-runs-checks</code>, <code>trusted</code>).</p>
+kernel's options against seL4's include, ran by hand, until step 1's <code>qemu-in-ci</code> put them in the
+Quality Gate; and that the build runs its checks at all is read, not tested (<code>build-runs-checks</code>,
+<code>trusted</code>).</p>
 <h2 id="rules-for-the-board">Rules for the board</h2>
 <ul>
 <li><strong>Loading code is flashing.</strong> <code>lab/targets.toml</code>: "Loading any code into a board counts as
@@ -643,7 +645,6 @@ initializer for an option to delete its endpoint and notification capabilities b
 the threads, which our change does now ("The system").</li>
 <li>The system's name. Its code is in Tentzhen, in <code>riscv-computer/</code>, a Cargo workspace of its own
 with rust-sel4's compiler (Jon, 2026-12-02).</li>
-<li>Whether step 0's QEMU test also runs in CI.</li>
 <li>Whether baleen's record gets an entry pointing here.</li>
 <li>Which i9 the root of trust uses: instrument #1 has one (<a href="../scope/index.html"><code>scope.md</code></a>).</li>
 <li>Which newer board. seL4 has verified configurations for the HiFive Premier P550, whose device
@@ -733,6 +734,19 @@ printing options and those that follow printing, and
 kernel's count reads.</li>
 <li><strong>seL4/l4v at dae24f4c, from a review:</strong> <code>proof/drefine/StateTranslation_D.thy</code> (<code>transform_cap</code>,
 <code>transform_tcb</code>: a thread's master reply capability is <code>MasterReplyCap</code>, in its reply slot).</li>
+</ul>
+<p>Later on 2026-12-03, for step 1's QEMU tests in the Quality Gate (<code>qemu-in-ci</code>):</p>
+<ul>
+<li><strong>The tools' archives,</strong> downloaded, each sha256 computed, and each held against a second source:
+binutils 2.47's and GCC 16.2.0's against their signatures with GNU's keyring
+(ftp.gnu.org/gnu/gnu-keyring.gpg), and QEMU 11.1.3's and dtc 1.8.1's against their signatures
+with the keys those name, fetched from keys.openpgp.org; GCC's and dtc's sha256 are also those
+of Homebrew's formulae, and CMake's, Ninja's and uv's those GitHub gives for their release
+assets.</li>
+<li><strong>Homebrew's formulae</strong> for riscv64-elf-gcc 16.2.0, riscv64-elf-binutils 2.47, QEMU 11.1.3 and
+dtc 1.8.1, as installed on the Mac, for how each is configured; GCC 16.2.0's
+<code>contrib/download_prerequisites</code>, which fetches GMP, MPFR, MPC and gettext and checks them
+against the sha512s GCC's archive holds.</li>
 </ul>
 <p>Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
 beyond those above, and so what they assume beyond seL4's own pages on them, and why the MCS

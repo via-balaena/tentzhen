@@ -92,8 +92,10 @@ its definitions and the platform's device tree."""
 [[entry]]
 id = "riscv-gcc"
 assumes = """
-GCC for RISC-V (riscv64-elf-gcc) and its binutils, which build seL4 for project #7. The version \
-step 0 ran with is in riscv-computer/README.md."""
+GCC for RISC-V (riscv64-elf-gcc) and its binutils, which build seL4 for project #7, at the \
+versions riscv-computer/README.md gives: on the Mac, Homebrew's builds; in the Quality Gate, the \
+same releases built from GNU's source by the gate's step, with Homebrew's options but for C alone \
+and where they install, and with the GMP, MPFR, MPC and gettext that GCC's own script fetches."""
 
 [[entry]]
 id = "libclang"
@@ -101,7 +103,8 @@ assumes = """
 libclang, Clang's library, which bindgen loads as rust-sel4's sel4-sys builds, to read libsel4's C \
 headers into the Rust types and constants that rust-sel4's crates and project #7's partition call \
 seL4 with: whichever libclang it finds on the computer that builds them. The one step 0's build \
-loads on the Mac is in riscv-computer/README.md."""
+loads on the Mac is in riscv-computer/README.md; in the Quality Gate, `LIBCLANG_PATH` names LLVM \
+18's, as Ubuntu 24.04 packages it."""
 
 [[entry]]
 id = "rust-sel4"
@@ -128,14 +131,19 @@ QEMU 11.1.3's `virt` machine, with the CPU docs/riscv-computer.md names, and the
 (v1.8.1, by its banner): that they behave as the RISC-V specifications, and those of the devices \
 they model, say; and the device tree it writes when seL4's build runs it (`dumpdtb`, seL4's \
 src/plat/qemu-riscv-virt/config.cmake), which part of seL4's C is written from. Project #7's \
-results on QEMU rest on it; the board's don't."""
+results on QEMU rest on it; the board's don't. On the Mac it is Homebrew's build; in the Quality \
+Gate, one built from QEMU's source archive by the gate's step, for 64-bit RISC-V alone, with the \
+same OpenSBI, which the archive holds already built (its sha256 is that of Homebrew's, 2026-12-03)."""
 
 [[entry]]
 id = "riscv-computer-host"
 assumes = """
 The computers project #7 is built and tested on; git, Cargo, uv and rustup, which fetch what its \
-build uses at the commit, hash or version it pins; and Homebrew, which installs its tools on the \
-Mac at whatever version it has then (riscv-computer/README.md lists those step 0 ran with)."""
+build uses at the commit, hash or version it pins; Homebrew, which installs its tools on the Mac at \
+whatever version it has then (riscv-computer/README.md lists those step 0 ran with); and, in the \
+Quality Gate, GitHub's Ubuntu 24.04 runner, with the packages the gate installs from Ubuntu at \
+whatever version the archive has then, curl, which fetches the tools' archives that the gate \
+checks against their sha256, and the C compiler that builds them."""
 
 [[entry]]
 id = "riscv-computer-partition"
@@ -168,7 +176,7 @@ the kernel's options and of the description's policy on what it builds, and stop
 (no test sees that it calls them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 803
+lines = 804
 
 [[entry]]
 id = "riscv-computer-initializer"
