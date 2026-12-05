@@ -36,7 +36,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tentzhen_system::{Image, InputSpec, Sizes, policy};
+use tentzhen_system::{Image, InputSpec, Probe, Sizes, policy};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -147,11 +147,13 @@ impl System {
         }
     }
 
-    /// The description, for the partition image `image`.
-    fn describe(self, image: &Image, sizes: &Sizes) -> Result<InputSpec> {
+    /// The description, for the partition image `image`, and the reads it has step 1's partition
+    /// b's threads try, which step 0's has none of.
+    fn describe(self, image: &Image, sizes: &Sizes) -> Result<(InputSpec, Vec<Probe>)> {
         match self {
-            System::Step0 => tentzhen_system::step0(image, sizes).map(|(spec, _)| spec),
-            System::Step1 => tentzhen_system::step1(image, sizes).map(|(spec, _)| spec),
+            System::Step0 => tentzhen_system::step0(image, sizes).map(|(spec, _)| (spec, vec![])),
+            System::Step1 => tentzhen_system::step1(image, sizes)
+                .map(|(spec, layout)| (spec, layout.probes.to_vec())),
         }
     }
 
@@ -165,40 +167,62 @@ impl System {
         }
     }
 
-    /// The lines the system is to print on `kernel`, in order, and what must appear on no line;
-    /// `None` for a kernel it isn't run on.
-    pub fn markers(self, kernel: Kernel) -> Option<(Vec<&'static str>, Vec<&'static str>)> {
+    /// Whether it is run on `kernel`: step 1's isn't on the control, which only step 0's probe
+    /// needs.
+    pub fn runs_on(self, kernel: Kernel) -> bool {
+        self == System::Step0 || kernel != Kernel::WithFpu
+    }
+
+    /// The lines the system is to print on `kernel`, in order, each whole but for its [`HEX`]s,
+    /// and what must appear on no other line ([`check_lines`]); `probes` are the reads the
+    /// description has step 1's partition b's threads try ([`System::describe`]). `None` for a
+    /// kernel it isn't run on.
+    pub fn markers(self, kernel: Kernel, probes: &[Probe]) -> Option<(Vec<String>, Vec<String>)> {
+        if !self.runs_on(kernel) {
+            return None;
+        }
+        let owned = |v: Vec<&str>| v.into_iter().map(String::from).collect::<Vec<_>>();
         match self {
-            System::Step0 => Some(kernel.markers()),
+            System::Step0 => {
+                let (expected, forbidden) = kernel.markers();
+                Some((owned(expected), owned(forbidden)))
+            }
             System::Step1 => {
                 let a = "tentzhen-step1: partition a up";
                 let b = "tentzhen-step1: partition b up";
-                let mut forbidden = vec!["unknown role", "panic"];
+                // What either of b's threads prints if its read returns, on either kernel: through
+                // what it reached, and on the debug kernel through the console too.
+                let reached = "tentzhen-step1: partition b reached";
+                let mut forbidden = vec!["unknown role", "panic", reached];
                 match kernel {
-                    // Partition b's program prints only through the kernel's console, which the
-                    // verified kernel doesn't have, so built for it, it has no line to print: a
-                    // program that printed b's line here anyway would fail.
+                    // Partition b's program prints its line that it is up only through the
+                    // kernel's console, which the verified kernel doesn't have, so built for it,
+                    // it has no such line to print: a program that printed it here anyway would
+                    // fail. Of b's reads, this kernel shows only that neither printed through what
+                    // it reached; not that b ran.
                     Kernel::Verified => {
                         forbidden.push(b);
-                        Some((vec![a], forbidden))
+                        Some((owned(vec![a]), owned(forbidden)))
                     }
                     // Step 1's description has no endpoint and no notification. The schedule runs
                     // a's domain first. As in step 0, the initializer starts the schedule last and
                     // the schedule doesn't run its domain, so it is not to log that it is done.
-                    // Neither partition's thread has a fault handler, and the debug kernel prints a
-                    // fault that none handles.
+                    // No thread has a fault handler, and the debug kernel prints a fault that none
+                    // handles: each of b's reads, in the order of its threads' priorities, the
+                    // first's at the address where a maps the port, and no other fault.
                     Kernel::Debug => {
                         forbidden.push("CapDL initializer done");
                         forbidden.push("fault");
-                        Some((
-                            vec![
-                                "tentzhen: the initializer's endpoint and notification capabilities: 0 before our change, 0 after",
-                                "DEBUG [sel4_capdl_initializer::initialize] Starting domain schedule",
-                                a,
-                                b,
-                            ],
-                            forbidden,
-                        ))
+                        let mut expected = owned(vec![
+                            "tentzhen: the initializer's endpoint and notification capabilities: 0 before our change, 0 after",
+                            "DEBUG [sel4_capdl_initializer::initialize] Starting domain schedule",
+                            a,
+                            b,
+                        ]);
+                        for p in probes {
+                            expected.extend(stopped(p));
+                        }
+                        Some((expected, owned(forbidden)))
                     }
                     Kernel::WithFpu => None,
                 }
@@ -206,6 +230,30 @@ impl System {
         }
     }
 }
+
+/// What seL4's debug kernel prints when `probe`'s read faults and its thread has no fault handler
+/// (`handleDoubleFault`, `print_fault`, `src/kernel/faulthandler.c`, seL4 at 3338f802): the second
+/// fault, from looking up the handler's capability at the null pointer, the first, a fault on data
+/// at the address read, with the status seL4 gives every load that faults (`RISCVLoadAccessFault`,
+/// 5: `handleVMFault`, `src/arch/riscv/kernel/vspace.c`), and the thread, by its TCB's name. Its
+/// `%p` printed `0x` and the hex digits without leading zeros, and 0 as `0`, on QEMU (2026-12-05).
+/// The thread's kernel address and where it stopped are any number. It goes on to print the
+/// thread's stack, which isn't read.
+pub fn stopped(probe: &Probe) -> Vec<String> {
+    vec![
+        "Caught cap fault in send phase at address 0".to_string(),
+        "while trying to handle:".to_string(),
+        format!(
+            "vm fault on data at address {:#x} with status 0x5",
+            probe.reads
+        ),
+        format!("in thread {HEX} \"{}\" at address {HEX}", probe.tcb),
+    ]
+}
+
+/// In an expected line, it stands for a number as seL4's `%p` printed one but 0 ([`stopped`]):
+/// `0x` and hex digits ([`line_is`]).
+pub const HEX: &str = "{hex}";
 
 /// Which kernel to build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -810,6 +858,8 @@ pub struct Built {
     pub image: PathBuf,
     pub stub: PathBuf,
     pub dir: PathBuf,
+    /// The reads its description has step 1's partition b's threads try ([`System::describe`]).
+    pub probes: Vec<Probe>,
 }
 
 /// Several builds at once would share the fetched sources and the host tools.
@@ -852,7 +902,7 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     let elf = fs::read(&elf_path).map_err(|e| format!("{}: {e}", elf_path.display()))?;
     fs::write(fill.join(&file), &elf).map_err(|e| e.to_string())?;
     let image = Image::parse(&file, &elf)?;
-    let spec = system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
+    let (spec, probes) = system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
     // The description the initializer gets keeps to its system's policy, or nothing is built.
     policy::check(&spec, &policy::load(system.policy())?).map_err(|e| format!("policy: {e}"))?;
     let spec_path = dir.join("spec.json");
@@ -890,6 +940,7 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
         image: image_path,
         stub,
         dir,
+        probes,
     })
 }
 
@@ -952,20 +1003,49 @@ pub fn qemu_args(built: &Built) -> Vec<OsString> {
     args
 }
 
-/// Checks that `expected` came, in order, each a whole line, and that no line has anything in
-/// `forbidden`.
-pub fn check_lines(lines: &[String], expected: &[&str], forbidden: &[&str]) -> Result<()> {
-    if let Some(bad) = lines
+/// Whether `line` is `want` whole, where each [`HEX`] in `want` stands for `0x` and one or more
+/// hex digits. The digits run as far as they go, so a [`HEX`] is to be followed by what isn't one,
+/// or end `want`.
+pub fn line_is(line: &str, want: &str) -> bool {
+    let mut parts = want.split(HEX);
+    let Some(mut rest) = line.strip_prefix(parts.next().unwrap_or_default()) else {
+        return false;
+    };
+    for part in parts {
+        let Some(digits) = rest.strip_prefix("0x") else {
+            return false;
+        };
+        let n = digits.bytes().take_while(u8::is_ascii_hexdigit).count();
+        let Some(after) = digits[n..].strip_prefix(part).filter(|_| n > 0) else {
+            return false;
+        };
+        rest = after;
+    }
+    rest.is_empty()
+}
+
+/// Checks that `expected` came, in order, each a whole line ([`line_is`]), and that no other line
+/// has anything in `forbidden`: a line taken as an expected one may, which lets a run expect a
+/// fault and forbid every other.
+pub fn check_lines(
+    lines: &[String],
+    expected: &[impl AsRef<str>],
+    forbidden: &[impl AsRef<str>],
+) -> Result<()> {
+    let mut want = expected.iter().map(AsRef::as_ref).peekable();
+    let mut others = Vec::new();
+    for line in lines {
+        if want.peek().is_some_and(|w| line_is(line, w)) {
+            want.next();
+        } else {
+            others.push(line);
+        }
+    }
+    if let Some(bad) = others
         .iter()
-        .find(|l| forbidden.iter().any(|f| l.contains(f)))
+        .find(|l| forbidden.iter().any(|f| l.contains(f.as_ref())))
     {
         return Err(format!("printed {bad:?}"));
-    }
-    let mut want = expected.iter().peekable();
-    for line in lines {
-        if want.peek().is_some_and(|w| line == *w) {
-            want.next();
-        }
     }
     match want.next() {
         None => Ok(()),
@@ -977,7 +1057,7 @@ pub fn check_lines(lines: &[String], expected: &[&str], forbidden: &[&str]) -> R
 /// after, or the timeout, and checks it. A forbidden line printed later than that second is not
 /// seen. The log is kept as `qemu.log` beside the image.
 pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<Vec<String>> {
-    let (expected, forbidden) = system.markers(kernel).ok_or(format!(
+    let (expected, forbidden) = system.markers(kernel, &built.probes).ok_or(format!(
         "{} isn't run on the {} kernel",
         system.name(),
         kernel.name()
@@ -1004,11 +1084,11 @@ pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<
     let start = Instant::now();
     let mut deadline = start + BOOT_TIMEOUT;
     let mut lines = Vec::new();
-    let last = *expected.last().unwrap();
+    let last = expected.last().unwrap();
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         match rx.recv_timeout(left) {
             Ok(line) => {
-                if line == last && deadline > Instant::now() + Duration::from_secs(1) {
+                if line_is(&line, last) && deadline > Instant::now() + Duration::from_secs(1) {
                     deadline = Instant::now() + Duration::from_secs(1);
                 }
                 lines.push(line);
@@ -1033,11 +1113,13 @@ pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<
 
 /// Builds `system`'s image for `kernel`, boots it and checks what it prints.
 pub fn build_and_boot(kernel: Kernel, system: System) -> Result<Vec<String>> {
-    system.markers(kernel).ok_or(format!(
-        "{} isn't run on the {} kernel",
-        system.name(),
-        kernel.name()
-    ))?;
+    if !system.runs_on(kernel) {
+        return Err(format!(
+            "{} isn't run on the {} kernel",
+            system.name(),
+            kernel.name()
+        ));
+    }
     let (env, versions) = Env::new()?;
     for v in &versions {
         eprintln!("xtask: {v}");

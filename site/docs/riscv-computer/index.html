@@ -410,8 +410,8 @@ that it was done (2026-12-04). How long each domain runs is not checked. Step 0'
 domain 1, which its schedule runs alone
 (<code>step0_s_threads_run_in_one_domain_and_its_schedule_runs_that_one_alone</code>).</p>
 <p>Step 1's system is two partitions, a and b, each its own address space, mapped from one image in
-frames of its own, and one thread, a's in domain 1 and b's in domain 2; its schedule runs a's
-domain and then b's, five ticks each
+frames of its own, a with one thread and b with two, a's in domain 1 and b's in domain 2; its
+schedule runs a's domain and then b's, five ticks each
 (<code>step1_is_two_partitions_each_its_own_address_space_thread_and_domain</code>). Its policy
 (<code>riscv-computer/system/step1-policy.toml</code>) allows nothing between them and gives the serial port
 to a alone: the port keeps what is written to its registers (its scratch register, offset 7: QEMU
@@ -423,13 +423,30 @@ which keeps Control over both (<code>step1_keeps_to_its_policy_which_keeps_the_p
 check doesn't read where an object is, so two objects at one address, in two labels, would join
 them unseen (<code>devices-named</code>); step 1's description has one object at a fixed address, the
 port's. On the verified kernel, the system boots and a says it is up through the port
-(<code>step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up</code>). b prints only through the
-kernel's console, which that kernel doesn't have, so there b's program has no line to print. That b
-runs is shown only on the debug kernel, where it says so through that console, after a
-(<code>both_of_step1_s_partitions_run</code>); the console takes no capability (<code>handleUnknownSyscall</code>,
-<code>src/api/syscall.c</code>), so there b reaches the port too. What stops a partition that reaches for the
-port, or for the other's memory, no test shows yet: a probe that does is step 1's next claim
-(<code>memory-apart</code>).</p>
+(<code>step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up</code>). b says it is up only
+through the kernel's console, which that kernel doesn't have, so there b's program has no such
+line to print. That b runs is shown only on the debug kernel, where it says so through that
+console, after a; the console takes no capability (<code>handleUnknownSyscall</code>, <code>src/api/syscall.c</code>),
+so there b reaches the port through it.</p>
+<p>Then b reaches for a's port itself, and is stopped. a writes a mark into the port's scratch
+register, and each of b's threads tries to read it at an address where b maps nothing: the first
+where a maps the port, which b's address space leaves empty; the second at the port's physical
+address in the kernel's window onto memory. seL4 maps that window, all of physical memory, into
+every address space's page tables, in entries a user can't use (<code>copyGlobalMappings</code> and
+<code>pte_next</code>, <code>src/arch/riscv/kernel/vspace.c</code>, read): it is the one place where b's page tables map
+a's pages at all. On the debug kernel, the kernel reports each read stopped, as a fault on data at
+the address read, in that thread's name, and no other fault
+(<code>both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped</code>). A read that returned
+would say so, through what it reached, and on either kernel the test fails on that line: with b
+mapping the port too, and its policy allowing it, b read a's mark through the port on the verified
+kernel, and both kernels' tests failed (2026-12-05). The test takes the addresses from the
+description, which a test of its own holds to them
+(<code>b_s_threads_are_told_to_read_a_s_port_where_b_maps_nothing</code>). seL4 reports a load with no entry
+and one a user can't use alike (status 5, <code>handleVMFault</code>), so that the second read met the
+window's entry is read, not seen. On the verified kernel, which doesn't print, nothing shows the
+reads were stopped rather than never made. a's other pages are at addresses where b maps frames of
+its own, so a read of b's there finds b's; that the initializer gives b those frames, as the
+description says, is trusted ("The proof bar"), and no read probes them.</p>
 <p>Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's <code>pcs_refined</code> also
 covers (step 1's claim <code>policy-covers</code>); how long each domain of the schedule runs; and where an
 object is: the check labels an object by its name and never reads its address, so a frame or an
