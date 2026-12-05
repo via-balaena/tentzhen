@@ -13,5 +13,9 @@ tpm2-protocol = "=1.2.4"
 p256 = { version = "=0.14.0", default-features = false, features = ["ecdsa"] }
 sha2 = { version = "=0.11.0", default-features = false }
 
+# For the examples that make the test inputs, which read systemd's JSON: not in the firmware.
+[dev-dependencies]
+serde_json = "=1.0.151"
+
 [lints.rust]
 unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }
