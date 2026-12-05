@@ -13,8 +13,7 @@ cheaper equivalent, noise kept local by design, and both verified — on the har
 ## Overview
 
 The authors build a circuit-based bucket-brigade QRAM end to end on a 16-qubit superconducting
-processor, as trees of two and three router layers (4 and 8 addressable data bits). They report three
-contributions: a gate decomposition for the routers that cuts circuit depth by more than 30%,
+processor, as trees of two and three router layers (4 and 8 addressable data bits). Three techniques carry it: a gate decomposition for the routers that cuts circuit depth by more than 30%,
 constant-depth teleportation links between layers, and an error-mitigation step that needs no extra
 circuits. They then inject errors into single routers and show the damage stays close to the branch
 where it happens — the property the bucket-brigade design was proposed to have. The abstract describes
@@ -153,17 +152,20 @@ The authors are explicit that this is an early, small demonstration:
 
 The other reason to watch this is security, not capability. A large enough quantum computer running
 Shor's algorithm breaks the public-key cryptography today's trust rests on — RSA, Diffie–Hellman and
-the elliptic-curve signatures in between. Tentzhen's own chain is built on exactly that: the fab
-verifier refuses a computer's TPM quote unless its enrolled key signed it with ECDSA on the NIST P-256
-curve (`firmware/verifier/src/lib.rs`), and the boot chain's signed policies and TPM quotes are RSA or
-elliptic-curve too. So "is our computer actually safe?" has a precise answer against a future quantum
-adversary — today, no — and QRAM is one gauge of how close that adversary is.
+elliptic-curve signatures. Tentzhen's own chain starts on exactly that: the fab verifier refuses a
+computer's TPM quote unless its enrolled key signed it with ECDSA on the NIST P-256 curve
+(`firmware/verifier/src/lib.rs`), and the secure-boot keys and the signed policy that will release a
+computer's disk are classical public-key cryptography of the same family. So "is our computer actually
+safe?" has a precise answer against a future quantum adversary — today, no.
 
-Watched that way, this paper is reassuring: 16 physical qubits and 8 data bits is orders of magnitude
-short of the scale — current estimates run from hundreds of thousands to millions of physical qubits —
-that breaking a 2048-bit RSA key is thought to need. The threat is a "when", not a "soon". But
-"harvest now, decrypt later" means traffic recorded and long-lived keys chosen today are already on
-that clock, so the distance is worth keeping honestly.
+How close is that adversary? QRAM is one marker of how capable this hardware is becoming, and watched
+that way this paper is reassuring: the processors that run experiments like it are still at 16 physical
+qubits, orders of magnitude below the scale a Shor attack on RSA-2048 is estimated to need — about
+twenty million physical qubits by a 2019 estimate (Gidney and Ekerå), under a million by a 2025
+re-estimate (Gidney), far above 16 either way. Shor needs no QRAM, so this is a gauge of the substrate,
+not a countdown. The threat is a "when", not a "soon" — but the clock still runs: a key enrolled
+today could be broken within its service life, and any confidential traffic recorded now could be read
+later once the key exchange protecting it falls ("harvest now, decrypt later").
 
 What this demands of us — a post-quantum path for the verifier's signature anchor and the computer's
 boot chain — is a security requirement, so it is written where our security is specified

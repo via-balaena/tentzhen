@@ -522,8 +522,10 @@ there means those signatures move to a post-quantum scheme (NIST's ML-DSA or SLH
 exchange to ML-KEM; the hashes and symmetric keys underneath survive, since Grover's algorithm speeds
 up brute force only quadratically, so SHA-256 and a 256-bit key keep enough margin. Which seL4-world
 and rust-sel4 signature formats can carry a post-quantum key, and when to migrate, is `unknown`; how
-close the adversary is, the observatory tracks (`research.md`, `qram.md`). "Harvest now, decrypt
-later" means anything recorded or enrolled to last should already be chosen with this in mind.
+close the adversary is, the observatory tracks (`research.md`, `qram.md`). A key enrolled to last could
+be broken within its service life, so it should be chosen with that in mind now; and any confidential
+traffic recorded today could be read once the key exchange protecting it falls ("harvest now, decrypt
+later").
 
 ## CortenForge on it
 

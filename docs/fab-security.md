@@ -333,8 +333,8 @@ the TPM unseals only when the PCRs match, none of them, as read, checking the re
 - How long the RP2350 takes to check a P-256 signature is `unknown` until measured.
 - **The signatures it trusts are classical, and a quantum computer would break them.** A quote is
   accepted only if the enrolled key signed it with ECDSA on NIST P-256 (`firmware/verifier/src/lib.rs`),
-  and the boot chain it checks leans on RSA and elliptic-curve signatures throughout; Shor's algorithm
-  breaks all of them. Being "actually safe" against a future quantum adversary means a post-quantum
+  and the secure-boot keys and signed policies the rest of a measured-boot chain rests on are
+  classical public-key cryptography of the same family; Shor's algorithm breaks all of it. Being "actually safe" against a future quantum adversary means a post-quantum
   signature for the enrolled key and the boot chain (NIST's ML-DSA or SLH-DSA), and ML-KEM where a key
   is exchanged; SHA-256 and a 256-bit symmetric key survive, since Grover's algorithm is only
   quadratic. How close that adversary is, the observatory tracks (`research.md`); when to migrate is
