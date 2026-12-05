@@ -8,8 +8,8 @@
 //! (`tentzhen-step0`). That a0 to a2 arrive is `tested` by xtask's
 //! `step0_boots_and_the_fp_probe_is_stopped`, and a3 by
 //! `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped`, in which the debug
-//! kernel reports each of partition b's reads at the address its a3 gives; the Quality Gate runs
-//! both.
+//! kernel reports each of partition b's reads at the scratch register of the port its a3 gives;
+//! the Quality Gate runs both.
 #![no_std]
 
 /// a0: which of the partition's threads this is.

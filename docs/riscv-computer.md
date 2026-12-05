@@ -384,7 +384,7 @@ On seL4, each becomes a partition, and the parts meet:
   Step 1's system is two partitions, a and b, each its own address space, mapped from one image in
   frames of its own, a with one thread and b with two, a's in domain 1 and b's in domain 2; its
   schedule runs a's domain and then b's, five ticks each
-  (`step1_is_two_partitions_each_its_own_address_space_thread_and_domain`). Its policy
+  (`step1_is_two_partitions_each_its_own_address_space_and_domain`). Its policy
   (`riscv-computer/system/step1-policy.toml`) allows nothing between them and gives the serial port
   to a alone: the port keeps what is written to its registers (its scratch register, offset 7: QEMU
   11.1.3's `hw/char/serial.c`), so a port both reached would be a path between them. No chain of
@@ -404,22 +404,29 @@ On seL4, each becomes a partition, and the parts meet:
   Then b reaches for a's port itself, and is stopped. a writes a mark into the port's scratch
   register, and each of b's threads tries to read it at an address where b maps nothing: the first
   where a maps the port, which b's address space leaves empty; the second at the port's physical
-  address in the kernel's window onto memory. seL4 maps that window, all of physical memory, into
-  every address space's page tables, in entries a user can't use (`copyGlobalMappings` and
-  `pte_next`, `src/arch/riscv/kernel/vspace.c`, read): it is the one place where b's page tables map
-  a's pages at all. On the debug kernel, the kernel reports each read stopped, as a fault on data at
-  the address read, in that thread's name, and no other fault
+  address in the kernel's window onto memory. seL4 maps that window, every physical address from 0
+  for 254 GiB, into every address space's page tables, in entries a user can't use
+  (`copyGlobalMappings` and `pte_next`, `src/arch/riscv/kernel/vspace.c`, read). Of the kernel's
+  windows it is the one that maps the port; `map_kernel_window` maps two more, onto the gigabyte of
+  memory the kernel's image is in, and onto the devices the kernel uses itself, on QEMU its timer
+  and interrupt controller (`kernel_device_frames`, in the build's `devices_gen.h`; read). On the
+  debug kernel, the kernel reports each read stopped, as a fault on data at the address read, in
+  that thread's name, and no other fault
   (`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped`). A read that returned
-  would say so, through what it reached, and on either kernel the test fails on that line: with b
-  mapping the port too, and its policy allowing it, b read a's mark through the port on the verified
-  kernel, and both kernels' tests failed (2026-12-05). The test takes the addresses from the
-  description, which a test of its own holds to them
+  would say so, and the test fails on that line: on the debug kernel through its console, whatever
+  the read reached, and on the verified kernel through the port, so only if it reached the port.
+  With b mapping the port too, and its policy allowing it, b read a's mark through the port on the
+  verified kernel, and both kernels' tests failed; with b's first thread reading a page of its own,
+  the debug kernel's test failed and the verified kernel's passed (2026-12-05). The test takes the
+  addresses from the description, which a test of its own holds to them
   (`b_s_threads_are_told_to_read_a_s_port_where_b_maps_nothing`). seL4 reports a load with no entry
   and one a user can't use alike (status 5, `handleVMFault`), so that the second read met the
   window's entry is read, not seen. On the verified kernel, which doesn't print, nothing shows the
   reads were stopped rather than never made. a's other pages are at addresses where b maps frames of
-  its own, so a read of b's there finds b's; that the initializer gives b those frames, as the
-  description says, is trusted ("The proof bar"), and no read probes them.
+  its own, so a read by b there finds b's; that the initializer gives b those frames, as the
+  description says, is trusted ("The proof bar"). The windows onto memory map a's pages of RAM too,
+  the first all of them. No read probes a's RAM, at its addresses or in a window: that one is
+  stopped is step 1's claim `ram-apart`, unknown.
 
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an

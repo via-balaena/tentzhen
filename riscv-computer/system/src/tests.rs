@@ -253,6 +253,23 @@ fn each_stack_has_an_unmapped_page_on_either_side() {
     }
 }
 
+/// The serial port has an unmapped page on either side, in step 0's partition and in step 1's a,
+/// which map it: below it, after the image's last page, and above it, before the first stack.
+#[test]
+fn the_serial_port_has_an_unmapped_page_on_either_side() {
+    let (step0, layout0) = spec();
+    let (step1, layout1) = step1_spec();
+    for (maps, uart) in [
+        (mappings(&step0), layout0.uart),
+        (mappings_of(&step1, "a_vspace"), layout1.uart),
+    ] {
+        assert!(!maps.contains_key(&(uart - PAGE)));
+        assert!(!maps.contains_key(&(uart + PAGE)));
+        let below = maps.range(..uart).next_back().map(|(&a, _)| a);
+        assert_eq!(below, Some(uart - 2 * PAGE), "the image's last page");
+    }
+}
+
 #[test]
 fn the_probe_can_only_send_to_the_fault_endpoint_and_the_handler_only_receive() {
     let (spec, _) = spec();
@@ -1548,9 +1565,10 @@ fn id_of(spec: &InputSpec, name: &str) -> ObjectId {
 /// Step 1 is two partitions, a and b (`step1`'s doc): each its own address space, mapped from the
 /// one image in frames of its own, in a domain of its own; a with one thread, b with two. The
 /// schedule runs a's domain, then b's. Only a maps the serial port, and its thread alone is told
-/// where it is.
+/// that its partition maps it; b's threads are told where to try to read it
+/// (`b_s_threads_are_told_to_read_a_s_port_where_b_maps_nothing`).
 #[test]
-fn step1_is_two_partitions_each_its_own_address_space_thread_and_domain() {
+fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
     let (spec, layout) = step1_spec();
     let sizes = Sizes::new(false);
     let fixed: Vec<u64> = spec

@@ -114,9 +114,10 @@ vm fault on data at address 0xffffffc010000007 with status 0x5
 in thread 0xffffffc080244a00 "b_tcb_probe" at address 0x114b6
 ```
 
-b's first thread read where a maps the port, 0x15000, and its second the port's physical address,
-0x10000000, in the kernel's window onto memory, which starts at 0xffffffc000000000; each read the
-port's scratch register, at offset 7, into which a had written a mark. b says it is up through the
+b's first thread tried to read where a maps the port, 0x15000, and its second at the port's
+physical address, 0x10000000, in the kernel's window onto memory, which starts at
+0xffffffc000000000; each tried the port's scratch register, at offset 7, into which a had written a
+mark. b says it is up through the
 kernel's console (`seL4_DebugPutChar`), which takes no capability (seL4's `handleUnknownSyscall`,
 `src/api/syscall.c`), so on the debug kernel b reaches the port through it: that run shows b runs.
 Built for the verified kernel, which has no such console, b's program has no such line to print, so

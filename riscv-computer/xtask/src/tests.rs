@@ -37,10 +37,11 @@ fn the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_th
 /// port, says it is up through it. Partition b's program says it is up only through the kernel's
 /// console, which this kernel doesn't have, so built for it, b's program has no such line to print;
 /// the line is forbidden all the same, so a program that printed it here would fail. Each of b's
-/// threads tries to read a's port, and if its read returned would say so through what it reached:
+/// threads tries to read a's port, and one whose read reached the port would say so through it:
 /// that line is forbidden too. Nothing here shows that b runs, or that its reads were stopped rather
 /// than never made, which only the debug kernel shows
-/// ([`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped`]).
+/// ([`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped`]), nor anything of a
+/// read that reached anything but the port, which prints nothing on this kernel.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up() {
@@ -171,8 +172,9 @@ fn a_forbidden_word_fails_every_line_but_an_expected_one() {
 }
 
 /// Step 1's debug run passes with b's two reads reported stopped, in order, each at its address and
-/// in its thread's name, and fails without either, with them the other way round, with a fault in
-/// a's thread besides, or with a line saying a read returned.
+/// in its thread's name, and fails without either, with them the other way round, with the first in
+/// the other thread's name, with a status other than a load's (7, a store's), with a fault in a's
+/// thread besides, or with a line saying a read returned.
 #[test]
 fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
     let probes = [
@@ -188,18 +190,18 @@ fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
         },
     ];
     let (expected, forbidden) = System::Step1.markers(Kernel::Debug, &probes).unwrap();
-    let report = |tcb: &str, address: &str| {
+    let report = |tcb: &str, address: &str, status: &str| {
         vec![
             "Caught cap fault in send phase at address 0".to_string(),
             "while trying to handle:".to_string(),
-            format!("vm fault on data at address {address} with status 0x5"),
+            format!("vm fault on data at address {address} with status {status}"),
             format!("in thread 0xffffffc080244600 \"{tcb}\" at address 0x11576"),
             "With stack:".to_string(),
             "0x1af80: 0x0".to_string(),
         ]
     };
-    let main = report("b_tcb_main", "0x17007");
-    let window = report("b_tcb_probe", "0xffffffc010000007");
+    let main = report("b_tcb_main", "0x17007", "0x5");
+    let window = report("b_tcb_probe", "0xffffffc010000007", "0x5");
     let head = lines(&expected[..4].iter().map(String::as_str).collect::<Vec<_>>());
     let run = |parts: &[&Vec<String>]| -> Vec<String> {
         let mut out = head.clone();
@@ -209,13 +211,20 @@ fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
         out
     };
     assert!(check_lines(&run(&[&main, &window]), &expected, &forbidden).is_ok());
-    let a_too = report("a_tcb_main", "0x17007");
+    let a_too = report("a_tcb_main", "0x17007", "0x5");
+    let misnamed = report("b_tcb_probe", "0x17007", "0x5");
+    let stored = report("b_tcb_main", "0x17007", "0x7");
     let mut reached = run(&[&main, &window]);
     reached.push("tentzhen-step1: partition b reached a serial port".into());
     for (why, printed) in [
         ("no second read", run(&[&main])),
         ("no first read", run(&[&window])),
         ("the other way round", run(&[&window, &main])),
+        (
+            "the first in the other thread's name",
+            run(&[&misnamed, &window]),
+        ),
+        ("a store's status", run(&[&stored, &window])),
         ("a fault in a's thread", run(&[&main, &a_too, &window])),
         ("a read returned", reached),
     ] {
