@@ -13,7 +13,7 @@ const USAGE: &str = "usage: cargo xtask <command> [step0 | step1], step 0's syst
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
-           to report each of b's two reads of a's serial port stopped";
+           to report each of b's four reads of a's pages stopped";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);

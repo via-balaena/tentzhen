@@ -37,10 +37,10 @@ fn the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_th
 /// port, says it is up through it. Partition b's program says it is up only through the kernel's
 /// console, which this kernel doesn't have, so built for it, b's program has no such line to print;
 /// the line is forbidden all the same, so a program that printed it here would fail. Each of b's
-/// threads tries to read a's port, and one whose read reached the port would say so through it:
-/// that line is forbidden too. Nothing here shows that b runs, or that its reads were stopped rather
-/// than never made, which only the debug kernel shows
-/// ([`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped`]), nor anything of a
+/// threads tries to read one of a's pages, and one whose read reached the port would say so through
+/// it: that line is forbidden too. Nothing here shows that b runs, or that its reads were stopped
+/// rather than never made, which only the debug kernel shows
+/// ([`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`]), nor anything of a
 /// read that reached anything but the port, which prints nothing on this kernel.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
@@ -50,16 +50,17 @@ fn step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up() {
 
 /// Step 1's test on the debug kernel: the initializer starts the domain schedule and logs nothing
 /// after, partition a says it is up through the serial port, and then partition b, in the next
-/// domain, through the kernel's console. Then each of b's two threads tries to read a's port, the
-/// first where a maps it, the second where the kernel's window maps it ([`System::markers`]), and
-/// the kernel reports each stopped by a fault on data at the address it read, in its TCB's name
-/// ([`stopped`]). Each line is read whole ([`check_lines`]), no other line may report a fault, and
-/// neither thread may say its read returned. The debug kernel's console takes no capability, so
-/// there b reaches the port through the console: the reads, not the console, are what this test
-/// shows b kept from.
+/// domain, through the kernel's console. Then each of b's four threads tries to read one of a's
+/// pages: the port where a maps it and where the kernel's window onto memory maps it, and a's IPC
+/// buffer where that window and the window onto the kernel's image's gigabyte map it
+/// ([`System::markers`]); and the kernel reports each stopped by a fault on data at the address it
+/// read, in its TCB's name ([`stopped`]). Each line is read whole ([`check_lines`]), no other line
+/// may report a fault, and no thread may say its read returned. The debug kernel's console takes no
+/// capability, so there b reaches the port through the console: the reads, not the console, are
+/// what this test shows b kept from.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
-fn both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped() {
+fn both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped() {
     build_and_boot(Kernel::Debug, System::Step1).unwrap();
 }
 
@@ -171,21 +172,22 @@ fn a_forbidden_word_fails_every_line_but_an_expected_one() {
     }
 }
 
-/// Step 1's debug run passes with b's two reads reported stopped, in order, each at its address and
-/// in its thread's name, and fails without either, with them the other way round, with the first in
-/// the other thread's name, with a status other than a load's (7, a store's), with a fault in a's
-/// thread besides, or with a line saying a read returned.
+/// Step 1's debug run, here with two of b's reads, passes with them reported stopped, in order,
+/// each at its address and in its thread's name, and fails without either, with them the other way
+/// round, with the first in the other thread's name, at another address, with a status other than a
+/// load's (7, a store's), or without any one of its report's four lines, with a fault in a's thread
+/// besides, or with a line saying a read returned.
 #[test]
-fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
+fn step1_s_debug_run_expects_b_s_reads_stopped_in_order_and_no_other_fault() {
     let probes = [
         Probe {
             tcb: "b_tcb_main",
-            port: 0x17000,
+            page: 0x17000,
             reads: 0x17007,
         },
         Probe {
-            tcb: "b_tcb_probe",
-            port: 0xffff_ffc0_1000_0000,
+            tcb: "b_tcb_port_window",
+            page: 0xffff_ffc0_1000_0000,
             reads: 0xffff_ffc0_1000_0007,
         },
     ];
@@ -201,7 +203,7 @@ fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
         ]
     };
     let main = report("b_tcb_main", "0x17007", "0x5");
-    let window = report("b_tcb_probe", "0xffffffc010000007", "0x5");
+    let window = report("b_tcb_port_window", "0xffffffc010000007", "0x5");
     let head = lines(&expected[..4].iter().map(String::as_str).collect::<Vec<_>>());
     let run = |parts: &[&Vec<String>]| -> Vec<String> {
         let mut out = head.clone();
@@ -212,10 +214,21 @@ fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
     };
     assert!(check_lines(&run(&[&main, &window]), &expected, &forbidden).is_ok());
     let a_too = report("a_tcb_main", "0x17007", "0x5");
-    let misnamed = report("b_tcb_probe", "0x17007", "0x5");
+    let misnamed = report("b_tcb_port_window", "0x17007", "0x5");
     let stored = report("b_tcb_main", "0x17007", "0x7");
+    let elsewhere = report("b_tcb_main", "0x18007", "0x5");
     let mut reached = run(&[&main, &window]);
-    reached.push("tentzhen-step1: partition b reached a serial port".into());
+    reached.push(
+        "tentzhen-step1: partition b reached a page of a's at 0x17000: its byte 7 holds 0xa5"
+            .into(),
+    );
+    let short: Vec<Vec<String>> = (0..4)
+        .map(|i| {
+            let mut r = main.clone();
+            r.remove(i);
+            r
+        })
+        .collect();
     for (why, printed) in [
         ("no second read", run(&[&main])),
         ("no first read", run(&[&window])),
@@ -225,6 +238,17 @@ fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
             run(&[&misnamed, &window]),
         ),
         ("a store's status", run(&[&stored, &window])),
+        ("the first at another address", run(&[&elsewhere, &window])),
+        ("the first's first line missing", run(&[&short[0], &window])),
+        (
+            "the first's second line missing",
+            run(&[&short[1], &window]),
+        ),
+        ("the first's third line missing", run(&[&short[2], &window])),
+        (
+            "the first's fourth line missing",
+            run(&[&short[3], &window]),
+        ),
         ("a fault in a's thread", run(&[&main, &a_too, &window])),
         ("a read returned", reached),
     ] {
@@ -327,6 +351,87 @@ fn the_config_check_refuses_each_option_set_otherwise() {
                 "{key} missing"
             );
         }
+    }
+}
+
+/// The kernel-window check reads `PADDR_BASE`, `PPTR_BASE` and `PPTR_TOP` as seL4's layout header
+/// writes them, and `PHYS_BASE_RAW` as the generated header does (seL4 at 3338f802, and its QEMU
+/// build, 2026-12-05): it takes the image anywhere in the gigabyte [`KERNEL_IMAGE_GIB`] names, and
+/// refuses each of them set otherwise, one defined twice or not at all, and a longer name that
+/// starts with one, read in its place.
+#[test]
+fn the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere() {
+    let hardware = "#define PADDR_BASE UL_CONST(0x0)\n\
+                    \n\
+                    /* The base address in virtual memory to use for the 1:1 physical memory\n\
+                    \x20* mapping */\n\
+                    #define PPTR_BASE UL_CONST(0xFFFFFFC000000000)\n\
+                    \n\
+                    /* Top of the physical memory window */\n\
+                    #define PPTR_TOP UL_CONST(0xFFFFFFFF80000000)\n\
+                    #define KERNEL_ELF_PADDR_BASE physBase()\n";
+    let devices = "#define PHYS_BASE_RAW 0x80200000\n    return PHYS_BASE_RAW;\n";
+    assert_eq!(check_kernel_windows(hardware, devices), Ok(()));
+    assert_eq!(
+        check_kernel_windows(hardware, &devices.replace("0x80200000", "0xbfe00000")),
+        Ok(())
+    );
+    let wrong = |what: &str| {
+        format!("the kernel's windows aren't where the description aims b's reads: {what}")
+    };
+    let offset = "#define PPTR_BASE_OFFSET (PPTR_BASE - PADDR_BASE)";
+    for (why, hardware, devices, refusal) in [
+        (
+            "the window onto memory elsewhere",
+            hardware.replace("0xFFFFFFC000000000", "0xFFFFFFE000000000"),
+            devices.to_string(),
+            wrong("KERNEL_WINDOW is 0xffffffc000000000, and PPTR_BASE 0xffffffe000000000"),
+        ),
+        (
+            "that window mapping from elsewhere",
+            hardware.replace("UL_CONST(0x0)", "UL_CONST(0x80000000)"),
+            devices.to_string(),
+            wrong("the physical address KERNEL_WINDOW maps is 0x0, and PADDR_BASE 0x80000000"),
+        ),
+        (
+            "the image's window elsewhere",
+            hardware.replace("0xFFFFFFFF80000000", "0xFFFFFFFFC0000000"),
+            devices.to_string(),
+            wrong("KERNEL_IMAGE_WINDOW is 0xffffffff80000000, and PPTR_TOP 0xffffffffc0000000"),
+        ),
+        (
+            "the image in another gigabyte",
+            hardware.to_string(),
+            devices.replace("0x80200000", "0xc0200000"),
+            wrong(
+                "KERNEL_IMAGE_GIB is 0x80000000, and PHYS_BASE_RAW rounded down to a gigabyte \
+                 0xc0000000",
+            ),
+        ),
+        (
+            "PPTR_BASE only in a longer name",
+            hardware.replace("#define PPTR_BASE UL_CONST(0xFFFFFFC000000000)", offset),
+            devices.to_string(),
+            "hardware.h defines PPTR_BASE as a number 0 times, not once".to_string(),
+        ),
+        (
+            "PPTR_TOP twice",
+            format!("{hardware}#define PPTR_TOP UL_CONST(0xFFFFFFFF80000000)\n"),
+            devices.to_string(),
+            "hardware.h defines PPTR_TOP as a number 2 times, not once".to_string(),
+        ),
+        (
+            "no PHYS_BASE_RAW",
+            hardware.to_string(),
+            "    return PHYS_BASE_RAW;\n".to_string(),
+            "devices_gen.h defines PHYS_BASE_RAW as a number 0 times, not once".to_string(),
+        ),
+    ] {
+        assert_eq!(
+            check_kernel_windows(&hardware, &devices),
+            Err(refusal),
+            "{why}"
+        );
     }
 }
 

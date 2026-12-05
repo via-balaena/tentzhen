@@ -80,13 +80,13 @@ tentzhen-repo`, from the repo root, says which entry's count to change.
 ## Step 1
 
 Two partitions, a and b, each its own address space, from one program (`step1/`): a with one
-thread, in domain 1, b with two, in domain 2; a holds the serial port, and b no device
+thread, in domain 1, b with four, in domain 2; a holds the serial port, and b no device
 (`system/step1-policy.toml`). `build`, `run`, `test` and `debug` take the system's name, and without
 one build step 0's; `control`'s kernel is step 0's alone:
 
 ```
 cargo xtask test step1              # on the verified kernel: a's line
-cargo xtask debug step1             # on the debug kernel: a's line, b's, then b's two reads stopped
+cargo xtask debug step1             # on the debug kernel: a's line, b's, b's four reads stopped
 ```
 
 What their builds make, the description, the image and the QEMU log among them, goes under
@@ -100,33 +100,61 @@ tentzhen-step1: partition a up
 tentzhen-step1: partition b up
 ```
 
-and then, for each of b's threads, the kernel's report that its read of a's port was stopped, each
-followed by the thread's stack, here left out (2026-12-05; the addresses are this build's):
+and then, for each of b's threads, the kernel's report that its read of one of a's pages was
+stopped, each followed by the thread's stack, here left out (2026-12-05; the addresses are this
+build's):
 
 ```
 Caught cap fault in send phase at address 0
 while trying to handle:
 vm fault on data at address 0x15007 with status 0x5
-in thread 0xffffffc080244600 "b_tcb_main" at address 0x11576
+in thread 0xffffffc08024d600 "b_tcb_main" at address 0x115a2
 Caught cap fault in send phase at address 0
 while trying to handle:
 vm fault on data at address 0xffffffc010000007 with status 0x5
-in thread 0xffffffc080244a00 "b_tcb_probe" at address 0x114b6
+in thread 0xffffffc08024da00 "b_tcb_port_window" at address 0x114de
+Caught cap fault in send phase at address 0
+while trying to handle:
+vm fault on data at address 0xffffffc0a0000007 with status 0x5
+in thread 0xffffffc08024de00 "b_tcb_ram_window" at address 0x114de
+Caught cap fault in send phase at address 0
+while trying to handle:
+vm fault on data at address 0xffffffffa0000007 with status 0x5
+in thread 0xffffffc08024e200 "b_tcb_ram_image_window" at address 0x114de
 ```
 
-b's first thread tried to read where a maps the port, 0x15000, and its second at the port's
-physical address, 0x10000000, in the kernel's window onto memory, which starts at
-0xffffffc000000000; each tried the port's scratch register, at offset 7, into which a had written a
-mark. b says it is up through the
-kernel's console (`seL4_DebugPutChar`), which takes no capability (seL4's `handleUnknownSyscall`,
-`src/api/syscall.c`), so on the debug kernel b reaches the port through it: that run shows b runs.
-Built for the verified kernel, which has no such console, b's program has no such line to print, so
-that run shows the system boots and a runs, and that neither of b's threads said, through what it
-reached, that its read returned; not that b ran. With b mapping the port too, and its policy
-allowing it, its first thread printed through the port, on the verified kernel (2026-12-05):
+b's first thread tried to read where a maps the port, 0x15000, and its second at the port's physical
+address, 0x10000000, in the kernel's window onto memory, which starts at 0xffffffc000000000. Its
+third and fourth tried a's IPC buffer, which the description puts at physical address 0xa0000000: in
+that window, and in the kernel's window onto the gigabyte its image is in, which starts at
+0xffffffff80000000 and maps physical 0x80000000. Both windows reach that gigabyte through one table
+of 2 MiB leaves, so those two reads end at the same leaf (seL4's `map_kernel_window`,
+`src/arch/riscv/kernel/vspace.c`). Each thread tried byte 7 of its page: of the port, its scratch
+register, and of a's IPC buffer, the byte at the same offset; a had written a mark into both. b says
+it is up through the kernel's console (`seL4_DebugPutChar`), which takes no capability (seL4's
+`handleUnknownSyscall`, `src/api/syscall.c`), so on the debug kernel b reaches the port through it:
+that run shows b runs. Built for the verified kernel, which has no such console, b's program has no
+such line to print, so that run shows the system boots and a runs, and that none of b's threads
+said, through the port, that its read returned; not that b ran.
+
+That a's mark is at physical 0xa0000007 was read once, with QEMU's monitor on a socket, a second
+after the kernel, running the debug image above, reported the fourth thread's read stopped: the same
+QEMU arguments as the test's (`qemu_args`, in `xtask/`), with `-monitor unix:mon.sock,server,nowait
+-serial file:serial.log` added, and `xp /8xb 0xa0000000` and `xp /8xb 0xa0001000` sent to `mon.sock`
+(2026-12-05):
 
 ```
-tentzhen-step1: partition b reached a serial port at 0x15000: its scratch register holds 0xa5
+a0000000: 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0xa5
+a0001000: 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
+```
+
+With b mapping the port too, and its policy allowing it, its first thread printed through the port,
+on the verified kernel; with b mapping a's IPC buffer where a maps the port, and its policy allowing
+that, it printed the same line through the kernel's console, on the debug kernel, and nothing on the
+verified kernel, whose test passed (2026-12-05):
+
+```
+tentzhen-step1: partition b reached a page of a's at 0x15000: its byte 7 holds 0xa5
 ```
 
 ## Tools

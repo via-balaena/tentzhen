@@ -190,16 +190,16 @@ impl System {
             System::Step1 => {
                 let a = "tentzhen-step1: partition a up";
                 let b = "tentzhen-step1: partition b up";
-                // What either of b's threads prints if its read returns, on either kernel: through
-                // what it reached, and on the debug kernel through the console too.
+                // What any of b's threads prints if its read returns: through what it reached, as
+                // if it were the port, and on the debug kernel through the console too.
                 let reached = "tentzhen-step1: partition b reached";
                 let mut forbidden = vec!["unknown role", "panic", reached];
                 match kernel {
                     // Partition b's program prints its line that it is up only through the
                     // kernel's console, which the verified kernel doesn't have, so built for it,
                     // it has no such line to print: a program that printed it here anyway would
-                    // fail. Of b's reads, this kernel shows only that neither printed through what
-                    // it reached; not that b ran.
+                    // fail. Of b's reads, this kernel shows only that none printed through the
+                    // port; not that b ran.
                     Kernel::Verified => {
                         forbidden.push(b);
                         Some((owned(vec![a]), owned(forbidden)))
@@ -769,7 +769,89 @@ fn build_kernel(env: &Env, kernel: Kernel) -> Result<PathBuf> {
     )
     .map_err(|e| format!("{}: {e}", config_file.display()))?;
     check_config(&config, kernel)?;
+    let read =
+        |path: PathBuf| fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()));
+    check_kernel_windows(
+        &read(src.join(KERNEL_LAYOUT_HEADER))?,
+        &read(build.join(KERNEL_DEVICES_HEADER))?,
+    )?;
     Ok(install)
+}
+
+/// The header, in seL4's sources, that sets where its windows onto memory are on 64-bit RISC-V.
+const KERNEL_LAYOUT_HEADER: &str = "include/arch/riscv/arch/64/mode/hardware.h";
+
+/// The header a kernel's build generates with the physical address its image is at.
+const KERNEL_DEVICES_HEADER: &str = "gen_headers/plat/machine/devices_gen.h";
+
+/// Checks the kernel windows step 1's description aims partition b's reads at against where the
+/// kernel puts them: [`tentzhen_system::KERNEL_WINDOW`] at `PPTR_BASE`, mapping physical
+/// `PADDR_BASE`, 0; [`tentzhen_system::KERNEL_IMAGE_WINDOW`] at `PPTR_TOP`; and
+/// [`tentzhen_system::KERNEL_IMAGE_GIB`], the gigabyte that window maps, at the kernel image's
+/// physical address, `PHYS_BASE_RAW`, rounded down to a gigabyte, as `map_kernel_window` rounds it
+/// (`src/arch/riscv/kernel/vspace.c`). `hardware_h` is [`KERNEL_LAYOUT_HEADER`], and
+/// `devices_gen_h` the build's [`KERNEL_DEVICES_HEADER`].
+pub fn check_kernel_windows(hardware_h: &str, devices_gen_h: &str) -> Result<()> {
+    let define = |text: &str, file: &str, name: &str| -> Result<u64> {
+        let found: Vec<u64> = text
+            .lines()
+            .filter_map(|line| {
+                let rest = line.trim().strip_prefix("#define ")?.strip_prefix(name)?;
+                let value = rest.strip_prefix(char::is_whitespace)?.trim();
+                let value = value
+                    .strip_prefix("UL_CONST(")
+                    .and_then(|v| v.strip_suffix(')'))
+                    .unwrap_or(value);
+                u64::from_str_radix(value.strip_prefix("0x")?, 16).ok()
+            })
+            .collect();
+        match found[..] {
+            [value] => Ok(value),
+            _ => Err(format!(
+                "{file} defines {name} as a number {} times, not once",
+                found.len()
+            )),
+        }
+    };
+    let gib = define(devices_gen_h, "devices_gen.h", "PHYS_BASE_RAW")? & !((1 << 30) - 1);
+    let wrong: Vec<String> = [
+        (
+            "KERNEL_WINDOW",
+            tentzhen_system::KERNEL_WINDOW,
+            "PPTR_BASE",
+            define(hardware_h, "hardware.h", "PPTR_BASE")?,
+        ),
+        (
+            "the physical address KERNEL_WINDOW maps",
+            0,
+            "PADDR_BASE",
+            define(hardware_h, "hardware.h", "PADDR_BASE")?,
+        ),
+        (
+            "KERNEL_IMAGE_WINDOW",
+            tentzhen_system::KERNEL_IMAGE_WINDOW,
+            "PPTR_TOP",
+            define(hardware_h, "hardware.h", "PPTR_TOP")?,
+        ),
+        (
+            "KERNEL_IMAGE_GIB",
+            tentzhen_system::KERNEL_IMAGE_GIB,
+            "PHYS_BASE_RAW rounded down to a gigabyte",
+            gib,
+        ),
+    ]
+    .into_iter()
+    .filter(|(_, ours, _, kernels)| ours != kernels)
+    .map(|(name, ours, what, kernels)| format!("{name} is {ours:#x}, and {what} {kernels:#x}"))
+    .collect();
+    if wrong.is_empty() {
+        Ok(())
+    } else {
+        Err(format!(
+            "the kernel's windows aren't where the description aims b's reads: {}",
+            wrong.join("; ")
+        ))
+    }
 }
 
 /// The flags that build core for a target with no standard library.
