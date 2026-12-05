@@ -1,22 +1,28 @@
 //! What a partition's thread finds at its first instruction. The system's description
 //! (`tentzhen-system`) sets each thread's registers through rust-sel4's capDL initializer, which
 //! writes them before it starts the thread (`init_tcbs`, `tcb_write_all_registers`); the partition
-//! reads them as its entry function's arguments, in RISC-V's calling convention a0, a1, a2.
+//! reads them as its entry function's arguments, in RISC-V's calling convention a0 to a3.
 //!
 //! Both sides read these constants: the description sets each register by its constant, and the
-//! partition takes a0 to a2 as an array of [`ARGS`] and reads each by its constant
-//! (`tentzhen-step0`). That the values arrive is `tested` by xtask's
-//! `step0_boots_and_the_fp_probe_is_stopped`, which the Quality Gate runs.
+//! partition takes a0 to a3 as an array of [`ARGS`] and reads each by its constant
+//! (`tentzhen-step0`). That a0 to a2 arrive is `tested` by xtask's
+//! `step0_boots_and_the_fp_probe_is_stopped`, and a3 by
+//! `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped`, in which the debug
+//! kernel reports each of partition b's reads at the scratch register of the port its a3 gives;
+//! the Quality Gate runs both.
 #![no_std]
 
 /// a0: which of the partition's threads this is.
 pub const ARG_ROLE: usize = 0;
 /// a1: where the thread's IPC buffer is mapped.
 pub const ARG_IPC_BUFFER: usize = 1;
-/// a2: where the serial port's registers are mapped.
+/// a2: where the serial port's registers are mapped, or 0 if they aren't.
 pub const ARG_UART: usize = 2;
+/// a3: where a serial port's registers are that the thread doesn't map and is to try to read, or 0
+/// for none: step 1's partition b's threads' probes.
+pub const ARG_PROBE: usize = 3;
 /// How many registers the description sets.
-pub const ARGS: usize = 3;
+pub const ARGS: usize = 4;
 
 /// The thread that waits on the fault endpoint and prints what faulted.
 pub const ROLE_FAULT_HANDLER: u64 = 0;
@@ -24,8 +30,11 @@ pub const ROLE_FAULT_HANDLER: u64 = 0;
 pub const ROLE_PROBE: u64 = 1;
 /// Step 1's partition a's thread, which holds the serial port (`tentzhen-step1`).
 pub const ROLE_A: u64 = 2;
-/// Step 1's partition b's thread, which holds no device.
+/// Step 1's partition b's first thread, which holds no device: it says it is up, then tries to
+/// read the port at [`ARG_PROBE`].
 pub const ROLE_B: u64 = 3;
+/// Step 1's partition b's second thread, which only tries to read the port at [`ARG_PROBE`].
+pub const ROLE_B_PROBE: u64 = 4;
 
 /// The slot, in each of step 0's threads' own CNode, of its one capability: the fault endpoint.
 /// Step 1's threads' CNodes are empty. The probe's

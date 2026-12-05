@@ -34,11 +34,14 @@ fn the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_th
 }
 
 /// Step 1's test on the verified kernel: its system boots, and partition a, which holds the serial
-/// port, says it is up through it. Partition b's program prints only through the kernel's console,
-/// which this kernel doesn't have, so built for it, b's program has no line to print; its line is
-/// forbidden all the same, so a program that printed it here would fail. Nothing here shows that b
-/// runs, which only the debug kernel shows ([`both_of_step1_s_partitions_run`]), nor what would
-/// stop b if it tried to reach the port: b doesn't try.
+/// port, says it is up through it. Partition b's program says it is up only through the kernel's
+/// console, which this kernel doesn't have, so built for it, b's program has no such line to print;
+/// the line is forbidden all the same, so a program that printed it here would fail. Each of b's
+/// threads tries to read a's port, and one whose read reached the port would say so through it:
+/// that line is forbidden too. Nothing here shows that b runs, or that its reads were stopped rather
+/// than never made, which only the debug kernel shows
+/// ([`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped`]), nor anything of a
+/// read that reached anything but the port, which prints nothing on this kernel.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up() {
@@ -47,13 +50,16 @@ fn step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up() {
 
 /// Step 1's test on the debug kernel: the initializer starts the domain schedule and logs nothing
 /// after, partition a says it is up through the serial port, and then partition b, in the next
-/// domain, through the kernel's console. Each line is read whole ([`check_lines`]), and none may
-/// report a fault, which the debug kernel prints for one no handler takes. The debug kernel's
-/// console takes no capability, so there b reaches the port as a does: this test shows that b
-/// runs, not that it is kept from the port.
+/// domain, through the kernel's console. Then each of b's two threads tries to read a's port, the
+/// first where a maps it, the second where the kernel's window maps it ([`System::markers`]), and
+/// the kernel reports each stopped by a fault on data at the address it read, in its TCB's name
+/// ([`stopped`]). Each line is read whole ([`check_lines`]), no other line may report a fault, and
+/// neither thread may say its read returned. The debug kernel's console takes no capability, so
+/// there b reaches the port through the console: the reads, not the console, are what this test
+/// shows b kept from.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
-fn both_of_step1_s_partitions_run() {
+fn both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped() {
     build_and_boot(Kernel::Debug, System::Step1).unwrap();
 }
 
@@ -95,27 +101,138 @@ fn lines(s: &[&str]) -> Vec<String> {
     s.iter().map(|l| l.to_string()).collect()
 }
 
+const NONE: [&str; 0] = [];
+
 #[test]
 fn the_expected_lines_must_all_come_in_order() {
     let ok = lines(&["OpenSBI", "a", "noise", "b", "c"]);
     assert!(check_lines(&ok, &["a", "b", "c"], &["bad"]).is_ok());
     let swapped = lines(&["b", "a", "c"]);
     assert!(
-        check_lines(&swapped, &["a", "b", "c"], &[])
+        check_lines(&swapped, &["a", "b", "c"], &NONE)
             .unwrap_err()
             .contains("\"b\"")
     );
     let short = lines(&["a", "b"]);
     assert!(
-        check_lines(&short, &["a", "b", "c"], &[])
+        check_lines(&short, &["a", "b", "c"], &NONE)
             .unwrap_err()
             .contains("\"c\"")
     );
     let partial = lines(&["a", "b", "c and more"]);
     assert!(
-        check_lines(&partial, &["a", "b", "c"], &[]).is_err(),
+        check_lines(&partial, &["a", "b", "c"], &NONE).is_err(),
         "a line must match whole"
     );
+}
+
+/// In an expected line, `{hex}` is `0x` and one or more hex digits, and nothing else: no other
+/// text, no digits without `0x`, and not 0 as seL4's `%p` printed it, without `0x`.
+#[test]
+fn a_hex_in_an_expected_line_stands_for_a_number_and_nothing_else() {
+    let want = "in thread {hex} \"b_tcb_main\" at address {hex}";
+    assert!(line_is(
+        "in thread 0xffffffc080244600 \"b_tcb_main\" at address 0x11576",
+        want
+    ));
+    assert!(line_is("in thread 0x1 \"b_tcb_main\" at address 0xA", want));
+    for line in [
+        "in thread 0x \"b_tcb_main\" at address 0x1",
+        "in thread ffffffc0bfe0a000 \"b_tcb_main\" at address 0x1",
+        "in thread 0 \"b_tcb_main\" at address 0x1",
+        "in thread 0x1g \"b_tcb_main\" at address 0x1",
+        "in thread 0x1 \"a_tcb_main\" at address 0x1",
+        "in thread 0x1 \"b_tcb_main\" at address 0x1 and more",
+        "in thread 0x1 \"b_tcb_main\" at address ",
+        "in thread 0x1 \"b_tcb_main\"",
+    ] {
+        assert!(!line_is(line, want), "{line}");
+    }
+    assert!(line_is("no number", "no number"));
+    assert!(!line_is("no number", "no {hex}"));
+}
+
+/// A forbidden word fails a line only where the line is not taken as an expected one, so a run can
+/// expect a fault and forbid every other: the same line again, or another fault, fails it.
+#[test]
+fn a_forbidden_word_fails_every_line_but_an_expected_one() {
+    let expected = ["up", "vm fault at {hex}"];
+    let forbidden = ["fault"];
+    assert!(check_lines(&lines(&["up", "vm fault at 0x7"]), &expected, &forbidden).is_ok());
+    for printed in [
+        ["up", "vm fault at 0x7", "vm fault at 0x7"],
+        ["vm fault at 0x7", "up", "vm fault at 0x8"],
+        ["up", "vm fault at 0x7", "another fault"],
+    ] {
+        assert!(
+            check_lines(&lines(&printed), &expected, &forbidden).is_err(),
+            "{printed:?}"
+        );
+    }
+}
+
+/// Step 1's debug run passes with b's two reads reported stopped, in order, each at its address and
+/// in its thread's name, and fails without either, with them the other way round, with the first in
+/// the other thread's name, with a status other than a load's (7, a store's), with a fault in a's
+/// thread besides, or with a line saying a read returned.
+#[test]
+fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
+    let probes = [
+        Probe {
+            tcb: "b_tcb_main",
+            port: 0x17000,
+            reads: 0x17007,
+        },
+        Probe {
+            tcb: "b_tcb_probe",
+            port: 0xffff_ffc0_1000_0000,
+            reads: 0xffff_ffc0_1000_0007,
+        },
+    ];
+    let (expected, forbidden) = System::Step1.markers(Kernel::Debug, &probes).unwrap();
+    let report = |tcb: &str, address: &str, status: &str| {
+        vec![
+            "Caught cap fault in send phase at address 0".to_string(),
+            "while trying to handle:".to_string(),
+            format!("vm fault on data at address {address} with status {status}"),
+            format!("in thread 0xffffffc080244600 \"{tcb}\" at address 0x11576"),
+            "With stack:".to_string(),
+            "0x1af80: 0x0".to_string(),
+        ]
+    };
+    let main = report("b_tcb_main", "0x17007", "0x5");
+    let window = report("b_tcb_probe", "0xffffffc010000007", "0x5");
+    let head = lines(&expected[..4].iter().map(String::as_str).collect::<Vec<_>>());
+    let run = |parts: &[&Vec<String>]| -> Vec<String> {
+        let mut out = head.clone();
+        for p in parts {
+            out.extend(p.iter().cloned());
+        }
+        out
+    };
+    assert!(check_lines(&run(&[&main, &window]), &expected, &forbidden).is_ok());
+    let a_too = report("a_tcb_main", "0x17007", "0x5");
+    let misnamed = report("b_tcb_probe", "0x17007", "0x5");
+    let stored = report("b_tcb_main", "0x17007", "0x7");
+    let mut reached = run(&[&main, &window]);
+    reached.push("tentzhen-step1: partition b reached a serial port".into());
+    for (why, printed) in [
+        ("no second read", run(&[&main])),
+        ("no first read", run(&[&window])),
+        ("the other way round", run(&[&window, &main])),
+        (
+            "the first in the other thread's name",
+            run(&[&misnamed, &window]),
+        ),
+        ("a store's status", run(&[&stored, &window])),
+        ("a fault in a's thread", run(&[&main, &a_too, &window])),
+        ("a read returned", reached),
+    ] {
+        assert!(
+            check_lines(&printed, &expected, &forbidden).is_err(),
+            "{why}"
+        );
+    }
 }
 
 #[test]
@@ -379,6 +496,7 @@ fn the_kernel_and_the_run_get_the_same_cpu_and_memory() {
         image: "image.elf".into(),
         stub: "stub.bin".into(),
         dir: ".".into(),
+        probes: vec![],
     };
     let args: Vec<String> = qemu_args(&built)
         .into_iter()

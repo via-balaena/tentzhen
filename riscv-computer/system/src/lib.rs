@@ -18,9 +18,9 @@
 //! runs that domain alone. Each rule is a test below.
 //!
 //! Step 1's system ([`step1`]) is two partitions, each built as step 0's is ([`partition`]), from
-//! one image, in frames of its own: a, which maps the serial port, and b, which maps no device, each
-//! with one thread, in domains of their own, which the schedule runs in turn. Its rules are tests
-//! below too.
+//! one image, in frames of its own: a, which maps the serial port, with one thread, and b, which
+//! maps no device, with two, each told where a's port is to try to read it ([`Probe`]); each
+//! partition in a domain of its own, which the schedule runs in turn. Its rules are tests below too.
 //!
 //! The initializer creates the objects in the order listed (`create_objects`, in
 //! `crates/sel4-capdl-initializer/src/initialize.rs`, rust-sel4 at f631577e): first those at a
@@ -55,6 +55,15 @@ pub const PAGE: u64 = 1 << PAGE_BITS;
 /// tree (QEMU 11.1.3, 2026-12-02).
 pub const UART_PADDR: u64 = 0x1000_0000;
 
+/// Where seL4 maps physical address 0, and from there all of physical memory, for itself: its
+/// window onto memory, on 64-bit RISC-V with three levels of page table (`PPTR_BASE`, with
+/// `PADDR_BASE` 0, in `include/arch/riscv/arch/64/mode/hardware.h`, seL4 at 3338f802), up to
+/// `PPTR_TOP`, 254 GiB on. It maps the window in leaves a user can't use (`map_kernel_window`, and
+/// `pte_next`, whose user bit is 0, in `src/arch/riscv/kernel/vspace.c`), and copies those entries
+/// into every address space's top table (`copyGlobalMappings`), so each partition's page tables
+/// map every page of the other's there, for the kernel alone (read, 2026-12-05).
+pub const KERNEL_WINDOW: u64 = 0xffff_ffc0_0000_0000;
+
 /// Each thread's stack, in pages.
 pub const STACK_PAGES: u64 = 4;
 
@@ -87,14 +96,19 @@ const _: () = assert!(
 /// How long, in kernel ticks, each turn of step 1's domain schedule lasts: 5 ticks, 10 ms at the
 /// 2 ms tick the kernels here are built with (`TIMER_TICK_MS` in their generated configuration,
 /// 2026-12-04: seL4's default, which the verified include doesn't set). Each partition prints at
-/// most one line, as its first turn starts, and then only spins, so a turn is to be long enough for
-/// that line, or the other partition's could land inside it. The debug kernel's QEMU test of step 1
-/// reads both lines whole, so a split line fails it; how short a turn could be is `unknown`.
+/// most one line, as its first turn starts, and then only spins or is stopped, so a turn is to be
+/// long enough for that line, or the other partition's could land inside it. The debug kernel's
+/// QEMU test of step 1 reads both lines whole, so a split line fails it; how short a turn could be
+/// is `unknown`.
 pub const STEP1_DOMAIN_TICKS: u64 = 5;
 
-/// The priority of each of step 1's threads. Each domain holds one thread, and seL4 runs only the
-/// current domain's (`chooseThread`, `src/kernel/thread.c`), so it decides nothing between them.
+/// The priority of partition a's thread and of b's first. seL4 runs only the current domain's
+/// threads (`chooseThread`, `src/kernel/thread.c`), so it decides nothing between the partitions.
 pub const STEP1_PRIORITY: u8 = 100;
+/// The priority of partition b's second thread, below its first's, so the first runs first, and the
+/// second only once the first is stopped or waits.
+pub const STEP1_B_PROBE_PRIORITY: u8 = 99;
+const _: () = assert!(STEP1_B_PROBE_PRIORITY < STEP1_PRIORITY);
 
 /// Each thread's CNode holds two slots: step 0's threads use slot [`abi::FAULT_ENDPOINT_SLOT`],
 /// and step 1's none.
@@ -206,13 +220,36 @@ pub struct Layout {
     pub uart: u64,
 }
 
-/// Where step 1's description puts each partition's thread's pieces, and where partition a maps
-/// the serial port, for its tests.
+/// Where step 1's description puts each partition's threads' pieces, where partition a maps the
+/// serial port, and the reads partition b's threads try, for its tests.
 #[derive(Clone, Copy, Debug)]
 pub struct Step1Layout {
     pub a: ThreadLayout,
     pub b: ThreadLayout,
+    pub b_probe: ThreadLayout,
     pub uart: u64,
+    pub probes: [Probe; 2],
+}
+
+/// A read one of partition b's threads tries at its start, of the serial port, which partition a
+/// alone maps: the thread's TCB's name, which the debug kernel prints with a fault no handler takes,
+/// where the description tells it the port is ([`abi::ARG_PROBE`]), and the address it reads,
+/// the port's scratch register, where a leaves a mark (`tentzhen-step1`).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Probe {
+    pub tcb: &'static str,
+    pub port: u64,
+    pub reads: u64,
+}
+
+impl Probe {
+    fn new(tcb: &'static str, port: u64) -> Self {
+        Self {
+            tcb,
+            port,
+            reads: port + tentzhen_ns16550::SCR as u64,
+        }
+    }
 }
 
 /// The first virtual address seL4 maps nothing at for a user, on 64-bit RISC-V with Sv39
@@ -437,11 +474,13 @@ struct Thread<'a> {
     /// Its fault endpoint's slot in its CNode, or 0, a null capability pointer: then a fault of its
     /// own stops it.
     fault_endpoint: u64,
+    /// Where a serial port is that it is to try to read and doesn't map, or 0 ([`abi::ARG_PROBE`]).
+    probe: u64,
 }
 
 /// One partition, its objects' names starting with `prefix`: an address space mapped from `image`;
-/// for each of `threads` a stack, an IPC buffer and a CNode; and the serial port's frame, `uart`,
-/// if it is given. Its threads run in `domain`. Returns where each thread's pieces are, in
+/// the serial port's frame, `uart`, if it is given; and for each of `threads` a stack, an IPC
+/// buffer and a CNode. Its threads run in `domain`. Returns where each thread's pieces are, in
 /// `threads`' order, and where the serial port is mapped, or 0 if it isn't.
 fn partition(
     b: &mut Builder,
@@ -482,9 +521,29 @@ fn partition(
         );
     }
 
-    // After the image, an unmapped page; then for each thread its stack, an unmapped page, its IPC
-    // buffer and an unmapped page; then the serial port.
-    let mut cursor = image_end + PAGE;
+    // After the image, an unmapped page; then the serial port, or, in a partition without it, an
+    // unmapped page where it would be, and an unmapped page; then for each thread its stack, an
+    // unmapped page, its IPC buffer and an unmapped page. So the port's address is the same in
+    // every partition built from one image, whatever its threads, and one that doesn't map the
+    // port maps nothing there.
+    let port = image_end + PAGE;
+    let uart_vaddr = match uart {
+        Some(frame) => {
+            maps.insert(
+                port,
+                cap::Frame {
+                    object: frame,
+                    rights: rights(true, true),
+                    // A mark only, on RISC-V: see the module's doc.
+                    cached: false,
+                    executable: false,
+                },
+            );
+            port
+        }
+        None => 0,
+    };
+    let mut cursor = port + 2 * PAGE;
     let mut layouts = Vec::new();
     let mut ipc_caps = Vec::new();
     for t in &threads {
@@ -519,22 +578,6 @@ fn partition(
         });
         ipc_caps.push(ipc_cap);
     }
-    let uart_vaddr = match uart {
-        Some(frame) => {
-            maps.insert(
-                cursor,
-                cap::Frame {
-                    object: frame,
-                    rights: rights(true, true),
-                    // A mark only, on RISC-V: see the module's doc.
-                    cached: false,
-                    executable: false,
-                },
-            );
-            cursor
-        }
-        None => 0,
-    };
     let vspace = b.page_tables(prefix, &maps)?;
 
     let mut cnodes = Vec::new();
@@ -556,6 +599,7 @@ fn partition(
         gprs[abi::ARG_ROLE] = Word(t.role);
         gprs[abi::ARG_IPC_BUFFER] = Word(layout.ipc_buffer);
         gprs[abi::ARG_UART] = Word(uart_vaddr);
+        gprs[abi::ARG_PROBE] = Word(t.probe);
         b.add(
             format!("{prefix}tcb_{}", t.name),
             Object::Tcb(obj::Tcb {
@@ -644,6 +688,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
                 grant_reply: false,
             }),
             fault_endpoint: 0,
+            probe: 0,
         },
         Thread {
             name: "probe",
@@ -656,6 +701,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
                 grant_reply: true,
             }),
             fault_endpoint: abi::FAULT_ENDPOINT_SLOT,
+            probe: 0,
         },
     ];
     let (layouts, uart) = partition(&mut b, "", image, threads, Some(uart), STEP0_DOMAIN)?;
@@ -671,37 +717,60 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
 }
 
 /// Step 1's system, for the partition image `image`: two partitions, `a` and `b`, each its own
-/// address space and one thread, both from `image`, which the role register tells apart. Partition
-/// a holds the serial port; partition b holds no device. Partition a's thread runs in
-/// [`STEP1_A_DOMAIN`], b's in [`STEP1_B_DOMAIN`], and the domain schedule runs the two in turn,
-/// a first. Neither thread has a capability in its CNode, nor a fault endpoint: a fault stops it.
+/// address space, both from `image`, whose threads the role register tells apart. Partition a holds
+/// the serial port, and has one thread. Partition b holds no device, and has two, each told where a
+/// serial port is that it doesn't map, to try to read it ([`Probe`]): b's first thread where a maps
+/// the port, at an address b maps nothing at; its second at the port's physical address in the
+/// kernel's window ([`KERNEL_WINDOW`]). Partition a's thread runs in [`STEP1_A_DOMAIN`], b's in
+/// [`STEP1_B_DOMAIN`], and the domain schedule runs the two in turn, a first. No thread has a
+/// capability in its CNode, nor a fault endpoint: a fault stops it.
 pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), String> {
     let mut b = Builder {
         objects: Vec::new(),
     };
     let uart = b.frame("uart", Some(UART_PADDR), no_fill());
-    let main = |role| {
-        vec![Thread {
-            name: "main",
-            role,
-            priority: STEP1_PRIORITY,
-            caps: Vec::new(),
-            fault_endpoint: 0,
-        }]
+    let thread = |name, role, priority, probe| Thread {
+        name,
+        role,
+        priority,
+        caps: Vec::new(),
+        fault_endpoint: 0,
+        probe,
     };
     let (a, a_uart) = partition(
         &mut b,
         "a_",
         image,
-        main(abi::ROLE_A),
+        vec![thread("main", abi::ROLE_A, STEP1_PRIORITY, 0)],
         Some(uart),
         STEP1_A_DOMAIN,
     )?;
-    let (b_layout, _) = partition(&mut b, "b_", image, main(abi::ROLE_B), None, STEP1_B_DOMAIN)?;
+    let probes = [
+        Probe::new("b_tcb_main", a_uart),
+        Probe::new("b_tcb_probe", KERNEL_WINDOW + UART_PADDR),
+    ];
+    let (b_layouts, _) = partition(
+        &mut b,
+        "b_",
+        image,
+        vec![
+            thread("main", abi::ROLE_B, STEP1_PRIORITY, probes[0].port),
+            thread(
+                "probe",
+                abi::ROLE_B_PROBE,
+                STEP1_B_PROBE_PRIORITY,
+                probes[1].port,
+            ),
+        ],
+        None,
+        STEP1_B_DOMAIN,
+    )?;
     let layout = Step1Layout {
         a: a[0],
-        b: b_layout[0],
+        b: b_layouts[0],
+        b_probe: b_layouts[1],
         uart: a_uart,
+        probes,
     };
     let mut spec = b.finish(sizes)?;
     schedule(

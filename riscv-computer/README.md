@@ -79,32 +79,55 @@ tentzhen-repo`, from the repo root, says which entry's count to change.
 
 ## Step 1
 
-Two partitions, a and b, each its own address space and one thread, from one program (`step1/`),
-a's thread in domain 1 and b's in domain 2; a holds the serial port, and b no device
+Two partitions, a and b, each its own address space, from one program (`step1/`): a with one
+thread, in domain 1, b with two, in domain 2; a holds the serial port, and b no device
 (`system/step1-policy.toml`). `build`, `run`, `test` and `debug` take the system's name, and without
 one build step 0's; `control`'s kernel is step 0's alone:
 
 ```
 cargo xtask test step1              # on the verified kernel: a's line
-cargo xtask debug step1             # on the debug kernel: a's line, then b's
+cargo xtask debug step1             # on the debug kernel: a's line, b's, then b's two reads stopped
 ```
 
 What their builds make, the description, the image and the QEMU log among them, goes under
 `target/xtask/<kernel>/step1/`; the kernel, rust-sel4's programs and the partition's Cargo build are
-the kernel folder's, which step 0's builds use too. On the
-verified kernel, the one line after the loader's `Entering kernel` was a's, and on the debug kernel,
-after the initializer's `Starting domain schedule`, a's and then b's (2026-12-04):
+the kernel folder's, which step 0's builds use too. On the verified kernel, the one line after the
+loader's `Entering kernel` was a's; on the debug kernel, after the initializer's `Starting domain
+schedule`, a's and then b's (2026-12-05):
 
 ```
 tentzhen-step1: partition a up
 tentzhen-step1: partition b up
 ```
 
-b prints through the kernel's console (`seL4_DebugPutChar`), which takes no capability (seL4's
-`handleUnknownSyscall`, `src/api/syscall.c`), so on the debug kernel b reaches the same port as a:
-that run shows b runs. Built for the verified kernel, which has no such console, b's program has no
-line to print, so that run shows the system boots and a runs, not what would stop b if it tried to
-reach the port (step 1's claim `memory-apart`).
+and then, for each of b's threads, the kernel's report that its read of a's port was stopped, each
+followed by the thread's stack, here left out (2026-12-05; the addresses are this build's):
+
+```
+Caught cap fault in send phase at address 0
+while trying to handle:
+vm fault on data at address 0x15007 with status 0x5
+in thread 0xffffffc080244600 "b_tcb_main" at address 0x11576
+Caught cap fault in send phase at address 0
+while trying to handle:
+vm fault on data at address 0xffffffc010000007 with status 0x5
+in thread 0xffffffc080244a00 "b_tcb_probe" at address 0x114b6
+```
+
+b's first thread tried to read where a maps the port, 0x15000, and its second at the port's
+physical address, 0x10000000, in the kernel's window onto memory, which starts at
+0xffffffc000000000; each tried the port's scratch register, at offset 7, into which a had written a
+mark. b says it is up through the
+kernel's console (`seL4_DebugPutChar`), which takes no capability (seL4's `handleUnknownSyscall`,
+`src/api/syscall.c`), so on the debug kernel b reaches the port through it: that run shows b runs.
+Built for the verified kernel, which has no such console, b's program has no such line to print, so
+that run shows the system boots and a runs, and that neither of b's threads said, through what it
+reached, that its read returned; not that b ran. With b mapping the port too, and its policy
+allowing it, its first thread printed through the port, on the verified kernel (2026-12-05):
+
+```
+tentzhen-step1: partition b reached a serial port at 0x15000: its scratch register holds 0xa5
+```
 
 ## Tools
 

@@ -26,6 +26,10 @@ pub const THR: usize = 0;
 pub const LSR: usize = 5;
 /// In [`LSR`]: the transmit holding register is empty, so the chip takes another byte.
 pub const LSR_THRE: u8 = 0x20;
+/// The scratch register, read and written: it keeps the last byte written to it, from 0 at reset,
+/// and the chip does nothing else with it (`s->scr` in `serial.c`). The driver doesn't use it;
+/// step 1's partitions do, to leave a mark in the port and look for it (`tentzhen-step1`).
+pub const SCR: usize = 7;
 
 /// A 16550's registers, by offset.
 pub trait Registers {
