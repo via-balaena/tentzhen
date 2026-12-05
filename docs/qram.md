@@ -149,6 +149,28 @@ The authors are explicit that this is an early, small demonstration:
   noise-resilience-at-scale result is an extrapolation supported by simulation and a proof, not
   something shown on a large device.
 
+## The threat clock
+
+The other reason to watch this is security, not capability. A large enough quantum computer running
+Shor's algorithm breaks the public-key cryptography today's trust rests on — RSA, Diffie–Hellman and
+the elliptic-curve signatures in between. Tentzhen's own chain is built on exactly that: the fab
+verifier refuses a computer's TPM quote unless its enrolled key signed it with ECDSA on the NIST P-256
+curve (`firmware/verifier/src/lib.rs`), and the boot chain's signed policies and TPM quotes are RSA or
+elliptic-curve too. So "is our computer actually safe?" has a precise answer against a future quantum
+adversary — today, no — and QRAM is one gauge of how close that adversary is.
+
+Watched that way, this paper is reassuring: 16 physical qubits and 8 data bits is orders of magnitude
+short of the scale — current estimates run from hundreds of thousands to millions of physical qubits —
+that breaking a 2048-bit RSA key is thought to need. The threat is a "when", not a "soon". But
+"harvest now, decrypt later" means traffic recorded and long-lived keys chosen today are already on
+that clock, so the distance is worth keeping honestly.
+
+What this demands of us — a post-quantum path for the verifier's signature anchor and the computer's
+boot chain — is a security requirement, so it is written where our security is specified
+(`fab-security.md`, `riscv-computer.md`), not here. Hashes and symmetric keys are not the worry:
+Grover's algorithm only speeds up brute force quadratically, so SHA-256 and a 256-bit AES key keep
+enough margin.
+
 ## The gap, and what it would take
 
 How far is this from anything Tentzhen could reach? Very. Superconducting QRAM needs
