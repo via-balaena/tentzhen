@@ -7,9 +7,9 @@
 //! partition takes a0 to a3 as an array of [`ARGS`] and reads each by its constant
 //! (`tentzhen-step0`). That a0 to a2 arrive is `tested` by xtask's
 //! `step0_boots_and_the_fp_probe_is_stopped`, and a3 by
-//! `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped`, in which the debug
-//! kernel reports each of partition b's reads at the scratch register of the port its a3 gives;
-//! the Quality Gate runs both.
+//! `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`, in which the debug
+//! kernel reports each of partition b's reads at byte 7 of the page its a3 gives; the Quality Gate
+//! runs both.
 #![no_std]
 
 /// a0: which of the partition's threads this is.
@@ -18,8 +18,8 @@ pub const ARG_ROLE: usize = 0;
 pub const ARG_IPC_BUFFER: usize = 1;
 /// a2: where the serial port's registers are mapped, or 0 if they aren't.
 pub const ARG_UART: usize = 2;
-/// a3: where a serial port's registers are that the thread doesn't map and is to try to read, or 0
-/// for none: step 1's partition b's threads' probes.
+/// a3: where a page is that the thread doesn't map and is to try to read, its byte 7, or 0 for none:
+/// step 1's partition b's threads' probes, of partition a's serial port and of a's IPC buffer.
 pub const ARG_PROBE: usize = 3;
 /// How many registers the description sets.
 pub const ARGS: usize = 4;
@@ -28,12 +28,13 @@ pub const ARGS: usize = 4;
 pub const ROLE_FAULT_HANDLER: u64 = 0;
 /// The thread that runs the floating-point probe.
 pub const ROLE_PROBE: u64 = 1;
-/// Step 1's partition a's thread, which holds the serial port (`tentzhen-step1`).
+/// Step 1's partition a's thread, which holds the serial port, and writes a mark into its scratch
+/// register and into byte 7 of its own IPC buffer (`tentzhen-step1`).
 pub const ROLE_A: u64 = 2;
 /// Step 1's partition b's first thread, which holds no device: it says it is up, then tries to
-/// read the port at [`ARG_PROBE`].
+/// read the page at [`ARG_PROBE`].
 pub const ROLE_B: u64 = 3;
-/// Step 1's partition b's second thread, which only tries to read the port at [`ARG_PROBE`].
+/// Step 1's partition b's other threads, which only try to read the page at [`ARG_PROBE`].
 pub const ROLE_B_PROBE: u64 = 4;
 
 /// The slot, in each of step 0's threads' own CNode, of its one capability: the fault endpoint.

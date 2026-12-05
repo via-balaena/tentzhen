@@ -1563,10 +1563,11 @@ fn id_of(spec: &InputSpec, name: &str) -> ObjectId {
 }
 
 /// Step 1 is two partitions, a and b (`step1`'s doc): each its own address space, mapped from the
-/// one image in frames of its own, in a domain of its own; a with one thread, b with two. The
+/// one image in frames of its own, in a domain of its own; a with one thread, b with four. The
 /// schedule runs a's domain, then b's. Only a maps the serial port, and its thread alone is told
-/// that its partition maps it; b's threads are told where to try to read it
-/// (`b_s_threads_are_told_to_read_a_s_port_where_b_maps_nothing`).
+/// that its partition maps it; b's threads are told where to try to read a's pages
+/// (`b_s_threads_are_told_to_read_a_s_pages_where_b_maps_nothing`). The objects at a fixed address
+/// come first, the port and a's IPC buffer, in address order.
 #[test]
 fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
     let (spec, layout) = step1_spec();
@@ -1577,9 +1578,9 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         .filter_map(|o| o.object.paddr())
         .map(|w| w.0)
         .collect();
-    assert_eq!(fixed, [UART_PADDR]);
-    assert!(spec.objects[0].object.paddr().is_some());
-    let rest: Vec<u8> = spec.objects[1..]
+    assert_eq!(fixed, [UART_PADDR, STEP1_A_PAGE_PADDR]);
+    assert!(spec.objects[..2].iter().all(|o| o.object.paddr().is_some()));
+    let rest: Vec<u8> = spec.objects[2..]
         .iter()
         .map(|o| sizes.of(&o.object).unwrap())
         .collect();
@@ -1594,8 +1595,18 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         .filter(|o| matches!(o.object, Object::Tcb(_)))
         .map(|o| o.name.as_deref().unwrap())
         .collect();
-    assert_eq!(tcbs, ["a_tcb_main", "b_tcb_main", "b_tcb_probe"]);
-    let [main, window] = layout.probes;
+    assert_eq!(
+        tcbs,
+        [
+            "a_tcb_main",
+            "b_tcb_main",
+            "b_tcb_port_window",
+            "b_tcb_ram_window",
+            "b_tcb_ram_image_window"
+        ]
+    );
+    let [main, port_window, ram_window, ram_image_window] = layout.probes;
+    let [p0, p1, p2] = STEP1_B_PROBE_PRIORITIES;
     for (p, thread, role, domain, t, uart, probe, prio) in [
         (
             "a",
@@ -1612,20 +1623,40 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
             "main",
             abi::ROLE_B,
             STEP1_B_DOMAIN,
-            layout.b,
+            layout.b[0],
             0,
-            main.port,
+            main.page,
             STEP1_PRIORITY,
         ),
         (
             "b",
-            "probe",
+            "port_window",
             abi::ROLE_B_PROBE,
             STEP1_B_DOMAIN,
-            layout.b_probe,
+            layout.b[1],
             0,
-            window.port,
-            STEP1_B_PROBE_PRIORITY,
+            port_window.page,
+            p0,
+        ),
+        (
+            "b",
+            "ram_window",
+            abi::ROLE_B_PROBE,
+            STEP1_B_DOMAIN,
+            layout.b[2],
+            0,
+            ram_window.page,
+            p1,
+        ),
+        (
+            "b",
+            "ram_image_window",
+            abi::ROLE_B_PROBE,
+            STEP1_B_DOMAIN,
+            layout.b[3],
+            0,
+            ram_image_window.page,
+            p2,
         ),
     ] {
         let name = format!("{p}_tcb_{thread}");
@@ -1665,26 +1696,36 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         m.values().map(|f| f.object).collect()
     };
     assert!(frames(&a).is_disjoint(&frames(&b)), "a frame both map");
-    // b maps every page a does, but the port, and besides only its second thread's stack and IPC
-    // buffer.
+    // b maps every page a does, but the port, and besides only its other threads' stacks and IPC
+    // buffers.
     let a_but_the_port: BTreeSet<u64> = a.keys().copied().filter(|&v| v != layout.uart).collect();
-    let second: BTreeSet<u64> = (layout.b_probe.stack_bottom..layout.b_probe.stack_top)
-        .step_by(PAGE as usize)
-        .chain([layout.b_probe.ipc_buffer])
+    let others: BTreeSet<u64> = layout.b[1..]
+        .iter()
+        .flat_map(|t| {
+            (t.stack_bottom..t.stack_top)
+                .step_by(PAGE as usize)
+                .chain([t.ipc_buffer])
+        })
         .collect();
     assert_eq!(
         b.keys().copied().collect::<BTreeSet<_>>(),
-        &a_but_the_port | &second
+        &a_but_the_port | &others
     );
-    let devices = |m: &BTreeMap<u64, cap::Frame>| -> Vec<u64> {
+    let fixed = |m: &BTreeMap<u64, cap::Frame>| -> Vec<(u64, u64)> {
         m.iter()
-            .filter(|(_, f)| object(&spec, f.object).object.paddr().is_some())
-            .map(|(&v, _)| v)
+            .filter_map(|(&v, f)| Some((v, object(&spec, f.object).object.paddr()?.0)))
             .collect()
     };
-    assert_eq!(devices(&a), [layout.uart]);
-    assert_eq!(devices(&b), Vec::<u64>::new());
+    assert_eq!(
+        fixed(&a),
+        [
+            (layout.uart, UART_PADDR),
+            (layout.a.ipc_buffer, STEP1_A_PAGE_PADDR)
+        ]
+    );
+    assert_eq!(fixed(&b), []);
     assert!(!a[&layout.uart].cached && !a[&layout.uart].executable);
+    assert!(a[&layout.a.ipc_buffer].cached && !a[&layout.a.ipc_buffer].executable);
 
     // Five ticks, as the claim and the spec say.
     let turn = |domain| DomainSchedEntry {
@@ -1699,45 +1740,66 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
     assert!(spec.domain_idx_shift.is_none());
 }
 
-/// Each of partition b's threads is told to read a's serial port where b maps nothing: the first
-/// where a maps it, the second at the port's physical address in the kernel's window, above every
-/// address a user may map. Each reads the port's scratch register, and each [`Probe`] names the
-/// thread's TCB by the name the description gives it.
+/// Each of partition b's threads is told to read one of a's pages where b maps nothing: the first
+/// a's port where a maps it; the second the port's physical address in the kernel's window onto
+/// memory; the third and fourth a's IPC buffer's physical address, in that window and in the window
+/// onto the kernel's image's gigabyte; the last three above every address a user may map. Each
+/// reads byte 7 of its page, the port's scratch register's offset; each [`Probe`] names the
+/// thread's TCB by the name the description gives it; and they are in the order of the threads'
+/// priorities, highest first, the order the threads run in.
 #[test]
-fn b_s_threads_are_told_to_read_a_s_port_where_b_maps_nothing() {
+fn b_s_threads_are_told_to_read_a_s_pages_where_b_maps_nothing() {
     let (spec, layout) = step1_spec();
     let b = mappings_of(&spec, "b_vspace");
-    let [main, window] = layout.probes;
+    let probe = |tcb, page| Probe {
+        tcb,
+        page,
+        reads: page + 7,
+    };
     assert_eq!(
-        main,
-        Probe {
-            tcb: "b_tcb_main",
-            port: layout.uart,
-            reads: layout.uart + 7,
-        }
+        layout.probes,
+        [
+            probe("b_tcb_main", layout.uart),
+            probe("b_tcb_port_window", 0xffff_ffc0_1000_0000),
+            probe("b_tcb_ram_window", 0xffff_ffc0_a000_0000),
+            probe("b_tcb_ram_image_window", 0xffff_ffff_a000_0000),
+        ]
     );
+    let [_, port_window, ram_window, ram_image_window] = layout.probes;
+    assert_eq!(port_window.page, KERNEL_WINDOW + UART_PADDR);
+    assert_eq!(ram_window.page, KERNEL_WINDOW + STEP1_A_PAGE_PADDR);
     assert_eq!(
-        window,
-        Probe {
-            tcb: "b_tcb_probe",
-            port: 0xffff_ffc0_1000_0000,
-            reads: 0xffff_ffc0_1000_0007,
-        }
+        ram_image_window.page,
+        KERNEL_IMAGE_WINDOW + (STEP1_A_PAGE_PADDR - KERNEL_IMAGE_GIB)
     );
-    assert_eq!(window.port, KERNEL_WINDOW + UART_PADDR);
-    assert!(window.port > USER_TOP && b.keys().all(|&v| v < USER_TOP));
+    assert!(b.keys().all(|&v| v < USER_TOP));
+    let mut priorities = Vec::new();
     for p in layout.probes {
-        assert!(!b.contains_key(&(p.port / PAGE * PAGE)), "{p:?}");
+        assert!(!b.contains_key(&(p.page / PAGE * PAGE)), "{p:?}");
         let Object::Tcb(tcb) = named(&spec, p.tcb) else {
             panic!("{p:?}")
         };
-        assert_eq!(tcb.extra.gprs[abi::ARG_PROBE].0, p.port);
+        assert_eq!(tcb.extra.gprs[abi::ARG_PROBE].0, p.page);
+        priorities.push(tcb.extra.prio);
+    }
+    assert!(priorities.windows(2).all(|w| w[0] > w[1]), "{priorities:?}");
+    for p in &layout.probes[1..] {
+        assert!(p.page > USER_TOP, "{p:?}");
     }
     let a = mappings_of(&spec, "a_vspace");
     assert_eq!(
         a[&layout.uart].object,
         id_of(&spec, "uart"),
         "where b's first thread reads is a's port"
+    );
+    let Object::Frame(ipc) = named(&spec, "a_ipc_buffer_main") else {
+        panic!()
+    };
+    assert_eq!(ipc.paddr, Some(Word(STEP1_A_PAGE_PADDR)));
+    assert_eq!(
+        a[&layout.a.ipc_buffer].object,
+        id_of(&spec, "a_ipc_buffer_main"),
+        "where b's third and fourth threads read is a's IPC buffer"
     );
 }
 
@@ -1768,7 +1830,8 @@ fn mapped_in(spec: &InputSpec, prefix: &str, vaddr: u64, cap: cap::Frame) -> Inp
 /// description in which b maps the port's object too, or a maps one of b's pages, is refused; and a
 /// policy that let b map the port would join the two through it. A frame of b's own at the port's
 /// address the check doesn't see, since it never reads addresses (`devices-named`), so the test
-/// holds step 1's description to one object at a fixed address, the port's, whose label is serial.
+/// holds step 1's description to two objects at a fixed address: the port's, whose label is serial,
+/// and a's IPC buffer, in RAM, whose label is a.
 #[test]
 fn step1_keeps_to_its_policy_which_keeps_the_partitions_apart() {
     let (spec, layout) = step1_spec();
@@ -1779,7 +1842,13 @@ fn step1_keeps_to_its_policy_which_keeps_the_partitions_apart() {
         .iter()
         .filter_map(|o| Some((o.name.as_deref()?, o.object.paddr()?.0)))
         .collect();
-    assert_eq!(fixed, [("uart", UART_PADDR)]);
+    assert_eq!(
+        fixed,
+        [
+            ("uart", UART_PADDR),
+            ("a_ipc_buffer_main", STEP1_A_PAGE_PADDR)
+        ]
+    );
     assert_eq!(policy::reach(&policy, "a"), BTreeSet::from(["a", "serial"]));
     assert_eq!(policy::reach(&policy, "b"), BTreeSet::from(["b"]));
 
@@ -1802,7 +1871,7 @@ fn step1_keeps_to_its_policy_which_keeps_the_partitions_apart() {
         BTreeSet::from(["a", "b", "serial"])
     );
 
-    let b_ipc = mappings_of(&spec, "b_vspace")[&layout.b.ipc_buffer].clone();
+    let b_ipc = mappings_of(&spec, "b_vspace")[&layout.b[0].ipc_buffer].clone();
     let reaching = mapped_in(&spec, "a_", layout.uart + PAGE, b_ipc);
     assert_eq!(
         policy::check(&reaching, &policy),

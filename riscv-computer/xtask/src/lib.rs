@@ -190,16 +190,16 @@ impl System {
             System::Step1 => {
                 let a = "tentzhen-step1: partition a up";
                 let b = "tentzhen-step1: partition b up";
-                // What either of b's threads prints if its read returns, on either kernel: through
-                // what it reached, and on the debug kernel through the console too.
+                // What any of b's threads prints if its read returns: through what it reached, as
+                // if it were the port, and on the debug kernel through the console too.
                 let reached = "tentzhen-step1: partition b reached";
                 let mut forbidden = vec!["unknown role", "panic", reached];
                 match kernel {
                     // Partition b's program prints its line that it is up only through the
                     // kernel's console, which the verified kernel doesn't have, so built for it,
                     // it has no such line to print: a program that printed it here anyway would
-                    // fail. Of b's reads, this kernel shows only that neither printed through what
-                    // it reached; not that b ran.
+                    // fail. Of b's reads, this kernel shows only that none printed through the
+                    // port; not that b ran.
                     Kernel::Verified => {
                         forbidden.push(b);
                         Some((owned(vec![a]), owned(forbidden)))

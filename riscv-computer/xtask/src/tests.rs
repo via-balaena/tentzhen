@@ -37,10 +37,10 @@ fn the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_th
 /// port, says it is up through it. Partition b's program says it is up only through the kernel's
 /// console, which this kernel doesn't have, so built for it, b's program has no such line to print;
 /// the line is forbidden all the same, so a program that printed it here would fail. Each of b's
-/// threads tries to read a's port, and one whose read reached the port would say so through it:
-/// that line is forbidden too. Nothing here shows that b runs, or that its reads were stopped rather
+/// threads tries to read one of a's pages, and one whose read reached the port would say so through
+/// it: that line is forbidden too. Nothing here shows that b runs, or that its reads were stopped rather
 /// than never made, which only the debug kernel shows
-/// ([`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped`]), nor anything of a
+/// ([`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`]), nor anything of a
 /// read that reached anything but the port, which prints nothing on this kernel.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
@@ -50,16 +50,17 @@ fn step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up() {
 
 /// Step 1's test on the debug kernel: the initializer starts the domain schedule and logs nothing
 /// after, partition a says it is up through the serial port, and then partition b, in the next
-/// domain, through the kernel's console. Then each of b's two threads tries to read a's port, the
-/// first where a maps it, the second where the kernel's window maps it ([`System::markers`]), and
-/// the kernel reports each stopped by a fault on data at the address it read, in its TCB's name
-/// ([`stopped`]). Each line is read whole ([`check_lines`]), no other line may report a fault, and
-/// neither thread may say its read returned. The debug kernel's console takes no capability, so
+/// domain, through the kernel's console. Then each of b's four threads tries to read one of a's
+/// pages: the port where a maps it and where the kernel's window onto memory maps it, and a's IPC
+/// buffer where that window and the window onto the kernel's image's gigabyte map it
+/// ([`System::markers`]); and the kernel reports each stopped by a fault on data at the address it
+/// read, in its TCB's name ([`stopped`]). Each line is read whole ([`check_lines`]), no other line
+/// may report a fault, and no thread may say its read returned. The debug kernel's console takes no capability, so
 /// there b reaches the port through the console: the reads, not the console, are what this test
 /// shows b kept from.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
-fn both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped() {
+fn both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped() {
     build_and_boot(Kernel::Debug, System::Step1).unwrap();
 }
 
@@ -171,21 +172,21 @@ fn a_forbidden_word_fails_every_line_but_an_expected_one() {
     }
 }
 
-/// Step 1's debug run passes with b's two reads reported stopped, in order, each at its address and
-/// in its thread's name, and fails without either, with them the other way round, with the first in
+/// Step 1's debug run, here with two of b's reads, passes with them reported stopped, in order, each
+/// at its address and in its thread's name, and fails without either, with them the other way round, with the first in
 /// the other thread's name, with a status other than a load's (7, a store's), with a fault in a's
 /// thread besides, or with a line saying a read returned.
 #[test]
-fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
+fn step1_s_debug_run_expects_b_s_reads_stopped_in_order_and_no_other_fault() {
     let probes = [
         Probe {
             tcb: "b_tcb_main",
-            port: 0x17000,
+            page: 0x17000,
             reads: 0x17007,
         },
         Probe {
-            tcb: "b_tcb_probe",
-            port: 0xffff_ffc0_1000_0000,
+            tcb: "b_tcb_port_window",
+            page: 0xffff_ffc0_1000_0000,
             reads: 0xffff_ffc0_1000_0007,
         },
     ];
@@ -201,7 +202,7 @@ fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
         ]
     };
     let main = report("b_tcb_main", "0x17007", "0x5");
-    let window = report("b_tcb_probe", "0xffffffc010000007", "0x5");
+    let window = report("b_tcb_port_window", "0xffffffc010000007", "0x5");
     let head = lines(&expected[..4].iter().map(String::as_str).collect::<Vec<_>>());
     let run = |parts: &[&Vec<String>]| -> Vec<String> {
         let mut out = head.clone();
@@ -212,7 +213,7 @@ fn step1_s_debug_run_expects_b_s_two_reads_stopped_and_no_other_fault() {
     };
     assert!(check_lines(&run(&[&main, &window]), &expected, &forbidden).is_ok());
     let a_too = report("a_tcb_main", "0x17007", "0x5");
-    let misnamed = report("b_tcb_probe", "0x17007", "0x5");
+    let misnamed = report("b_tcb_port_window", "0x17007", "0x5");
     let stored = report("b_tcb_main", "0x17007", "0x7");
     let mut reached = run(&[&main, &window]);
     reached.push("tentzhen-step1: partition b reached a serial port".into());
