@@ -512,6 +512,19 @@ Outside any proof here, each to be an entry in `trusted-base.toml`, or measured:
   (Z3)" and "The Rust compiler", and so does this list, with a nightly compiler, beside the C
   compiler that builds seL4.
 
+## Post-quantum readiness
+
+For the computer to be "actually safe" it must hold against an adversary that does not exist yet. A
+large quantum computer running Shor's algorithm breaks the public-key cryptography a boot chain and
+remote attestation rest on — the signatures that vouch this is the system that was proved, and the fab
+verifier's own check of this computer's quote (ECDSA on NIST P-256, `fab-security.md`). Being safe
+there means those signatures move to a post-quantum scheme (NIST's ML-DSA or SLH-DSA) and any key
+exchange to ML-KEM; the hashes and symmetric keys underneath survive, since Grover's algorithm speeds
+up brute force only quadratically, so SHA-256 and a 256-bit key keep enough margin. Which seL4-world
+and rust-sel4 signature formats can carry a post-quantum key, and when to migrate, is `unknown`; how
+close the adversary is, the observatory tracks (`research.md`, `qram.md`). "Harvest now, decrypt
+later" means anything recorded or enrolled to last should already be chosen with this in mind.
+
 ## CortenForge on it
 
 A partition gets a heap (`alloc`) and a small maths library, not Rust's standard library. Of

@@ -79,6 +79,7 @@ yet its bootc image.</p>
 <tr><td>our own microcontrollers' identity, derived from their firmware as DICE does</td><td>not started</td><td>—</td></tr>
 <tr><td>the list of the building's computers, each in a class</td><td>not started</td><td>—</td></tr>
 <tr><td>a board with no binary firmware after its boot ROM: the three checks before more are bought, on one VisionFive 2 ordered 2026-11-30 ("One board first"), and the K1's port checked against its vendor's code</td><td>not started</td><td>—</td></tr>
+<tr><td>post-quantum readiness: the verifier's signature anchor (ECDSA P-256) and the boot chain moved off public-key crypto a quantum computer could break, to a NIST post-quantum scheme</td><td>not started</td><td>—</td></tr>
 </tbody></table>
 <h2 id="the-goal">The goal</h2>
 <p>Leave the fab, come back, and show in about a minute, for each computer the verifier checks, that:</p>
@@ -349,6 +350,14 @@ for flashing (CLAUDE.md). Practise on a Pico 2 W first: it has the same RP2350.<
 holding the board can rewrite it. Keeping the verifier on you covers that. A MAC over the state,
 with a key in OTP, would go further, and would make that key the verifier's one secret.</li>
 <li>How long the RP2350 takes to check a P-256 signature is <code>unknown</code> until measured.</li>
+<li><strong>The signatures it trusts are classical, and a quantum computer would break them.</strong> A quote is
+accepted only if the enrolled key signed it with ECDSA on NIST P-256 (<code>firmware/verifier/src/lib.rs</code>),
+and the boot chain it checks leans on RSA and elliptic-curve signatures throughout; Shor's algorithm
+breaks all of them. Being "actually safe" against a future quantum adversary means a post-quantum
+signature for the enrolled key and the boot chain (NIST's ML-DSA or SLH-DSA), and ML-KEM where a key
+is exchanged; SHA-256 and a 256-bit symmetric key survive, since Grover's algorithm is only
+quadratic. How close that adversary is, the observatory tracks (<a href="../research/index.html"><code>research.md</code></a>); when to migrate is
+<code>unknown</code> (see "Where it stands").</li>
 </ul>
 <h2 id="the-computers-the-verifier-checks">The computers the verifier checks</h2>
 <ul>
