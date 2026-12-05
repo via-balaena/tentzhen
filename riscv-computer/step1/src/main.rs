@@ -76,8 +76,10 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64) -> ! {
             // partition's life; a has one thread, which makes no call that uses the buffer.
             unsafe { core::ptr::write_volatile((ipc_buffer as *mut u8).add(SCR), MARK) };
             // SAFETY: the description maps the lowest page of this thread's stack here, for the
-            // partition's life. The thread's frames start at the stack's top, pages above, and
-            // reach this byte only within 8 bytes of running off the stack's end.
+            // partition's life. At this write the only frame on the stack is this function's, at
+            // its top, three pages above this page: 160 bytes in the debug build and 96 in the
+            // verified one (`partition_main`'s prologue, objdump, 2026-12-05). A frame that later
+            // reached this byte would overwrite the mark, not memory in use.
             unsafe { core::ptr::write_volatile((page as *mut u8).add(SCR), MARK) };
             let _ = writeln!(Uart::new(regs), "tentzhen-step1: partition a up");
         }

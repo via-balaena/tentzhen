@@ -24,11 +24,14 @@
 //! partition in a domain of its own, which the schedule runs in turn. Its rules are tests below
 //! too.
 //!
-//! The initializer creates the objects in the order listed (`create_objects`, in
+//! The initializer takes the objects in the order listed (`create_objects`, in
 //! `crates/sel4-capdl-initializer/src/initialize.rs`, rust-sel4 at f631577e): first those at a
-//! fixed physical address, in address order, then the rest from the largest to the smallest, and
-//! it stops with a failed assertion if an object's size isn't the one its place says. So the
-//! description is sorted that way, with seL4's sizes for each object ([`Sizes`]).
+//! fixed physical address, in address order, then the rest from the largest to the smallest. It
+//! walks its untypeds in address order, filling each, with the largest of the rest that fit or with
+//! placeholders, up to the next object at a fixed address, which it creates at the address it has
+//! reached, without comparing the two; and it stops with a failed assertion if an object's size
+//! isn't the one its place says. So the description is sorted that way, with seL4's sizes for each
+//! object ([`Sizes`]).
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -101,10 +104,10 @@ const _: () = assert!(
 );
 
 /// The physical address of the lowest page of partition a's thread's stack in step 1, a page of RAM
-/// into which a writes the same mark: outside [`KERNEL_IMAGE_GIB`], so only [`KERNEL_WINDOW`] maps
-/// it, in a leaf of a gigabyte, its own; at the start of an untyped object the initializer was
-/// given on QEMU, [0xc0000000..0x100000000) (its list, as for [`STEP1_A_PAGE_PADDR`], debug kernel,
-/// 2026-12-05).
+/// into which a writes the same mark: outside [`KERNEL_IMAGE_GIB`], so of seL4's windows only
+/// [`KERNEL_WINDOW`] maps it, in a leaf of a gigabyte, its own; at the start of an untyped object
+/// the initializer was given on QEMU, [0xc0000000..0x100000000) (its list, as for
+/// [`STEP1_A_PAGE_PADDR`], debug kernel, 2026-12-05).
 pub const STEP1_A_STACK_PADDR: u64 = 0xc000_0000;
 const _: () = assert!(
     STEP1_A_STACK_PADDR.is_multiple_of(PAGE)

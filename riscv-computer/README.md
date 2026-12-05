@@ -156,9 +156,9 @@ c0001000: 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0x00
 ```
 
 With b mapping the port too, and its policy allowing it, its first thread printed through the port,
-on the verified kernel; with b mapping a's IPC buffer where a maps the port, and its policy allowing
-that, it printed the same line through the kernel's console, on the debug kernel, and nothing on the
-verified kernel, whose test passed (2026-12-05):
+on the verified kernel; with b mapping a's IPC buffer, or its stack's lowest page, where a maps the
+port, and its policy allowing that, it printed the same line through the kernel's console, on the
+debug kernel, and nothing on the verified kernel, whose test passed (2026-12-05):
 
 ```
 tentzhen-step1: partition b reached a page of a's at 0x15000: its byte 7 holds 0xa5
