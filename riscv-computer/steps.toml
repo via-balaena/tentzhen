@@ -134,22 +134,28 @@ shows = "two partitions in two domains that can't reach each other's memory, che
 
 [[step.claim]]
 id = "two-partitions"
-says = "On a debug kernel, step 1's two partitions each say they are up, partition a through the serial port and then b through the kernel's console, after the initializer starts the domain schedule, which runs a's domain and then b's. Up to a second after b's line, the initializer doesn't log that it is done, and the kernel prints no fault, which it does for one no handler takes (a mutant in which b reads an address it doesn't map failed the test, 2026-12-04). On the verified kernel, which doesn't print, nothing shows that b runs."
-test = "xtask both_of_step1_s_partitions_run"
+says = "On a debug kernel, step 1's two partitions each say they are up, partition a through the serial port and then b through the kernel's console, after the initializer starts the domain schedule, which runs a's domain and then b's. Up to a second after the last line the test expects, the initializer doesn't log that it is done, and the kernel, which reports a fault no handler takes, reports none but the stops of b's two reads that the test expects (memory-apart). On the verified kernel, which doesn't print, nothing shows that b runs."
+test = "xtask both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped"
 
 [[step.claim]]
 id = "two-described"
-says = "Step 1's description, in capDL, is two partitions, a and b, each its own address space, mapped from one image in frames of its own, and one thread, with an empty CNode and no fault endpoint, a's in domain 1 and b's in domain 2; its schedule runs a's domain and then b's, five ticks each, from its first entry. Only a maps the serial port, and only a's thread is told where it is."
+says = "Step 1's description, in capDL, is two partitions, a and b, each its own address space, mapped from one image in frames of its own; a with one thread, b with two, each with an empty CNode and no fault endpoint, a's in domain 1 and b's in domain 2; its schedule runs a's domain and then b's, five ticks each, from its first entry. Only a maps the serial port, and only a's thread is told where it is mapped. b maps every page a does but the port, at the same addresses, in frames of its own, and besides only its second thread's stack and IPC buffer."
 test = "tentzhen-system step1_is_two_partitions_each_its_own_address_space_thread_and_domain"
 
 [[step.claim]]
 id = "verified-boots"
-says = "On the verified kernel, step 1's system boots and partition a says it is up through the serial port. Partition b's program prints only through the kernel's console, which that kernel doesn't have, so built for it, b has no line to print; the test forbids b's line all the same (a mutant whose b printed it through the port failed the test, 2026-12-04). It doesn't show that b runs there, or what would stop b if it tried to reach the port: b doesn't try (memory-apart)."
+says = "On the verified kernel, step 1's system boots and partition a says it is up through the serial port. Partition b's program says it is up only through the kernel's console, which that kernel doesn't have, so built for it, b has no such line to print; the test forbids the line all the same (a mutant whose b printed it through the port failed the test, 2026-12-04). b's threads each try to read a's port (memory-apart), and one whose read returned would say so through what it reached: the test forbids that line too. It doesn't show that b runs there, nor that its reads were stopped rather than never made."
 test = "xtask step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up"
 
 [[step.claim]]
 id = "memory-apart"
-says = "A probe in one partition that reads the other's memory is stopped."
+says = "On a debug kernel, each of partition b's two threads tries to read a's serial port, whose scratch register a has written, at an address where b maps nothing, and the kernel reports each read stopped, as a fault on data at that address in that thread's name: the first thread's where a maps the port; the second's at the port's physical address in the kernel's window onto memory, which seL4 maps in every address space's page tables in entries a user can't use (copyGlobalMappings and pte_next, vspace.c at 3338f802, read). A read that returned would say so, and the test fails on that line on either kernel: with b mapping the port too and its policy allowing it, b read a's mark through the port on the verified kernel, and both kernels' tests failed (2026-12-05). The test takes the addresses from the description (probes-placed). seL4 reports a load with no entry and one a user can't use alike (status 5, handleVMFault), so that the second read met the window's entry is read, not seen. a's other pages are at addresses where b maps frames of its own (two-described), and no read probes those."
+test = "xtask both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_port_are_stopped"
+
+[[step.claim]]
+id = "probes-placed"
+says = "In step 1's description, b's first thread is told to read the port where a maps it, and its second the port's physical address in the kernel's window, above every address a user may map; b maps nothing at either, and each read is of the port's scratch register."
+test = "tentzhen-system b_s_threads_are_told_to_read_a_s_port_where_b_maps_nothing"
 
 [[step.claim]]
 id = "policy"
