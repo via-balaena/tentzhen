@@ -18,8 +18,9 @@ pub const ARG_ROLE: usize = 0;
 pub const ARG_IPC_BUFFER: usize = 1;
 /// a2: where the serial port's registers are mapped, or 0 if they aren't.
 pub const ARG_UART: usize = 2;
-/// a3: where a page is that the thread doesn't map and is to try to read, its byte 7, or 0 for none:
-/// step 1's partition b's threads' probes, of partition a's serial port and of a's IPC buffer.
+/// a3: where a page is that the thread doesn't map and is to try to read, its byte 7, or 0 for
+/// none: step 1's partition b's threads' probes, of partition a's serial port and of a's IPC
+/// buffer.
 pub const ARG_PROBE: usize = 3;
 /// How many registers the description sets.
 pub const ARGS: usize = 4;

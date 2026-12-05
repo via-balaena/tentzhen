@@ -9,13 +9,13 @@
 //!   system runs.
 //! - Partition b holds no device. On a kernel that prints, the debug kernel, its first thread says
 //!   it is up through the kernel's console (`seL4_DebugPutChar`, which takes no capability:
-//!   `handleUnknownSyscall`, `src/api/syscall.c`, seL4 at 3338f802). rust-sel4 offers that call only
-//!   on a kernel that prints (`sel4_cfg(PRINTING)`, `crates/sel4/src/lib.rs`), so built for the
-//!   verified kernel, which doesn't, this program's `say` is empty, and b says nothing. Then each of
-//!   b's four threads tries to read byte 7 of a page of a's where the description says it is, which
-//!   b doesn't map ([`probe`]): the port's scratch register, or a's mark in its IPC buffer. A thread
-//!   whose read returned would say so, through the console and through what it reached, which
-//!   prints on either kernel if it is the port.
+//!   `handleUnknownSyscall`, `src/api/syscall.c`, seL4 at 3338f802). rust-sel4 offers that call
+//!   only on a kernel that prints (`sel4_cfg(PRINTING)`, `crates/sel4/src/lib.rs`), so built for
+//!   the verified kernel, which doesn't, this program's `say` is empty, and b says nothing. Then
+//!   each of b's four threads tries to read byte 7 of a page of a's where the description says it
+//!   is, which b doesn't map ([`probe`]): the port's scratch register, or a's mark in its IPC
+//!   buffer. A thread whose read returned would say so, through the console and through what it
+//!   reached, which prints on either kernel if it is the port.
 //!
 //! xtask's QEMU tests read what they print: `step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up`
 //! on the verified kernel, and `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`
@@ -51,8 +51,8 @@ _start:
 /// Where the serial port is mapped, for the panic handler: 0 in partition b, which has none.
 static UART: AtomicUsize = AtomicUsize::new(0);
 
-/// What partition a writes into the port's scratch register and into its IPC buffer: not 0, what the
-/// register holds from reset.
+/// What partition a writes into the port's scratch register and into its IPC buffer: not 0, what
+/// the register holds from reset.
 const MARK: u8 = 0xa5;
 
 /// Takes a0 to a3, the registers the description sets, and reads each by the constant the

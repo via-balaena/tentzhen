@@ -123,22 +123,25 @@ vm fault on data at address 0xffffffffa0000007 with status 0x5
 in thread 0xffffffc08024e200 "b_tcb_ram_image_window" at address 0x114de
 ```
 
-b's first thread tried to read where a maps the port, 0x15000, and its second at the port's
-physical address, 0x10000000, in the kernel's window onto memory, which starts at
-0xffffffc000000000. Its third and fourth tried a's IPC buffer, which the description puts at
-physical address 0xa0000000: in that window, and in the kernel's window onto the gigabyte its image
-is in, which starts at 0xffffffff80000000 and maps physical 0x80000000. Each tried byte 7 of its
-page, the port's scratch register, into which a had written a mark, as it had into byte 7 of its IPC
-buffer. b says it is up through the kernel's console (`seL4_DebugPutChar`), which takes no
-capability (seL4's `handleUnknownSyscall`, `src/api/syscall.c`), so on the debug kernel b reaches
-the port through it: that run shows b runs. Built for the verified kernel, which has no such
-console, b's program has no such line to print, so that run shows the system boots and a runs, and
-that none of b's threads said, through the port, that its read returned; not that b ran.
+b's first thread tried to read where a maps the port, 0x15000, and its second at the port's physical
+address, 0x10000000, in the kernel's window onto memory, which starts at 0xffffffc000000000. Its
+third and fourth tried a's IPC buffer, which the description puts at physical address 0xa0000000: in
+that window, and in the kernel's window onto the gigabyte its image is in, which starts at
+0xffffffff80000000 and maps physical 0x80000000. Both windows reach that gigabyte through one table
+of 2 MiB leaves, so those two reads end at the same leaf (seL4's `map_kernel_window`,
+`src/arch/riscv/kernel/vspace.c`). Each thread tried byte 7 of its page: of the port, its scratch
+register, and of a's IPC buffer, the byte at the same offset; a had written a mark into both. b says
+it is up through the kernel's console (`seL4_DebugPutChar`), which takes no capability (seL4's
+`handleUnknownSyscall`, `src/api/syscall.c`), so on the debug kernel b reaches the port through it:
+that run shows b runs. Built for the verified kernel, which has no such console, b's program has no
+such line to print, so that run shows the system boots and a runs, and that none of b's threads
+said, through the port, that its read returned; not that b ran.
 
-That a's mark is at physical 0xa0000007 was read once, with QEMU's monitor on a socket, after the
-debug image above printed its last line: the same QEMU arguments as the test's (`qemu_args`, in
-`xtask/`), with `-monitor unix:mon.sock,server,nowait -serial file:serial.log` added, and `xp /8xb
-0xa0000000` and `xp /8xb 0xa0001000` sent to `mon.sock` (2026-12-05):
+That a's mark is at physical 0xa0000007 was read once, with QEMU's monitor on a socket, a second
+after the kernel, running the debug image above, reported the fourth thread's read stopped: the same
+QEMU arguments as the test's (`qemu_args`, in `xtask/`), with `-monitor unix:mon.sock,server,nowait
+-serial file:serial.log` added, and `xp /8xb 0xa0000000` and `xp /8xb 0xa0001000` sent to `mon.sock`
+(2026-12-05):
 
 ```
 a0000000: 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0xa5

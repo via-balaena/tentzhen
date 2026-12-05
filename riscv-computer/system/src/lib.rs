@@ -18,10 +18,10 @@
 //! runs that domain alone. Each rule is a test below.
 //!
 //! Step 1's system ([`step1`]) is two partitions, each built as step 0's is ([`partition`]), from
-//! one image, in frames of its own: a, which maps the serial port, with one thread, whose IPC buffer
-//! is at a fixed physical address in RAM; and b, which maps no device, with four, each told where
-//! one of a's pages is to try to read it ([`Probe`]); each partition in a domain of its own, which
-//! the schedule runs in turn. Its rules are tests below too.
+//! one image, in frames of its own: a, which maps the serial port, with one thread, whose IPC
+//! buffer is at a fixed physical address in RAM; and b, which maps no device, with four, each told
+//! where one of a's pages is to try to read it ([`Probe`]); each partition in a domain of its own,
+//! which the schedule runs in turn. Its rules are tests below too.
 //!
 //! The initializer creates the objects in the order listed (`create_objects`, in
 //! `crates/sel4-capdl-initializer/src/initialize.rs`, rust-sel4 at f631577e): first those at a
@@ -59,28 +59,39 @@ pub const UART_PADDR: u64 = 0x1000_0000;
 /// Where seL4 maps physical address 0, and from there all of physical memory, for itself: its
 /// window onto memory, on 64-bit RISC-V with three levels of page table (`PPTR_BASE`, with
 /// `PADDR_BASE` 0, in `include/arch/riscv/arch/64/mode/hardware.h`, seL4 at 3338f802), up to
-/// `PPTR_TOP`, 254 GiB on. It maps the window in leaves a user can't use (`map_kernel_window`, and
-/// `pte_next`, whose user bit is 0, in `src/arch/riscv/kernel/vspace.c`), and copies those entries
-/// into every address space's top table (`copyGlobalMappings`), so each partition's page tables
-/// map every page of the other's there, for the kernel alone (read, 2026-12-05).
+/// `PPTR_TOP`, 254 GiB on. It maps the window in entries a user can't use (`pte_next`, whose user
+/// bit is 0, in `map_kernel_window`, `src/arch/riscv/kernel/vspace.c`): a leaf for each gigabyte,
+/// but the gigabyte its own image is in, whose entry points at the table of 2 MiB leaves
+/// [`KERNEL_IMAGE_WINDOW`] maps it through (`map_kernel_window`, and the comment that opens
+/// `hardware.h`). It copies those entries into every address space's top table
+/// (`copyGlobalMappings`), so each partition's page tables map every page of the other's there,
+/// for the kernel alone (read, 2026-12-05). xtask checks this address, and that it maps physical 0,
+/// against the kernel's sources at each build (`check_kernel_windows`).
 pub const KERNEL_WINDOW: u64 = 0xffff_ffc0_0000_0000;
 
 /// Where seL4 maps, a second time, the gigabyte of physical memory its own image is in
 /// ([`KERNEL_IMAGE_GIB`]): `PPTR_TOP`, onto `KERNEL_ELF_PADDR_BASE` rounded down to a gigabyte, in
 /// 2 MiB leaves a user can't use (`map_kernel_window` and `pte_next`, `src/arch/riscv/kernel/
-/// vspace.c`, seL4 at 3338f802). `copyGlobalMappings` copies its top-table entry into every address
-/// space as it does the first window's (read, 2026-12-05).
+/// vspace.c`, seL4 at 3338f802). They are in one table, which [`KERNEL_WINDOW`]'s entry for that
+/// gigabyte points at too, so a read of it through either window ends at the same leaf: the two
+/// differ only in their top-table entries. `copyGlobalMappings` copies both into every address
+/// space (read, 2026-12-05). xtask checks this address against `PPTR_TOP` in the kernel's sources
+/// at each build (`check_kernel_windows`).
 pub const KERNEL_IMAGE_WINDOW: u64 = 0xffff_ffff_8000_0000;
 
 /// The gigabyte [`KERNEL_IMAGE_WINDOW`] maps: seL4's image starts at 0x80200000 on QEMU's `virt`
 /// (`PHYS_BASE_RAW`, in the build's generated `devices_gen.h`, 2026-12-05), which rounded down to a
-/// gigabyte is 0x80000000.
+/// gigabyte is 0x80000000. xtask checks it against that header at each build
+/// (`check_kernel_windows`).
 pub const KERNEL_IMAGE_GIB: u64 = 0x8000_0000;
+const _: () = assert!(KERNEL_IMAGE_GIB.is_multiple_of(1 << 30));
 
 /// The physical address of partition a's IPC buffer in step 1, a page of RAM into which a writes a
-/// mark: in the gigabyte both of seL4's windows onto memory map, at the start of an untyped object
-/// the initializer was given on QEMU, [0xa0000000..0xc0000000) (it lists them when an object's
-/// address is in none: debug kernel, 2026-12-05). At an address in none, it stops at boot.
+/// mark: in [`KERNEL_IMAGE_GIB`], which both of seL4's windows onto memory map, through the same
+/// leaves ([`KERNEL_IMAGE_WINDOW`]), at the start of an untyped object the initializer was given on
+/// QEMU, [0xa0000000..0xc0000000) (it lists them when an object's address is in none: debug kernel,
+/// 2026-12-05). At an address in none, it stops at boot, and a never said it was up, on either
+/// kernel (2026-12-05).
 pub const STEP1_A_PAGE_PADDR: u64 = 0xa000_0000;
 const _: () = assert!(
     STEP1_A_PAGE_PADDR.is_multiple_of(PAGE)
@@ -264,7 +275,8 @@ pub struct Step1Layout {
 /// doesn't map: the thread's TCB's name, which the debug kernel prints with a fault no handler
 /// takes; where the description tells it the page is ([`abi::ARG_PROBE`]); and the address it
 /// reads, the page's byte at the serial port's scratch register's offset, 7: of the port, its
-/// scratch register, and of a's IPC buffer, the byte a writes the same mark into (`tentzhen-step1`).
+/// scratch register, and of a's IPC buffer, the byte a writes the same mark into
+/// (`tentzhen-step1`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Probe {
     pub tcb: &'static str,
