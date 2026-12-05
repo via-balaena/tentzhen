@@ -20,7 +20,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use tentzhen_ns16550::{Mmio, Uart};
 use tentzhen_partition_abi as abi;
 
-// Each thread starts here, with its stack pointer and a0 to a3 set by the description. As
+// Each thread starts here, with its stack pointer and a0 to a4 set by the description. As
 // rust-sel4's own runtime does (`call_rust_entrypoint`, crates/sel4-runtime-common/src/start.rs),
 // it sets the global pointer first.
 core::arch::global_asm!(
@@ -64,10 +64,10 @@ static UART: AtomicUsize = AtomicUsize::new(0);
 
 type Out = Uart<Mmio>;
 
-/// Takes a0 to a3, the registers the description sets, and reads each by the constant the
+/// Takes a0 to a4, the registers the description sets, and reads each by the constant the
 /// description sets it by, so the two can't disagree on which is which.
-extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64) -> ! {
-    let args: [u64; abi::ARGS] = [a0, a1, a2, a3];
+extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> ! {
+    let args: [u64; abi::ARGS] = [a0, a1, a2, a3, a4];
     let (role, ipc_buffer, uart) = (
         args[abi::ARG_ROLE],
         args[abi::ARG_IPC_BUFFER],

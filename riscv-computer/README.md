@@ -9,7 +9,7 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `ns16550/` | a polled output driver for the 16550 UART, QEMU `virt`'s serial port | seL4, in a partition; its tests on the host |
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
-| `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints | seL4 |
+| `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
 | `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
 | `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU | the host |
@@ -79,14 +79,14 @@ tentzhen-repo`, from the repo root, says which entry's count to change.
 
 ## Step 1
 
-Two partitions, a and b, each its own address space, from one program (`step1/`): a with one
-thread, in domain 1, b with five, in domain 2; a holds the serial port, and b no device
-(`system/step1-policy.toml`). `build`, `run`, `test` and `debug` take the system's name, and without
-one build step 0's; `control`'s kernel is step 0's alone:
+Two partitions, a and b, each its own address space, from one program (`step1/`): a with one thread,
+in domain 1, b with 37, five to read a's pages and one for each of 32 counters, in domain 2; a holds
+the serial port, and b no device (`system/step1-policy.toml`). `build`, `run`, `test` and `debug`
+take the system's name, and without one build step 0's; `control`'s kernel is step 0's alone:
 
 ```
 cargo xtask test step1              # on the verified kernel: a's line
-cargo xtask debug step1             # on the debug kernel: a's line, b's, b's five reads stopped
+cargo xtask debug step1             # on the debug kernel: a's line, b's, and b's reads
 ```
 
 What their builds make, the description, the image and the QEMU log among them, goes under
@@ -100,31 +100,31 @@ tentzhen-step1: partition a up
 tentzhen-step1: partition b up
 ```
 
-and then, for each of b's threads, the kernel's report that its read of one of a's pages was
-stopped, each followed by the thread's stack, here left out (2026-12-05; the addresses are this
+and then, for each of b's first five threads, the kernel's report that its read of one of a's pages
+was stopped, each followed by the thread's stack, here left out (2026-12-05; the addresses are this
 build's):
 
 ```
 Caught cap fault in send phase at address 0
 while trying to handle:
 vm fault on data at address 0x15007 with status 0x5
-in thread 0xffffffc080251600 "b_tcb_main" at address 0x115a8
+in thread 0xffffffc0802f1600 "b_tcb_main" at address 0x117c8
 Caught cap fault in send phase at address 0
 while trying to handle:
 vm fault on data at address 0xffffffc010000007 with status 0x5
-in thread 0xffffffc080251a00 "b_tcb_port_window" at address 0x114e6
+in thread 0xffffffc0802f1a00 "b_tcb_port_window" at address 0x119bc
 Caught cap fault in send phase at address 0
 while trying to handle:
 vm fault on data at address 0xffffffc0a0000007 with status 0x5
-in thread 0xffffffc080251e00 "b_tcb_ram_window" at address 0x114e6
+in thread 0xffffffc0802f1e00 "b_tcb_ram_window" at address 0x119bc
 Caught cap fault in send phase at address 0
 while trying to handle:
 vm fault on data at address 0xffffffffa0000007 with status 0x5
-in thread 0xffffffc080252200 "b_tcb_ram_image_window" at address 0x114e6
+in thread 0xffffffc0802f2200 "b_tcb_ram_image_window" at address 0x119bc
 Caught cap fault in send phase at address 0
 while trying to handle:
 vm fault on data at address 0xffffffc0c0000007 with status 0x5
-in thread 0xffffffc080252600 "b_tcb_stack_window" at address 0x114e6
+in thread 0xffffffc0802f2600 "b_tcb_stack_window" at address 0x119bc
 ```
 
 b's first thread tried to read where a maps the port, 0x15000, and its second at the port's physical
@@ -143,11 +143,43 @@ kernel b reaches the port through it: that run shows b runs. Built for the verif
 has no such console, b's program has no such line to print, so that run shows the system boots and a
 runs, and that none of b's threads said, through the port, that its read returned; not that b ran.
 
+Then come b's counter threads, one for each counter a thread may read in user mode, in the order of
+their CSR numbers, from `cycle`, 0xc00, to `hpmcounter31`, 0xc1f. `cycle`'s read was refused, an
+illegal instruction, exception 2; `time`'s returned, and its thread said what it read, read it
+again, said that, and stopped itself at an `ebreak`, exception 3; and each of the other 30 was
+refused as `cycle`'s was (2026-12-05; here up to `instret`'s):
+
+```
+Caught cap fault in send phase at address 0
+while trying to handle:
+user exception 0x2 code 0
+in thread 0xffffffc0802f2a00 "b_tcb_cycle" at address 0x1164c
+tentzhen-step1: partition b read counter 0xc01: 0x2070c18
+tentzhen-step1: partition b read counter 0xc01 again: 0x2073990
+Caught cap fault in send phase at address 0
+while trying to handle:
+user exception 0x3 code 0
+in thread 0xffffffc0802f2e00 "b_tcb_time" at address 0x118f4
+Caught cap fault in send phase at address 0
+while trying to handle:
+user exception 0x2 code 0
+in thread 0xffffffc0802f3200 "b_tcb_instret" at address 0x1169c
+```
+
+`time` counts at QEMU's timer's 10 MHz (`timebase-frequency`, 0x989680, in the device tree seL4's
+build dumps, `target/xtask/<kernel>/kernel-build/qemu-riscv-virt.dts`), so its two reads here were
+11640 ticks, 1.164 ms, apart. The OpenSBI QEMU runs before seL4 lets user mode read `time` and no
+other counter, and seL4 doesn't change that (`../docs/riscv-computer.md`, "The steps"). After the
+run the test reads the partition's image at each address the kernel says a counter thread stopped
+at: each refused thread's is its read of its own counter (here `cycle`'s, `rdcycle a1`, as objdump
+prints it, at 0x1164c), and `time`'s its `ebreak`.
+
 That a's mark is at physical 0xa0000007 and 0xc0000007 was read once, with QEMU's monitor on a
-socket, a second after the kernel, running the debug image above, reported the fifth thread's read
-stopped: the same QEMU arguments as the test's (`qemu_args`, in `xtask/`), with `-monitor
-unix:mon.sock,server,nowait -serial file:serial.log` added, and `xp /8xb 0xa0000000`, `xp /8xb
-0xc0000000` and `xp /8xb 0xc0001000` sent to `mon.sock` (2026-12-05):
+socket, a second after the kernel, running step 1's debug image as it was before b's counter
+threads, reported b's fifth thread's read stopped: the same QEMU arguments as the test's
+(`qemu_args`, in `xtask/`), with `-monitor unix:mon.sock,server,nowait -serial file:serial.log`
+added, and `xp /8xb 0xa0000000`, `xp /8xb 0xc0000000` and `xp /8xb 0xc0001000` sent to `mon.sock`
+(2026-12-05):
 
 ```
 a0000000: 0x00 0x00 0x00 0x00 0x00 0x00 0x00 0xa5

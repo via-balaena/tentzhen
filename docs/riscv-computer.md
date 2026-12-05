@@ -190,9 +190,11 @@ IOMMU node. So, on this board, with what seL4 does about each (paths at seL4/seL
   boot, and what memory it can reach, are `unknown`.
 - **The counters** (`zicntr`, `zihpm` in the same list). A partition reading the `cycle`, `time`,
   `instret` or `hpmcounter` registers raises an exception when `scounteren`'s bit for it is clear
-  (`src/priv/supervisor.adoc`, "Counter-Enable"). seL4's source never names `scounteren`, so what
-  it holds on this board, set before seL4 runs, is `unknown`, and a readable clock is what a timing
-  channel needs: a probe reads each counter from a partition in step 1.
+  (`src/priv/supervisor.adoc`, "Counter-Enable"). seL4's source never names `scounteren`, so what it
+  holds on this board, set before seL4 runs, is `unknown`, and a readable clock is what a timing
+  channel needs: a probe reads each counter from a partition in step 1. On QEMU, under the OpenSBI
+  it bundles, a partition reads `time`, a 10 MHz clock, and no other counter (step 1's claim
+  `counters`); on this board, the probe is step 2's.
 - **No vector registers** (`v`).
 
 seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (`tools/dts/star64.dts`), "by default"
@@ -382,9 +384,9 @@ On seL4, each becomes a partition, and the parts meet:
   (`step0_s_threads_run_in_one_domain_and_its_schedule_runs_that_one_alone`).
 
   Step 1's system is two partitions, a and b, each its own address space, mapped from one image in
-  frames of its own, a with one thread and b with five, a's in domain 1 and b's in domain 2; its
-  schedule runs a's domain and then b's, five ticks each
-  (`step1_is_two_partitions_each_its_own_address_space_and_domain`). Its policy
+  frames of its own, a with one thread and b with 37, five to read a's pages and one for each of 32
+  counters, a's in domain 1 and b's in domain 2; its schedule runs a's domain and then b's, five
+  ticks each (`step1_is_two_partitions_each_its_own_address_space_and_domain`). Its policy
   (`riscv-computer/system/step1-policy.toml`) allows nothing between them and gives the serial port
   to a alone: the port keeps what is written to its registers (its scratch register, offset 7: QEMU
   11.1.3's `hw/char/serial.c`), so a port both reached would be a path between them. No chain of
@@ -467,6 +469,30 @@ On seL4, each becomes a partition, and the parts meet:
   the page after the stack page (`xp`, 2026-12-05). On the verified kernel, nothing shows these
   reads were stopped, and one that returned would print nothing there, since it didn't reach the
   port.
+
+  Then b reaches for the counters, and reads one, `time`. Each of b's other 32 threads tries to read
+  one of the counters a thread may read in user mode, `cycle`, `time`, `instret` and `hpmcounter3`
+  to `hpmcounter31`, CSRs 0xc00 to 0xc1f (`src/priv/csrs.adoc`, riscv/riscv-isa-manual at bbc8ddc3),
+  told which in a register of its own, and they run one at a time in that order
+  (`b_has_a_thread_for_each_counter_each_told_which`). On QEMU, `time`'s read returns: its thread
+  says what it read, through the kernel's console, reads it again and says that, the second the
+  larger, and stops itself at an `ebreak`. Each of the other 31 reads is refused, an illegal
+  instruction, which seL4 takes as a fault of the thread's and stops it
+  (`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`). The refused reports
+  look alike, so after the run the test reads the partition's image where the kernel reports each
+  thread stopped, and wants each refused thread at its own counter's read and `time`'s at its
+  `ebreak`: with `hpmcounter3`'s thread told `hpmcounter4`'s number, or the partition reading
+  `hpmcounter4` in that thread, only that check failed (2026-12-05). Why only `time`'s read returns
+  comes from reading the sources, not from a test: the OpenSBI QEMU bundles, v1.8.1, sets
+  `scounteren` to 0x2, TM alone, and `mcounteren` to all ones (`mstatus_init`,
+  `lib/sbi/sbi_hart.c`); seL4 never names `scounteren`; QEMU refuses a user-mode read whose bit in
+  either is clear (`ctr`, `target/riscv/tcg/csr.c`); and OpenSBI, which takes the
+  illegal-instruction exception first, checks the same bits before it would answer the read itself,
+  and hands the exception on to seL4 (`sbi_emulate_csr.c`, `sbi_illegal_insn.c`). So here every
+  partition reads a clock that counts at 10 MHz (QEMU's device tree, `timebase-frequency` 0x989680),
+  which a timing channel between domains needs; what the board's firmware leaves in `scounteren` is
+  `unknown` until this probe runs there, in step 2. On the verified kernel b prints nothing, and
+  nothing shows what its counter reads did.
 
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an
@@ -817,10 +843,15 @@ On 2026-12-02, my own reads:
   "microkit 9p" (no results), and a web search for Plan 9's 9P and namespaces on seL4 (nothing
   joining them).
 - **RISC-V:** the privileged specification's `src/priv/sstc.adoc` and `supervisor.adoc`'s
-  counter-enable section (riscv/riscv-isa-manual at bbc8ddc3), and the SBI specification's
-  `src/ext-time.adoc` (riscv-non-isa/riscv-sbi-doc at 8a545eff); U-Boot's
-  `doc/board/starfive/jh7110_common.rst` (u-boot/u-boot at 55e5c6c3); QEMU 11.1.3's `virt` device
-  tree, dumped for its default CPU and for step 0's.
+  counter-enable section and `csrs.adoc`'s table of CSRs, and the unprivileged specification's
+  `src/unpriv/intro.adoc`, `rv-32-64g.adoc` and `zca.adoc`, for instructions' lengths and encodings
+  (riscv/riscv-isa-manual at bbc8ddc3), and the SBI specification's `src/ext-time.adoc`
+  (riscv-non-isa/riscv-sbi-doc at 8a545eff); U-Boot's `doc/board/starfive/jh7110_common.rst`
+  (u-boot/u-boot at 55e5c6c3); QEMU 11.1.3's `virt` device tree, dumped for its default CPU and for
+  step 0's.
+- **OpenSBI and QEMU, for the counters:** OpenSBI v1.8.1's `lib/sbi/sbi_hart.c`,
+  `sbi_emulate_csr.c` and `sbi_illegal_insn.c` (riscv-software-src/opensbi), and QEMU v11.1.3's
+  `target/riscv/tcg/csr.c` (qemu/qemu), read through GitHub at those tags (2026-12-05).
 - **Trustworthy Systems:** au-ts/sddf at 30e0a87 and au-ts/lionsos at 059fb11, downloaded and
   searched; au-ts/libvmm at 3a47c877.
 - **Asterinas:** asterinas/asterinas at 141dcb21 and asterinas/vostd at 153505ba, downloaded and

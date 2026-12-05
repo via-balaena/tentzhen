@@ -159,7 +159,7 @@ code = [
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
 ]
-lines = 260
+lines = 306
 
 [[entry]]
 id = "riscv-computer-description"
@@ -168,7 +168,7 @@ Project #7's system description, ours, which nothing proves (riscv-computer/syst
 it writes is what rust-sel4's initializer builds, every capability included; and the check that it \
 keeps to its policy, written from l4v's definitions, which nothing proves it matches."""
 code = ["riscv-computer/system/src/lib.rs", "riscv-computer/system/src/policy.rs"]
-lines = 1257
+lines = 1303
 
 [[entry]]
 id = "riscv-computer-build"
@@ -179,7 +179,7 @@ the kernel's options and of the description's policy on what it builds, and stop
 (no test sees that it calls them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 1024
+lines = 1168
 
 [[entry]]
 id = "riscv-computer-initializer"

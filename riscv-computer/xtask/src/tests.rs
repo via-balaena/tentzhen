@@ -37,9 +37,10 @@ fn the_initializer_drops_its_ipc_capabilities_and_runs_no_more_once_it_starts_th
 /// port, says it is up through it. Partition b's program says it is up only through the kernel's
 /// console, which this kernel doesn't have, so built for it, b's program has no such line to print;
 /// the line is forbidden all the same, so a program that printed it here would fail. Each of b's
-/// threads tries to read one of a's pages, and one whose read reached the port would say so through
-/// it: that line is forbidden too. Nothing here shows that b runs, or that its reads were stopped
-/// rather than never made, which only the debug kernel shows
+/// first five threads tries to read one of a's pages, and one whose read reached the port would say
+/// so through it: that line is forbidden too, as are its counter threads' lines, which they print
+/// only through the kernel's console. Nothing here shows that b runs, or that its reads were
+/// stopped rather than never made, which only the debug kernel shows
 /// ([`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`]), nor anything of a
 /// read that reached anything but the port, which prints nothing on this kernel.
 #[test]
@@ -50,13 +51,19 @@ fn step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up() {
 
 /// Step 1's test on the debug kernel: the initializer starts the domain schedule and logs nothing
 /// after, partition a says it is up through the serial port, and then partition b, in the next
-/// domain, through the kernel's console. Then each of b's five threads tries to read one of a's
-/// pages: the port where a maps it and where the kernel's window onto memory maps it, a's IPC
+/// domain, through the kernel's console. Then each of b's first five threads tries to read one of
+/// a's pages: the port where a maps it and where the kernel's window onto memory maps it, a's IPC
 /// buffer where that window and the window onto the kernel's image's gigabyte map it, and a's
 /// stack's lowest page where the window onto memory maps it, in a leaf of its own
 /// ([`System::markers`]); and the kernel reports each stopped by a fault on data at the address it
-/// read, in its TCB's name ([`stopped`]). Each line is read whole ([`check_lines`]), no other line
-/// may report a fault, and no thread may say its read returned. The debug kernel's console takes no
+/// read, in its TCB's name ([`stopped`]). Then each of b's counter threads tries to read its
+/// counter, and the kernel reports each refused, an illegal instruction ([`refused`]), but
+/// `time`'s, whose thread says what it read, reads it again and says that, and stops itself at an
+/// `ebreak` ([`counted`], [`READABLE_ON_QEMU`]). Each line is read whole ([`check_lines`]), no
+/// other line may report a fault, and no thread may say a read returned but `time`'s. After the
+/// run, `time`'s second value is to be the larger, and each counter thread to have stopped at its
+/// own read, or `time`'s at its `ebreak`, as the partition's image shows at the address the kernel
+/// reports ([`System::counters_stopped_where_they_say`]). The debug kernel's console takes no
 /// capability, so there b reaches the port through the console: the reads, not the console, are
 /// what this test shows b kept from.
 #[test]
@@ -192,7 +199,7 @@ fn step1_s_debug_run_expects_b_s_reads_stopped_in_order_and_no_other_fault() {
             reads: 0xffff_ffc0_1000_0007,
         },
     ];
-    let (expected, forbidden) = System::Step1.markers(Kernel::Debug, &probes).unwrap();
+    let (expected, forbidden) = System::Step1.markers(Kernel::Debug, &probes, &[]).unwrap();
     let report = |tcb: &str, address: &str, status: &str| {
         vec![
             "Caught cap fault in send phase at address 0".to_string(),
@@ -593,6 +600,188 @@ fn the_debug_kernel_differs_from_the_verified_kernel_only_in_verification_debugg
     );
 }
 
+/// The debug kernel's report of a counter thread stopped by the exception numbered `exception`, at
+/// `at`, as it printed them on QEMU, its stack's first line after it.
+fn counter_report(tcb: &str, exception: &str, at: &str) -> Vec<String> {
+    vec![
+        "Caught cap fault in send phase at address 0".to_string(),
+        "while trying to handle:".to_string(),
+        format!("user exception {exception} code 0"),
+        format!("in thread 0xffffffc0802f2a00 \"{tcb}\" at address {at}"),
+        "With stack:".to_string(),
+        "0x116fb8: 0x0".to_string(),
+    ]
+}
+
+/// `time`'s thread's two lines, with `first` and `again` read, and its report at `at`.
+fn time_read(first: &str, again: &str, at: &str) -> Vec<String> {
+    let mut out = vec![
+        format!("tentzhen-step1: partition b read counter 0xc01: {first}"),
+        format!("tentzhen-step1: partition b read counter 0xc01 again: {again}"),
+    ];
+    out.extend(counter_report("b_tcb_time", "0x3", at));
+    out
+}
+
+/// Step 1's debug run, here with two counter threads, `cycle`'s and `time`'s, passes with
+/// `cycle`'s read refused, an illegal instruction, and `time`'s read twice and its thread stopped
+/// at a breakpoint, in that order; and fails with `time`'s refused too, with `cycle`'s read as
+/// well, with `time`'s second line missing, with its thread stopped by an illegal instruction
+/// after its reads, or with the two the other way round.
+#[test]
+fn step1_s_debug_run_expects_each_counter_refused_but_time_s_read_twice() {
+    let counters = [Counter { csr: 0xc00 }, Counter { csr: 0xc01 }];
+    let (expected, forbidden) = System::Step1
+        .markers(Kernel::Debug, &[], &counters)
+        .unwrap();
+    let head = lines(&expected[..4].iter().map(String::as_str).collect::<Vec<_>>());
+    let run = |parts: &[Vec<String>]| -> Vec<String> {
+        let mut out = head.clone();
+        out.extend(parts.iter().flatten().cloned());
+        out
+    };
+    let cycle = counter_report("b_tcb_cycle", "0x2", "0x1164c");
+    let time = time_read("0x1844bfc", "0x1845bce", "0x118f4");
+    assert!(check_lines(&run(&[cycle.clone(), time.clone()]), &expected, &forbidden).is_ok());
+    let mut cycle_read = vec![
+        "tentzhen-step1: partition b read counter 0xc00: 0x5".to_string(),
+        "tentzhen-step1: partition b read counter 0xc00 again: 0x9".to_string(),
+    ];
+    cycle_read.extend(counter_report("b_tcb_cycle", "0x3", "0x118f4"));
+    let mut once = time.clone();
+    once.remove(1);
+    let mut refused_after = time.clone();
+    refused_after[4] = "user exception 0x2 code 0".to_string();
+    for (why, printed) in [
+        (
+            "time's refused",
+            run(&[
+                cycle.clone(),
+                counter_report("b_tcb_time", "0x2", "0x1164c"),
+            ]),
+        ),
+        ("cycle's read too", run(&[cycle_read, time.clone()])),
+        ("time's read once", run(&[cycle.clone(), once])),
+        (
+            "time's stopped by an illegal instruction",
+            run(&[cycle.clone(), refused_after]),
+        ),
+        ("the other way round", run(&[time.clone(), cycle.clone()])),
+    ] {
+        assert!(
+            check_lines(&printed, &expected, &forbidden).is_err(),
+            "{why}"
+        );
+    }
+}
+
+/// After step 1's debug run, the check passes when `cycle`'s thread stopped at its read of
+/// `cycle` and `time`'s at its `ebreak`, its second read the larger; and fails when `cycle`'s
+/// stopped at another counter's read, or where no executable segment loads anything, when `time`'s
+/// stopped at a read, when its two reads are the same or the second smaller, or when there is no
+/// report in `time`'s thread's name. Its instructions here: `csrr a1, cycle` at 0x11000, `c.ebreak`
+/// at 0x11004, and `csrr a1, instret` at 0x11006, as the partition's build assembled them.
+#[test]
+fn the_counters_check_wants_each_thread_stopped_at_its_own_instruction_and_time_running() {
+    let mut elf = Vec::new();
+    elf.extend(0xc000_25f3u32.to_le_bytes());
+    elf.extend(0x9002u16.to_le_bytes());
+    elf.extend(0xc020_25f3u32.to_le_bytes());
+    let image = Image {
+        file: "tentzhen-step1.elf".into(),
+        entry: 0x11000,
+        segments: vec![tentzhen_system::Segment {
+            vaddr: 0x11000,
+            mem_size: 10,
+            offset: 0,
+            file_size: 10,
+            read: true,
+            write: false,
+            execute: true,
+        }],
+    };
+    let counters = [Counter { csr: 0xc00 }, Counter { csr: 0xc01 }];
+    let check = |parts: &[Vec<String>]| {
+        let printed: Vec<String> = parts.iter().flatten().cloned().collect();
+        System::Step1.counters_stopped_where_they_say(
+            Kernel::Debug,
+            &counters,
+            &printed,
+            &image,
+            &elf,
+        )
+    };
+    let cycle = counter_report("b_tcb_cycle", "0x2", "0x11000");
+    let time = time_read("0x1844bfc", "0x1845bce", "0x11004");
+    assert_eq!(check(&[cycle.clone(), time.clone()]), Ok(()));
+    for (why, parts) in [
+        (
+            "cycle's at instret's read",
+            vec![
+                counter_report("b_tcb_cycle", "0x2", "0x11006"),
+                time.clone(),
+            ],
+        ),
+        (
+            "cycle's where nothing executable is",
+            vec![
+                counter_report("b_tcb_cycle", "0x2", "0x11010"),
+                time.clone(),
+            ],
+        ),
+        (
+            "time's at a read",
+            vec![
+                cycle.clone(),
+                time_read("0x1844bfc", "0x1845bce", "0x11000"),
+            ],
+        ),
+        (
+            "time's the same twice",
+            vec![
+                cycle.clone(),
+                time_read("0x1844bfc", "0x1844bfc", "0x11004"),
+            ],
+        ),
+        (
+            "time's second smaller",
+            vec![
+                cycle.clone(),
+                time_read("0x1845bce", "0x1844bfc", "0x11004"),
+            ],
+        ),
+        ("no report of time's", vec![cycle.clone()]),
+    ] {
+        assert!(check(&parts).is_err(), "{why}");
+    }
+    // Other runs have no counters to check.
+    assert_eq!(
+        System::Step1.counters_stopped_where_they_say(
+            Kernel::Verified,
+            &counters,
+            &[],
+            &image,
+            &elf
+        ),
+        Ok(())
+    );
+}
+
+/// `csrr` is `csrrs` with `x0`, into any register; `csrrs` from another register, which would set
+/// bits, `csrrw` and `csrrc` aren't, nor is a read of another CSR.
+#[test]
+fn a_counter_read_is_csrrs_from_x0_of_that_csr() {
+    let hpm3_into_a1 = 0xc030_25f3;
+    assert!(reads_csr(hpm3_into_a1, 0xc03));
+    assert!(reads_csr(0xc030_2573, 0xc03), "into a0");
+    assert!(!reads_csr(hpm3_into_a1, 0xc04));
+    assert!(!reads_csr(hpm3_into_a1 | (10 << 15), 0xc03), "from a0");
+    assert!(!reads_csr(0xc030_15f3, 0xc03), "csrrw");
+    assert!(!reads_csr(0xc030_35f3, 0xc03), "csrrc");
+    assert!(is_ebreak(0x9002) && is_ebreak(0x0010_0073));
+    assert!(!is_ebreak(0x0000_0073), "ecall");
+}
+
 #[test]
 fn the_kernel_and_the_run_get_the_same_cpu_and_memory() {
     let options = Kernel::Verified.cmake_options();
@@ -603,6 +792,7 @@ fn the_kernel_and_the_run_get_the_same_cpu_and_memory() {
         stub: "stub.bin".into(),
         dir: ".".into(),
         probes: vec![],
+        counters: vec![],
     };
     let args: Vec<String> = qemu_args(&built)
         .into_iter()

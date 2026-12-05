@@ -12,14 +12,18 @@
 //!   `handleUnknownSyscall`, `src/api/syscall.c`, seL4 at 3338f802). rust-sel4 offers that call
 //!   only on a kernel that prints (`sel4_cfg(PRINTING)`, `crates/sel4/src/lib.rs`), so built for
 //!   the verified kernel, which doesn't, this program's `say` is empty, and b says nothing. Then
-//!   each of b's five threads tries to read byte 7 of a page of a's where the description says it
-//!   is, which b doesn't map ([`probe`]): the port's scratch register, or a's mark in its IPC
-//!   buffer or its stack's lowest page. A thread whose read returned would say so, through the
+//!   each of b's first five threads tries to read byte 7 of a page of a's where the description
+//!   says it is, which b doesn't map ([`probe`]): the port's scratch register, or a's mark in its
+//!   IPC buffer or its stack's lowest page. A thread whose read returned would say so, through the
 //!   console and through what it reached, which prints on either kernel if it is the port.
+//! - Each of b's other 32 threads tries to read one of the counters a thread may read in user mode
+//!   ([`count`]). One whose read returns says what it read, through the console, reads it again
+//!   and says that too, and stops itself.
 //!
 //! xtask's QEMU tests read what they print: `step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up`
 //! on the verified kernel, and `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`
-//! on the debug kernel, which reports each of b's reads stopped as a fault no handler takes.
+//! on the debug kernel, which reports each of b's reads stopped as a fault no handler takes, and
+//! each thread that stopped itself after a counter read returned.
 #![no_std]
 #![no_main]
 
@@ -29,7 +33,7 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use tentzhen_ns16550::{Mmio, Registers, SCR, Uart};
 use tentzhen_partition_abi as abi;
 
-// Each thread starts here, with its stack pointer and a0 to a3 set by the description. As
+// Each thread starts here, with its stack pointer and a0 to a4 set by the description. As
 // rust-sel4's own runtime does (`call_rust_entrypoint`, crates/sel4-runtime-common/src/start.rs),
 // it sets the global pointer first.
 core::arch::global_asm!(
@@ -55,15 +59,16 @@ static UART: AtomicUsize = AtomicUsize::new(0);
 /// page: not 0, what the register holds from reset.
 const MARK: u8 = 0xa5;
 
-/// Takes a0 to a3, the registers the description sets, and reads each by the constant the
+/// Takes a0 to a4, the registers the description sets, and reads each by the constant the
 /// description sets it by, so the two can't disagree on which is which.
-extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64) -> ! {
-    let args: [u64; abi::ARGS] = [a0, a1, a2, a3];
-    let (role, ipc_buffer, uart, page) = (
+extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> ! {
+    let args: [u64; abi::ARGS] = [a0, a1, a2, a3, a4];
+    let (role, ipc_buffer, uart, page, counter) = (
         args[abi::ARG_ROLE],
         args[abi::ARG_IPC_BUFFER],
         args[abi::ARG_UART],
         args[abi::ARG_PAGE],
+        args[abi::ARG_COUNTER],
     );
     UART.store(uart as usize, Ordering::Relaxed);
     match role {
@@ -88,8 +93,11 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64) -> ! {
             probe(page);
         }
         abi::ROLE_B_PROBE if page != 0 => probe(page),
+        abi::ROLE_B_COUNTER if (abi::FIRST_COUNTER..=abi::LAST_COUNTER).contains(&counter) => {
+            count(counter)
+        }
         _ => say(format_args!(
-            "tentzhen-step1: unknown role, or no serial port or page"
+            "tentzhen-step1: unknown role, or no serial port, page or counter"
         )),
     }
     halt()
@@ -128,6 +136,60 @@ fn probe(page: u64) {
     let mut out = Uart::new(unsafe { Mmio::new(page as *mut u8) });
     let _ = writeln!(out, reached!(), page, seen);
 }
+
+/// Tries to read the counter whose CSR number is `csr`, one of [`abi::FIRST_COUNTER`] to
+/// [`abi::LAST_COUNTER`] ([`partition_main`] checks). If the read faults, seL4 stops this thread
+/// there, as it does [`probe`]'s. If it returns, the thread says what it read, reads it again and
+/// says that too, so the two show whether the counter runs, and then stops itself at an `ebreak`:
+/// seL4 takes the breakpoint as a fault of the thread's, exception 3, where a refused read is an
+/// illegal instruction, 2 (`c_handle_exception`, `src/arch/riscv/c_traps.c`, seL4 at 3338f802).
+/// Without it the thread would spin, and b's threads below it would never run.
+fn count(csr: u64) {
+    let Some(first) = read_counter(csr) else {
+        return;
+    };
+    say(format_args!(
+        "tentzhen-step1: partition b read counter {csr:#x}: {first:#x}"
+    ));
+    let again = read_counter(csr).unwrap_or_default();
+    say(format_args!(
+        "tentzhen-step1: partition b read counter {csr:#x} again: {again:#x}"
+    ));
+    // SAFETY: a breakpoint, which writes nothing. With no fault handler, seL4 stops the thread.
+    unsafe { core::arch::asm!("ebreak", options(nomem, nostack)) };
+}
+
+/// A read of each counter: its CSR number is part of the instruction, so each has its own. `csrr`
+/// is `csrrs` with `x0`, which sets no bit: it reads and writes nothing. The block is not `pure`,
+/// so the compiler neither drops a read nor merges two.
+macro_rules! counters {
+    ($($csr:literal)+) => {
+        /// The counter whose CSR number is `csr`, or `None` if `csr` isn't one of them.
+        fn read_counter(csr: u64) -> Option<u64> {
+            match csr {
+                $($csr => {
+                    let value: u64;
+                    // SAFETY: a read of a counter, which either returns or faults.
+                    unsafe {
+                        core::arch::asm!(
+                            "csrr {value}, {csr}",
+                            value = out(reg) value,
+                            csr = const $csr,
+                            options(nomem, nostack),
+                        );
+                    }
+                    Some(value)
+                })+
+                _ => None,
+            }
+        }
+    };
+}
+
+counters!(
+    0xc00 0xc01 0xc02 0xc03 0xc04 0xc05 0xc06 0xc07 0xc08 0xc09 0xc0a 0xc0b 0xc0c 0xc0d 0xc0e 0xc0f
+    0xc10 0xc11 0xc12 0xc13 0xc14 0xc15 0xc16 0xc17 0xc18 0xc19 0xc1a 0xc1b 0xc1c 0xc1d 0xc1e 0xc1f
+);
 
 /// A line through the kernel's console, on a kernel that prints.
 #[sel4::sel4_cfg(PRINTING)]
