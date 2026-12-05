@@ -4,18 +4,18 @@
 //!
 //! - Partition a holds the serial port. Its one thread writes a mark into the port's scratch
 //!   register, which keeps it ([`tentzhen_ns16550::SCR`]), and into the same byte of its own IPC
-//!   buffer, which the description puts at a fixed physical address, then says it is up through its
-//!   own driver (`tentzhen-ns16550`), and spins, in each of its domain's turns, for as long as the
-//!   system runs.
+//!   buffer and of its stack's lowest page, which the description puts at fixed physical addresses,
+//!   then says it is up through its own driver (`tentzhen-ns16550`), and spins, in each of its
+//!   domain's turns, for as long as the system runs.
 //! - Partition b holds no device. On a kernel that prints, the debug kernel, its first thread says
 //!   it is up through the kernel's console (`seL4_DebugPutChar`, which takes no capability:
 //!   `handleUnknownSyscall`, `src/api/syscall.c`, seL4 at 3338f802). rust-sel4 offers that call
 //!   only on a kernel that prints (`sel4_cfg(PRINTING)`, `crates/sel4/src/lib.rs`), so built for
 //!   the verified kernel, which doesn't, this program's `say` is empty, and b says nothing. Then
-//!   each of b's four threads tries to read byte 7 of a page of a's where the description says it
+//!   each of b's five threads tries to read byte 7 of a page of a's where the description says it
 //!   is, which b doesn't map ([`probe`]): the port's scratch register, or a's mark in its IPC
-//!   buffer. A thread whose read returned would say so, through the console and through what it
-//!   reached, which prints on either kernel if it is the port.
+//!   buffer or its stack's lowest page. A thread whose read returned would say so, through the
+//!   console and through what it reached, which prints on either kernel if it is the port.
 //!
 //! xtask's QEMU tests read what they print: `step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up`
 //! on the verified kernel, and `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`
@@ -51,8 +51,8 @@ _start:
 /// Where the serial port is mapped, for the panic handler: 0 in partition b, which has none.
 static UART: AtomicUsize = AtomicUsize::new(0);
 
-/// What partition a writes into the port's scratch register and into its IPC buffer: not 0, what
-/// the register holds from reset.
+/// What partition a writes into the port's scratch register, its IPC buffer and its stack's lowest
+/// page: not 0, what the register holds from reset.
 const MARK: u8 = 0xa5;
 
 /// Takes a0 to a3, the registers the description sets, and reads each by the constant the
@@ -63,11 +63,11 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64) -> ! {
         args[abi::ARG_ROLE],
         args[abi::ARG_IPC_BUFFER],
         args[abi::ARG_UART],
-        args[abi::ARG_PROBE],
+        args[abi::ARG_PAGE],
     );
     UART.store(uart as usize, Ordering::Relaxed);
     match role {
-        abi::ROLE_A if uart != 0 => {
+        abi::ROLE_A if uart != 0 && page != 0 => {
             // SAFETY: the description maps the serial port's registers here, in partition a alone,
             // for the partition's life, and a has one thread.
             let mut regs = unsafe { Mmio::new(uart as *mut u8) };
@@ -75,6 +75,12 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64) -> ! {
             // SAFETY: the description maps the thread's IPC buffer here, a page of its own, for the
             // partition's life; a has one thread, which makes no call that uses the buffer.
             unsafe { core::ptr::write_volatile((ipc_buffer as *mut u8).add(SCR), MARK) };
+            // SAFETY: the description maps the lowest page of this thread's stack here, for the
+            // partition's life. At this write the only frame on the stack is this function's, at
+            // its top, three pages above this page: 160 bytes in the debug build and 96 in the
+            // verified one (`partition_main`'s prologue, objdump, 2026-12-05). A frame that later
+            // reached this byte would overwrite the mark, not memory in use.
+            unsafe { core::ptr::write_volatile((page as *mut u8).add(SCR), MARK) };
             let _ = writeln!(Uart::new(regs), "tentzhen-step1: partition a up");
         }
         abi::ROLE_B if page != 0 => {
@@ -83,7 +89,7 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64) -> ! {
         }
         abi::ROLE_B_PROBE if page != 0 => probe(page),
         _ => say(format_args!(
-            "tentzhen-step1: unknown role, or no serial port"
+            "tentzhen-step1: unknown role, or no serial port or page"
         )),
     }
     halt()

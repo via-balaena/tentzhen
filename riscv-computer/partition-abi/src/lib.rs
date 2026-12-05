@@ -18,10 +18,10 @@ pub const ARG_ROLE: usize = 0;
 pub const ARG_IPC_BUFFER: usize = 1;
 /// a2: where the serial port's registers are mapped, or 0 if they aren't.
 pub const ARG_UART: usize = 2;
-/// a3: where a page is that the thread doesn't map and is to try to read, its byte 7, or 0 for
-/// none: step 1's partition b's threads' probes, of partition a's serial port and of a's IPC
-/// buffer.
-pub const ARG_PROBE: usize = 3;
+/// a3: a page, whose byte 7 the thread is to use, or 0 for none. For step 1's partition b's
+/// threads, a page of partition a's that the thread doesn't map, to try to read: a's serial port, or
+/// a page of a's RAM. For a's thread, the lowest page of its own stack, to write a mark into.
+pub const ARG_PAGE: usize = 3;
 /// How many registers the description sets.
 pub const ARGS: usize = 4;
 
@@ -30,12 +30,13 @@ pub const ROLE_FAULT_HANDLER: u64 = 0;
 /// The thread that runs the floating-point probe.
 pub const ROLE_PROBE: u64 = 1;
 /// Step 1's partition a's thread, which holds the serial port, and writes a mark into its scratch
-/// register and into byte 7 of its own IPC buffer (`tentzhen-step1`).
+/// register, and into byte 7 of its own IPC buffer and of the page at [`ARG_PAGE`], its stack's
+/// lowest (`tentzhen-step1`).
 pub const ROLE_A: u64 = 2;
 /// Step 1's partition b's first thread, which holds no device: it says it is up, then tries to
-/// read the page at [`ARG_PROBE`].
+/// read the page at [`ARG_PAGE`].
 pub const ROLE_B: u64 = 3;
-/// Step 1's partition b's other threads, which only try to read the page at [`ARG_PROBE`].
+/// Step 1's partition b's other threads, which only try to read the page at [`ARG_PAGE`].
 pub const ROLE_B_PROBE: u64 = 4;
 
 /// The slot, in each of step 0's threads' own CNode, of its one capability: the fault endpoint.

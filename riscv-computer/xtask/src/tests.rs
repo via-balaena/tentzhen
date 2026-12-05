@@ -50,9 +50,10 @@ fn step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up() {
 
 /// Step 1's test on the debug kernel: the initializer starts the domain schedule and logs nothing
 /// after, partition a says it is up through the serial port, and then partition b, in the next
-/// domain, through the kernel's console. Then each of b's four threads tries to read one of a's
-/// pages: the port where a maps it and where the kernel's window onto memory maps it, and a's IPC
-/// buffer where that window and the window onto the kernel's image's gigabyte map it
+/// domain, through the kernel's console. Then each of b's five threads tries to read one of a's
+/// pages: the port where a maps it and where the kernel's window onto memory maps it, a's IPC
+/// buffer where that window and the window onto the kernel's image's gigabyte map it, and a's
+/// stack's lowest page where the window onto memory maps it, in a leaf of its own
 /// ([`System::markers`]); and the kernel reports each stopped by a fault on data at the address it
 /// read, in its TCB's name ([`stopped`]). Each line is read whole ([`check_lines`]), no other line
 /// may report a fault, and no thread may say its read returned. The debug kernel's console takes no

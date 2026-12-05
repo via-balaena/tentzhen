@@ -19,15 +19,19 @@
 //!
 //! Step 1's system ([`step1`]) is two partitions, each built as step 0's is ([`partition`]), from
 //! one image, in frames of its own: a, which maps the serial port, with one thread, whose IPC
-//! buffer is at a fixed physical address in RAM; and b, which maps no device, with four, each told
-//! where one of a's pages is to try to read it ([`Probe`]); each partition in a domain of its own,
-//! which the schedule runs in turn. Its rules are tests below too.
+//! buffer and stack's lowest page are at fixed physical addresses in RAM; and b, which maps no
+//! device, with five, each told where one of a's pages is to try to read it ([`Probe`]); each
+//! partition in a domain of its own, which the schedule runs in turn. Its rules are tests below
+//! too.
 //!
-//! The initializer creates the objects in the order listed (`create_objects`, in
+//! The initializer takes the objects in the order listed (`create_objects`, in
 //! `crates/sel4-capdl-initializer/src/initialize.rs`, rust-sel4 at f631577e): first those at a
-//! fixed physical address, in address order, then the rest from the largest to the smallest, and
-//! it stops with a failed assertion if an object's size isn't the one its place says. So the
-//! description is sorted that way, with seL4's sizes for each object ([`Sizes`]).
+//! fixed physical address, in address order, then the rest from the largest to the smallest. It
+//! walks its untypeds in address order, filling each, with the largest of the rest that fit or with
+//! placeholders, up to the next object at a fixed address, which it creates at the address it has
+//! reached, without comparing the two; and it stops with a failed assertion if an object's size
+//! isn't the one its place says. So the description is sorted that way, with seL4's sizes for each
+//! object ([`Sizes`]).
 
 use std::cmp::Reverse;
 use std::collections::BTreeMap;
@@ -99,6 +103,18 @@ const _: () = assert!(
         && STEP1_A_PAGE_PADDR + PAGE <= KERNEL_IMAGE_GIB + (1 << 30)
 );
 
+/// The physical address of the lowest page of partition a's thread's stack in step 1, a page of RAM
+/// into which a writes the same mark: outside [`KERNEL_IMAGE_GIB`], so of seL4's windows only
+/// [`KERNEL_WINDOW`] maps it, in a leaf of a gigabyte, its own; at the start of an untyped object
+/// the initializer was given on QEMU, [0xc0000000..0x100000000) (its list, as for
+/// [`STEP1_A_PAGE_PADDR`], debug kernel, 2026-12-05).
+pub const STEP1_A_STACK_PADDR: u64 = 0xc000_0000;
+const _: () = assert!(
+    STEP1_A_STACK_PADDR.is_multiple_of(PAGE)
+        && STEP1_A_STACK_PADDR >> 30 != KERNEL_IMAGE_GIB >> 30
+        && STEP1_A_STACK_PADDR > STEP1_A_PAGE_PADDR
+);
+
 /// Each thread's stack, in pages.
 pub const STACK_PAGES: u64 = 4;
 
@@ -140,15 +156,19 @@ pub const STEP1_DOMAIN_TICKS: u64 = 5;
 /// The priority of partition a's thread and of b's first. seL4 runs only the current domain's
 /// threads (`chooseThread`, `src/kernel/thread.c`), so it decides nothing between the partitions.
 pub const STEP1_PRIORITY: u8 = 100;
-/// The priorities of partition b's other three threads, each below the one before, the first below
+/// The priorities of partition b's other four threads, each below the one before, the first below
 /// [`STEP1_PRIORITY`], so b's threads run one at a time, each once the one before is stopped or
 /// waits.
-pub const STEP1_B_PROBE_PRIORITIES: [u8; 3] = [99, 98, 97];
-const _: () = assert!(
-    STEP1_B_PROBE_PRIORITIES[0] < STEP1_PRIORITY
-        && STEP1_B_PROBE_PRIORITIES[1] < STEP1_B_PROBE_PRIORITIES[0]
-        && STEP1_B_PROBE_PRIORITIES[2] < STEP1_B_PROBE_PRIORITIES[1]
-);
+pub const STEP1_B_PROBE_PRIORITIES: [u8; 4] = [99, 98, 97, 96];
+const _: () = {
+    let p = STEP1_B_PROBE_PRIORITIES;
+    assert!(p[0] < STEP1_PRIORITY);
+    let mut i = 1;
+    while i < p.len() {
+        assert!(p[i] < p[i - 1]);
+        i += 1;
+    }
+};
 
 /// Each thread's CNode holds two slots: step 0's threads use slot [`abi::FAULT_ENDPOINT_SLOT`],
 /// and step 1's none.
@@ -266,17 +286,17 @@ pub struct Layout {
 #[derive(Clone, Copy, Debug)]
 pub struct Step1Layout {
     pub a: ThreadLayout,
-    pub b: [ThreadLayout; 4],
+    pub b: [ThreadLayout; 5],
     pub uart: u64,
-    pub probes: [Probe; 4],
+    pub probes: [Probe; 5],
 }
 
 /// A read one of partition b's threads tries at its start, of a page of partition a's that b
 /// doesn't map: the thread's TCB's name, which the debug kernel prints with a fault no handler
-/// takes; where the description tells it the page is ([`abi::ARG_PROBE`]); and the address it
+/// takes; where the description tells it the page is ([`abi::ARG_PAGE`]); and the address it
 /// reads, the page's byte at the serial port's scratch register's offset, 7: of the port, its
-/// scratch register, and of a's IPC buffer, the byte a writes the same mark into
-/// (`tentzhen-step1`).
+/// scratch register, and of a's IPC buffer and its stack's lowest page, the byte a writes the same
+/// mark into (`tentzhen-step1`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Probe {
     pub tcb: &'static str,
@@ -516,10 +536,14 @@ struct Thread<'a> {
     /// Its fault endpoint's slot in its CNode, or 0, a null capability pointer: then a fault of its
     /// own stops it.
     fault_endpoint: u64,
-    /// Where a page is that it is to try to read and doesn't map, or 0 ([`abi::ARG_PROBE`]).
+    /// Where a page is that it is to try to read and doesn't map, or 0 ([`abi::ARG_PAGE`]).
     probe: u64,
     /// The physical address its IPC buffer's frame is to be at, if one is given.
     ipc_paddr: Option<u64>,
+    /// The physical address its stack's lowest page's frame is to be at, if one is given. The
+    /// thread is then told that page's address, to write a mark into, in place of a page to try to
+    /// read ([`abi::ARG_PAGE`]), so it may have only one of the two.
+    stack_paddr: Option<u64>,
 }
 
 /// One partition, its objects' names starting with `prefix`: an address space mapped from `image`;
@@ -593,7 +617,8 @@ fn partition(
     for t in &threads {
         let stack_bottom = cursor;
         for i in 0..STACK_PAGES {
-            let frame = b.frame(format!("{prefix}stack_{}_{i}", t.name), None, no_fill());
+            let paddr = if i == 0 { t.stack_paddr } else { None };
+            let frame = b.frame(format!("{prefix}stack_{}_{i}", t.name), paddr, no_fill());
             maps.insert(
                 stack_bottom + i * PAGE,
                 cap::Frame {
@@ -647,7 +672,16 @@ fn partition(
         gprs[abi::ARG_ROLE] = Word(t.role);
         gprs[abi::ARG_IPC_BUFFER] = Word(layout.ipc_buffer);
         gprs[abi::ARG_UART] = Word(uart_vaddr);
-        gprs[abi::ARG_PROBE] = Word(t.probe);
+        gprs[abi::ARG_PAGE] = Word(match t.stack_paddr {
+            None => t.probe,
+            Some(_) if t.probe == 0 => layout.stack_bottom,
+            Some(_) => {
+                return Err(format!(
+                    "{prefix}{}: a fixed stack and a page to read, both in a3",
+                    t.name
+                ));
+            }
+        });
         b.add(
             format!("{prefix}tcb_{}", t.name),
             Object::Tcb(obj::Tcb {
@@ -738,6 +772,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
             fault_endpoint: 0,
             probe: 0,
             ipc_paddr: None,
+            stack_paddr: None,
         },
         Thread {
             name: "probe",
@@ -752,6 +787,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
             fault_endpoint: abi::FAULT_ENDPOINT_SLOT,
             probe: 0,
             ipc_paddr: None,
+            stack_paddr: None,
         },
     ];
     let (layouts, uart) = partition(&mut b, "", image, threads, Some(uart), STEP0_DOMAIN)?;
@@ -768,12 +804,14 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
 
 /// Step 1's system, for the partition image `image`: two partitions, `a` and `b`, each its own
 /// address space, both from `image`, whose threads the role register tells apart. Partition a holds
-/// the serial port, and has one thread, whose IPC buffer is at [`STEP1_A_PAGE_PADDR`]. Partition b
-/// holds no device, and has four, each told where a page of a's is that b doesn't map, to try to
-/// read it ([`Probe`]): b's first thread where a maps the port, at an address b maps nothing at;
-/// its second at the port's physical address in the kernel's window onto memory
-/// ([`KERNEL_WINDOW`]); its third and fourth at a's IPC buffer's physical address in that window
-/// and in the window onto the kernel's image's gigabyte ([`KERNEL_IMAGE_WINDOW`]). Partition a's
+/// the serial port, and has one thread, whose IPC buffer is at [`STEP1_A_PAGE_PADDR`] and its
+/// stack's lowest page at [`STEP1_A_STACK_PADDR`]. Partition b holds no device, and has five, each
+/// told where a page of a's is that b doesn't map, to try to read it ([`Probe`]): b's first thread
+/// where a maps the port, at an address b maps nothing at; its second at the port's physical
+/// address in the kernel's window onto memory ([`KERNEL_WINDOW`]); its third and fourth at a's IPC
+/// buffer's physical address in that window and in the window onto the kernel's image's gigabyte
+/// ([`KERNEL_IMAGE_WINDOW`]), which reach it through the same leaf; its fifth at a's stack's lowest
+/// page's physical address in the window onto memory, through a leaf of its own. Partition a's
 /// thread runs in [`STEP1_A_DOMAIN`], b's in [`STEP1_B_DOMAIN`], and the domain schedule runs the
 /// two in turn, a first. No thread has a capability in its CNode, nor a fault endpoint: a fault
 /// stops it.
@@ -790,6 +828,7 @@ pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), S
         fault_endpoint: 0,
         probe,
         ipc_paddr: None,
+        stack_paddr: None,
     };
     let (a, a_uart) = partition(
         &mut b,
@@ -797,6 +836,7 @@ pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), S
         image,
         vec![Thread {
             ipc_paddr: Some(STEP1_A_PAGE_PADDR),
+            stack_paddr: Some(STEP1_A_STACK_PADDR),
             ..thread("main", abi::ROLE_A, STEP1_PRIORITY, 0)
         }],
         Some(uart),
@@ -811,8 +851,9 @@ pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), S
             "b_tcb_ram_image_window",
             KERNEL_IMAGE_WINDOW + (a_page - KERNEL_IMAGE_GIB),
         ),
+        Probe::new("b_tcb_stack_window", KERNEL_WINDOW + STEP1_A_STACK_PADDR),
     ];
-    let [p0, p1, p2] = STEP1_B_PROBE_PRIORITIES;
+    let [p0, p1, p2, p3] = STEP1_B_PROBE_PRIORITIES;
     let (b_layouts, _) = partition(
         &mut b,
         "b_",
@@ -822,6 +863,7 @@ pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), S
             thread("port_window", abi::ROLE_B_PROBE, p0, probes[1].page),
             thread("ram_window", abi::ROLE_B_PROBE, p1, probes[2].page),
             thread("ram_image_window", abi::ROLE_B_PROBE, p2, probes[3].page),
+            thread("stack_window", abi::ROLE_B_PROBE, p3, probes[4].page),
         ],
         None,
         STEP1_B_DOMAIN,
@@ -830,7 +872,7 @@ pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), S
         a: a[0],
         b: b_layouts
             .try_into()
-            .map_err(|_| "b has four threads".to_string())?,
+            .map_err(|_| "b has five threads".to_string())?,
         uart: a_uart,
         probes,
     };
