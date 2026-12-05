@@ -30,6 +30,7 @@
         <a href="../../docs/riscv-computer/index.html">RISC-V COMPUTER</a>
       </div>
     </div>
+    <a href="../../docs/research/index.html">RESEARCH</a>
     <a href="../../docs/verification/index.html">VERIFICATION</a>
     <a href="../../docs/roadmap/index.html">ROADMAP</a>
     <a href="https://github.com/via-balaena/tentzhen">GITHUB</a>
@@ -533,6 +534,19 @@ every capability and builds the system, with our change to it ("Built on seL4", 
 (Z3)" and "The Rust compiler", and so does this list, with a nightly compiler, beside the C
 compiler that builds seL4.</li>
 </ul>
+<h2 id="post-quantum-readiness">Post-quantum readiness</h2>
+<p>For the computer to be "actually safe" it must hold against an adversary that does not exist yet. A
+large quantum computer running Shor's algorithm breaks the public-key cryptography a boot chain and
+remote attestation rest on — the signatures that vouch this is the system that was proved, and the fab
+verifier's own check of this computer's quote (ECDSA on NIST P-256, <a href="../fab-security/index.html"><code>fab-security.md</code></a>). Being safe
+there means those signatures move to a post-quantum scheme (NIST's ML-DSA or SLH-DSA) and any key
+exchange to ML-KEM; the hashes and symmetric keys underneath survive, since Grover's algorithm speeds
+up brute force only quadratically, so SHA-256 and a 256-bit key keep enough margin. Which seL4-world
+and rust-sel4 signature formats can carry a post-quantum key, and when to migrate, is <code>unknown</code>; how
+close the adversary is, the observatory tracks (<a href="../research/index.html"><code>research.md</code></a>, <a href="../qram/index.html"><code>qram.md</code></a>). A key enrolled to last could
+be broken within its service life, so it should be chosen with that in mind now; and any confidential
+traffic recorded today could be read once the key exchange protecting it falls ("harvest now, decrypt
+later").</p>
 <h2 id="cortenforge-on-it">CortenForge on it</h2>
 <p>A partition gets a heap (<code>alloc</code>) and a small maths library, not Rust's standard library. Of
 CortenForge's 70 library crates (each <code>src/lib.rs</code> outside tests and examples, at 35d5ca3b), one

@@ -1,0 +1,228 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bucket-brigade QRAM on a superconducting processor · Tentzhen</title>
+<link rel="icon" href="../../img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="column site-header">
+  <a class="brand" href="../../index.html" aria-label="Tentzhen home">
+    <img src="../../img/mark-black.svg" alt="">
+    <span class="wordmark">TENTZHEN</span>
+  </a>
+  <nav class="site-nav" aria-label="Main">
+    <a href="../../builds/index.html">BUILDS</a>
+    <a href="../../parts/index.html">PARTS</a>
+    <a href="../../docs/vision/index.html">VISION</a>
+    <div class="nav-menu">
+      <button type="button" class="nav-label">PROJECTS</button>
+      <div class="nav-items">
+        <a href="../../docs/scope/index.html">DIGITIZER AND GENERATOR</a>
+        <a href="../../docs/mesh/index.html">THE MESH</a>
+        <a href="../../docs/littlebit/index.html">HARDWIRED NEURAL NET</a>
+        <a href="../../fab/index.html">THE OPEN FAB</a>
+        <a href="../../docs/makerspace/index.html">MAKERSPACE STORES</a>
+        <a href="../../docs/pbits/index.html">PROBABILISTIC BITS</a>
+        <a href="../../docs/riscv-computer/index.html">RISC-V COMPUTER</a>
+      </div>
+    </div>
+    <a href="../../docs/research/index.html">RESEARCH</a>
+    <a href="../../docs/verification/index.html">VERIFICATION</a>
+    <a href="../../docs/roadmap/index.html">ROADMAP</a>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB</a>
+  </nav>
+</header>
+
+<main class="column spec">
+<p class="crumbs"><a href="../index.html">DOCS</a> / QRAM</p>
+<div class="prose doc">
+<h1 id="bucket-brigade-qram-on-a-superconducting-processor">Bucket-brigade QRAM on a superconducting processor</h1>
+<p>A note in Tentzhen's <a href="../research/index.html">observatory</a>: a frontier result out of reach for us now, kept for
+what it teaches. It summarises Shen et al., "Experimental realization of the bucket-brigade quantum
+random access memory" (<a href="https://arxiv.org/abs/2506.16682">arXiv:2506.16682</a>, 2025; quant-ph; 23
+authors, Zhejiang University and China Mobile Suzhou). Everything below is the authors' own result,
+paraphrased; the numbers are theirs, measured on their hardware unless a line says the result is from
+simulation. It was written from the paper's abstract and a structured summary, not from an independent
+re-run, and the main text and the supplement's proofs were not read in full here. Tentzhen builds no
+quantum hardware and has no plan to; this note is here because the engineering is shaped like ours — a
+cheaper equivalent, noise kept local by design, and both verified — on the hardest possible substrate.</p>
+<h2 id="overview">Overview</h2>
+<p>The authors build a circuit-based bucket-brigade QRAM end to end on a 16-qubit superconducting
+processor, as trees of two and three router layers (4 and 8 addressable data bits). Three techniques carry it: a gate decomposition for the routers that cuts circuit depth by more than 30%,
+constant-depth teleportation links between layers, and an error-mitigation step that needs no extra
+circuits. They then inject errors into single routers and show the damage stays close to the branch
+where it happens — the property the bucket-brigade design was proposed to have. The abstract describes
+experimental QRAM as "largely unexplored" before this work; it does not turn on a claim to be the
+first, and this note does not make one.</p>
+<h2 id="why-qram-matters">Why QRAM matters</h2>
+<p>QRAM (quantum random access memory) lets a quantum computer read classical data at a superposition of
+addresses in a time that grows with the logarithm of the memory size:</p>
+<pre><code>    Σ_i a_i |i&gt;|0&gt;   -&gt;   Σ_i a_i |i&gt;|x_i&gt;
+</code></pre>
+<p>given an address register in state Σ_i a_i |i&gt; and a memory holding values x_i. Several proposed
+quantum algorithms — in machine learning, quantum chemistry, and search and linear-systems routines
+such as Grover and HHL — assume an efficient QRAM exists, and for many of them loading the data is
+where the real cost sits. Whether those speedups survive the cost of building and running a QRAM is
+one of the field's open questions; this paper is a step on the hardware side of it.</p>
+<h2 id="how-bucket-brigade-works">How bucket-brigade works</h2>
+<p>A bucket-brigade QRAM is a binary tree of "quantum routers". A bus qubit enters at the root; each
+address bit, taken one layer at a time, tells the routers on the active path which way to send the
+bus, so it walks down to one leaf and copies that memory cell's value back up. For a superposition of
+addresses the tree is in a superposition of paths at once.</p>
+<pre><code>                 bus in  (root)
+                /              \
+           router              router           layer 1  (address bit 1)
+           /    \              /    \
+      router   router     router   router        layer 2  (address bit 2)
+       / \      / \        / \      / \
+      x0 x1    x2 x3      x4 x5    x6 x7          memory cells
+</code></pre>
+<p>The design's appeal is that its query infidelity was predicted to grow only polylogarithmically with
+the memory size, rather than linearly, because at any moment only the routers on the queried path are
+doing much — so the architecture should tolerate noisy routers. That prediction is what the paper sets
+out to test on hardware.</p>
+<h2 id="what-they-built">What they built</h2>
+<ul>
+<li><strong>The processor:</strong> 16 transmon qubits on a 2-D square grid. The authors give median gate fidelities
+of about 99.96% for single-qubit gates and about 99.7% for the two-qubit CZ gate, and report the
+two-layer QRAM circuit as 41 CZ layers deep.</li>
+<li><strong>Cheaper routers.</strong> A QRAM router only ever uses part of the controlled-SWAP (Fredkin) state space,
+so the authors searched for functionally equivalent unitaries that need fewer CZ gates. The best
+router they found uses 10 CZ gates against 16 for the CSWAP-based build, a 37.5% reduction, and
+overall they report more than 30% less CZ depth. Per operation, their router U′ costs 5 or 8 CZ
+against the Fredkin's 8 or 10, depending on the qubits' connectivity.</li>
+<li><strong>Teleportation between layers.</strong> Laying a binary tree flat on a 2-D grid (an "H-tree") would need
+exponentially many ancilla qubits to carry signals between layers, which would break the
+logarithmic-depth promise. The authors use quantum teleportation to link layers in constant depth
+instead, at a measured teleportation fidelity of 0.994 ± 0.005. This used post-selection; classical
+feedforward is not yet implemented.</li>
+<li><strong>Error mitigation for free.</strong> A router should end a query back in state |0&gt;. After the query the
+authors measure the routers and discard any run in which a router is found excited. The check needs
+no extra circuits — it reuses measurements the device already makes.</li>
+</ul>
+<h2 id="results">Results</h2>
+<p>Average query fidelity for the two-layer QRAM (4 data bits), raw and after the discard-based
+mitigation, by how many address components are in superposition:</p>
+<table><thead><tr><th>address components</th><th>raw</th><th>mitigated</th></tr></thead><tbody>
+<tr><td>1</td><td>0.694</td><td>0.800</td></tr>
+<tr><td>2</td><td>0.644</td><td>0.782</td></tr>
+<tr><td>4</td><td>0.595</td><td>0.750</td></tr>
+</tbody></table>
+<p>The best mitigated two-layer figure, 0.800 ± 0.026, is the one the abstract quotes. For the
+three-layer QRAM (8 data bits) they report query fidelity up to 0.604 ± 0.005. They also prepared a
+GHZ entangled state through a QRAM query and report that the mitigation improved its fidelity by more
+than 0.13. All of these are measured on the 16-qubit device.</p>
+<h2 id="error-locality">Error locality</h2>
+<p>This is the paper's central physics claim, and it is measured on hardware. The authors injected a
+depolarizing error into one third-layer router at a time and watched how the query fidelity fell as
+the injected error rate rose:</p>
+<ul>
+<li>on the <strong>queried</strong> path, the fidelity dropped with a slope of about −0.255 per unit error rate;</li>
+<li>on the <strong>unqueried</strong> paths, the average slope was about −0.021;</li>
+<li>on the <strong>farthest</strong> branch, about −0.005 — effectively immune.</li>
+</ul>
+<p>So an error in one router mostly hurts a query that routes through it, and barely touches the rest of
+the tree. The authors tie this to the routers' entanglement entropy falling with tree depth, which
+they offer as the reason errors stay inside their own branch.</p>
+<p>Beyond three layers the evidence is <strong>simulated, not measured</strong>: for trees of 2 to 9 layers under a
+Pauli-noise model, the gate error that a fixed target fidelity can tolerate falls only as a power law
+(exponent about −2.69) even though the qubit count grows exponentially with the number of layers, and
+the supplement gives an analytic O(log³ N) scaling for the query infidelity under gate errors. These
+are simulation and analysis, not device measurements.</p>
+<h2 id="whats-transferable">What's transferable</h2>
+<p>The hardware is out of reach; the engineering is not. Three moves in this paper are the same ones the
+rest of this bench is built on:</p>
+<ul>
+<li><strong>Find the cheaper equivalent.</strong> A QRAM router never uses the whole controlled-SWAP, so the authors
+spent only the part of the state space it needs and paid 10 CZ gates instead of 16. That is the same
+habit as building the instruments from cheap, generic parts (<a href="../scope/index.html"><code>scope.md</code></a>) rather than from what a
+catalogue says the job needs.</li>
+<li><strong>Tolerate noise by design, don't only fight it.</strong> Bucket-brigade keeps an error near the branch it
+happened in, so the architecture degrades gently instead of all at once. Tentzhen's p-bits go
+further and make noise the computation itself (<a href="../pbits/index.html"><code>pbits.md</code></a>); the shared idea is that a design can be
+built to live with imperfection rather than demand perfection.</li>
+<li><strong>Verify the property, don't assert it.</strong> The locality is measured — injected error against fidelity
+slope — and the scaling is proved in the supplement, not asserted. That is the grade discipline this
+whole site runs on (<a href="../verification/index.html"><code>verification.md</code></a>): a claim carries how it is known.</li>
+</ul>
+<p>None of this makes a quantum computer reachable here. It is the method travelling down from a frontier
+machine to the cheap, classical things we actually build.</p>
+<h2 id="limitations">Limitations</h2>
+<p>The authors are explicit that this is an early, small demonstration:</p>
+<ul>
+<li><strong>It is small:</strong> 4 to 8 addressable data bits.</li>
+<li><strong>The qubit count grows exponentially with the memory size,</strong> the standard obstacle for
+bucket-brigade QRAM. The authors propose spreading a QRAM across several chips linked by remote CZ
+gates built from shared Bell pairs, rather than one ever-larger chip.</li>
+<li><strong>The mitigation does not come free at scale:</strong> discarding runs with any excited router gets
+expensive if applied at every layer, and the supplement analyses applying it only to the first few
+layers, which scales better.</li>
+<li><strong>The scaling claims past three layers are simulated</strong> (Pauli noise), not measured, and the
+teleportation links relied on post-selection rather than feedforward. So the headline
+noise-resilience-at-scale result is an extrapolation supported by simulation and a proof, not
+something shown on a large device.</li>
+</ul>
+<h2 id="the-threat-clock">The threat clock</h2>
+<p>The other reason to watch this is security, not capability. A large enough quantum computer running
+Shor's algorithm breaks the public-key cryptography today's trust rests on — RSA, Diffie–Hellman and
+elliptic-curve signatures. Tentzhen's own chain starts on exactly that: the fab verifier refuses a
+computer's TPM quote unless its enrolled key signed it with ECDSA on the NIST P-256 curve
+(<code>firmware/verifier/src/lib.rs</code>), and the secure-boot keys and the signed policy that will release a
+computer's disk are classical public-key cryptography of the same family. So "is our computer actually
+safe?" has a precise answer against a future quantum adversary — today, no.</p>
+<p>How close is that adversary? QRAM is one marker of how capable this hardware is becoming, and watched
+that way this paper is reassuring: the processors that run experiments like it are still at 16 physical
+qubits, orders of magnitude below the scale a Shor attack on RSA-2048 is estimated to need — about
+twenty million physical qubits by a 2019 estimate (Gidney and Ekerå), under a million by a 2025
+re-estimate (Gidney), far above 16 either way. Shor needs no QRAM, so this is a gauge of the substrate,
+not a countdown. The threat is a "when", not a "soon" — but the clock still runs: a key enrolled
+today could be broken within its service life, and any confidential traffic recorded now could be read
+later once the key exchange protecting it falls ("harvest now, decrypt later").</p>
+<p>What this demands of us — a post-quantum path for the verifier's signature anchor and the computer's
+boot chain — is a security requirement, so it is written where our security is specified
+(<a href="../fab-security/index.html"><code>fab-security.md</code></a>, <a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>), not here. Hashes and symmetric keys are not the worry:
+Grover's algorithm only speeds up brute force quadratically, so SHA-256 and a 256-bit AES key keep
+enough margin.</p>
+<h2 id="the-gap-and-what-it-would-take">The gap, and what it would take</h2>
+<p>How far is this from anything Tentzhen could reach? Very. Superconducting QRAM needs
+Josephson-junction qubits held near absolute zero in a dilution refrigerator and driven by microwave
+control electronics — none of which our Hacker-Fab-class process (NMOS at micron scale, <a href="../fab/index.html"><code>fab.md</code></a>)
+leads toward in any planned phase, and none of which is cheap. So the honest grade on "a QRAM we could
+build" is <code>unknown</code>, and far.</p>
+<p>What would have to become true is a long list, and most of it is not ours: a fabrication route for
+superconducting devices, cryogenics that don't cost a lab's budget, and control hardware to match. The
+near edges — the only places this touches what we do — are two. The <strong>verification</strong> methods are ours
+already (<a href="../verification/index.html"><code>verification.md</code></a>): measuring a property and proving a bound is exactly how this site grades a
+claim. And <strong>cheap, trustworthy control and measurement electronics</strong> are what the instrument bench is
+for (<a href="../scope/index.html"><code>scope.md</code></a>), should it ever be pointed at a cryostat.</p>
+<p>The aim the observatory serves is not "build a quantum computer". It is that capability like this
+should one day be open, affordable and checkable by ordinary people, not only by the few labs that can
+field a dilution fridge. This note marks how far off that is.</p>
+<h2 id="sources">Sources</h2>
+<ul>
+<li>Shen et al., "Experimental realization of the bucket-brigade quantum random access memory,"
+<a href="https://arxiv.org/abs/2506.16682">arXiv:2506.16682</a> (2025), quant-ph. 23 authors; Zhejiang
+University and China Mobile (Suzhou). Submitted 20 June 2025; 10 pages and 5 figures, with a
+13-page, 7-figure supplement. Citation details confirmed against the arXiv abstract page on
+2026-12-04.</li>
+<li>Figures and claims above are the authors'; none is a Tentzhen measurement. Not read here: the
+paper's main-text methods and the supplement's proofs beyond their stated results.</li>
+</ul>
+</div>
+<p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/qram.md">docs/qram.md</a>, on main; this page is made from it.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="column">
+    <span>腾振 TENTZHEN · A VIA BALAENA PROJECT</span>
+    <span>MIT OR APACHE-2.0 · <a href="../../legal/index.html">LEGAL</a></span>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB.COM/VIA-BALAENA/TENTZHEN</a>
+  </div>
+</footer>
+
+</body>
+</html>

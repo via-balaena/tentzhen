@@ -45,6 +45,7 @@ yet its bootc image.
 | our own microcontrollers' identity, derived from their firmware as DICE does | not started | — |
 | the list of the building's computers, each in a class | not started | — |
 | a board with no binary firmware after its boot ROM: the three checks before more are bought, on one VisionFive 2 ordered 2026-11-30 ("One board first"), and the K1's port checked against its vendor's code | not started | — |
+| post-quantum readiness: the verifier's signature anchor (ECDSA P-256) and the boot chain moved off public-key crypto a quantum computer could break, to a NIST post-quantum scheme | not started | — |
 
 ## The goal
 
@@ -330,6 +331,14 @@ the TPM unseals only when the PCRs match, none of them, as read, checking the re
   holding the board can rewrite it. Keeping the verifier on you covers that. A MAC over the state,
   with a key in OTP, would go further, and would make that key the verifier's one secret.
 - How long the RP2350 takes to check a P-256 signature is `unknown` until measured.
+- **The signatures it trusts are classical, and a quantum computer would break them.** A quote is
+  accepted only if the enrolled key signed it with ECDSA on NIST P-256 (`firmware/verifier/src/lib.rs`),
+  and the secure-boot keys and signed policies the rest of a measured-boot chain rests on are
+  classical public-key cryptography of the same family; Shor's algorithm breaks all of it. Being "actually safe" against a future quantum adversary means a post-quantum
+  signature for the enrolled key and the boot chain (NIST's ML-DSA or SLH-DSA), and ML-KEM where a key
+  is exchanged; SHA-256 and a 256-bit symmetric key survive, since Grover's algorithm is only
+  quadratic. How close that adversary is, the observatory tracks (`research.md`); when to migrate is
+  `unknown` (see "Where it stands").
 
 ## The computers the verifier checks
 
