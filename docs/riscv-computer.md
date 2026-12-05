@@ -382,7 +382,7 @@ On seL4, each becomes a partition, and the parts meet:
   (`step0_s_threads_run_in_one_domain_and_its_schedule_runs_that_one_alone`).
 
   Step 1's system is two partitions, a and b, each its own address space, mapped from one image in
-  frames of its own, a with one thread and b with four, a's in domain 1 and b's in domain 2; its
+  frames of its own, a with one thread and b with five, a's in domain 1 and b's in domain 2; its
   schedule runs a's domain and then b's, five ticks each
   (`step1_is_two_partitions_each_its_own_address_space_and_domain`). Its policy
   (`riscv-computer/system/step1-policy.toml`) allows nothing between them and gives the serial port
@@ -393,9 +393,9 @@ On seL4, each becomes a partition, and the parts meet:
   the allowances, neither does a chain of the capabilities it reads, but through the initializer,
   which keeps Control over both (`step1_keeps_to_its_policy_which_keeps_the_partitions_apart`). The
   check doesn't read where an object is, so two objects at one address, in two labels, would join
-  them unseen (`devices-named`); step 1's description has two objects at a fixed address, the port
-  and a's IPC buffer, and its policy test holds it to those two. On the verified kernel, the system
-  boots and a says it is up through the port
+  them unseen (`devices-named`); step 1's description has three objects at a fixed address, the
+  port, a's IPC buffer and a's stack's lowest page, and its policy test holds it to those three. On
+  the verified kernel, the system boots and a says it is up through the port
   (`step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up`). b says it is up only through
   the kernel's console, which that kernel doesn't have, so there b's program has no such line to
   print. That b runs is shown only on the debug kernel, where it says so through that console, after
@@ -427,39 +427,43 @@ On seL4, each becomes a partition, and the parts meet:
   its own, so a read by b there finds b's; that the initializer gives b those frames, as the
   description says, is trusted ("The proof bar").
 
-  Then b reaches for a's RAM, through both windows that map it, and is stopped there too. The
-  description puts a's IPC buffer, a page of RAM, at a fixed physical address, 0xa0000000, in the
-  gigabyte both windows onto memory map, and a writes the same mark into it, at the same offset.
-  That the initializer puts the page there is trusted (`rust-sel4`): it creates the objects with an
-  address first, in the order listed, after checking only that some untyped holds each address, so
-  each is where it says if they are listed in ascending order (`create_objects`, rust-sel4's
-  `initialize.rs`, read), as step 1's description lists them
+  Then b reaches for a's RAM, through both windows that map it, and through both kinds of entry
+  those windows map RAM in, and is stopped there too. The description puts two pages of a's RAM at
+  fixed physical addresses: its IPC buffer at 0xa0000000, in the gigabyte both windows onto memory
+  map, and the lowest page of its stack at 0xc0000000, in the next; and a writes the same mark into
+  each, at the same offset. That the initializer puts the pages there is trusted (`rust-sel4`): it
+  creates the objects with an address first, in the order listed, after checking only that some
+  untyped holds each address, so each is where it says if they are listed in ascending order
+  (`create_objects`, rust-sel4's `initialize.rs`, read), as step 1's description lists them
   (`step1_is_two_partitions_each_its_own_address_space_and_domain`). At an address in no untyped it
-  stops, and a never said it was up, on either kernel (2026-12-05). The address is the start of a
-  block of RAM the initializer was given on QEMU, [0xa0000000..0xc0000000), from its own list, which
-  it prints when an object's address is in none of them (debug kernel, 2026-12-05). b's third and
-  fourth threads each try to read the mark, through the window onto all of memory and through the
-  one onto the kernel's image's gigabyte, and on the debug kernel the kernel reports each read
-  stopped, as it does the port's
+  stops, and a never said it was up, on either kernel (2026-12-05). Each address is the start of a
+  block of RAM the initializer was given on QEMU, [0xa0000000..0xc0000000) and
+  [0xc0000000..0x100000000), from its own list, which it prints when an object's address is in none
+  of them (debug kernel, 2026-12-05). b's third and fourth threads each try to read the mark in a's
+  IPC buffer, through the window onto all of memory and through the one onto the kernel's image's
+  gigabyte; its fifth tries the mark in a's stack page, through the window onto all of memory; and
+  on the debug kernel the kernel reports each read stopped, as it does the port's
   (`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`), at the addresses a test
   of its own holds the description to. xtask checks the windows' addresses against the kernel's
   sources and the build's generated headers at each build
   (`the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere`). The two windows reach
-  that gigabyte through one table of 2 MiB leaves, so the two reads differ only in their top-table
-  entries and end at the same leaf (`map_kernel_window`, read). The window onto all of memory maps
-  the rest of RAM in leaves of a gigabyte each, which no read probes; whether any of a's other pages
-  are there is `unknown`. As with the port's second read, that the reads met the windows' entries,
-  and not no entry, is read, not seen. With b mapping a's IPC buffer too, where a maps the port, and
-  its policy allowing it, b's first thread read a's mark there, and the debug kernel's test failed
-  on the line it printed, `... its byte 7 holds 0xa5`; the verified kernel's passed, since that read
-  didn't reach the port (2026-12-05). With a's IPC buffer at no fixed address, or b's third thread
-  reading a page past it, the reads were stopped all the same and the QEMU test passed: a stopped
-  read shows nothing of what it would have found, and only the description's test shows the reads
-  are aimed at the address the description gives a's page. That the page, and a's mark in it, are
-  there was seen once: after the fourth thread's stop report, QEMU's monitor read 0xa5 at physical
-  0xa0000007, and zeros in the first 8 bytes of the next page (`xp`, 2026-12-05). On the verified
-  kernel, nothing shows these reads were stopped, and one that returned would print nothing there,
-  since it didn't reach the port.
+  the kernel's image's gigabyte through one table of 2 MiB leaves, so the third and fourth reads
+  differ only in their top-table entries and end at the same leaf; the window onto all of memory
+  maps every other gigabyte in a leaf of its own, which the fifth read meets (`map_kernel_window`,
+  read). Where a's other pages are is `unknown`. As with the port's second read, that the reads met
+  the windows' entries, and not no entry, is read, not seen. With b mapping a's IPC buffer or its
+  stack page too, where a maps the port, and its policy allowing it, b's first thread read a's mark
+  there, and the debug kernel's test failed on the line it printed, `... its byte 7 holds 0xa5`; the
+  verified kernel's passed, since that read didn't reach the port (2026-12-05). With a's IPC buffer
+  at no fixed address, a thread reading a page past one of a's, or b's fifth thread reading a's IPC
+  buffer in place of its stack page, the reads were stopped all the same and the QEMU test passed: a
+  stopped read shows nothing of what it would have found, and only the description's test shows the
+  reads are aimed at the addresses the description gives a's pages, and the fifth outside the
+  kernel's image's gigabyte. That the pages, and a's mark in each, are there was seen: a second
+  after the last thread's stop report, QEMU's monitor read 0xa5 at physical 0xa0000007 and
+  0xc0000007, and zeros in the first 8 bytes of the page after the stack page (`xp`, 2026-12-05). On
+  the verified kernel, nothing shows these reads were stopped, and one that returned would print
+  nothing there, since it didn't reach the port.
 
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an
