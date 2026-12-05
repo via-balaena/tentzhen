@@ -34,6 +34,12 @@
 //!    installed disk's root through the TPM, without a policy and then with the one on the disk's
 //!    ESP.
 //! 4. **Boot 5:** the installed system again.
+//! 5. **The attack:** the installed system once more, with a kernel command line added through an
+//!    SMBIOS string, which systemd-stub measures into PCR 12 (outside the disk's policy) and hands
+//!    to the kernel — it opens a root shell in the initrd on a third serial port, which this program
+//!    drives over a Unix socket to read what the initrd can reach (the command line it took, PCR 11,
+//!    the device-mapper names, what `/sysroot` is and whether `/sysroot/etc` is there), then powers
+//!    the guest off.
 //!
 //! What this program reads itself, rather than the guest: the UKI on the ISO's ESP (each PE
 //! section's SHA-256, its profiles and its signed PCR 11 policies, and whether the checksum list
@@ -45,7 +51,8 @@
 use sha2::{Digest as _, Sha256};
 use std::fmt::Write as _;
 use std::fs;
-use std::io::{Read, Seek, SeekFrom};
+use std::io::{ErrorKind, Read, Seek, SeekFrom, Write as _};
+use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::thread::sleep;
@@ -793,6 +800,188 @@ fn section_block(line: &str) -> bool {
     .contains(&line)
 }
 
+/// The kernel command line an attacker adds through the firmware (here an SMBIOS string): systemd-stub
+/// measures it into PCR 12, which no policy on this disk holds, and hands it to the kernel. It opens a
+/// root shell in the initrd on the third serial port, and masks the initrd's cleanup so the shell stays
+/// up with the disk already unlocked, instead of the system switching to the real root.
+const ATTACK_CMDLINE: &str = "rd.systemd.debug_shell=ttyS2 rd.systemd.mask=initrd-cleanup.service";
+
+/// Where `needle` first appears in `haystack`.
+fn find_sub(haystack: &[u8], needle: &[u8]) -> Option<usize> {
+    haystack.windows(needle.len()).position(|w| w == needle)
+}
+
+/// Read from the shell into `buf` until `marker` appears or `deadline` passes, answering the
+/// terminal's cursor-position queries (`ESC [ 6 n`) as a terminal would, or the shell's line editor
+/// waits on them. Whether the marker was seen.
+fn pump(sh: &mut UnixStream, buf: &mut Vec<u8>, marker: &[u8], deadline: Instant) -> bool {
+    loop {
+        let mut chunk = [0u8; 4096];
+        match sh.read(&mut chunk) {
+            Ok(0) => return false,
+            Ok(n) => {
+                let queries = chunk[..n].windows(4).filter(|w| *w == b"\x1b[6n").count();
+                buf.extend_from_slice(&chunk[..n]);
+                for _ in 0..queries {
+                    let _ = sh.write_all(b"\x1b[24;80R");
+                    let _ = sh.flush();
+                }
+                if find_sub(buf, marker).is_some() {
+                    return true;
+                }
+            }
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::TimedOut) => {}
+            Err(e) => panic!("shell: {e}"),
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+    }
+}
+
+/// Drive the initrd's debug shell on the Unix socket `socket`: wait for it to come up, run one
+/// command that prints the facts between two markers, and power the guest off. Each marker has a
+/// `""` in it so the shell's echo of the command we send doesn't match the markers in its output;
+/// the facts are taken from the output, after the last marker start. Returns them, one `--- ` line
+/// each.
+fn drive_shell(socket: &Path, deadline: Instant) -> String {
+    let mut sh = loop {
+        if let Ok(s) = UnixStream::connect(socket) {
+            break s;
+        }
+        assert!(Instant::now() < deadline, "the shell socket never appeared");
+        sleep(Duration::from_millis(200));
+    };
+    sh.set_read_timeout(Some(Duration::from_secs(1))).unwrap();
+    let mut buf = Vec::new();
+
+    // The shell comes up well into the boot; poke it until it echoes a marker of our own.
+    loop {
+        assert!(
+            Instant::now() < deadline,
+            "the initrd's debug shell never came up"
+        );
+        sh.write_all(b"\necho SHELL\"\"UP\n").unwrap();
+        sh.flush().unwrap();
+        let soon = (Instant::now() + Duration::from_secs(10)).min(deadline);
+        if pump(&mut sh, &mut buf, b"SHELLUP\r\n", soon) {
+            break;
+        }
+    }
+
+    let command = b"echo FACTS\"\"START; \
+echo \"cmdline $(cat /proc/cmdline)\"; \
+echo \"initrd_target $(systemctl is-active initrd.target)\"; \
+echo \"mapper $(ls /dev/mapper | tr '\\n' ' ')\"; \
+echo \"sysroot $(findmnt -n -o SOURCE,FSTYPE /sysroot)\"; \
+echo \"etc $([ -d /sysroot/etc ] && echo present || echo absent)\"; \
+echo \"pcr11 $(cat /sys/class/tpm/tpm0/pcr-sha256/11)\"; \
+echo FACTS\"\"END\n";
+    sh.write_all(command).unwrap();
+    sh.flush().unwrap();
+    assert!(
+        pump(&mut sh, &mut buf, b"FACTSEND\r\n", deadline),
+        "the shell did not print the facts"
+    );
+    let _ = sh.write_all(b"\nsync; echo o > /proc/sysrq-trigger\n");
+    let _ = sh.flush();
+
+    let text = String::from_utf8_lossy(&buf).replace('\r', "");
+    let from = text.rfind("FACTSSTART\n").expect("the facts' start") + "FACTSSTART\n".len();
+    let rest = &text[from..];
+    let to = rest.find("FACTSEND").expect("the facts' end");
+    let mut out = String::new();
+    for line in rest[..to].lines().filter(|l| !l.is_empty()) {
+        writeln!(out, "--- {line}").unwrap();
+    }
+    out
+}
+
+/// Boot the installed system with `ATTACK_CMDLINE` added through SMBIOS and the debug shell on a
+/// third serial port, backed by a Unix socket this program drives. The facts the shell reported.
+fn attack(dir: &Path, share: &Path, name: &str) -> String {
+    fs::write(
+        dir.join("credential-cmdline"),
+        format!("io.systemd.stub.kernel-cmdline-extra={ATTACK_CMDLINE}"),
+    )
+    .unwrap();
+    let socket = dir.join("tpm/sock");
+    let _ = fs::remove_file(&socket);
+    let shell = dir.join("shell.sock");
+    let _ = fs::remove_file(&shell);
+    let mut swtpm = Command::new("swtpm")
+        .current_dir(dir)
+        .args(["socket", "--tpm2", "--tpmstate", "dir=tpm", "--terminate"])
+        .args(["--ctrl", "type=unixio,path=tpm/sock"])
+        .spawn()
+        .expect("swtpm");
+    let start = Instant::now();
+    while !socket.exists() {
+        assert!(start.elapsed() < Duration::from_secs(10), "swtpm's socket");
+        sleep(Duration::from_millis(100));
+    }
+    let code = share.join("edk2-x86_64-code.fd");
+    let mut cmd = Command::new("qemu-system-x86_64");
+    cmd.current_dir(dir)
+        .args([
+            "-machine",
+            "q35",
+            "-accel",
+            "tcg,thread=multi",
+            "-cpu",
+            "max",
+        ])
+        .args(["-smp", "4", "-m", "6144"])
+        .arg("-drive")
+        .arg(format!(
+            "if=pflash,format=raw,unit=0,readonly=on,file={}",
+            code.display()
+        ))
+        .args(["-drive", "if=pflash,format=raw,unit=1,file=vars.fd"])
+        .args(["-drive", "if=none,id=disk,format=qcow2,file=disk.qcow2"])
+        .args(["-device", "nvme,serial=tentzhen0,drive=disk,bootindex=2"])
+        .arg("-smbios")
+        .arg("type=11,path=credential-cmdline")
+        .args(["-chardev", "socket,id=chrtpm,path=tpm/sock"])
+        .args([
+            "-tpmdev",
+            "emulator,id=tpm0,chardev=chrtpm",
+            "-device",
+            "tpm-tis,tpmdev=tpm0",
+        ])
+        .args(["-nic", "none", "-display", "none", "-monitor", "none"])
+        .arg("-serial")
+        .arg(format!("file:console-{name}.log"))
+        .arg("-serial")
+        .arg(format!("file:dump-{name}.txt"))
+        .args([
+            "-chardev",
+            "socket,id=sh,path=shell.sock,server=on,wait=off",
+        ])
+        .args(["-serial", "chardev:sh"])
+        .stdin(Stdio::null());
+    let mut qemu = cmd.spawn().expect("qemu-system-x86_64");
+
+    let facts = drive_shell(&shell, start + BOOT_DEADLINE);
+
+    // The shell powered the guest off; wait for QEMU, then stop swtpm. A sysrq power-off may make
+    // QEMU exit non-zero, so its status isn't asserted.
+    loop {
+        if qemu.try_wait().unwrap().is_some() {
+            break;
+        }
+        if start.elapsed() > BOOT_DEADLINE {
+            let _ = qemu.kill();
+            break;
+        }
+        sleep(Duration::from_secs(1));
+    }
+    let _ = swtpm.kill();
+    swtpm.wait().unwrap();
+    println!("boot {name}: {} s", start.elapsed().as_secs());
+    facts
+}
+
 fn main() {
     let mut args = std::env::args().skip(1);
     let iso = PathBuf::from(args.next().expect("GNOME OS's ISO"));
@@ -876,6 +1065,10 @@ fn main() {
     let n = BOOTS_BEFORE + 1;
     let section = boot(&dir, &share, &iso, &Kind::Installed, &n.to_string());
     write!(out, "=== boot {n}\n{}=== end\n", boot_lines(&section)).unwrap();
+
+    // Last, add a kernel command line through the firmware that opens a root shell in the initrd.
+    let facts = attack(&dir, &share, "attack");
+    write!(out, "=== attack\n{facts}=== end\n").unwrap();
 
     let path = Path::new(env!("CARGO_MANIFEST_DIR")).join("tests/gnome_os_boots.txt");
     fs::write(&path, out).unwrap();

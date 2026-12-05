@@ -34,7 +34,7 @@ yet its bootc image.
 | how the verifier is given its reference values | not started | — |
 | the hub's messages: CBOR in frames with a length and a CRC32 | not started | — |
 | 2: Kani on the parsers and the findings table | partly: the event log's reader never panics, up to a bound, and the rows of the findings table `judge` decides; not yet what a log reads as, the reference's list, the signature's reader, the verifier's own list, or the hub's messages, which aren't built | `any_spec_id_event_is_read_or_refused_without_a_panic`, `any_entries_after_a_spec_id_event_are_read_or_refused_without_a_panic`, `each_verdict_is_the_first_row_of_the_findings_table_that_holds` |
-| 3: virtual machines | partly: Fedora's Cloud image, and GNOME OS 51.1 installed from its ISO; not yet Fedora's bootc image, Keylime, IMA entries per day or the staged attacks | `boots_before_the_flag_is_set_are_the_same_boot`, `the_boot_success_flag_changes_pcrs_8_and_9`, `the_verifier_refuses_gnome_os_s_firmware_log_alone_and_takes_it_with_systemd_s`, `pcr_11_is_the_uki_s_sections_then_four_phases`, `gnome_os_s_signed_pcr_11_policies_end_when_the_initrd_is_left`, `the_live_iso_reaches_the_installed_system_s_pcr_11_and_still_cannot_unlock_its_disk` |
+| 3: virtual machines | partly: Fedora's Cloud image, and GNOME OS 51.1 installed from its ISO with one staged attack on it (a kernel command line added through the firmware); not yet Fedora's bootc image, Keylime, IMA entries per day or more staged attacks | `boots_before_the_flag_is_set_are_the_same_boot`, `the_boot_success_flag_changes_pcrs_8_and_9`, `the_verifier_refuses_gnome_os_s_firmware_log_alone_and_takes_it_with_systemd_s`, `pcr_11_is_the_uki_s_sections_then_four_phases`, `gnome_os_s_signed_pcr_11_policies_end_when_the_initrd_is_left`, `the_live_iso_reaches_the_installed_system_s_pcr_11_and_still_cannot_unlock_its_disk`, `a_firmware_cmdline_opens_a_root_shell_in_the_initrd_holding_the_decrypted_disk` |
 | a computer off while no one is there: the power-on table and the check stick | partly: the power-on table, on swtpm's power events and a TPM2_Clear under both hierarchies' keys, and checked by Kani; not yet the check stick, its disk check or the verdict's PCR, the storage-hierarchy key in enrollment, a real computer's cap, or its intrusion switch | `the_power_on_table_on_real_power_events`, `an_off_computer_with_a_storage_key_is_red_after_a_clear`, `each_computer_is_judged_by_its_mode`, `each_power_on_verdict_is_the_first_row_of_its_table_that_holds` |
 | 4: the Pico 2 W (a P-256 check's time; the raw ring oscillator and its health tests) | not started | — |
 | 5: an attack read by someone else | not started | — |
@@ -776,12 +776,27 @@ PCRs.
     q, made 2023-08-18. The list's signature (fetched 2026-12-04, made that day at 16:49 UTC) is by
     that key, over SHA-1, and gpgv finds it good; the ISO's UKI isn't in the list
     (`gnome_os_s_update_list_is_signed_with_dsa_1024_over_sha_1`).
+  - **A kernel command line added through the firmware opens a root shell in the initrd, holding the
+    decrypted disk.** A command line passed in an SMBIOS string (`io.systemd.stub.kernel-cmdline-extra`)
+    is measured into PCR 12 and handed to the kernel (systemd's `man/systemd-stub.xml` at v262.2). PCR
+    12 is outside the disk's policy — pcrlock keeps only PCRs 2 and 3, and the install's `make-policy`
+    never covered PCR 12 (systemd#33546) — so the added command line changes no PCR the key is bound to
+    (`gnome_os_s_disk_key_is_bound_to_pcrs_2_and_3_and_a_signed_pcr_11`). One that starts the initrd's
+    debug shell, with the initrd's cleanup masked so it isn't torn down, reaches a root shell while the
+    system is still in the initrd (`initrd.target` active). By then the TPM has released the disk's key:
+    PCR 11 still holds its value from entering the initrd, the one the signed policy covers (above,
+    before the phase that ends it), and the decrypted root is mounted at `/sysroot`, with `/sysroot/etc`
+    readable (`a_firmware_cmdline_opens_a_root_shell_in_the_initrd_holding_the_decrypted_disk`). So the
+    signed PCR 11 policy guards the key across the whole initrd, and anything that runs there — here a
+    command line, measured but not held — reaches the decrypted disk. This machine has no Secure Boot
+    (GNOME OS's installer requires it off); whether Secure Boot would block the SMBIOS command line is
+    `unknown` (the man page documents the SMBIOS string as measured, not gated — its Secure-Boot gating
+    is for a command line passed as EFI invocation parameters, a different mechanism).
 
-  Not shown: real hardware and its firmware; Secure Boot on; whether anything added with Secure
-  Boot off runs in the initrd while a signature fits, where the TPM would release the key: a kernel
-  command line, which systemd-stub then accepts and measures into PCR 12, held by no policy here
-  (systemd's `man/systemd-stub.xml` at v262.2), or credentials (`unknown`: not tried); an update
-  through systemd-sysupdate, and its boot counting; why three of systemd's TPM services failed on
+  Not shown: real hardware and its firmware; Secure Boot on; whether a credential, rather than a
+  command line, added through the firmware runs in the initrd the same way (`unknown`: not tried);
+  an update through systemd-sysupdate, and its boot counting; why three of systemd's TPM services
+  failed on
   every installed boot (`systemd-pcrlogin@60578`, `systemd-pcrproduct` and
   `systemd-tpm2-setup-early`), and why systemd-cryptsetup couldn't extend a PCR or an NvPCR
   (`unknown`); IMA past its one entry; and Keylime.

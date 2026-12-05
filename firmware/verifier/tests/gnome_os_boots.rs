@@ -742,3 +742,41 @@ fn gnome_os_s_update_list_is_signed_with_dsa_1024_over_sha_1() {
     }
     assert_eq!(lines(record, "uki-listed"), [vec!["0"]]);
 }
+
+/// A kernel command line added through the firmware (here an SMBIOS
+/// `io.systemd.stub.kernel-cmdline-extra` string) opens a root shell in the initrd. systemd-stub
+/// measures the added command line into PCR 12 and hands it to the kernel (`man/systemd-stub.xml`);
+/// PCR 12 is outside the disk's policy — pcrlock keeps only PCRs 2 and 3, see
+/// `gnome_os_s_disk_key_is_bound_to_pcrs_2_and_3_and_a_signed_pcr_11` — so the key is released all
+/// the same. By then the TPM has released it: PCR 11 still holds its value from entering the initrd,
+/// the one the signed policy covers (see `gnome_os_s_signed_pcr_11_policies_end_when_the_initrd_is_left`),
+/// before the phase that ends it, and the decrypted root is mounted at `/sysroot`, with `/sysroot/etc`
+/// readable. The machine has no Secure Boot; whether Secure Boot would block the SMBIOS command line
+/// is not established here.
+#[test]
+fn a_firmware_cmdline_opens_a_root_shell_in_the_initrd_holding_the_decrypted_disk() {
+    let attack = section("attack");
+    assert!(
+        said(attack, "cmdline").contains("rd.systemd.debug_shell=ttyS2"),
+        "the injected command line took effect: {}",
+        said(attack, "cmdline")
+    );
+    assert_eq!(said(attack, "initrd_target"), "active");
+    assert!(
+        said(attack, "mapper")
+            .split_whitespace()
+            .any(|m| m == "root"),
+        "the root device-mapper target is open: {}",
+        said(attack, "mapper")
+    );
+    assert_eq!(
+        said(attack, "sysroot")
+            .split_whitespace()
+            .collect::<Vec<_>>(),
+        ["/dev/mapper/root", "btrfs"],
+        "the decrypted root is mounted"
+    );
+    assert_eq!(said(attack, "etc"), "present");
+    // PCR 11 is the value from entering the initrd, the one the signed policy releases the key for.
+    assert_eq!(hex(said(attack, "pcr11")), pcr_11(&uki(), &MAIN, 1));
+}
