@@ -1,0 +1,179 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Bucket-brigade QRAM on a superconducting processor · Tentzhen</title>
+<link rel="icon" href="../../img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="column site-header">
+  <a class="brand" href="../../index.html" aria-label="Tentzhen home">
+    <img src="../../img/mark-black.svg" alt="">
+    <span class="wordmark">TENTZHEN</span>
+  </a>
+  <nav class="site-nav" aria-label="Main">
+    <a href="../../builds/index.html">BUILDS</a>
+    <a href="../../parts/index.html">PARTS</a>
+    <a href="../../docs/vision/index.html">VISION</a>
+    <div class="nav-menu">
+      <button type="button" class="nav-label">PROJECTS</button>
+      <div class="nav-items">
+        <a href="../../docs/scope/index.html">DIGITIZER AND GENERATOR</a>
+        <a href="../../docs/mesh/index.html">THE MESH</a>
+        <a href="../../docs/littlebit/index.html">HARDWIRED NEURAL NET</a>
+        <a href="../../fab/index.html">THE OPEN FAB</a>
+        <a href="../../docs/makerspace/index.html">MAKERSPACE STORES</a>
+        <a href="../../docs/pbits/index.html">PROBABILISTIC BITS</a>
+        <a href="../../docs/riscv-computer/index.html">RISC-V COMPUTER</a>
+      </div>
+    </div>
+    <div class="nav-menu">
+      <button type="button" class="nav-label">RESEARCH</button>
+      <div class="nav-items">
+        <a href="../../docs/qram/index.html">BUCKET-BRIGADE QRAM</a>
+      </div>
+    </div>
+    <a href="../../docs/verification/index.html">VERIFICATION</a>
+    <a href="../../docs/roadmap/index.html">ROADMAP</a>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB</a>
+  </nav>
+</header>
+
+<main class="column spec">
+<p class="crumbs"><a href="../index.html">DOCS</a> / QRAM</p>
+<div class="prose doc">
+<h1 id="bucket-brigade-qram-on-a-superconducting-processor">Bucket-brigade QRAM on a superconducting processor</h1>
+<p>A reading note, 2026-12-04, on an outside paper: Shen et al., "Experimental realization of the
+bucket-brigade quantum random access memory"
+(<a href="https://arxiv.org/abs/2506.16682">arXiv:2506.16682</a>, 2025; quant-ph; 23 authors, Zhejiang
+University and China Mobile Suzhou). It is not a Tentzhen project; this page records what the paper
+reports, for reference. Everything below is the authors' own result, paraphrased from the paper;
+the numbers are theirs, measured on their hardware unless a line says the result is from simulation.
+This note was written from the paper's abstract and a structured summary, not from an independent
+re-run of the experiment, and the main text and the supplement's proofs were not read in full here.</p>
+<h2 id="overview">Overview</h2>
+<p>The authors build a circuit-based bucket-brigade QRAM end to end on a 16-qubit superconducting
+processor, as trees of two and three router layers (4 and 8 addressable data bits). They report
+three contributions: a gate decomposition for the routers that cuts circuit depth by more than 30%,
+constant-depth teleportation links between layers, and an error-mitigation step that needs no extra
+circuits. They then inject errors into single routers and show that the damage stays close to the
+branch where it happens — the property the bucket-brigade design was proposed to have. The abstract
+describes experimental QRAM as "largely unexplored" before this work; it does not turn on a claim
+to be the first, and this note does not make one.</p>
+<h2 id="why-qram-matters">Why QRAM matters</h2>
+<p>QRAM (quantum random access memory) lets a quantum computer read classical data at a superposition
+of addresses in a time that grows with the logarithm of the memory size:</p>
+<pre><code>    Σ_i a_i |i&gt;|0&gt;   -&gt;   Σ_i a_i |i&gt;|x_i&gt;
+</code></pre>
+<p>given an address register in state Σ_i a_i |i&gt; and a memory holding values x_i. Several proposed
+quantum algorithms — in machine learning, quantum chemistry, and search and linear-systems routines
+such as Grover and HHL — assume an efficient QRAM exists, and for many of them loading the data is
+where the real cost sits. Whether those speedups survive the cost of building and running a QRAM is
+one of the open questions the field is weighing; this paper is a step on the hardware side of it.</p>
+<h2 id="how-bucket-brigade-works">How bucket-brigade works</h2>
+<p>A bucket-brigade QRAM is a binary tree of "quantum routers". A bus qubit enters at the root; each
+address bit, taken one layer at a time, tells the routers on the active path which way to send the
+bus, so it walks down to one leaf and copies that memory cell's value back up. For a superposition
+of addresses the tree is in a superposition of paths at once.</p>
+<pre><code>                 bus in  (root)
+                /              \
+           router              router           layer 1  (address bit 1)
+           /    \              /    \
+      router   router     router   router        layer 2  (address bit 2)
+       / \      / \        / \      / \
+      x0 x1    x2 x3      x4 x5    x6 x7          memory cells
+</code></pre>
+<p>The design's appeal is that its query infidelity was predicted to grow only polylogarithmically with
+the memory size, rather than linearly, because at any moment only the routers on the queried path
+are doing much — so the architecture should tolerate noisy routers. That prediction is what the
+paper sets out to test on hardware.</p>
+<h2 id="what-they-built">What they built</h2>
+<ul>
+<li><strong>The processor:</strong> 16 transmon qubits on a 2-D square grid. The authors give median gate
+fidelities of about 99.96% for single-qubit gates and about 99.7% for the two-qubit CZ gate, and
+report the two-layer QRAM circuit as 41 CZ layers deep.</li>
+<li><strong>Cheaper routers.</strong> A QRAM router only ever uses part of the controlled-SWAP (Fredkin) state
+space, so the authors searched for functionally equivalent unitaries that need fewer CZ gates. The
+best router they found uses 10 CZ gates against 16 for the CSWAP-based build, a 37.5% reduction,
+and overall they report more than 30% less CZ depth. Per operation, their router U′ costs 5 or 8
+CZ against the Fredkin's 8 or 10, depending on the qubits' connectivity.</li>
+<li><strong>Teleportation between layers.</strong> Laying a binary tree flat on a 2-D grid (an "H-tree") would need
+exponentially many ancilla qubits to carry signals between layers, which would break the
+logarithmic-depth promise. The authors use quantum teleportation to link layers in constant depth
+instead, at a measured teleportation fidelity of 0.994 ± 0.005. This used post-selection;
+classical feedforward is not yet implemented.</li>
+<li><strong>Error mitigation for free.</strong> A router should end a query back in state |0&gt;. After the query the
+authors measure the routers and discard any run in which a router is found excited. The check needs
+no extra circuits — it reuses measurements the device already makes.</li>
+</ul>
+<h2 id="results">Results</h2>
+<p>Average query fidelity for the two-layer QRAM (4 data bits), raw and after the discard-based
+mitigation, by how many address components are in superposition:</p>
+<table><thead><tr><th>address components</th><th>raw</th><th>mitigated</th></tr></thead><tbody>
+<tr><td>1</td><td>0.694</td><td>0.800</td></tr>
+<tr><td>2</td><td>0.644</td><td>0.782</td></tr>
+<tr><td>4</td><td>0.595</td><td>0.750</td></tr>
+</tbody></table>
+<p>The best mitigated two-layer figure, 0.800 ± 0.026, is the one the abstract quotes. For the
+three-layer QRAM (8 data bits) they report query fidelity up to 0.604 ± 0.005. They also prepared a
+GHZ entangled state through a QRAM query and report that the mitigation improved its fidelity by more
+than 0.13. All of these are measured on the 16-qubit device.</p>
+<h2 id="error-locality">Error locality</h2>
+<p>This is the paper's central physics claim, and it is measured on hardware. The authors injected a
+depolarizing error into one third-layer router at a time and watched how the query fidelity fell as
+the injected error rate rose:</p>
+<ul>
+<li>on the <strong>queried</strong> path, the fidelity dropped with a slope of about −0.255 per unit error rate;</li>
+<li>on the <strong>unqueried</strong> paths, the average slope was about −0.021;</li>
+<li>on the <strong>farthest</strong> branch, about −0.005 — effectively immune.</li>
+</ul>
+<p>So an error in one router mostly hurts a query that routes through it, and barely touches the rest of
+the tree. The authors tie this to the routers' entanglement entropy falling with tree depth, which
+they offer as the reason errors stay inside their own branch.</p>
+<p>Beyond three layers the evidence is <strong>simulated, not measured</strong>: for trees of 2 to 9 layers under a
+Pauli-noise model, the gate error that a fixed target fidelity can tolerate falls only as a power law
+(exponent about −2.69) even though the qubit count grows exponentially with the number of layers, and
+the supplement gives an analytic O(log³ N) scaling for the query infidelity under gate errors. These
+are simulation and analysis, not device measurements.</p>
+<h2 id="limitations">Limitations</h2>
+<p>The authors are explicit that this is an early, small demonstration:</p>
+<ul>
+<li><strong>It is small:</strong> 4 to 8 addressable data bits.</li>
+<li><strong>The qubit count grows exponentially with the memory size,</strong> which is the standard obstacle for
+bucket-brigade QRAM. The authors propose spreading a QRAM across several chips linked by remote CZ
+gates built from shared Bell pairs, rather than one ever-larger chip.</li>
+<li><strong>The mitigation does not come free at scale:</strong> discarding runs with any excited router gets
+expensive if applied at every layer, and the supplement analyses applying it only to the first few
+layers, which scales better.</li>
+<li><strong>The scaling claims past three layers are simulated</strong> (Pauli noise), not measured, and the
+teleportation links relied on post-selection rather than feedforward. So the headline noise-
+resilience-at-scale result is an extrapolation supported by simulation and a proof, not something
+shown on a large device.</li>
+</ul>
+<h2 id="sources">Sources</h2>
+<ul>
+<li>Shen et al., "Experimental realization of the bucket-brigade quantum random access memory,"
+<a href="https://arxiv.org/abs/2506.16682">arXiv:2506.16682</a> (2025), quant-ph. 23 authors; Zhejiang
+University and China Mobile (Suzhou). Submitted 20 June 2025; 10 pages and 5 figures, with a
+13-page, 7-figure supplement. Citation details confirmed against the arXiv abstract page on
+2026-12-04.</li>
+<li>Figures and claims above are the authors'; none is a Tentzhen measurement. Not read here: the
+paper's main text methods and the supplement's proofs beyond their stated results.</li>
+</ul>
+</div>
+<p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/qram.md">docs/qram.md</a>, on main; this page is made from it.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="column">
+    <span>腾振 TENTZHEN · A VIA BALAENA PROJECT</span>
+    <span>MIT OR APACHE-2.0 · <a href="../../legal/index.html">LEGAL</a></span>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB.COM/VIA-BALAENA/TENTZHEN</a>
+  </div>
+</footer>
+
+</body>
+</html>
