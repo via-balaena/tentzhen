@@ -201,7 +201,7 @@ impl System {
             System::Step1 => {
                 let a = "tentzhen-step1: partition a up";
                 let b = "tentzhen-step1: partition b up";
-                // What any of b's threads prints if its read returns: through what it reached, as
+                // What any of b's threads that read a page prints if its read returns: through what it reached, as
                 // if it were the port, and on the debug kernel through the console too.
                 let reached = "tentzhen-step1: partition b reached";
                 // What a counter thread of b's prints if its read returns, on the debug kernel.
@@ -223,8 +223,8 @@ impl System {
                     // handles: each of b's reads of a page, in the order of its threads'
                     // priorities, the first's at the address where a maps the port; then each of
                     // its counter threads', each either refused or read twice and the thread
-                    // stopped at its `ebreak`, as QEMU's OpenSBI leaves `scounteren`
-                    // ([`READABLE_ON_QEMU`]); and no other fault.
+                    // stopped at its `ebreak`, as [`READABLE_ON_QEMU`] has it; and no other
+                    // fault.
                     Kernel::Debug => {
                         forbidden.push("CapDL initializer done");
                         forbidden.push("fault");
@@ -254,12 +254,35 @@ impl System {
 }
 
 impl System {
+    /// Checks a run of the system on `kernel` that printed `lines`: that it printed what
+    /// [`System::markers`] expects, in order, and nothing it forbids ([`check_lines`]); then, on
+    /// step 1's debug run, where each counter thread stopped
+    /// ([`System::counters_stopped_where_they_say`]). `probes` and `counters` are the reads the
+    /// description has b's threads try; `image`, read from `elf`, is the partition's program.
+    #[allow(clippy::too_many_arguments)]
+    pub fn check_run(
+        self,
+        kernel: Kernel,
+        probes: &[Probe],
+        counters: &[Counter],
+        lines: &[String],
+        image: &Image,
+        elf: &[u8],
+    ) -> Result<()> {
+        let (expected, forbidden) = self.markers(kernel, probes, counters).ok_or(format!(
+            "{} isn't run on the {} kernel",
+            self.name(),
+            kernel.name()
+        ))?;
+        check_lines(lines, &expected, &forbidden)?;
+        self.counters_stopped_where_they_say(kernel, counters, lines, image, elf)
+    }
+
     /// On step 1's debug run, from the run's `lines` and the partition's `image`, read from `elf`:
-    /// that each of
-    /// `counters`' threads stopped where its counter's report says it should have, at its read of
-    /// that counter if it was refused ([`refused`]), at its `ebreak` if it returned ([`counted`]),
-    /// as the kernel reports where each thread stopped ([`stopped_at`]); and that each that
-    /// returned ran between its two reads ([`counted_up`]). On any other run, nothing.
+    /// that each of `counters`' threads stopped where its counter's report says it should have, at
+    /// its read of that counter if it was refused ([`refused`]), at its `ebreak` if it returned
+    /// ([`counted`]), as the kernel reports where each thread stopped ([`stopped_at`]); and that
+    /// each that returned ran between its two reads ([`counted_up`]). On any other run, nothing.
     pub fn counters_stopped_where_they_say(
         self,
         kernel: Kernel,
@@ -331,8 +354,8 @@ pub fn instruction_at(image: &Image, elf: &[u8], vaddr: u64) -> Result<u32> {
 }
 
 /// Whether `word` is `csrr` of the CSR numbered `csr`: `csrrs` (`010`, opcode `1110011`) with
-/// `rs1` `x0`, which sets no bit, into any register (`src/unpriv/rv-32-64g.adoc`, the table of
-/// RV32I's encodings, riscv/riscv-isa-manual at bbc8ddc3).
+/// `rs1` `x0`, which sets no bit, into any register (`src/unpriv/rv-32-64g.adoc`, the table's
+/// Zicsr rows, riscv/riscv-isa-manual at bbc8ddc3).
 pub fn reads_csr(word: u32, csr: u64) -> bool {
     word & 0x7f == 0b111_0011
         && (word >> 12) & 0b111 == 0b010
@@ -340,7 +363,7 @@ pub fn reads_csr(word: u32, csr: u64) -> bool {
         && u64::from(word >> 20) == csr
 }
 
-/// Whether `word` is `ebreak`, `0x00100073` (`src/unpriv/rv-32-64g.adoc`, as [`reads_csr`]), or
+/// Whether `word` is `ebreak`, `0x00100073` (`src/unpriv/rv-32-64g.adoc`, the table's RV32I rows), or
 /// its compressed form, `c.ebreak`, `0x9002`, which the partition's build assembled it to and
 /// objdump (binutils 2.47) reads as `ebreak` (2026-12-05).
 pub fn is_ebreak(word: u32) -> bool {
@@ -376,15 +399,19 @@ fn unhandled(fault: &str, tcb: &str) -> Vec<String> {
     ]
 }
 
-/// The counters a read of in user mode returns on QEMU, by name: `time` alone. The OpenSBI QEMU
-/// 11.1.3 bundles, v1.8.1, sets `scounteren` to 0x2, TM alone ("Disable user mode usage of all perf
-/// counters except TM", `mstatus_init`, `lib/sbi/sbi_hart.c`), and `mcounteren` to all ones; seL4
-/// at 3338f802 never names `scounteren`. QEMU refuses a user-mode read whose bit in either is clear
-/// (`ctr`, `target/riscv/tcg/csr.c`, QEMU v11.1.3), and OpenSBI, which takes the
-/// illegal-instruction exception first (it doesn't delegate it: `delegate_traps`), checks the same
-/// bits before it would answer the read itself (`hpm_allowed`, `lib/sbi/sbi_emulate_csr.c`), and
-/// hands it on to seL4 (`truly_illegal_insn`). All read, at those tags, 2026-12-05; what the debug
-/// run shows is [`counted`] and [`refused`].
+/// The counters a read of in user mode returns on QEMU, by name: `time` alone, as the debug run
+/// shows ([`counted`], [`refused`]). Why, read at these tags on 2026-12-05, not tested: the OpenSBI
+/// QEMU 11.1.3 bundles, v1.8.1, sets `scounteren` to 0x2, TM alone ("Disable user mode usage of all
+/// perf counters except TM", `mstatus_init`, `lib/sbi/sbi_hart.c`), and writes all ones to
+/// `mcounteren`, of which QEMU keeps the bits of the counters this CPU has (`write_mcounteren`);
+/// neither seL4 at 3338f802 nor rust-sel4's loader at f631577e names `scounteren`. QEMU refuses a
+/// user-mode read of a counter whose bit in either is clear, and of `hpmcounter19` to
+/// `hpmcounter31`, which this CPU doesn't have, whatever the bits (`ctr`, `target/riscv/tcg/csr.c`,
+/// QEMU v11.1.3; OpenSBI's banner gives the hart `hpmcounter3` to `hpmcounter18`, MHPM
+/// 0x0007fff8). OpenSBI takes the illegal-instruction exception first (it doesn't delegate it:
+/// `delegate_traps`), answers none of these reads itself (`hpm_allowed` wants the `scounteren` bit,
+/// and `switchcase_hpm` refuses a counter the hart has: `lib/sbi/sbi_emulate_csr.c`), and hands
+/// each on to seL4 (`truly_illegal_insn`).
 pub const READABLE_ON_QEMU: [&str; 1] = ["time"];
 
 /// The start of the line a counter thread of step 1's partition b prints when its read returns.
@@ -436,8 +463,8 @@ pub fn counted_up(lines: &[String], counter: &Counter) -> Result<()> {
     }
 }
 
-/// In an expected line, it stands for a number as seL4's `%p` printed one but 0 ([`stopped`]):
-/// `0x` and hex digits ([`line_is`]).
+/// In an expected line, it stands for a number as seL4's `%p` printed one but 0 ([`stopped`]), or
+/// as the partition prints one with `{:#x}` ([`counted`]): `0x` and hex digits ([`line_is`]).
 pub const HEX: &str = "{hex}";
 
 /// Which kernel to build.
@@ -1127,6 +1154,7 @@ pub struct Built {
     pub dir: PathBuf,
     /// The reads its description has step 1's partition b's threads try ([`System::describe`]).
     pub probes: Vec<Probe>,
+    /// The counters its description has step 1's partition b's threads try to read.
     pub counters: Vec<Counter>,
 }
 
@@ -1327,7 +1355,8 @@ pub fn check_lines(
 /// after, or the timeout, and checks it. A forbidden line printed later than that second is not
 /// seen. The log is kept as `qemu.log` beside the image.
 pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<Vec<String>> {
-    let (expected, forbidden) = system
+    // Only for when to stop reading: [`System::check_run`] checks the run.
+    let (expected, _) = system
         .markers(kernel, &built.probes, &built.counters)
         .ok_or(format!(
             "{} isn't run on the {} kernel",
@@ -1377,10 +1406,8 @@ pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<
     let path = built.dir.join("fill").join(&file);
     let elf = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let image = Image::parse(&file, &elf)?;
-    check_lines(&lines, &expected, &forbidden)
-        .and_then(|()| {
-            system.counters_stopped_where_they_say(kernel, &built.counters, &lines, &image, &elf)
-        })
+    system
+        .check_run(kernel, &built.probes, &built.counters, &lines, &image, &elf)
         .map_err(|e| {
             format!(
                 "{e} (after {:.1} s; {})",

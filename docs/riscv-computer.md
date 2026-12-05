@@ -193,8 +193,8 @@ IOMMU node. So, on this board, with what seL4 does about each (paths at seL4/seL
   (`src/priv/supervisor.adoc`, "Counter-Enable"). seL4's source never names `scounteren`, so what it
   holds on this board, set before seL4 runs, is `unknown`, and a readable clock is what a timing
   channel needs: a probe reads each counter from a partition in step 1. On QEMU, under the OpenSBI
-  it bundles, a partition reads `time`, a 10 MHz clock, and no other counter (step 1's claim
-  `counters`); on this board, the probe is step 2's.
+  it bundles, partition b's threads read `time`, a 10 MHz clock, and no other counter, on the debug
+  kernel (step 1's claim `counters`); on this board, the probe is step 2's.
 - **No vector registers** (`v`).
 
 seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (`tools/dts/star64.dts`), "by default"
@@ -482,17 +482,23 @@ On seL4, each becomes a partition, and the parts meet:
   look alike, so after the run the test reads the partition's image where the kernel reports each
   thread stopped, and wants each refused thread at its own counter's read and `time`'s at its
   `ebreak`: with `hpmcounter3`'s thread told `hpmcounter4`'s number, or the partition reading
-  `hpmcounter4` in that thread, only that check failed (2026-12-05). Why only `time`'s read returns
-  comes from reading the sources, not from a test: the OpenSBI QEMU bundles, v1.8.1, sets
-  `scounteren` to 0x2, TM alone, and `mcounteren` to all ones (`mstatus_init`,
-  `lib/sbi/sbi_hart.c`); seL4 never names `scounteren`; QEMU refuses a user-mode read whose bit in
-  either is clear (`ctr`, `target/riscv/tcg/csr.c`); and OpenSBI, which takes the
-  illegal-instruction exception first, checks the same bits before it would answer the read itself,
-  and hands the exception on to seL4 (`sbi_emulate_csr.c`, `sbi_illegal_insn.c`). So here every
-  partition reads a clock that counts at 10 MHz (QEMU's device tree, `timebase-frequency` 0x989680),
-  which a timing channel between domains needs; what the board's firmware leaves in `scounteren` is
-  `unknown` until this probe runs there, in step 2. On the verified kernel b prints nothing, and
-  nothing shows what its counter reads did.
+  `hpmcounter4` in that thread, the kernel's reports were the same, and of the QEMU test's checks
+  only that one failed (2026-12-05). Why only `time`'s read returns comes from reading the sources,
+  not from a test. The OpenSBI QEMU bundles, v1.8.1, sets `scounteren` to 0x2, TM alone, and writes
+  all ones to `mcounteren`, of which QEMU keeps the bits of the counters this CPU has
+  (`mstatus_init`, `lib/sbi/sbi_hart.c`; `write_mcounteren`); neither seL4 nor rust-sel4's loader
+  names `scounteren`. QEMU refuses a user-mode read of a counter whose bit in either is clear, and
+  of `hpmcounter19` to `hpmcounter31`, which this CPU doesn't have, whatever the bits (`ctr`,
+  `target/riscv/tcg/csr.c`; OpenSBI's banner gives the hart `hpmcounter3` to `hpmcounter18`).
+  OpenSBI takes the illegal-instruction exception first, answers none of these reads itself
+  (`hpm_allowed` wants the `scounteren` bit, and `switchcase_hpm` refuses a counter the hart has:
+  `sbi_emulate_csr.c`), and hands each on to seL4 (`truly_illegal_insn`, `sbi_illegal_insn.c`). So
+  here b's threads read a clock that counts at 10 MHz (QEMU's device tree, `timebase-frequency`
+  0x989680), which a timing channel between domains needs; that a's could too follows from seL4
+  leaving `scounteren` as OpenSBI set it, read, not tested. What the board's firmware leaves in
+  `scounteren`, and which counters the board's cores have, are `unknown` until this probe runs
+  there, in step 2. On the verified kernel b prints nothing, and nothing shows what its counter
+  reads did.
 
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an
@@ -843,12 +849,12 @@ On 2026-12-02, my own reads:
   "microkit 9p" (no results), and a web search for Plan 9's 9P and namespaces on seL4 (nothing
   joining them).
 - **RISC-V:** the privileged specification's `src/priv/sstc.adoc` and `supervisor.adoc`'s
-  counter-enable section and `csrs.adoc`'s table of CSRs, and the unprivileged specification's
-  `src/unpriv/intro.adoc`, `rv-32-64g.adoc` and `zca.adoc`, for instructions' lengths and encodings
-  (riscv/riscv-isa-manual at bbc8ddc3), and the SBI specification's `src/ext-time.adoc`
-  (riscv-non-isa/riscv-sbi-doc at 8a545eff); U-Boot's `doc/board/starfive/jh7110_common.rst`
-  (u-boot/u-boot at 55e5c6c3); QEMU 11.1.3's `virt` device tree, dumped for its default CPU and for
-  step 0's.
+  counter-enable section, and, on 2026-12-05, `csrs.adoc`'s table of CSRs and the unprivileged
+  specification's `src/unpriv/intro.adoc`, `rv-32-64g.adoc` and `zca.adoc`, for instructions'
+  lengths and encodings (riscv/riscv-isa-manual at bbc8ddc3), and the SBI specification's
+  `src/ext-time.adoc` (riscv-non-isa/riscv-sbi-doc at 8a545eff); U-Boot's
+  `doc/board/starfive/jh7110_common.rst` (u-boot/u-boot at 55e5c6c3); QEMU 11.1.3's `virt` device
+  tree, dumped for its default CPU and for step 0's.
 - **OpenSBI and QEMU, for the counters:** OpenSBI v1.8.1's `lib/sbi/sbi_hart.c`,
   `sbi_emulate_csr.c` and `sbi_illegal_insn.c` (riscv-software-src/opensbi), and QEMU v11.1.3's
   `target/riscv/tcg/csr.c` (qemu/qemu), read through GitHub at those tags (2026-12-05).

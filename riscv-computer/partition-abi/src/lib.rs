@@ -8,8 +8,9 @@
 //! (`tentzhen-step0`). That a0 to a2 arrive is `tested` by xtask's
 //! `step0_boots_and_the_fp_probe_is_stopped`, and a3 and a4 by
 //! `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`, in which the debug
-//! kernel reports each of partition b's reads at byte 7 of the page its a3 gives, and each of its
-//! counter reads in the thread its a4 names the counter to; the Quality Gate runs both.
+//! kernel reports each of partition b's reads at byte 7 of the page its a3 gives, and after which
+//! the build tool finds each counter thread stopped at its read of the counter its a4 names, or at
+//! its `ebreak` if that read returned; the Quality Gate runs both.
 #![no_std]
 
 /// a0: which of the partition's threads this is.
@@ -51,9 +52,11 @@ pub const ROLE_B: u64 = 3;
 /// Step 1's partition b's other threads, which only try to read the page at [`ARG_PAGE`].
 pub const ROLE_B_PROBE: u64 = 4;
 /// Step 1's partition b's threads that each try to read the counter at [`ARG_COUNTER`]. In user
-/// mode that read raises an illegal-instruction exception when the counter's bit in `scounteren` is
-/// clear, and returns the counter when it is set ("Counter-Enable (`scounteren`) Register",
-/// `src/priv/supervisor.adoc`, riscv/riscv-isa-manual at bbc8ddc3).
+/// mode that read may return the counter only if its bits in both `scounteren` and `mcounteren` are
+/// set, and raises an illegal-instruction exception when its bit in `scounteren` is clear
+/// ("Counter-Enable (`scounteren`) Register" and its note, `src/priv/supervisor.adoc`,
+/// riscv/riscv-isa-manual at bbc8ddc3); a counter the hart doesn't have may be refused whatever
+/// they hold.
 pub const ROLE_B_COUNTER: u64 = 5;
 
 /// The slot, in each of step 0's threads' own CNode, of its one capability: the fault endpoint.

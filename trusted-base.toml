@@ -175,11 +175,12 @@ id = "riscv-computer-build"
 assumes = """
 Project #7's build tool, ours, which nothing proves (riscv-computer/xtask): it fetches seL4 and \
 rust-sel4 at the commits it pins, makes our change to rust-sel4's initializer, runs its checks of \
-the kernel's options and of the description's policy on what it builds, and stops on a refusal \
-(no test sees that it calls them), and starts the image on QEMU through a 24-byte jump of its \
+the kernel's options and of the description's policy on what it builds, and stops on a refusal, \
+and checks each QEMU run's output and where each counter thread stopped, with System::check_run \
+(no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 1168
+lines = 1184
 
 [[entry]]
 id = "riscv-computer-initializer"

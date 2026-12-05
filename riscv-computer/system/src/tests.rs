@@ -1893,11 +1893,21 @@ fn a_thread_with_a_fixed_stack_is_told_no_page_to_read() {
 
 /// Partition b has a thread for each counter a thread may read in user mode, in the order of their
 /// CSR numbers, from `cycle`, 0xc00, to `hpmcounter31`, 0xc1f, each named as the RISC-V manual's
-/// table of CSRs names it ([`abi::FIRST_COUNTER`]), and each below the one before in priority, the
-/// first below b's last thread that reads a page: so they run one at a time, in that order.
+/// table of CSRs names it ([`abi::FIRST_COUNTER`]); the description gives each its counter's role,
+/// its counter's number in a4, and a priority below the one before, the first below b's last
+/// thread that reads a page: so they run one at a time, in that order.
 #[test]
 fn b_has_a_thread_for_each_counter_each_told_which() {
-    let (_, layout) = step1_spec();
+    let (spec, layout) = step1_spec();
+    for c in &layout.counters {
+        let Object::Tcb(tcb) = named(&spec, &c.tcb()) else {
+            panic!("{}", c.tcb())
+        };
+        let x = &tcb.extra;
+        assert_eq!(x.gprs[abi::ARG_ROLE].0, abi::ROLE_B_COUNTER, "{}", c.tcb());
+        assert_eq!(x.gprs[abi::ARG_COUNTER].0, c.csr, "{}", c.tcb());
+        assert_eq!(x.prio, c.priority(), "{}", c.tcb());
+    }
     let csrs: Vec<u64> = layout.counters.iter().map(|c| c.csr).collect();
     assert_eq!(csrs, (0xc00..=0xc1f).collect::<Vec<u64>>());
     let names: Vec<String> = layout.counters.iter().map(|c| c.name()).collect();

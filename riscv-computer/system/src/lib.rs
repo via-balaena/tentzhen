@@ -146,11 +146,12 @@ const _: () = assert!(
 
 /// How long, in kernel ticks, each turn of step 1's domain schedule lasts: 5 ticks, 10 ms at the
 /// 2 ms tick the kernels here are built with (`TIMER_TICK_MS` in their generated configuration,
-/// 2026-12-04: seL4's default, which the verified include doesn't set). Each partition prints at
-/// most one line, as its first turn starts, and then only spins or is stopped, so a turn is to be
-/// long enough for that line, or the other partition's could land inside it. The debug kernel's
-/// QEMU test of step 1 reads both lines whole, so a split line fails it; how short a turn could be
-/// is `unknown`.
+/// 2026-12-04: seL4's default, which the verified include doesn't set). Partition a prints one
+/// line, as its first turn starts, and then only spins; b's threads print later, through the
+/// kernel's console on the debug kernel, and a prints nothing then that could land inside their
+/// lines. So a turn is to be long enough for a's line, or b's first could land inside it. The debug
+/// kernel's QEMU test of step 1 reads every line whole, so a split line fails it; how short a turn
+/// could be is `unknown`.
 pub const STEP1_DOMAIN_TICKS: u64 = 5;
 
 /// The priority of partition a's thread and of b's first. seL4 runs only the current domain's
@@ -292,8 +293,9 @@ pub struct Layout {
 }
 
 /// Where step 1's description puts each partition's threads' pieces, where partition a maps the
-/// serial port, and the reads partition b's threads try, for its tests: b's threads in the order of
-/// their probes.
+/// serial port, and the reads partition b's threads try, of pages and of counters, for its tests:
+/// b's threads that read a page in the order of their probes, and its counter threads in the
+/// counters' order.
 #[derive(Clone, Copy, Debug)]
 pub struct Step1Layout {
     pub a: ThreadLayout,
