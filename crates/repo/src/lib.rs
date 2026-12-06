@@ -502,6 +502,166 @@ mod tests {
         );
     }
 
+    /// docs/fab.md's levers 1 and 2 give what a perfect lens images at 410 nm, in focus, with
+    /// light intensities added: the contrast, (brightest − darkest) / (brightest + darkest), of
+    /// equal lines and spaces 0.54 and 1.08 µm wide, through NA 0.25 and through NA 0.4, and the
+    /// peak of a lone square 0.54 and 1.08 µm on a side, through NA 0.25. Worked out again here
+    /// from the incoherent transfer function of a clear circular pupil, they are the doc's figures
+    /// to two places, and the ones highuvlith's fork asserts to 1e-4 (via-balaena/highuvlith at
+    /// 88b5a455, `an_objective_of_na_0_4` and `a_square_of_one_mirror_stays_below_half_brightness`).
+    /// The fork images its square on a field 8.64 µm across, which repeats; there, the square's
+    /// peak is within 5e-4 of a lone square's.
+    #[test]
+    fn the_fab_spec_s_perfect_lens_figures_are_worked_out_again() {
+        use std::f64::consts::PI;
+        let doc = fs::read_to_string(root().join("docs/fab.md")).unwrap();
+        let (_, section) = doc
+            .split_once("\n## Resolution: one formula\n")
+            .expect("docs/fab.md has its resolution section");
+        let section = &section[..section.find("\n## ").unwrap_or(section.len())];
+        let text = section.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert!(
+            text.contains("`the_fab_spec_s_perfect_lens_figures_are_worked_out_again`"),
+            "docs/fab.md names the test that holds its perfect lens's figures"
+        );
+        assert!(text.contains("At 410 nm and NA 0.25, in focus,"));
+        assert!(text.contains("at 410 nm, that objective raises the contrast"));
+        assert!(text.contains("an objective of NA 0.4 would give"));
+        let lambda = 0.410; // µm
+        // The incoherent transfer function of a clear circular pupil, at nu times its cutoff.
+        let mtf = |nu: f64| {
+            if nu >= 1.0 {
+                0.0
+            } else {
+                2.0 / PI * (nu.acos() - nu * (1.0 - nu * nu).sqrt())
+            }
+        };
+        let sinc = |u: f64| if u == 0.0 { 1.0 } else { u.sin() / u };
+
+        // Lines and spaces of width w (µm), a line centred at x = 0: 1/2, plus for each odd order
+        // q, 2·sin(πq/2)/(πq)·MTF·cos(πqx/w); the even orders vanish. Its contrast, over one
+        // period sampled at 20 000 points.
+        let contrast = |w: f64, na: f64| {
+            let cutoff = 2.0 * na / lambda;
+            let image = |x: f64| {
+                0.5 + (1u32..)
+                    .step_by(2)
+                    .map(f64::from)
+                    .take_while(|q| q / (2.0 * w) < cutoff)
+                    .map(|q| {
+                        2.0 * (PI * q / 2.0).sin() / (PI * q)
+                            * mtf(q / (2.0 * w) / cutoff)
+                            * (PI * q * x / w).cos()
+                    })
+                    .sum::<f64>()
+            };
+            let n = 20_000;
+            let samples: Vec<f64> = (0..n)
+                .map(|i| image(2.0 * w * f64::from(i) / f64::from(n)))
+                .collect();
+            let hi = samples.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let lo = samples.iter().copied().fold(f64::INFINITY, f64::min);
+            (hi - lo) / (hi + lo)
+        };
+        let [one, two, one_wide, two_wide] = [
+            (0.54, 0.25, 0.1739),
+            (1.08, 0.25, 0.6729),
+            (0.54, 0.4, 0.5339),
+            (1.08, 0.4, 0.8169),
+        ]
+        .map(|(w, na, fork)| {
+            let worked = contrast(w, na);
+            assert!(
+                (worked - fork).abs() < 1e-4,
+                "lines {w} µm wide through NA {na}: {worked:.4}, the fork's {fork}"
+            );
+            worked
+        });
+        assert!(
+            text.contains(&format!(
+                "0.54 µm wide, one of Toronto's mirrors, reach a contrast, (brightest − darkest) / \
+                 (brightest + darkest), of {one:.2}, and 1.08 µm wide reach {two:.2}."
+            )),
+            "lever 1's contrasts are {one:.2} and {two:.2}"
+        );
+        assert!(
+            text.contains(&format!(
+                "lines 0.54 µm wide from {one:.2} to {one_wide:.2}, and of lines 1.08 µm wide \
+                 from {two:.2} to {two_wide:.2}"
+            )),
+            "lever 2's are {one:.2} to {one_wide:.2} and {two:.2} to {two_wide:.2}"
+        );
+
+        // A square of side a, centred at 0, peaks at its centre: a² times the integral of
+        // MTF·sinc(π·fx·a)·sinc(π·fy·a) over the frequencies the pupil passes, where the clear
+        // field is 1. Alone, by the midpoint rule on 200 × 200 cells of one quadrant. On the
+        // fork's field, 256 pixels of 33.75 nm, which its FFT repeats, the integral is a sum over
+        // that field's frequencies, m/L and n/L.
+        let cutoff = 2.0 * 0.25 / lambda;
+        let alone = |a: f64| {
+            let cells = 200;
+            let h = cutoff / f64::from(cells);
+            let mut sum = 0.0;
+            for i in 0..cells {
+                let fx = (f64::from(i) + 0.5) * h;
+                for j in 0..cells {
+                    let fy = (f64::from(j) + 0.5) * h;
+                    let f = fx.hypot(fy);
+                    if f < cutoff {
+                        sum += mtf(f / cutoff) * sinc(PI * fx * a) * sinc(PI * fy * a);
+                    }
+                }
+            }
+            4.0 * a * a * sum * h * h
+        };
+        let repeated = |a: f64| {
+            let field = 256.0 * 0.03375;
+            let orders: i32 = 11;
+            assert!(
+                f64::from(orders) / field >= cutoff,
+                "the sum reaches the cutoff"
+            );
+            let mut sum = 0.0;
+            for m in -orders..=orders {
+                for n in -orders..=orders {
+                    let (fx, fy) = (f64::from(m) / field, f64::from(n) / field);
+                    let f = fx.hypot(fy);
+                    if f < cutoff {
+                        sum += mtf(f / cutoff) * sinc(PI * fx * a) * sinc(PI * fy * a);
+                    }
+                }
+            }
+            a * a * sum / (field * field)
+        };
+        let [square_one, square_two] = [(0.54, 0.2859), (1.08, 0.7031)].map(|(a, fork)| {
+            let (lone, on_the_field) = (alone(a), repeated(a));
+            assert!(
+                (on_the_field - fork).abs() < 1e-4,
+                "a square {a} µm on a side, on the fork's field: {on_the_field:.4}, the fork's {fork}"
+            );
+            assert!(
+                (lone - on_the_field).abs() < 5e-4,
+                "a square {a} µm on a side: {lone:.5} alone, {on_the_field:.5} on the fork's field"
+            );
+            lone
+        });
+        assert!(
+            square_one < 0.5 && square_two > 0.5,
+            "half brightness parts them"
+        );
+        assert!(
+            text.contains(&format!(
+                "A lone square of one mirror peaks at {square_one:.2} of full brightness, under \
+                 the half"
+            )),
+            "lever 1's square of one mirror peaks at {square_one:.2}"
+        );
+        assert!(
+            text.contains(&format!("and a square of two mirrors at {square_two:.2}")),
+            "lever 1's square of two mirrors peaks at {square_two:.2}"
+        );
+    }
+
     /// docs/littlebit.md's table of Clean Up's policy follows from its shapes: a layer's weights
     /// are kernel x kernel x channels in x channels out, its multiply-accumulates are its weights
     /// times the positions it runs at, and the totals are the sums. So do the shares, the ratio to

@@ -112,14 +112,33 @@ What the table says, lever by lever:
    dimension (CD) of 1 µm"; it prints 2 µm, a k₁ of 1.22, where every ASML tool in the table is at
    0.62 or below. What makes up the difference (vibration, focus, dose, the resist, the lens's own
    faults) has not been measured apart: `unknown`. Closing it changes neither λ nor NA. It is what
-   "Improving Hacker Fab's stepper" works on, vibration first.
+   "Improving Hacker Fab's stepper" works on, vibration first. What a perfect lens does alone is
+   simulated now, in our fork of Martin Peck's lithography simulator, highuvlith (`prior-art.md`,
+   "Simulating the stepper's image"). At 410 nm and NA 0.25, in focus, with light intensities added
+   as in Toronto Hacker Fab's model, which its `docs/optics.md` estimates is "correct when the
+   projector light cone is much wider than the cone that the objective accepts", equal lines and
+   spaces 0.54 µm wide, one of Toronto's mirrors, reach a contrast, (brightest − darkest) /
+   (brightest + darkest), of 0.17, and 1.08 µm wide reach 0.67. A lone square of one mirror peaks at
+   0.29 of full brightness, under the half at which Toronto's model has the resist exposed, and a
+   square of two mirrors at 0.70 (`tested`: via-balaena/highuvlith at 88b5a455,
+   `crates/highuvlith-core/tests/dmd_stepper.rs`, `mirror_lines_against_torontos_figure`,
+   `an_objective_of_na_0_4` and `a_square_of_one_mirror_stays_below_half_brightness`; these figures
+   are worked out again here by `the_fab_spec_s_perfect_lens_figures_are_worked_out_again`). The
+   lens's own faults, the projector's real cone and the resist are not in it, so it does not split
+   the factor of two by itself; step 4a measures the image, through the stepper's own camera.
 2. **Then NA.** Toronto Hacker Fab's design keeps NA 0.25. Its mirrors land 0.54 µm apart on the
    chip, and its model's spot of light from each is larger: "Thus the objective sets the smallest
-   detail, not the mirrors" (its `docs/optics.md`). CD falls as 1/NA, and the depth of focus as
-   1/NA². At Hacker Fab's 410 nm and its k₁ of 1.22, an objective of NA 0.4 would give 1.25 µm, and
-   keep (0.25 / 0.4)² = 0.39 of the depth of focus at NA 0.25, at the same k₂. That is arithmetic
-   from the two equations, not a measurement. Whether an objective of NA 0.4 keeps 10×, and so the
-   field, is `unknown` here.
+   detail, not the mirrors" (its `docs/optics.md`). Its figure of five lines
+   (`docs/img/optics_sim_2_lines.png`) gives lines of 1 to 4 mirrors contrasts of 20, 70, 83 and
+   86 % at 400 nm. Its `optics/simulate.py`, written again in the fork's tests, gives 0.2013,
+   0.6999, 0.8251 and 0.8558, and the fork's imager, given the same lines, rounds to the same
+   percentages (`tested`: `torontos_figure_is_its_method_on_lines_40_mirrors_long`). CD falls as
+   1/NA, and the depth of focus as 1/NA². At Hacker Fab's 410 nm and its k₁ of 1.22, an objective of
+   NA 0.4 would give 1.25 µm, and keep (0.25 / 0.4)² = 0.39 of the depth of focus at NA 0.25, at the
+   same k₂. That is arithmetic from the two equations, not a measurement. In the fork's simulation,
+   at 410 nm, that objective raises the contrast of lines 0.54 µm wide from 0.17 to 0.53, and of
+   lines 1.08 µm wide from 0.67 to 0.82 (`tested`: `an_objective_of_na_0_4`). Whether an objective
+   of NA 0.4 keeps 10×, and so the field, is `unknown` here.
 3. **λ last.** The XT:400M's 365 nm comes from a "Mercury vapor light source"; below it are 248 nm,
    193 nm and EUV's 13.5 nm. Reducing the wavelength "requires new lithography machines with new
    light sources – as well as new (optical and resist) materials and new processes" (ASML, "The
@@ -218,6 +237,10 @@ These come after the silicon track's step 5, once transistors work on bought waf
 A "slicer" turns each layer of a chip's layout into the stepper's exposures, the way a slicer
 turns a model into a 3D printer's paths. It would be written in Rust. Hacker Fab's stepper software
 (hacker-fab/stepper, MIT) comes first, read before anything is written.
+
+The stepper's image is simulated in Rust with highuvlith, Martin Peck's lithography simulator
+(MIT), in our fork, via-balaena/highuvlith, which adds the stepper as a preset held by its tests
+("Resolution: one formula"; `prior-art.md`, "Simulating the stepper's image").
 
 ## Improving Hacker Fab's stepper
 
