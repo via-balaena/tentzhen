@@ -2,7 +2,8 @@
 # integrity proof, and the domain each part's threads run in, as its confidentiality proof asks
 # (docs/riscv-computer.md, "The system"). `policy::check`, in system/src/policy.rs, holds the
 # description to it as it holds step 0's to step0-policy.toml, which says how.
-# A label holds the objects it names; a name ending in `*` is a prefix. `auth` is l4v's `auth`.
+# A label holds the objects it names; a name ending in `*` is a prefix. `devices` are the devices
+# its objects may be at, by their paths in the kernel's device tree. `auth` is l4v's `auth`.
 #
 # Two partitions, each its own label and its own domain. Nothing is allowed between them, and the
 # one label besides, the serial port's, is partition a's alone, so no chain of allowances joins
@@ -22,9 +23,11 @@ domain = 2
 objects = ["b_*"]
 
 # The serial port's page.
+# It is at the port, QEMU's ns16550a, which the label names, so no other label may hold it.
 [[label]]
 name = "serial"
 objects = ["uart"]
+devices = ["/soc/serial@10000000"]
 
 # Partition a's driver reads and writes the port. Partition b has no allowance: a port both
 # reached would be a path between them, since the port keeps what is written to its registers

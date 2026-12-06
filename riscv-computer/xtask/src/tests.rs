@@ -105,6 +105,84 @@ fn each_kernel_s_whole_configuration_differs_from_the_verified_one_only_where_th
     }
 }
 
+/// A list of the one range `r`.
+fn one(r: std::ops::Range<u64>) -> Vec<std::ops::Range<u64>> {
+    vec![r]
+}
+
+/// The platform the policy check holds each description to is read from seL4's build for QEMU's
+/// `virt`, the same for each kernel: its RAM, from past OpenSBI's 2 MiB to the end of QEMU's 3 GiB;
+/// the memory seL4 hands out as device memory, which leaves out the timer and the interrupt
+/// controller it keeps; and the tree's 17 nodes at physical addresses, the serial port's and the
+/// first virtio device's a page apart, and OpenSBI's 2 MiB in the tree's memory: what
+/// tentzhen-system's tests of the check rest on (their `qemu`).
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_check_reads_qemu_s_platform_from_sel4_s_build() {
+    let (env, _) = Env::new().unwrap();
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+        build(&env, kernel, System::Step0).unwrap();
+        let p = platform(&env.kernel_dir(kernel)).unwrap();
+        assert_eq!(p.memory, one(0x8020_0000..0x1_4000_0000));
+        assert_eq!(
+            p.devices,
+            [
+                0..0x200_0000,
+                0x220_0000..0xc00_0000,
+                0xc60_0000..0x8020_0000,
+                0x1_4000_0000..0x80_0000_0000
+            ]
+        );
+        let mut paths: Vec<&str> = p.nodes.keys().map(String::as_str).collect();
+        let virtio: Vec<String> = (1..=8)
+            .map(|i| {
+                format!(
+                    "/soc/virtio_mmio@{:x}",
+                    tentzhen_system::UART_PADDR + i * 0x1000
+                )
+            })
+            .collect();
+        let mut expected = vec![
+            "/flash@20000000",
+            "/fw-cfg@10100000",
+            "/memory@80000000",
+            "/reserved-memory/sbi@80000000",
+            "/soc/clint@2000000",
+            "/soc/interrupt-controller@c000000",
+            "/soc/pci@30000000",
+            "/soc/rtc@101000",
+            "/soc/serial@10000000",
+            "/soc/test@100000",
+        ];
+        expected.extend(virtio.iter().map(String::as_str));
+        paths.sort_unstable();
+        expected.sort_unstable();
+        assert_eq!(paths, expected, "{}", kernel.name());
+        for (path, regs) in [
+            (
+                "/soc/serial@10000000",
+                one(tentzhen_system::UART_PADDR..tentzhen_system::UART_PADDR + 0x100),
+            ),
+            (
+                "/soc/virtio_mmio@10001000",
+                one(tentzhen_system::UART_PADDR + 0x1000..tentzhen_system::UART_PADDR + 0x2000),
+            ),
+            (
+                "/soc/interrupt-controller@c000000",
+                one(0xc00_0000..0xc60_0000),
+            ),
+            ("/soc/clint@2000000", one(0x200_0000..0x201_0000)),
+            ("/memory@80000000", one(0x8000_0000..0x1_4000_0000)),
+            (
+                "/reserved-memory/sbi@80000000",
+                one(0x8000_0000..0x8020_0000),
+            ),
+        ] {
+            assert_eq!(p.nodes[path], regs, "{path}");
+        }
+    }
+}
+
 fn lines(s: &[&str]) -> Vec<String> {
     s.iter().map(|l| l.to_string()).collect()
 }

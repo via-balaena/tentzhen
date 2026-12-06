@@ -1,0 +1,152 @@
+//! The physical memory of the platform a kernel is built for, as seL4's build for it lists it: its
+//! RAM, the memory seL4 hands out as device memory, and its devices, for the policy check's rule
+//! on where an object may be ([`crate::policy::placed`]).
+//!
+//! seL4's build writes both files this reads, under the kernel's `support/`: `kernel.dtb`, the
+//! device tree it was built from, QEMU's for `virt` with seL4's overlay (`dumpdtb`,
+//! `src/plat/qemu-riscv-virt/config.cmake`), and `platform_gen.json`, written from that tree: its
+//! RAM, and as device memory the rest of the address space, but for the regions of the devices the
+//! kernel keeps for itself, which the tree's `seL4,kernel-devices` names (`run` and
+//! `get_kernel_devices` in `tools/hardware/outputs/json.py`, `tools/hardware/fdt.py`; read).
+//!
+//! `fdt` 0.1.5, the crate rust-sel4's kernel loader reads device trees with, walks the tree's nodes
+//! and lists their properties; [`Platform::read`] reads the cells of `#address-cells`,
+//! `#size-cells`, `reg` and `ranges` itself, and refuses what it has no case for. `fdt` panics on
+//! some trees it can't parse, which stops the build tool as a refusal does.
+
+use std::collections::BTreeMap;
+use std::ops::Range;
+
+use fdt::Fdt;
+use fdt::node::FdtNode;
+use serde::Deserialize;
+
+/// A platform's physical memory, as seL4's build lists it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Platform {
+    /// Its RAM: what seL4 hands out as untyped memory that isn't device memory (`memory`).
+    pub memory: Vec<Range<u64>>,
+    /// What seL4 hands out as device memory (`devices`).
+    pub devices: Vec<Range<u64>>,
+    /// Each node of the device tree whose registers are at physical addresses, by its path, with
+    /// its registers.
+    pub nodes: BTreeMap<String, Vec<Range<u64>>>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Regions {
+    devices: Vec<Region>,
+    memory: Vec<Region>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Region {
+    start: u64,
+    end: u64,
+}
+
+/// `regions` as ranges; refuses an empty one.
+fn ranges(regions: Vec<Region>, what: &str) -> Result<Vec<Range<u64>>, String> {
+    regions
+        .into_iter()
+        .map(|r| match r.start < r.end {
+            true => Ok(r.start..r.end),
+            false => Err(format!("{what}: {:#x}..{:#x} is empty", r.start, r.end)),
+        })
+        .collect()
+}
+
+/// One cell count, `#address-cells` or `#size-cells`: one big-endian `u32`.
+fn cells(node: FdtNode, name: &str, default: usize) -> Result<usize, String> {
+    match node.property(name) {
+        None => Ok(default),
+        Some(p) => match <[u8; 4]>::try_from(p.value) {
+            Ok(b) => Ok(u32::from_be_bytes(b) as usize),
+            Err(_) => Err(format!("{}: {name} is not one cell", node.name)),
+        },
+    }
+}
+
+/// A number `cells` cells long, the first one most significant.
+fn number(bytes: &[u8]) -> u64 {
+    bytes.iter().fold(0, |n, &b| n << 8 | u64::from(b))
+}
+
+impl Platform {
+    /// Reads seL4's build's `platform_gen.json` and `kernel.dtb`. A node's registers are at
+    /// physical addresses if each node above it, up to the root, maps its children's addresses to
+    /// its own unchanged: it has an empty `ranges`, or is the root (Devicetree Specification v0.4,
+    /// 2.3.8, read 2026-12-05). A node with no `ranges` doesn't map them, as `/cpus` doesn't, whose
+    /// children's `reg` is a hart's number, so what is below it is left out. A node whose `ranges`
+    /// translates addresses is refused if it has children: the check has no case for them. So is a
+    /// node of physical addresses with a `reg` of other than one or two cells to an address and to
+    /// a size, or not a whole number of entries, or none, or an entry that is empty or runs past
+    /// the top of the address space; and two nodes with one path.
+    pub fn read(platform_gen: &str, dtb: &[u8]) -> Result<Platform, String> {
+        let regions: Regions =
+            serde_json::from_str(platform_gen).map_err(|e| format!("platform_gen.json: {e}"))?;
+        let fdt = Fdt::new(dtb).map_err(|e| format!("device tree: {e}"))?;
+        let root = fdt.find_node("/").ok_or("device tree: no root")?;
+        let mut nodes = BTreeMap::new();
+        walk(root, "", &mut nodes)?;
+        Ok(Platform {
+            memory: ranges(regions.memory, "memory")?,
+            devices: ranges(regions.devices, "devices")?,
+            nodes,
+        })
+    }
+}
+
+/// Adds to `nodes` the registers of `node`'s children, whose addresses are physical, and walks
+/// each child that maps its own children's addresses unchanged.
+fn walk(
+    node: FdtNode,
+    path: &str,
+    nodes: &mut BTreeMap<String, Vec<Range<u64>>>,
+) -> Result<(), String> {
+    // The Devicetree Specification's defaults (2.3.5).
+    let address_cells = cells(node, "#address-cells", 2)?;
+    let size_cells = cells(node, "#size-cells", 1)?;
+    for child in node.children() {
+        let at = format!("{path}/{}", child.name);
+        if let Some(reg) = child.property("reg") {
+            if !(1..=2).contains(&address_cells) || !(1..=2).contains(&size_cells) {
+                return Err(format!(
+                    "{at}: reg in {address_cells} cells to an address and {size_cells} to a size"
+                ));
+            }
+            let entry = 4 * (address_cells + size_cells);
+            if reg.value.is_empty() || reg.value.len() % entry != 0 {
+                return Err(format!(
+                    "{at}: reg is {} bytes, not entries of {entry}",
+                    reg.value.len()
+                ));
+            }
+            let mut regs = Vec::new();
+            for e in reg.value.chunks(entry) {
+                let (start, size) = e.split_at(4 * address_cells);
+                let (start, size) = (number(start), number(size));
+                match start.checked_add(size) {
+                    Some(end) if size > 0 => regs.push(start..end),
+                    _ => return Err(format!("{at}: registers at {start:#x}, {size:#x} long")),
+                }
+            }
+            if nodes.insert(at.clone(), regs).is_some() {
+                return Err(format!("{at}: two nodes with this path"));
+            }
+        }
+        match child.property("ranges") {
+            None => {}
+            Some(r) if r.value.is_empty() => walk(child, &at, nodes)?,
+            Some(_) if child.children().next().is_some() => {
+                return Err(format!(
+                    "{at}: translates its children's addresses, which the check has no case for"
+                ));
+            }
+            Some(_) => {}
+        }
+    }
+    Ok(())
+}

@@ -48,6 +48,7 @@ use sel4_capdl_initializer_types::{
 };
 use tentzhen_partition_abi as abi;
 
+pub mod platform;
 pub mod policy;
 
 /// What a frame is filled with: bytes of a file in `add-spec`'s fill directory.

@@ -396,11 +396,13 @@ On seL4, each becomes a partition, and the parts meet:
   allowances joins a and b, each allowance counted both ways whatever authority it gives, which can
   only add paths (`policy::reach`); and since the check holds what one label gets over another to
   the allowances, neither does a chain of the capabilities it reads, but through the initializer,
-  which keeps Control over both (`step1_keeps_to_its_policy_which_keeps_the_partitions_apart`). The
-  check doesn't read where an object is, so two objects at one address, in two labels, would join
-  them unseen (`devices-named`); step 1's description has three objects at a fixed address, the
-  port, a's IPC buffer and a's stack's lowest page, and its policy test holds it to those three. On
-  the verified kernel, the system boots and a says it is up through the port
+  which keeps Control over both (`step1_keeps_to_its_policy_which_keeps_the_partitions_apart`).
+  Memory at the port's address is the port, and the check holds every object at a fixed address
+  outside RAM to the devices its label names: step 1's policy names the port for the serial label
+  alone, and a frame of b's own at the port's address is refused (`devices-named`, below). Step 1's
+  description has three objects at a fixed address, the port, a's IPC buffer and a's stack's lowest
+  page, and its policy test holds it to those three. On the verified kernel, the system boots and a
+  says it is up through the port
   (`step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up`). b says it is up only through
   the kernel's console, which that kernel doesn't have, so there b's program has no such line to
   print. That b runs is shown only on the debug kernel, where it says so through that console, after
@@ -528,12 +530,29 @@ On seL4, each becomes a partition, and the parts meet:
   there, in step 2. On the verified kernel b prints nothing, and nothing shows what its counter
   reads did.
 
+  Where an object is, the check reads too, since memory at a device's address is the device. It
+  reads the platform the kernel is built for from two files seL4's build writes under the kernel's
+  `support/`: `kernel.dtb`, QEMU's device tree with seL4's overlay, and `platform_gen.json`, written
+  from it, which lists the RAM and, as device memory, the rest of the address space below 512 GiB
+  but the 2 MiB at the timer and the interrupt controller's 6 MiB, which the kernel keeps for itself
+  (`tools/hardware/outputs/json.py`, read; `platform-read`, `platform-qemu`). An object the
+  description puts at a fixed address may be anywhere in RAM. Outside RAM, each of its addresses is
+  to be in a page of a device its label names, by the device's path in the tree, and every device
+  whose registers it is over is to be one its label names (`devices-named`); a device is named once,
+  by one label, and is to be in the tree, in device memory, with an object of its label at it
+  (`devices-named-once`). So no label can hold OpenSBI's 2 MiB, which seL4 hands out as device
+  memory but which is RAM in the tree. rust-sel4's initializer makes every other object in RAM, and
+  makes each object at a fixed address where its walk through untyped memory has reached, without
+  comparing that with the description's address (`create_objects`, read), so the check refuses an
+  object it would make elsewhere: after one at no fixed address, below the end of the one before it,
+  or at an address that isn't a multiple of its size, which seL4 aligns it to (`placed-where-made`).
+  On the board the check is to read the board's tree; whether the reader has a case for each of its
+  nodes is `unknown` until step 2.
+
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an
-  object is: the check labels an object by its name and never reads its address, so a frame or an
-  untyped object at a device's address is in whichever label its name puts it in (step 1's claim
-  `devices-named`). The check reads the description: that rust-sel4's initializer builds what it
-  says is trusted ("The proof bar").
+  object with no fixed address is, which the initializer chooses, in RAM. The check reads the
+  description: that rust-sel4's initializer builds what it says is trusted ("The proof bar").
 
 ## What it borrows
 

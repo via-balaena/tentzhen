@@ -166,10 +166,17 @@ lines = 306
 id = "riscv-computer-description"
 assumes = """
 Project #7's system description, ours, which nothing proves (riscv-computer/system): the capDL spec \
-it writes is what rust-sel4's initializer builds, every capability included; and the check that it \
-keeps to its policy, written from l4v's definitions, which nothing proves it matches."""
-code = ["riscv-computer/system/src/lib.rs", "riscv-computer/system/src/policy.rs"]
-lines = 1303
+it writes is what rust-sel4's initializer builds, every capability included; the check that it \
+keeps to its policy, written from l4v's definitions, which nothing proves it matches; and the \
+reader of the platform that check holds each object at a fixed address to, from the two files \
+seL4's build writes from QEMU's device tree (sel4-build, qemu), its RAM and device memory and the \
+tree, through fdt 0.1.5 (riscv-computer-crates)."""
+code = [
+    "riscv-computer/system/src/lib.rs",
+    "riscv-computer/system/src/policy.rs",
+    "riscv-computer/system/src/platform.rs",
+]
+lines = 1540
 
 [[entry]]
 id = "riscv-computer-build"
@@ -177,12 +184,13 @@ assumes = """
 Project #7's build tool, ours, which nothing proves (riscv-computer/xtask): it fetches seL4 and \
 rust-sel4 at the commits it pins, makes our changes to rust-sel4's initializer and loader, runs \
 its checks of \
-the kernel's options and of the description's policy on what it builds, and stops on a refusal, \
+the kernel's options and of the description's policy, on the platform seL4's build lists, on what \
+it builds, and stops on a refusal, \
 and checks each QEMU run's output and where each counter thread stopped, with System::check_run \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 1163
+lines = 1176
 
 [[entry]]
 id = "riscv-computer-loader"

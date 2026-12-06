@@ -1,8 +1,10 @@
 use std::collections::BTreeSet;
+use std::ops::Range;
 
 use sel4_capdl_initializer_types::UntypedCover;
 
 use super::*;
+use crate::platform::Platform;
 
 /// An image of three segments, each on pages of its own: text, then read-only data, then data and
 /// bss, whose memory runs past its file. rust-lld lays out step 0's partition otherwise: read-only
@@ -515,7 +517,7 @@ fn refused(result: Result<(), String>, says: &str) {
 
 #[test]
 fn step0_keeps_to_its_policy() {
-    policy::check(&spec().0, &step0_policy()).unwrap();
+    policy::check(&spec().0, &step0_policy(), &qemu()).unwrap();
 }
 
 #[test]
@@ -741,7 +743,7 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
         }),
     });
     // A thread capability to the serial port's page names an object of another kind.
-    refused(policy::check(&more, &policy), "another kind");
+    refused(policy::check(&more, &policy, &qemu()), "another kind");
 
     // A capability naming an object of another kind: a frame capability to a CNode.
     let wrong_kind = with_cap(
@@ -768,19 +770,23 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
             })
         },
     );
-    refused(policy::check(&wrong_kind, &policy), "another kind");
+    refused(policy::check(&wrong_kind, &policy, &qemu()), "another kind");
     // An interrupt's object, of either kind, holding a capability.
     let mut irq = spec.clone();
     irq.objects.push(NamedObject {
         name: Some("cnode_irq".into()),
         object: Object::Irq(obj::Irq { slots: Vec::new() }),
     });
-    refused(policy::check(&irq, &policy), "no case written for its kind");
+    refused(
+        policy::check(&irq, &policy, &qemu()),
+        "no case written for its kind",
+    );
 
     refused(
         policy::check(
             &spec,
             &edited("auth = [\"Read\", \"Write\"]", "auth = [\"Read\"]"),
+            &qemu(),
         ),
         "not in the policy",
     );
@@ -791,17 +797,23 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
                 "auth = [\"Read\", \"Write\"]",
                 "auth = [\"Read\", \"Write\", \"Reset\"]",
             ),
+            &qemu(),
         ),
         "used by nothing",
     );
     refused(
-        policy::check(&spec, &edited("objects = [\"uart\"]", "objects = []")),
+        policy::check(
+            &spec,
+            &edited("objects = [\"uart\"]", "objects = []"),
+            &qemu(),
+        ),
         "uart: in no label",
     );
     refused(
         policy::check(
             &spec,
             &edited("    \"vspace\",\n", "    \"vspace\",\n    \"uart\",\n"),
+            &qemu(),
         ),
         "uart: in step0 and in serial",
     );
@@ -809,6 +821,7 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
         policy::check(
             &spec,
             &edited("    \"vspace\",\n", "    \"vspace\",\n    \"nothing_*\",\n"),
+            &qemu(),
         ),
         "nothing_* names no object",
     );
@@ -927,16 +940,21 @@ fn no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check() {
 
     let (spec, _) = spec();
     let policy = step0_policy();
-    // Step 0's policy with the serial port's page in the partition's label: one label.
+    // Step 0's policy with the serial port's page in the partition's label, which names the port:
+    // one label.
     let one = policy::load(
         &policy::STEP0
             .split("# The serial port's page.")
             .next()
             .unwrap()
-            .replace("    \"vspace\",\n", "    \"vspace\",\n    \"uart\",\n"),
+            .replace("    \"vspace\",\n", "    \"vspace\",\n    \"uart\",\n")
+            .replace(
+                "domain = 1\n",
+                "domain = 1\ndevices = [\"/soc/serial@10000000\"]\n",
+            ),
     )
     .unwrap();
-    policy::check(&spec, &one).unwrap();
+    policy::check(&spec, &one, &qemu()).unwrap();
     let Object::PageTable(root) = named(&spec, "vspace") else {
         panic!("vspace isn't a page table")
     };
@@ -959,11 +977,11 @@ fn no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check() {
             |object| Cap::DomainSet(cap::DomainSet { object }),
         );
         refused(
-            policy::check(&domain, &policy),
+            policy::check(&domain, &policy, &qemu()),
             "{\"not in the policy\": [(\"step0\", Control, \"initializer\"), (\"step0\", Control, \"serial\")]}",
         );
         refused(
-            policy::check(&domain, &one),
+            policy::check(&domain, &one, &qemu()),
             "{\"not in the policy\": [(\"step0\", Control, \"initializer\")]}",
         );
     }
@@ -983,7 +1001,7 @@ fn no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check() {
         untyped_cap,
     );
     refused(
-        policy::check(&covering, &policy),
+        policy::check(&covering, &policy, &qemu()),
         "(\"step0\", Control, \"serial\")",
     );
     // Through an untyped object it covers: l4v gives an untyped capability its whole range.
@@ -1020,14 +1038,17 @@ fn no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check() {
         children: uart..ObjectId(uart.0 + 1),
     });
     refused(
-        policy::check(&nested, &policy),
+        policy::check(&nested, &policy, &qemu()),
         "(\"step0\", Control, \"serial\")",
     );
     let allowing = edited(
         "auth = [\"Read\", \"Write\"]",
         "auth = [\"Control\", \"Read\", \"Write\"]",
     );
-    refused(policy::check(&covering, &allowing), "controls only itself");
+    refused(
+        policy::check(&covering, &allowing, &qemu()),
+        "controls only itself",
+    );
     let not_covering = with_cap(
         &spec,
         untyped,
@@ -1037,7 +1058,7 @@ fn no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check() {
         CapSlot(2),
         untyped_cap,
     );
-    policy::check(&not_covering, &policy).unwrap();
+    policy::check(&not_covering, &policy, &qemu()).unwrap();
 }
 
 #[test]
@@ -1303,7 +1324,7 @@ fn an_endpoint_or_a_notification_no_cnode_holds_is_refused() {
         }
     }
     refused(
-        policy::check(&unheld, &policy),
+        policy::check(&unheld, &policy, &qemu()),
         "fault_endpoint: no CNode holds it",
     );
     let mut notification = spec.clone();
@@ -1312,7 +1333,7 @@ fn an_endpoint_or_a_notification_no_cnode_holds_is_refused() {
         object: Object::Notification,
     });
     refused(
-        policy::check(&notification, &policy),
+        policy::check(&notification, &policy, &qemu()),
         "cnode_notification: no CNode holds it",
     );
 }
@@ -1411,22 +1432,26 @@ fn each_thread_is_in_its_label_s_domain_and_no_domain_has_two_labels() {
         (Some(0), "tcb_probe: in domain 0, not step0's, 1"),
     ] {
         assert_eq!(
-            policy::check(&probe_in(domain), &policy),
+            policy::check(&probe_in(domain), &policy, &qemu()),
             Err(says.to_string())
         );
     }
     assert_eq!(
-        policy::check(&probe_with(Some(2), false), &policy),
+        policy::check(&probe_with(Some(2), false), &policy, &qemu()),
         Err("tcb_probe: in domain 2, not step0's, 1".to_string())
     );
 
     // A label that holds a thread and names no domain; one that names a domain and holds none.
     assert_eq!(
-        policy::check(&spec, &edited("domain = 1\n", "")),
+        policy::check(&spec, &edited("domain = 1\n", ""), &qemu()),
         Err("tcb_fault_handler: its label, step0, names no domain".to_string())
     );
     assert_eq!(
-        policy::check(&spec, &edited(serial, &format!("{serial}\ndomain = 2"))),
+        policy::check(
+            &spec,
+            &edited(serial, &format!("{serial}\ndomain = 2")),
+            &qemu()
+        ),
         Err("serial: names a domain, but holds no thread".to_string())
     );
 
@@ -1498,7 +1523,12 @@ fn the_schedule_runs_each_label_s_domain_and_never_the_initializer_s() {
         s
     };
     // A domain no label names may run: no thread can be in it, so the idle thread does.
-    policy::check(&with(Some(vec![turn(1), turn(3)]), Some(0)), &policy).unwrap();
+    policy::check(
+        &with(Some(vec![turn(1), turn(3)]), Some(0)),
+        &policy,
+        &qemu(),
+    )
+    .unwrap();
     for (spec, says) in [
         (
             with(None, None),
@@ -1535,12 +1565,15 @@ fn the_schedule_runs_each_label_s_domain_and_never_the_initializer_s() {
             "the schedule never runs domain 1, step0's",
         ),
     ] {
-        assert_eq!(policy::check(&spec, &policy), Err(says.to_string()));
+        assert_eq!(
+            policy::check(&spec, &policy, &qemu()),
+            Err(says.to_string())
+        );
     }
     let mut shifted = spec.clone();
     shifted.domain_idx_shift = Some(Word(0));
     assert_eq!(
-        policy::check(&shifted, &policy),
+        policy::check(&shifted, &policy, &qemu()),
         Err("a shifted domain schedule: no case written for it".to_string())
     );
 }
@@ -1949,14 +1982,15 @@ fn mapped_in(spec: &InputSpec, prefix: &str, vaddr: u64, cap: cap::Frame) -> Inp
 /// allowances joins a and b (`policy::reach`), and the serial port's label is a's alone. A
 /// description in which b maps the port's object too, or a maps one of b's pages, is refused; and a
 /// policy that let b map the port would join the two through it. A frame of b's own at the port's
-/// address the check doesn't see, since it never reads addresses (`devices-named`), so the test
-/// holds step 1's description to three objects at a fixed address: the port's, whose label is
-/// serial, and a's IPC buffer and its stack's lowest page, in RAM, whose label is a.
+/// address the check refuses
+/// (`an_object_outside_ram_is_at_a_device_its_label_names_and_over_no_other`); and the test holds
+/// step 1's description to three objects at a fixed address: the port's, whose label is serial, and
+/// a's IPC buffer and its stack's lowest page, in RAM, whose label is a.
 #[test]
 fn step1_keeps_to_its_policy_which_keeps_the_partitions_apart() {
     let (spec, layout) = step1_spec();
     let policy = step1_policy();
-    policy::check(&spec, &policy).unwrap();
+    policy::check(&spec, &policy, &qemu()).unwrap();
     let fixed: Vec<(&str, u64)> = spec
         .objects
         .iter()
@@ -1976,7 +2010,7 @@ fn step1_keeps_to_its_policy_which_keeps_the_partitions_apart() {
     let port = mappings_of(&spec, "a_vspace")[&layout.uart].clone();
     let shared = mapped_in(&spec, "b_", layout.uart, port);
     assert_eq!(
-        policy::check(&shared, &policy),
+        policy::check(&shared, &policy, &qemu()),
         Err(
             r#"{"not in the policy": [("b", Write, "serial"), ("b", Read, "serial")]}"#.to_string()
         )
@@ -1986,7 +2020,7 @@ fn step1_keeps_to_its_policy_which_keeps_the_partitions_apart() {
         policy::STEP1
     ))
     .unwrap();
-    policy::check(&shared, &lets_b).unwrap();
+    policy::check(&shared, &lets_b, &qemu()).unwrap();
     assert_eq!(
         policy::reach(&lets_b, "a"),
         BTreeSet::from(["a", "b", "serial"])
@@ -1995,7 +2029,7 @@ fn step1_keeps_to_its_policy_which_keeps_the_partitions_apart() {
     let b_ipc = mappings_of(&spec, "b_vspace")[&layout.b[0].ipc_buffer].clone();
     let reaching = mapped_in(&spec, "a_", layout.uart + PAGE, b_ipc);
     assert_eq!(
-        policy::check(&reaching, &policy),
+        policy::check(&reaching, &policy, &qemu()),
         Err(r#"{"not in the policy": [("a", Write, "b"), ("a", Read, "b")]}"#.to_string())
     );
 }
@@ -2021,4 +2055,534 @@ fn reach_joins_labels_through_allowances_whichever_way_they_run() {
     }
     assert_eq!(policy::reach(&policy, "t"), BTreeSet::from(["t"]));
     assert_eq!(policy::reach(&policy, "nobody"), BTreeSet::new());
+}
+
+/// A list of the one range `r`.
+fn one(r: Range<u64>) -> Vec<Range<u64>> {
+    vec![r]
+}
+
+/// QEMU `virt`'s memory and devices as seL4's build for it lists them: `platform_gen.json` and
+/// `kernel.dtb` under the kernel's `support/`, at the commits the build pins (read 2026-12-05),
+/// with every node of the tree whose registers are at physical addresses. xtask's
+/// `the_check_reads_qemu_s_platform_from_sel4_s_build` holds the build to the values the tests here
+/// rest on.
+fn qemu() -> Platform {
+    let node = |path: &str, regs: &[(u64, u64)]| {
+        let regs = regs.iter().map(|&(start, size)| start..start + size);
+        (path.to_string(), regs.collect())
+    };
+    let mut nodes = BTreeMap::from([
+        node("/memory@80000000", &[(0x8000_0000, 0xc000_0000)]),
+        node("/fw-cfg@10100000", &[(0x1010_0000, 0x18)]),
+        node(
+            "/flash@20000000",
+            &[(0x2000_0000, 0x200_0000), (0x2200_0000, 0x200_0000)],
+        ),
+        node("/soc/rtc@101000", &[(0x10_1000, 0x1000)]),
+        node("/soc/serial@10000000", &[(UART_PADDR, 0x100)]),
+        node("/soc/test@100000", &[(0x10_0000, 0x1000)]),
+        node(
+            "/soc/interrupt-controller@c000000",
+            &[(0xc00_0000, 0x60_0000)],
+        ),
+        node("/soc/clint@2000000", &[(0x200_0000, 0x1_0000)]),
+        node("/soc/pci@30000000", &[(0x3000_0000, 0x1000_0000)]),
+        node("/reserved-memory/sbi@80000000", &[(0x8000_0000, 0x20_0000)]),
+    ]);
+    for i in 1..=8 {
+        let at = UART_PADDR + i * PAGE;
+        nodes.extend([node(&format!("/soc/virtio_mmio@{at:x}"), &[(at, PAGE)])]);
+    }
+    Platform {
+        memory: one(0x8020_0000..0x1_4000_0000),
+        devices: vec![
+            0..0x200_0000,
+            0x220_0000..0xc00_0000,
+            0xc60_0000..0x8020_0000,
+            0x1_4000_0000..0x80_0000_0000,
+        ],
+        nodes,
+    }
+}
+
+/// The first virtio device's address, the page after the serial port's.
+const VIRTIO: u64 = UART_PADDR + PAGE;
+
+/// A frame at `paddr`, of `2^size_bits` bytes.
+fn frame_at(paddr: u64, size_bits: u8) -> Object<Data> {
+    Object::Frame(obj::Frame {
+        size_bits,
+        paddr: Some(Word(paddr)),
+        init: no_fill(),
+    })
+}
+
+/// `spec` with `object` added as `name` at `index`: placed's rules read only names, kinds and
+/// addresses, so the capabilities that name objects after it, which now name the one before, are
+/// left as they are.
+fn inserted(spec: &InputSpec, index: usize, name: &str, object: Object<Data>) -> InputSpec {
+    let mut s = spec.clone();
+    s.objects.insert(
+        index,
+        NamedObject {
+            name: Some(name.to_string()),
+            object,
+        },
+    );
+    s
+}
+
+/// Step 1's policy with `from` replaced by `to`, which must change it.
+fn step1_edited(from: &str, to: &str) -> policy::Policy {
+    let text = policy::STEP1.replace(from, to);
+    assert_ne!(text, policy::STEP1, "{from}");
+    policy::load(&text).unwrap()
+}
+
+/// An object the description puts at a fixed address outside RAM is at a device its label names,
+/// by its path in the kernel's device tree, and over no other device: so no partition holds memory
+/// at a device's address that the policy doesn't name for it. Step 1's port is in the serial
+/// label, which names the port; the check refuses it if the label names nothing, and refuses a
+/// frame or an untyped object of a partition's at a device its label doesn't name, a frame over a
+/// device beside the one named, and a frame in OpenSBI's memory, which seL4 hands out as device
+/// memory but which is RAM in the tree, which no label can name.
+#[test]
+fn an_object_outside_ram_is_at_a_device_its_label_names_and_over_no_other() {
+    let (spec, _) = step1_spec();
+    let policy = step1_policy();
+    policy::placed(&spec, &policy, &qemu()).unwrap();
+
+    let unnamed = step1_edited("devices = [\"/soc/serial@10000000\"]\n", "");
+    assert_eq!(
+        policy::check(&spec, &unnamed, &qemu()),
+        Err(
+            "uart: at 0x10000000..0x10001000, outside RAM and the devices serial names".to_string()
+        )
+    );
+
+    let b_virtio = inserted(&spec, 1, "b_virtio", frame_at(VIRTIO, PAGE_BITS));
+    assert_eq!(
+        policy::placed(&b_virtio, &policy, &qemu()),
+        Err("b_virtio: at 0x10001000..0x10002000, outside RAM and the devices b names".to_string())
+    );
+    let b_names_it = step1_edited(
+        "domain = 2\n",
+        "domain = 2\ndevices = [\"/soc/virtio_mmio@10001000\"]\n",
+    );
+    policy::placed(&b_virtio, &b_names_it, &qemu()).unwrap();
+
+    // A frame of b's own at the port's address: beside the port's object, it is over it; in its
+    // place, under a policy with no label for the port, b names no device.
+    let beside_port = inserted(&spec, 1, "b_port", frame_at(UART_PADDR, PAGE_BITS));
+    assert_eq!(
+        policy::placed(&beside_port, &policy, &qemu()),
+        Err(
+            "b_port: at 0x10000000, below uart's end: the initializer would make it elsewhere"
+                .to_string()
+        )
+    );
+    let mut in_place = spec.clone();
+    in_place.objects[0].name = Some("b_port".to_string());
+    let no_port = policy::load(
+        policy::STEP1
+            .split("# The serial port's page.")
+            .next()
+            .unwrap(),
+    )
+    .unwrap();
+    assert_eq!(
+        policy::placed(&in_place, &no_port, &qemu()),
+        Err("b_port: at 0x10000000..0x10001000, outside RAM and the devices b names".to_string())
+    );
+
+    let untyped = Object::Untyped(obj::Untyped {
+        size_bits: PAGE_BITS,
+        paddr: Some(Word(VIRTIO)),
+    });
+    assert_eq!(
+        policy::placed(&inserted(&spec, 1, "a_untyped", untyped), &policy, &qemu()),
+        Err(
+            "a_untyped: at 0x10001000..0x10002000, outside RAM and the devices a names".to_string()
+        )
+    );
+
+    let mut large = spec.clone();
+    large.objects[0].object = frame_at(UART_PADDR, 21);
+    assert_eq!(
+        policy::placed(&large, &policy, &qemu()),
+        Err(
+            "uart: at 0x10000000..0x10200000, outside RAM and the devices serial names".to_string()
+        )
+    );
+    let mut beside = qemu();
+    beside.nodes.insert(
+        "/soc/other@10000800".to_string(),
+        one(0x1000_0800..0x1000_0900),
+    );
+    assert_eq!(
+        policy::placed(&spec, &policy, &beside),
+        Err("uart: over /soc/other@10000800, which serial doesn't name".to_string())
+    );
+
+    let sbi = inserted(&spec, 1, "a_sbi", frame_at(0x8000_0000, PAGE_BITS));
+    let a_names_sbi = step1_edited(
+        "domain = 1\n",
+        "domain = 1\ndevices = [\"/reserved-memory/sbi@80000000\"]\n",
+    );
+    assert_eq!(
+        policy::placed(&sbi, &a_names_sbi, &qemu()),
+        Err("a_sbi: over /memory@80000000, which a doesn't name".to_string())
+    );
+}
+
+/// A device is named once, by one label; it is a node of the kernel's device tree, at memory seL4
+/// hands out as device memory, which leaves out RAM and the devices the kernel keeps for itself;
+/// and an object of its label is at it.
+#[test]
+fn a_device_is_named_once_and_is_one_sel4_hands_out_that_its_label_has_an_object_at() {
+    let (spec, _) = step1_spec();
+    let twice = policy::STEP1.replace(
+        "domain = 2\n",
+        "domain = 2\ndevices = [\"/soc/serial@10000000\"]\n",
+    );
+    assert_eq!(
+        policy::load(&twice).unwrap_err(),
+        "device /soc/serial@10000000: named by b and by serial: once, by one label"
+    );
+    let serial = "devices = [\"/soc/serial@10000000\"]";
+    let in_one = policy::STEP1.replace(
+        serial,
+        "devices = [\"/soc/serial@10000000\", \"/soc/serial@10000000\"]",
+    );
+    assert_eq!(
+        policy::load(&in_one).unwrap_err(),
+        "device /soc/serial@10000000: named by serial and by serial: once, by one label"
+    );
+    for (devices, says) in [
+        (
+            "\"/soc/serial@1000000\"",
+            "serial: /soc/serial@1000000: not in the kernel's device tree",
+        ),
+        (
+            "\"/soc/serial@10000000\", \"/soc/interrupt-controller@c000000\"",
+            "serial: /soc/interrupt-controller@c000000: at 0xc000000..0xc600000, which seL4 doesn't hand out as device memory",
+        ),
+        (
+            "\"/soc/serial@10000000\", \"/soc/clint@2000000\"",
+            "serial: /soc/clint@2000000: at 0x2000000..0x2010000, which seL4 doesn't hand out as device memory",
+        ),
+        (
+            "\"/soc/serial@10000000\", \"/memory@80000000\"",
+            "serial: /memory@80000000: at 0x80000000..0x140000000, which seL4 doesn't hand out as device memory",
+        ),
+        (
+            "\"/soc/serial@10000000\", \"/soc/virtio_mmio@10001000\"",
+            "serial: /soc/virtio_mmio@10001000: no object of its label is at it",
+        ),
+    ] {
+        let policy = step1_edited(serial, &format!("devices = [{devices}]"));
+        assert_eq!(
+            policy::placed(&spec, &policy, &qemu()),
+            Err(says.to_string()),
+            "{devices}"
+        );
+    }
+}
+
+/// The check reads an object's address as where the initializer makes it, which it is only if the
+/// objects at fixed addresses come first, in address order, none over another, each at a multiple
+/// of its size; one that isn't is refused, as is one that runs past the address space.
+#[test]
+fn an_object_the_initializer_would_make_elsewhere_is_refused() {
+    let (spec, _) = step1_spec();
+    let policy = step1_policy();
+    let mut swapped = spec.clone();
+    swapped.objects.swap(1, 2);
+    let first_unfixed = spec.objects[3].name.clone().unwrap();
+    for (s, says) in [
+        (
+            swapped,
+            "a_ipc_buffer_main: at 0xa0000000, below a_stack_main_0's end: the initializer would make it elsewhere".to_string(),
+        ),
+        (
+            inserted(&spec, 2, "a_more", frame_at(STEP1_A_PAGE_PADDR, PAGE_BITS)),
+            "a_more: at 0xa0000000, below a_ipc_buffer_main's end: the initializer would make it elsewhere".to_string(),
+        ),
+        (
+            inserted(&spec, 1, "a_odd", frame_at(VIRTIO, PAGE_BITS + 1)),
+            "a_odd: at 0x10001000, not a multiple of its size: the initializer would make it elsewhere".to_string(),
+        ),
+        (
+            inserted(&spec, spec.objects.len(), "a_late", frame_at(0xd000_0000, PAGE_BITS)),
+            format!("a_late: at 0xd0000000, after {first_unfixed}, which is at none: the initializer would make it elsewhere"),
+        ),
+        (
+            inserted(&spec, 3, "a_top", frame_at(0xffff_ffff_ffff_f000, PAGE_BITS)),
+            "a_top: at 0xfffffffffffff000, 2^12 bytes: past the address space".to_string(),
+        ),
+    ] {
+        assert_eq!(policy::placed(&s, &policy, &qemu()), Err(says));
+    }
+}
+
+/// A device tree's node, for [`dtb`].
+struct Node<'a> {
+    name: &'a str,
+    props: Vec<(&'a str, Vec<u8>)>,
+    children: Vec<Node<'a>>,
+}
+
+/// Each of `v` as a big-endian cell.
+fn be(v: &[u32]) -> Vec<u8> {
+    v.iter().flat_map(|c| c.to_be_bytes()).collect()
+}
+
+/// `root` as a flattened device tree, as the Devicetree Specification's chapter 5 lays one out:
+/// a header, an empty memory reservation block, the structure block and the strings.
+fn dtb(root: &Node) -> Vec<u8> {
+    fn pad(v: &mut Vec<u8>) {
+        while v.len() % 4 != 0 {
+            v.push(0);
+        }
+    }
+    fn emit(n: &Node, s: &mut Vec<u8>, strings: &mut Vec<u8>) {
+        s.extend(1u32.to_be_bytes());
+        s.extend(n.name.as_bytes());
+        s.push(0);
+        pad(s);
+        for (name, value) in &n.props {
+            let offset = u32::try_from(strings.len()).unwrap();
+            strings.extend(name.as_bytes());
+            strings.push(0);
+            s.extend(3u32.to_be_bytes());
+            s.extend(u32::try_from(value.len()).unwrap().to_be_bytes());
+            s.extend(offset.to_be_bytes());
+            s.extend(value);
+            pad(s);
+        }
+        for c in &n.children {
+            emit(c, s, strings);
+        }
+        s.extend(2u32.to_be_bytes());
+    }
+    let (mut structs, mut strings) = (Vec::new(), Vec::new());
+    emit(root, &mut structs, &mut strings);
+    structs.extend(9u32.to_be_bytes());
+    let header = 40;
+    let reservations = 16;
+    let at_structs = header + reservations;
+    let at_strings = at_structs + structs.len();
+    let total = at_strings + strings.len();
+    let mut out = Vec::new();
+    for word in [
+        0xd00d_feed,
+        total,
+        at_structs,
+        at_strings,
+        header,
+        17,
+        16,
+        0,
+        strings.len(),
+        structs.len(),
+    ] {
+        out.extend(u32::try_from(word).unwrap().to_be_bytes());
+    }
+    out.extend([0; 16]);
+    out.extend(structs);
+    out.extend(strings);
+    out
+}
+
+/// A tree like QEMU's: memory, a hart under `/cpus`, a bus mapping its children's addresses
+/// unchanged with a device on it, and one translating them with none; `extra` is added to the bus.
+fn tree(extra: Vec<Node<'static>>) -> Vec<u8> {
+    let cells = |a: u32, s: u32| vec![("#address-cells", be(&[a])), ("#size-cells", be(&[s]))];
+    let mut soc = vec![Node {
+        name: "serial@10000000",
+        props: vec![("reg", be(&[0, 0x1000_0000, 0, 0x100]))],
+        children: vec![],
+    }];
+    soc.extend(extra);
+    let mut soc_props = cells(2, 2);
+    soc_props.push(("ranges", vec![]));
+    dtb(&Node {
+        name: "",
+        props: cells(2, 2),
+        children: vec![
+            Node {
+                name: "memory@80000000",
+                props: vec![("reg", be(&[0, 0x8000_0000, 0, 0x4000_0000]))],
+                children: vec![],
+            },
+            Node {
+                name: "cpus",
+                props: cells(1, 0),
+                children: vec![Node {
+                    name: "cpu@0",
+                    props: vec![("reg", be(&[0]))],
+                    children: vec![],
+                }],
+            },
+            Node {
+                name: "soc",
+                props: soc_props,
+                children: soc,
+            },
+            Node {
+                name: "pci@30000000",
+                props: vec![
+                    ("reg", be(&[0, 0x3000_0000, 0, 0x1000_0000])),
+                    (
+                        "ranges",
+                        be(&[0x100_0000, 0, 0, 0, 0x300_0000, 0, 0x1_0000]),
+                    ),
+                ],
+                children: vec![],
+            },
+        ],
+    })
+}
+
+const PLATFORM_GEN: &str = r#"{"devices": [{"start": 0, "end": 2147483648}], "memory": [{"start": 2147483648, "end": 3221225472}]}"#;
+
+/// The platform is read from seL4's build's two files: its RAM and its device memory, and each
+/// node whose registers are at physical addresses, below nodes that map their children's addresses
+/// unchanged. What isn't (a hart's number under `/cpus`) is left out; what the reader has no case
+/// for, or is malformed, is refused.
+#[test]
+fn the_platform_is_read_where_the_device_tree_s_addresses_are_physical() {
+    let platform = Platform::read(PLATFORM_GEN, &tree(vec![])).unwrap();
+    assert_eq!(
+        platform,
+        Platform {
+            memory: one(0x8000_0000..0xc000_0000),
+            devices: one(0..0x8000_0000),
+            nodes: BTreeMap::from([
+                (
+                    "/memory@80000000".to_string(),
+                    one(0x8000_0000..0xc000_0000)
+                ),
+                ("/pci@30000000".to_string(), one(0x3000_0000..0x4000_0000)),
+                (
+                    "/soc/serial@10000000".to_string(),
+                    one(0x1000_0000..0x1000_0100)
+                ),
+            ]),
+        }
+    );
+    let device = |name: &'static str, props: Vec<(&'static str, Vec<u8>)>, children| Node {
+        name,
+        props,
+        children,
+    };
+    let leaf = |reg: Vec<u8>| device("leaf@0", vec![("reg", reg)], vec![]);
+    let bus = |props: Vec<(&'static str, Vec<u8>)>| device("bus@0", props, vec![leaf(be(&[0, 1]))]);
+    for (extra, says) in [
+        (
+            device(
+                "two@0",
+                vec![("reg", be(&[0, 0x10, 0, 0x10, 0, 0x20, 0, 0x10]))],
+                vec![],
+            ),
+            None,
+        ),
+        (
+            leaf(be(&[0, 0, 0])),
+            Some("/soc/leaf@0: reg is 12 bytes, not entries of 16"),
+        ),
+        (
+            leaf(vec![]),
+            Some("/soc/leaf@0: reg is 0 bytes, not entries of 16"),
+        ),
+        (
+            leaf(be(&[0, 0x10, 0, 0])),
+            Some("/soc/leaf@0: registers at 0x10, 0x0 long"),
+        ),
+        (
+            leaf(be(&[u32::MAX, u32::MAX, 0, 2])),
+            Some("/soc/leaf@0: registers at 0xffffffffffffffff, 0x2 long"),
+        ),
+        (
+            bus(vec![
+                ("#address-cells", be(&[1])),
+                ("#size-cells", be(&[0])),
+                ("ranges", vec![]),
+            ]),
+            Some("/soc/bus@0/leaf@0: reg in 1 cells to an address and 0 to a size"),
+        ),
+        (
+            bus(vec![
+                ("#address-cells", be(&[3])),
+                ("#size-cells", be(&[1])),
+                ("ranges", vec![]),
+            ]),
+            Some("/soc/bus@0/leaf@0: reg in 3 cells to an address and 1 to a size"),
+        ),
+        (
+            bus(vec![("#address-cells", be(&[0, 1])), ("ranges", vec![])]),
+            Some("bus@0: #address-cells is not one cell"),
+        ),
+        (
+            bus(vec![("ranges", be(&[0, 0, 0x1000, 0x1000]))]),
+            Some(
+                "/soc/bus@0: translates its children's addresses, which the check has no case for",
+            ),
+        ),
+        (leaf(be(&[0, 0x10, 0, 0x10])), None),
+    ] {
+        let read = Platform::read(PLATFORM_GEN, &tree(vec![extra]));
+        match says {
+            None => {
+                read.unwrap();
+            }
+            Some(says) => assert_eq!(read, Err(says.to_string())),
+        }
+    }
+    // A bus that sets no cell counts has the Devicetree Specification's: two to an address, one to
+    // a size.
+    let defaults = device(
+        "bus@0",
+        vec![("ranges", vec![])],
+        vec![leaf(be(&[0, 0x40, 0x10]))],
+    );
+    let read = Platform::read(PLATFORM_GEN, &tree(vec![defaults])).unwrap();
+    assert_eq!(read.nodes["/soc/bus@0/leaf@0"], one(0x40..0x50));
+    // A bus with no `ranges` doesn't map its children's addresses: they are left out.
+    let unmapped = Platform::read(PLATFORM_GEN, &tree(vec![bus(vec![])])).unwrap();
+    assert_eq!(platform, unmapped);
+    let twice = tree(vec![
+        leaf(be(&[0, 0x10, 0, 0x10])),
+        leaf(be(&[0, 0x20, 0, 0x10])),
+    ]);
+    assert_eq!(
+        Platform::read(PLATFORM_GEN, &twice),
+        Err("/soc/leaf@0: two nodes with this path".to_string())
+    );
+    assert_eq!(
+        Platform::read(
+            PLATFORM_GEN,
+            b"not a device tree, and long enough to have a header"
+        ),
+        Err("device tree: bad FDT magic value".to_string())
+    );
+    for (json, says) in [
+        (
+            r#"{"devices": [], "memory": [{"start": 16, "end": 16}]}"#,
+            "memory: 0x10..0x10 is empty",
+        ),
+        (
+            r#"{"devices": [{"start": 32, "end": 16}], "memory": []}"#,
+            "devices: 0x20..0x10 is empty",
+        ),
+    ] {
+        assert_eq!(Platform::read(json, &tree(vec![])), Err(says.to_string()));
+    }
+    let more = r#"{"devices": [], "memory": [], "kernel": []}"#;
+    assert!(
+        Platform::read(more, &tree(vec![]))
+            .unwrap_err()
+            .starts_with("platform_gen.json: unknown field `kernel`")
+    );
 }
