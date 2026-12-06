@@ -163,39 +163,48 @@ Equation 1, CD = 0.61 · λ / NA, its 410 nm light and 0.25 NA give "a theoretic
 dimension (CD) of 1 µm"; it prints 2 µm, a k₁ of 1.22, where every ASML tool in the table is at
 0.62 or below. What makes up the difference (vibration, focus, dose, the resist, the lens's own
 faults) has not been measured apart: <code>unknown</code>. Closing it changes neither λ nor NA. It is what
-"Improving Hacker Fab's stepper" works on, vibration first. What a perfect lens does alone is
-simulated now, in our fork of Martin Peck's lithography simulator, highuvlith (<a href="../prior-art/index.html"><code>prior-art.md</code></a>,
-"Simulating the stepper's image"). At 410 nm and NA 0.25, in focus, with light intensities added
-as in Toronto Hacker Fab's model, which its <code>docs/optics.md</code> estimates is "correct when the
-projector light cone is much wider than the cone that the objective accepts", equal lines and
-spaces 0.54 µm wide, one of Toronto's mirrors, reach a contrast, (brightest − darkest) /
-(brightest + darkest), of 0.17, and 1.08 µm wide reach 0.67. A lone square of one mirror peaks at
-0.29 of full brightness, under the half at which Toronto's model has the resist exposed, and a
-square of two mirrors at 0.70 (<code>tested</code>: via-balaena/highuvlith at 88b5a455,
-<code>crates/highuvlith-core/tests/dmd_stepper.rs</code>, <code>mirror_lines_against_torontos_figure</code>,
-<code>an_objective_of_na_0_4</code> and <code>a_square_of_one_mirror_stays_below_half_brightness</code>; these figures
-are worked out again here by <code>the_fab_spec_s_perfect_lens_figures_are_worked_out_again</code>). The
-lens's own faults, the projector's real cone and the resist are not in it, so it does not split
-the factor of two by itself; step 4a measures the image, through the stepper's own camera.</li>
+"Improving Hacker Fab's stepper" works on, vibration first. What a perfect lens alone images is
+simulated ("A perfect lens, simulated", below).</li>
 <li><strong>Then NA.</strong> Toronto Hacker Fab's design keeps NA 0.25. Its mirrors land 0.54 µm apart on the
 chip, and its model's spot of light from each is larger: "Thus the objective sets the smallest
-detail, not the mirrors" (its <code>docs/optics.md</code>). Its figure of five lines
-(<code>docs/img/optics_sim_2_lines.png</code>) gives lines of 1 to 4 mirrors contrasts of 20, 70, 83 and
-86 % at 400 nm. Its <code>optics/simulate.py</code>, written again in the fork's tests, gives 0.2013,
-0.6999, 0.8251 and 0.8558, and the fork's imager, given the same lines, rounds to the same
-percentages (<code>tested</code>: <code>torontos_figure_is_its_method_on_lines_40_mirrors_long</code>). CD falls as
-1/NA, and the depth of focus as 1/NA². At Hacker Fab's 410 nm and its k₁ of 1.22, an objective of
-NA 0.4 would give 1.25 µm, and keep (0.25 / 0.4)² = 0.39 of the depth of focus at NA 0.25, at the
-same k₂. That is arithmetic from the two equations, not a measurement. In the fork's simulation,
-at 410 nm, that objective raises the contrast of lines 0.54 µm wide from 0.17 to 0.53, and of
-lines 1.08 µm wide from 0.67 to 0.82 (<code>tested</code>: <code>an_objective_of_na_0_4</code>). Whether an objective
-of NA 0.4 keeps 10×, and so the field, is <code>unknown</code> here.</li>
+detail, not the mirrors" (its <code>docs/optics.md</code>). CD falls as 1/NA, and the depth of focus as
+1/NA². At Hacker Fab's 410 nm and its k₁ of 1.22, an objective of NA 0.4 would give 1.25 µm, and
+keep (0.25 / 0.4)² = 0.39 of the depth of focus at NA 0.25, at the same k₂. That is arithmetic
+from the two equations, not a measurement. Whether an objective of NA 0.4 keeps 10×, and so the
+field, is <code>unknown</code> here.</li>
 <li><strong>λ last.</strong> The XT:400M's 365 nm comes from a "Mercury vapor light source"; below it are 248 nm,
 193 nm and EUV's 13.5 nm. Reducing the wavelength "requires new lithography machines with new
 light sources – as well as new (optical and resist) materials and new processes" (ASML, "The
 Rayleigh criterion"). How far down this budget goes is <code>unknown</code> (<code>fab/stack.toml</code>, its first
 lithography row).</li>
 </ol>
+<p><strong>A perfect lens, simulated.</strong> What the lens alone images is simulated in our fork of Martin
+Peck's lithography simulator, highuvlith (<a href="../prior-art/index.html"><code>prior-art.md</code></a>, "Simulating the stepper's image"). The
+lens is perfect, of NA 0.25 and in focus; the light is of one wavelength, and its intensities add,
+as in Toronto Hacker Fab's model, which its <code>docs/optics.md</code> estimates is "correct when the
+projector light cone is much wider than the cone that the objective accepts". The LED's
+wavelength is <code>unknown</code> (above), so each figure is at Hacker Fab's 410 nm, with Toronto's 400 nm
+in brackets:</p>
+<ul>
+<li>Endless equal lines and spaces 0.54 µm wide, one of Toronto's mirrors, reach a contrast,
+(brightest − darkest) / (brightest + darkest), of 0.17 (0.19), and 1.08 µm wide reach 0.67
+(0.69). Through an objective of NA 0.4 (lever 2), they would reach 0.53 and 0.82 at 410 nm.</li>
+<li>A lone square one mirror on a side peaks at 0.29 (0.30) of full brightness, under the half at
+which Toronto's model has the resist exposed, and a square two mirrors on a side at 0.70 (0.72).</li>
+<li>Toronto's figure of five lines (<code>docs/img/optics_sim_2_lines.png</code>) gives lines 1 to 4 mirrors
+wide contrasts of 20, 70, 83 and 86 % at 400 nm; endless lines, as above, come out 0.6 to 1.8
+points under these. Its lines are 40 mirrors long. Its method, read in its <code>optics/simulate.py</code>
+and written again in the fork's tests, gives 0.2013, 0.6999, 0.8251 and 0.8558 on them, and the
+fork's imager, given the same lines, rounds to the same percentages.</li>
+</ul>
+<p>These are <code>tested</code>: in via-balaena/highuvlith at 88b5a455,
+<code>crates/highuvlith-core/tests/dmd_stepper.rs</code>, by <code>mirror_lines_against_torontos_figure</code>,
+<code>an_objective_of_na_0_4</code>, <code>a_square_of_one_mirror_stays_below_half_brightness</code> and
+<code>torontos_figure_is_its_method_on_lines_40_mirrors_long</code>; and here, all but the four figures of
+Toronto's method, by <code>the_fab_spec_s_perfect_lens_figures_are_worked_out_again</code>, which works them
+out again from the lens's transfer function. The lens's own faults, the LED's spread of wavelengths,
+the projector's real cone and the resist are not in the simulation, so it does not split lever 1's
+factor of two by itself: step 4a measures the image, through the stepper's own camera.</p>
 <p><strong>How each change is judged.</strong> A change to the stepper becomes a new row. Its λ and NA come from its
 parts, its CD is measured on a calibration target (steps 4a and 4b), and its k₁ is worked out from
 them. A smaller CD is better, and k₁ says where it came from: a lower k₁ at the same λ and NA is a
@@ -274,13 +283,16 @@ account, only two producers at Spruce Pine make at scale.</li>
 <p>A "slicer" turns each layer of a chip's layout into the stepper's exposures, the way a slicer
 turns a model into a 3D printer's paths. It would be written in Rust. Hacker Fab's stepper software
 (hacker-fab/stepper, MIT) comes first, read before anything is written.</p>
-<p>The stepper's image is simulated in Rust with highuvlith, Martin Peck's lithography simulator
-(MIT), in our fork, via-balaena/highuvlith, which adds the stepper as a preset held by its tests
-("Resolution: one formula"; <a href="../prior-art/index.html"><code>prior-art.md</code></a>, "Simulating the stepper's image").</p>
+<p>The image that a perfect 10× objective of NA 0.25 forms of Toronto Hacker Fab's micromirror chip,
+in light whose intensities add, as in Toronto's model, is simulated in Rust with highuvlith, Martin
+Peck's lithography simulator (MIT), in our fork, via-balaena/highuvlith, which adds that stepper
+as a preset held by its tests ("Resolution: one formula"; <a href="../prior-art/index.html"><code>prior-art.md</code></a>, "Simulating the
+stepper's image"). The resin printer's projector ("Value engineering") is not in it.</p>
 <h2 id="improving-hacker-fabs-stepper">Improving Hacker Fab's stepper</h2>
 <p>Jon asked (2026-11-24) whether CortenForge could make an improved version of Hacker Fab's
-stepper. What follows is a proposal: nothing is modelled or built yet. Its sources are in
-<a href="../prior-art/index.html"><code>prior-art.md</code></a>, "Open fabs, and chips made outside one".</p>
+stepper. What follows is a proposal: nothing is built yet, and of its optics only the image
+through a perfect lens is simulated ("Resolution: one formula"). Its sources are in <a href="../prior-art/index.html"><code>prior-art.md</code></a>,
+"Open fabs, and chips made outside one".</p>
 <p><strong>What limits it, by Hacker Fab's own pages:</strong></p>
 <ul>
 <li><strong>Vibration.</strong>

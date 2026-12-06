@@ -502,15 +502,20 @@ mod tests {
         );
     }
 
-    /// docs/fab.md's levers 1 and 2 give what a perfect lens images at 410 nm, in focus, with
-    /// light intensities added: the contrast, (brightest − darkest) / (brightest + darkest), of
-    /// equal lines and spaces 0.54 and 1.08 µm wide, through NA 0.25 and through NA 0.4, and the
-    /// peak of a lone square 0.54 and 1.08 µm on a side, through NA 0.25. Worked out again here
-    /// from the incoherent transfer function of a clear circular pupil, they are the doc's figures
-    /// to two places, and the ones highuvlith's fork asserts to 1e-4 (via-balaena/highuvlith at
-    /// 88b5a455, `an_objective_of_na_0_4` and `a_square_of_one_mirror_stays_below_half_brightness`).
-    /// The fork images its square on a field 8.64 µm across, which repeats; there, the square's
-    /// peak is within 5e-4 of a lone square's.
+    /// docs/fab.md's "A perfect lens, simulated" gives what a perfect lens images in focus, in
+    /// light of one wavelength whose intensities add: the contrast, (brightest − darkest) /
+    /// (brightest + darkest), of equal lines and spaces one and two of Toronto's mirrors wide
+    /// (0.54 and 1.08 µm), and the peak of a lone square one and two mirrors on a side. Each is
+    /// given at Hacker Fab's λ, with Toronto's in brackets, both read from the table, and the
+    /// lines also through lever 2's wider objective. Worked out again here from the incoherent
+    /// transfer function of a clear circular pupil, they are the doc's figures to two places.
+    /// highuvlith's fork (via-balaena/highuvlith at 88b5a455) asserts some of them to 1e-4: the
+    /// lines at 410 nm through both objectives (`an_objective_of_na_0_4`), and the squares at both
+    /// wavelengths (`a_square_of_one_mirror_stays_below_half_brightness`), on a field 8.64 µm
+    /// across, which its FFT repeats. Each worked out here is within 1e-4 of the fork's, and a lone
+    /// square's peak is within 5e-4 of one on the fork's field. Endless lines one to four mirrors
+    /// wide, at Toronto's λ, come out under the percentages of Toronto's figure, by as few and as
+    /// many points as the text says.
     #[test]
     fn the_fab_spec_s_perfect_lens_figures_are_worked_out_again() {
         use std::f64::consts::PI;
@@ -524,10 +529,40 @@ mod tests {
             text.contains("`the_fab_spec_s_perfect_lens_figures_are_worked_out_again`"),
             "docs/fab.md names the test that holds its perfect lens's figures"
         );
-        assert!(text.contains("At 410 nm and NA 0.25, in focus,"));
-        assert!(text.contains("at 410 nm, that objective raises the contrast"));
-        assert!(text.contains("an objective of NA 0.4 would give"));
-        let lambda = 0.410; // µm
+        // The two steppers' λ and NA, from their rows of the table.
+        let row = |tool: &str| -> (String, f64) {
+            let line = section
+                .lines()
+                .find(|line| line.starts_with(&format!("| {tool} |")))
+                .unwrap_or_else(|| panic!("the table has {tool}"));
+            let cells: Vec<&str> = line.trim_matches('|').split('|').map(str::trim).collect();
+            (cells[1].to_string(), cells[2].parse().unwrap())
+        };
+        let (hacker_fab, na) = row("Hacker Fab's stepper");
+        let (toronto, toronto_na) = row("Toronto Hacker Fab's stepper");
+        assert_eq!(na, toronto_na, "the two steppers' objectives have one NA");
+        let microns = |cell: &str| -> f64 {
+            let number = cell
+                .strip_suffix(" nm")
+                .unwrap_or_else(|| panic!("{cell} is in nm"));
+            number.parse::<f64>().unwrap() / 1000.0
+        };
+        let (at, bracketed) = (microns(&hacker_fab), microns(&toronto));
+        assert_eq!(
+            (at, bracketed),
+            (0.410, 0.400),
+            "the fork's tests are at 410 and 400 nm"
+        );
+        assert!(text.contains(&format!("The lens is perfect, of NA {na} and in focus;")));
+        assert!(text.contains(&format!(
+            "each figure is at Hacker Fab's {hacker_fab}, with Toronto's {toronto} in brackets"
+        )));
+        // Lever 2's wider objective.
+        let (_, rest) = text
+            .split_once("an objective of NA ")
+            .expect("lever 2 names its wider objective");
+        let wide: f64 = rest.split(' ').next().unwrap().parse().unwrap();
+
         // The incoherent transfer function of a clear circular pupil, at nu times its cutoff.
         let mtf = |nu: f64| {
             if nu >= 1.0 {
@@ -541,7 +576,7 @@ mod tests {
         // Lines and spaces of width w (µm), a line centred at x = 0: 1/2, plus for each odd order
         // q, 2·sin(πq/2)/(πq)·MTF·cos(πqx/w); the even orders vanish. Its contrast, over one
         // period sampled at 20 000 points.
-        let contrast = |w: f64, na: f64| {
+        let contrast = |w: f64, na: f64, lambda: f64| {
             let cutoff = 2.0 * na / lambda;
             let image = |x: f64| {
                 0.5 + (1u32..)
@@ -563,33 +598,63 @@ mod tests {
             let lo = samples.iter().copied().fold(f64::INFINITY, f64::min);
             (hi - lo) / (hi + lo)
         };
+        let mirror = 0.54;
         let [one, two, one_wide, two_wide] = [
-            (0.54, 0.25, 0.1739),
-            (1.08, 0.25, 0.6729),
-            (0.54, 0.4, 0.5339),
-            (1.08, 0.4, 0.8169),
+            (1.0, na, 0.1739),
+            (2.0, na, 0.6729),
+            (1.0, wide, 0.5339),
+            (2.0, wide, 0.8169),
         ]
-        .map(|(w, na, fork)| {
-            let worked = contrast(w, na);
+        .map(|(k, na, fork)| {
+            let worked = contrast(k * mirror, na, at);
             assert!(
                 (worked - fork).abs() < 1e-4,
-                "lines {w} µm wide through NA {na}: {worked:.4}, the fork's {fork}"
+                "lines of {k} mirrors through NA {na}: {worked:.4}, the fork's {fork}"
             );
             worked
         });
+        let [one_b, two_b] = [1.0, 2.0].map(|k| contrast(k * mirror, na, bracketed));
         assert!(
             text.contains(&format!(
                 "0.54 µm wide, one of Toronto's mirrors, reach a contrast, (brightest − darkest) / \
-                 (brightest + darkest), of {one:.2}, and 1.08 µm wide reach {two:.2}."
+                 (brightest + darkest), of {one:.2} ({one_b:.2}), and 1.08 µm wide reach \
+                 {two:.2} ({two_b:.2})."
             )),
-            "lever 1's contrasts are {one:.2} and {two:.2}"
+            "the lines' contrasts are {one:.2} ({one_b:.2}) and {two:.2} ({two_b:.2})"
         );
         assert!(
             text.contains(&format!(
-                "lines 0.54 µm wide from {one:.2} to {one_wide:.2}, and of lines 1.08 µm wide \
-                 from {two:.2} to {two_wide:.2}"
+                "Through an objective of NA {wide} (lever 2), they would reach {one_wide:.2} and \
+                 {two_wide:.2} at {hacker_fab}."
             )),
-            "lever 2's are {one:.2} to {one_wide:.2} and {two:.2} to {two_wide:.2}"
+            "through NA {wide}, {one_wide:.2} and {two_wide:.2}"
+        );
+
+        // Toronto's figure, in percent, at its λ; endless lines come out under each.
+        let (_, rest) = text
+            .split_once("gives lines 1 to 4 mirrors wide contrasts of ")
+            .expect("the text gives Toronto's figure");
+        let (figure, rest) = rest.split_once(" % at ").expect("in percent");
+        assert!(rest.starts_with(&format!("{toronto};")), "at Toronto's λ");
+        let figure: Vec<f64> = figure
+            .split([',', ' '])
+            .filter(|s| !s.is_empty() && *s != "and")
+            .map(|s| s.parse().unwrap())
+            .collect();
+        assert_eq!(figure.len(), 4, "{figure:?}");
+        // How far under, in points: all of them, the least and the most given to a tenth.
+        let under: Vec<f64> = (1u32..)
+            .zip(&figure)
+            .map(|(k, percent)| percent - 100.0 * contrast(f64::from(k) * mirror, na, bracketed))
+            .collect();
+        assert!(under.iter().all(|&points| points > 0.0), "{under:?}");
+        let least = under.iter().copied().fold(f64::INFINITY, f64::min);
+        let most = under.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+        assert!(
+            text.contains(&format!(
+                "endless lines, as above, come out {least:.1} to {most:.1} points under these."
+            )),
+            "endless lines come out {under:?} points under Toronto's figure"
         );
 
         // A square of side a, centred at 0, peaks at its centre: a² times the integral of
@@ -597,8 +662,8 @@ mod tests {
         // field is 1. Alone, by the midpoint rule on 200 × 200 cells of one quadrant. On the
         // fork's field, 256 pixels of 33.75 nm, which its FFT repeats, the integral is a sum over
         // that field's frequencies, m/L and n/L.
-        let cutoff = 2.0 * 0.25 / lambda;
-        let alone = |a: f64| {
+        let alone = |a: f64, lambda: f64| {
+            let cutoff = 2.0 * na / lambda;
             let cells = 200;
             let h = cutoff / f64::from(cells);
             let mut sum = 0.0;
@@ -614,7 +679,8 @@ mod tests {
             }
             4.0 * a * a * sum * h * h
         };
-        let repeated = |a: f64| {
+        let repeated = |a: f64, lambda: f64| {
+            let cutoff = 2.0 * na / lambda;
             let field = 256.0 * 0.03375;
             let orders: i32 = 11;
             assert!(
@@ -633,32 +699,43 @@ mod tests {
             }
             a * a * sum / (field * field)
         };
-        let [square_one, square_two] = [(0.54, 0.2859), (1.08, 0.7031)].map(|(a, fork)| {
-            let (lone, on_the_field) = (alone(a), repeated(a));
+        let [square_one, square_two, square_one_b, square_two_b] = [
+            (1.0, at, 0.2859),
+            (2.0, at, 0.7031),
+            (1.0, bracketed, 0.2977),
+            (2.0, bracketed, 0.7166),
+        ]
+        .map(|(k, lambda, fork)| {
+            let a = k * mirror;
+            let (lone, on_the_field) = (alone(a, lambda), repeated(a, lambda));
             assert!(
                 (on_the_field - fork).abs() < 1e-4,
-                "a square {a} µm on a side, on the fork's field: {on_the_field:.4}, the fork's {fork}"
+                "a square {a} µm on a side at {lambda} µm, on the fork's field: \
+                 {on_the_field:.4}, the fork's {fork}"
             );
             assert!(
                 (lone - on_the_field).abs() < 5e-4,
-                "a square {a} µm on a side: {lone:.5} alone, {on_the_field:.5} on the fork's field"
+                "a square {a} µm on a side at {lambda} µm: {lone:.5} alone, {on_the_field:.5} on \
+                 the fork's field"
             );
             lone
         });
         assert!(
-            square_one < 0.5 && square_two > 0.5,
+            square_one < 0.5 && square_two > 0.5 && square_one_b < 0.5 && square_two_b > 0.5,
             "half brightness parts them"
         );
         assert!(
             text.contains(&format!(
-                "A lone square of one mirror peaks at {square_one:.2} of full brightness, under \
-                 the half"
+                "A lone square one mirror on a side peaks at {square_one:.2} ({square_one_b:.2}) \
+                 of full brightness, under the half"
             )),
-            "lever 1's square of one mirror peaks at {square_one:.2}"
+            "a square of one mirror peaks at {square_one:.2} ({square_one_b:.2})"
         );
         assert!(
-            text.contains(&format!("and a square of two mirrors at {square_two:.2}")),
-            "lever 1's square of two mirrors peaks at {square_two:.2}"
+            text.contains(&format!(
+                "and a square two mirrors on a side at {square_two:.2} ({square_two_b:.2})."
+            )),
+            "a square of two mirrors peaks at {square_two:.2} ({square_two_b:.2})"
         );
     }
 
