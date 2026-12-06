@@ -12,7 +12,7 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
 | `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
-| `loader/` | our change to rust-sel4's kernel loader: on each core, just before it enters seL4, it clears `scounteren`, so no counter can be read in user mode (`../docs/riscv-computer.md`, "The steps") | the loader, before seL4, which the build tool puts it in |
+| `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps") | the loader, before seL4, which the build tool puts it in |
 | `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
@@ -146,7 +146,7 @@ runs, and that none of b's threads said, through the port, that its read returne
 
 Then come b's counter threads, one for each counter a thread may read in user mode, in the order of
 their CSR numbers, from `cycle`, 0xc00, to `hpmcounter31`, 0xc1f. Each read was refused, an illegal
-instruction, exception 2, `time`'s too (2026-12-06; here up to `instret`'s):
+instruction, exception 2, `time`'s too (2026-12-05; here up to `instret`'s, stacks left out):
 
 ```
 Caught cap fault in send phase at address 0

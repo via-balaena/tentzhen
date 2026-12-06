@@ -282,18 +282,23 @@ test = "xtask both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stop
 
 [[step.claim]]
 id = "no-user-counters"
-says = "Our change to rust-sel4's kernel loader clears scounteren on each core just before the loader enters seL4, and on QEMU, under the OpenSBI it bundles, which sets it to 0x2, none of b's counter reads returns: on the debug kernel each of b's 32 counter threads is stopped at its read, time's too (counters). That a's would be refused too follows from scounteren governing all of user mode: read, not tested. With the change's write left out, time's read returned and the test failed on the line saying so (2026-12-06). seL4 still reads time itself, in supervisor mode, which mcounteren governs and the change leaves alone. It takes the clock away, not the timing channel: a partition can still count how far its own loop gets in a turn, which the kernel's tick ends, and whether a's activity shows in that count is unknown. That nothing writes scounteren again while seL4 runs is read (riscv-computer-loader), and tested only for the run's own length; what the board's firmware does, and whether the change holds there, is step 2's to probe."
+says = "Our change to rust-sel4's kernel loader clears scounteren just before the loader enters seL4, on each core it starts seL4 on (read in rust-sel4's common_epilogue; the kernels here are built for one core, so the test shows one), and on QEMU, under the OpenSBI it bundles, which sets it to 0x2 (mstatus_init, lib/sbi/sbi_hart.c, read), none of b's counter reads returns: on the debug kernel each of b's 32 counter threads is stopped at its read, time's too (counters). That a's would be refused too follows from scounteren governing all of user mode: read, not tested. With the change's write left out, or made a no-op, time's read returned and the test failed on the line saying so (2026-12-05). seL4 still reads time itself, in supervisor mode, which mcounteren governs and the change leaves alone. It takes the clock away, not the timing channel: each domain's turn still ends on the kernel's tick (timerTick, src/kernel/thread.c, read), and whether a partition could count how far its own loop gets in a turn, and see a's activity in that count, is unknown. That nothing writes scounteren again while seL4 runs is read (riscv-computer-loader), and seen only at b's 32 reads, each counter's bit once, as its thread read it; what the board's firmware does, and whether the change holds there, is step 2's to probe."
 test = "xtask both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped"
 
 [[step.claim]]
 id = "loader-change-placed"
-says = "The build declares our module in rust-sel4's kernel loader's RISC-V code and calls it first in prepare_to_enter_kernel, which the loader runs on each core just before it enters seL4; the module clears scounteren."
+says = "On a file shaped as rust-sel4's loader's RISC-V code (arch/riscv/mod.rs), the build tool's change declares our module after the use line it anchors on and calls it first in prepare_to_enter_kernel, and the module it writes has the function called, where that declaration looks for it, holding csrw scounteren, zero. That the loader runs prepare_to_enter_kernel on each core just before it enters seL4 is read (common_epilogue, crates/sel4-kernel-loader/src/main.rs); that the build makes the change and the loader runs it, the QEMU test shows (no-user-counters)."
 test = "xtask the_loader_declares_our_module_and_calls_it_before_it_enters_the_kernel"
 
 [[step.claim]]
 id = "loader-change-refused"
-says = "The build refuses a loader file in which either place it changes isn't found exactly once."
+says = "The build tool refuses a loader file in which either place it changes is not found once."
 test = "xtask the_loader_change_refuses_a_file_without_each_place_once"
+
+[[step.claim]]
+id = "rust-sel4-changes"
+says = "The build tool's changes to rust-sel4 are four files, the initializer's two and the loader's two, each holding what its change makes of the file at the commit."
+test = "xtask the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else"
 
 [[step.claim]]
 id = "loader-change"

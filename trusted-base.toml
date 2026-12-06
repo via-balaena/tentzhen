@@ -175,7 +175,8 @@ lines = 1303
 id = "riscv-computer-build"
 assumes = """
 Project #7's build tool, ours, which nothing proves (riscv-computer/xtask): it fetches seL4 and \
-rust-sel4 at the commits it pins, makes our change to rust-sel4's initializer, runs its checks of \
+rust-sel4 at the commits it pins, makes our changes to rust-sel4's initializer and loader, runs \
+its checks of \
 the kernel's options and of the description's policy on what it builds, and stops on a refusal, \
 and checks each QEMU run's output and where each counter thread stopped, with System::check_run \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
@@ -187,12 +188,15 @@ lines = 1163
 id = "riscv-computer-loader"
 assumes = """
 Our change to rust-sel4's kernel loader, which nothing proves (riscv-computer/loader): on each \
-core, just before the loader enters seL4, it clears scounteren, so that no counter can be read in \
-user mode; and that nothing writes scounteren after it while seL4 runs: seL4 at 3338f802 doesn't \
-name it, and OpenSBI v1.8.1 writes it only when it sets a hart up (mstatus_init, \
-lib/sbi/sbi_hart.c) and when it switches between domains of its own (sbi_domain_context.c), which \
-nothing in its tree calls, and seL4's calls into OpenSBI start no hart (include/arch/riscv/arch/sbi.h; \
-all read 2026-12-06). What the board's firmware does is step 2's to probe."""
+core, just before the loader enters seL4, it clears scounteren, so that a counter read in user \
+mode raises an illegal-instruction exception (src/priv/supervisor.adoc, "Counter-Enable"); and that \
+nothing writes scounteren after it while seL4 runs: seL4 at 3338f802 doesn't \
+name it, and OpenSBI v1.8.1 writes it only when it sets a hart up, as the hart starts or resumes \
+from a suspend that loses its state (mstatus_init, through sbi_hart_reinit: lib/sbi/sbi_hart.c, \
+sbi_init.c), and when it switches between domains of its own (sbi_domain_context.c), which nothing \
+in its tree calls; seL4's calls into OpenSBI start and suspend no hart: it makes only the legacy \
+calls 0 to 8, the timer, the console, IPIs, remote fences and shutdown \
+(include/arch/riscv/arch/sbi.h; all read 2026-12-05). What the board's firmware does is step 2's to probe."""
 code = ["riscv-computer/loader/tentzhen.rs"]
 lines = 3
 

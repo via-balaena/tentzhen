@@ -80,9 +80,9 @@ pub fn change_initializer(source: &str) -> Result<String> {
 }
 
 /// Our change to rust-sel4's kernel loader, riscv-computer/loader/tentzhen.rs: on each core, just
-/// before the loader enters seL4, it clears `scounteren`, so that no counter can be read in user
-/// mode. The build puts it in rust-sel4's checkout at [`LOADER_MODULE_PATH`], a module of
-/// [`LOADER_SOURCE_PATH`], which [`change_loader`] changes.
+/// before the loader enters seL4, it clears `scounteren`, so that a counter read in user mode
+/// raises an illegal-instruction exception. The build puts it in rust-sel4's checkout at
+/// [`LOADER_MODULE_PATH`], a module of [`LOADER_SOURCE_PATH`], which [`change_loader`] changes.
 pub const LOADER_MODULE: &str = include_str!("../../loader/tentzhen.rs");
 pub const LOADER_SOURCE_PATH: &str = "crates/sel4-kernel-loader/src/arch/riscv/mod.rs";
 pub const LOADER_MODULE_PATH: &str = "crates/sel4-kernel-loader/src/arch/riscv/tentzhen.rs";

@@ -613,7 +613,8 @@ fn counter_report(tcb: &str, exception: &str, at: &str) -> Vec<String> {
 }
 
 /// `time`'s thread's lines when its read returns, as they were on QEMU before our change to the
-/// loader (2026-12-05): its two reads, and its report when it stops itself at its `ebreak`, at `at`.
+/// loader (2026-12-05): its two reads, and its report when it stops itself at its `ebreak`, at
+/// `at`.
 fn time_returned(at: &str) -> Vec<String> {
     let mut out = vec![
         "tentzhen-step1: partition b read counter 0xc01: 0x2070c18".to_string(),
@@ -1248,6 +1249,32 @@ fn the_loader_change_refuses_a_file_without_each_place_once() {
         let e = change_loader(&source).unwrap_err();
         assert!(e.contains("not once"), "{what}: {e}");
     }
+}
+
+/// The build's changes to rust-sel4 are the initializer's two files and the loader's two, each
+/// holding what its change makes of the file at the commit, and no other file: here with each file
+/// at the commit as the tests' fixtures hold it.
+#[test]
+fn the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else() {
+    let at_commit = |path: &str| -> Result<String> {
+        match path {
+            INITIALIZER_SOURCE_PATH => Ok(INITIALIZE_RS.to_string()),
+            LOADER_SOURCE_PATH => Ok(LOADER_RS.to_string()),
+            _ => Err(format!("no {path} here")),
+        }
+    };
+    assert_eq!(
+        rust_sel4_changes(&at_commit).unwrap(),
+        vec![
+            (
+                INITIALIZER_SOURCE_PATH,
+                change_initializer(INITIALIZE_RS).unwrap()
+            ),
+            (INITIALIZER_MODULE_PATH, INITIALIZER_MODULE.to_string()),
+            (LOADER_SOURCE_PATH, change_loader(LOADER_RS).unwrap()),
+            (LOADER_MODULE_PATH, LOADER_MODULE.to_string()),
+        ]
+    );
 }
 
 /// The policy check refuses a domain past the kernel's; the count it refuses by is the one the
