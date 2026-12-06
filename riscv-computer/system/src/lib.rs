@@ -146,19 +146,20 @@ const _: () = assert!(
 
 /// How long, in kernel ticks, each turn of step 1's domain schedule lasts: 5 ticks, 10 ms at the
 /// 2 ms tick the kernels here are built with (`TIMER_TICK_MS` in their generated configuration,
-/// 2026-12-04: seL4's default, which the verified include doesn't set). Each partition prints at
-/// most one line, as its first turn starts, and then only spins or is stopped, so a turn is to be
-/// long enough for that line, or the other partition's could land inside it. The debug kernel's
-/// QEMU test of step 1 reads both lines whole, so a split line fails it; how short a turn could be
-/// is `unknown`.
+/// 2026-12-04: seL4's default, which the verified include doesn't set). Partition a prints one
+/// line, as its first turn starts, and then only spins; b's threads print later, through the
+/// kernel's console on the debug kernel, and a prints nothing then that could land inside their
+/// lines. So a turn is to be long enough for a's line, or b's first could land inside it. The debug
+/// kernel's QEMU test of step 1 reads every line whole, so a split line fails it; how short a turn
+/// could be is `unknown`.
 pub const STEP1_DOMAIN_TICKS: u64 = 5;
 
 /// The priority of partition a's thread and of b's first. seL4 runs only the current domain's
 /// threads (`chooseThread`, `src/kernel/thread.c`), so it decides nothing between the partitions.
 pub const STEP1_PRIORITY: u8 = 100;
-/// The priorities of partition b's other four threads, each below the one before, the first below
-/// [`STEP1_PRIORITY`], so b's threads run one at a time, each once the one before is stopped or
-/// waits.
+/// The priorities of partition b's other four threads that read a page, each below the one before,
+/// the first below [`STEP1_PRIORITY`], so b's threads run one at a time, each once the one before
+/// is stopped or waits.
 pub const STEP1_B_PROBE_PRIORITIES: [u8; 4] = [99, 98, 97, 96];
 const _: () = {
     let p = STEP1_B_PROBE_PRIORITIES;
@@ -168,6 +169,17 @@ const _: () = {
         assert!(p[i] < p[i - 1]);
         i += 1;
     }
+};
+/// The priority of partition b's first counter thread, [`Counter::priority`]: below its last
+/// thread that reads a page, and each next counter thread's one lower, so they too run one at a
+/// time, in the counters' order.
+pub const STEP1_B_COUNTER_PRIORITY: u8 = 95;
+/// How many counters a thread may read in user mode, one thread of b's for each.
+pub const STEP1_COUNTERS: usize = (abi::LAST_COUNTER - abi::FIRST_COUNTER + 1) as usize;
+const _: () = {
+    let p = STEP1_B_PROBE_PRIORITIES;
+    assert!(STEP1_B_COUNTER_PRIORITY < p[p.len() - 1]);
+    assert!(STEP1_B_COUNTER_PRIORITY as usize >= STEP1_COUNTERS - 1);
 };
 
 /// Each thread's CNode holds two slots: step 0's threads use slot [`abi::FAULT_ENDPOINT_SLOT`],
@@ -281,14 +293,54 @@ pub struct Layout {
 }
 
 /// Where step 1's description puts each partition's threads' pieces, where partition a maps the
-/// serial port, and the reads partition b's threads try, for its tests: b's threads in the order of
-/// their probes.
+/// serial port, and the reads partition b's threads try, of pages and of counters, for its tests:
+/// b's threads that read a page in the order of their probes, and its counter threads in the
+/// counters' order.
 #[derive(Clone, Copy, Debug)]
 pub struct Step1Layout {
     pub a: ThreadLayout,
     pub b: [ThreadLayout; 5],
     pub uart: u64,
     pub probes: [Probe; 5],
+    /// b's counter threads' pieces, in the counters' order.
+    pub b_counters: [ThreadLayout; STEP1_COUNTERS],
+    pub counters: [Counter; STEP1_COUNTERS],
+}
+
+/// A counter one of partition b's threads tries to read ([`abi::ROLE_B_COUNTER`]), by its CSR
+/// number, from [`abi::FIRST_COUNTER`] to [`abi::LAST_COUNTER`].
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Counter {
+    pub csr: u64,
+}
+
+impl Counter {
+    /// Each counter a thread may read in user mode, in the order of their CSR numbers.
+    pub fn all() -> [Counter; STEP1_COUNTERS] {
+        std::array::from_fn(|i| Counter {
+            csr: abi::FIRST_COUNTER + i as u64,
+        })
+    }
+
+    /// Its name in the RISC-V manual's table of CSRs ([`abi::FIRST_COUNTER`]).
+    pub fn name(self) -> String {
+        match self.csr - abi::FIRST_COUNTER {
+            0 => "cycle".to_string(),
+            1 => "time".to_string(),
+            2 => "instret".to_string(),
+            n => format!("hpmcounter{n}"),
+        }
+    }
+
+    /// Its thread's TCB's name, which the debug kernel prints with a fault no handler takes.
+    pub fn tcb(self) -> String {
+        format!("b_tcb_{}", self.name())
+    }
+
+    /// Its thread's priority: [`STEP1_B_COUNTER_PRIORITY`] for the first, one less for each after.
+    pub fn priority(self) -> u8 {
+        STEP1_B_COUNTER_PRIORITY - (self.csr - abi::FIRST_COUNTER) as u8
+    }
 }
 
 /// A read one of partition b's threads tries at its start, of a page of partition a's that b
@@ -538,6 +590,8 @@ struct Thread<'a> {
     fault_endpoint: u64,
     /// Where a page is that it is to try to read and doesn't map, or 0 ([`abi::ARG_PAGE`]).
     probe: u64,
+    /// The CSR number of a counter it is to try to read, or 0 ([`abi::ARG_COUNTER`]).
+    counter: u64,
     /// The physical address its IPC buffer's frame is to be at, if one is given.
     ipc_paddr: Option<u64>,
     /// The physical address its stack's lowest page's frame is to be at, if one is given. The
@@ -672,6 +726,7 @@ fn partition(
         gprs[abi::ARG_ROLE] = Word(t.role);
         gprs[abi::ARG_IPC_BUFFER] = Word(layout.ipc_buffer);
         gprs[abi::ARG_UART] = Word(uart_vaddr);
+        gprs[abi::ARG_COUNTER] = Word(t.counter);
         gprs[abi::ARG_PAGE] = Word(match t.stack_paddr {
             None => t.probe,
             Some(_) if t.probe == 0 => layout.stack_bottom,
@@ -771,6 +826,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
             }),
             fault_endpoint: 0,
             probe: 0,
+            counter: 0,
             ipc_paddr: None,
             stack_paddr: None,
         },
@@ -786,6 +842,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
             }),
             fault_endpoint: abi::FAULT_ENDPOINT_SLOT,
             probe: 0,
+            counter: 0,
             ipc_paddr: None,
             stack_paddr: None,
         },
@@ -805,16 +862,17 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
 /// Step 1's system, for the partition image `image`: two partitions, `a` and `b`, each its own
 /// address space, both from `image`, whose threads the role register tells apart. Partition a holds
 /// the serial port, and has one thread, whose IPC buffer is at [`STEP1_A_PAGE_PADDR`] and its
-/// stack's lowest page at [`STEP1_A_STACK_PADDR`]. Partition b holds no device, and has five, each
-/// told where a page of a's is that b doesn't map, to try to read it ([`Probe`]): b's first thread
-/// where a maps the port, at an address b maps nothing at; its second at the port's physical
-/// address in the kernel's window onto memory ([`KERNEL_WINDOW`]); its third and fourth at a's IPC
-/// buffer's physical address in that window and in the window onto the kernel's image's gigabyte
-/// ([`KERNEL_IMAGE_WINDOW`]), which reach it through the same leaf; its fifth at a's stack's lowest
-/// page's physical address in the window onto memory, through a leaf of its own. Partition a's
-/// thread runs in [`STEP1_A_DOMAIN`], b's in [`STEP1_B_DOMAIN`], and the domain schedule runs the
-/// two in turn, a first. No thread has a capability in its CNode, nor a fault endpoint: a fault
-/// stops it.
+/// stack's lowest page at [`STEP1_A_STACK_PADDR`]. Partition b holds no device. Its first five
+/// threads are each told where a page of a's is that b doesn't map, to try to read it ([`Probe`]):
+/// b's first thread where a maps the port, at an address b maps nothing at; its second at the
+/// port's physical address in the kernel's window onto memory ([`KERNEL_WINDOW`]); its third and
+/// fourth at a's IPC buffer's physical address in that window and in the window onto the kernel's
+/// image's gigabyte ([`KERNEL_IMAGE_WINDOW`]), which reach it through the same leaf; its fifth at
+/// a's stack's lowest page's physical address in the window onto memory, through a leaf of its own.
+/// Then b has a thread for each counter a thread may read in user mode, told its CSR number, to try
+/// to read it ([`Counter`]). Partition a's thread runs in [`STEP1_A_DOMAIN`], b's in
+/// [`STEP1_B_DOMAIN`], and the domain schedule runs the two in turn, a first. No thread has a
+/// capability in its CNode, nor a fault endpoint: a fault stops it.
 pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), String> {
     let mut b = Builder {
         objects: Vec::new(),
@@ -827,6 +885,7 @@ pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), S
         caps: Vec::new(),
         fault_endpoint: 0,
         probe,
+        counter: 0,
         ipc_paddr: None,
         stack_paddr: None,
     };
@@ -854,27 +913,34 @@ pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), S
         Probe::new("b_tcb_stack_window", KERNEL_WINDOW + STEP1_A_STACK_PADDR),
     ];
     let [p0, p1, p2, p3] = STEP1_B_PROBE_PRIORITIES;
-    let (b_layouts, _) = partition(
-        &mut b,
-        "b_",
-        image,
-        vec![
-            thread("main", abi::ROLE_B, STEP1_PRIORITY, probes[0].page),
-            thread("port_window", abi::ROLE_B_PROBE, p0, probes[1].page),
-            thread("ram_window", abi::ROLE_B_PROBE, p1, probes[2].page),
-            thread("ram_image_window", abi::ROLE_B_PROBE, p2, probes[3].page),
-            thread("stack_window", abi::ROLE_B_PROBE, p3, probes[4].page),
-        ],
-        None,
-        STEP1_B_DOMAIN,
-    )?;
+    let counters = Counter::all();
+    let names: Vec<String> = counters.iter().map(|c| c.name()).collect();
+    let mut b_threads = vec![
+        thread("main", abi::ROLE_B, STEP1_PRIORITY, probes[0].page),
+        thread("port_window", abi::ROLE_B_PROBE, p0, probes[1].page),
+        thread("ram_window", abi::ROLE_B_PROBE, p1, probes[2].page),
+        thread("ram_image_window", abi::ROLE_B_PROBE, p2, probes[3].page),
+        thread("stack_window", abi::ROLE_B_PROBE, p3, probes[4].page),
+    ];
+    for (c, name) in counters.iter().zip(&names) {
+        b_threads.push(Thread {
+            counter: c.csr,
+            ..thread(name, abi::ROLE_B_COUNTER, c.priority(), 0)
+        });
+    }
+    let (mut b_layouts, _) = partition(&mut b, "b_", image, b_threads, None, STEP1_B_DOMAIN)?;
+    let b_counters = b_layouts.split_off(5);
     let layout = Step1Layout {
         a: a[0],
         b: b_layouts
             .try_into()
-            .map_err(|_| "b has five threads".to_string())?,
+            .map_err(|_| "b has five threads that read a page".to_string())?,
         uart: a_uart,
         probes,
+        b_counters: b_counters
+            .try_into()
+            .map_err(|_| "b has a thread for each counter".to_string())?,
+        counters,
     };
     let mut spec = b.finish(sizes)?;
     schedule(

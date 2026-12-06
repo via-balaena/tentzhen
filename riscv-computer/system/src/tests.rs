@@ -1563,10 +1563,12 @@ fn id_of(spec: &InputSpec, name: &str) -> ObjectId {
 }
 
 /// Step 1 is two partitions, a and b (`step1`'s doc): each its own address space, mapped from the
-/// one image in frames of its own, in a domain of its own; a with one thread, b with five. The
+/// one image in frames of its own, in a domain of its own; a with one thread, b with 37. The
 /// schedule runs a's domain, then b's. Only a maps the serial port, and its thread alone is told
-/// that its partition maps it, and where its stack's lowest page is, to mark; b's threads are told
-/// where to try to read a's pages (`b_s_threads_are_told_to_read_a_s_pages_where_b_maps_nothing`).
+/// that its partition maps it, and where its stack's lowest page is, to mark; b's first five
+/// threads are told where to try to read a's pages
+/// (`b_s_threads_are_told_to_read_a_s_pages_where_b_maps_nothing`), and its others which counter to
+/// try (`b_has_a_thread_for_each_counter_each_told_which`).
 /// The objects at a fixed address come first, the port, a's IPC buffer and a's stack's lowest
 /// page, in address order.
 #[test]
@@ -1596,17 +1598,16 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         .filter(|o| matches!(o.object, Object::Tcb(_)))
         .map(|o| o.name.as_deref().unwrap())
         .collect();
-    assert_eq!(
-        tcbs,
-        [
-            "a_tcb_main",
-            "b_tcb_main",
-            "b_tcb_port_window",
-            "b_tcb_ram_window",
-            "b_tcb_ram_image_window",
-            "b_tcb_stack_window"
-        ]
-    );
+    let mut want = vec![
+        "a_tcb_main".to_string(),
+        "b_tcb_main".to_string(),
+        "b_tcb_port_window".to_string(),
+        "b_tcb_ram_window".to_string(),
+        "b_tcb_ram_image_window".to_string(),
+        "b_tcb_stack_window".to_string(),
+    ];
+    want.extend(layout.counters.iter().map(|c| c.tcb()));
+    assert_eq!(tcbs, want);
     let [
         main,
         port_window,
@@ -1615,10 +1616,10 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         stack_window,
     ] = layout.probes;
     let [p0, p1, p2, p3] = STEP1_B_PROBE_PRIORITIES;
-    for (p, thread, role, domain, t, uart, probe, prio) in [
+    let mut threads = vec![
         (
             "a",
-            "main",
+            "main".to_string(),
             abi::ROLE_A,
             STEP1_A_DOMAIN,
             layout.a,
@@ -1628,7 +1629,7 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         ),
         (
             "b",
-            "main",
+            "main".to_string(),
             abi::ROLE_B,
             STEP1_B_DOMAIN,
             layout.b[0],
@@ -1638,7 +1639,7 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         ),
         (
             "b",
-            "port_window",
+            "port_window".to_string(),
             abi::ROLE_B_PROBE,
             STEP1_B_DOMAIN,
             layout.b[1],
@@ -1648,7 +1649,7 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         ),
         (
             "b",
-            "ram_window",
+            "ram_window".to_string(),
             abi::ROLE_B_PROBE,
             STEP1_B_DOMAIN,
             layout.b[2],
@@ -1658,7 +1659,7 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         ),
         (
             "b",
-            "ram_image_window",
+            "ram_image_window".to_string(),
             abi::ROLE_B_PROBE,
             STEP1_B_DOMAIN,
             layout.b[3],
@@ -1668,7 +1669,7 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         ),
         (
             "b",
-            "stack_window",
+            "stack_window".to_string(),
             abi::ROLE_B_PROBE,
             STEP1_B_DOMAIN,
             layout.b[4],
@@ -1676,7 +1677,27 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
             stack_window.page,
             p3,
         ),
-    ] {
+    ];
+    for (c, t) in layout.counters.iter().zip(layout.b_counters) {
+        threads.push((
+            "b",
+            c.name(),
+            abi::ROLE_B_COUNTER,
+            STEP1_B_DOMAIN,
+            t,
+            0,
+            0,
+            c.priority(),
+        ));
+    }
+    let counter_of = |thread: &str| {
+        layout
+            .counters
+            .iter()
+            .find(|c| c.name() == thread)
+            .map_or(0, |c| c.csr)
+    };
+    for (p, thread, role, domain, t, uart, probe, prio) in threads {
         let name = format!("{p}_tcb_{thread}");
         let Object::Tcb(tcb) = named(&spec, &name) else {
             panic!()
@@ -1687,6 +1708,7 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         assert_eq!(x.gprs[abi::ARG_ROLE].0, role, "{name}");
         assert_eq!(x.gprs[abi::ARG_UART].0, uart, "{name}");
         assert_eq!(x.gprs[abi::ARG_PAGE].0, probe, "{name}");
+        assert_eq!(x.gprs[abi::ARG_COUNTER].0, counter_of(&thread), "{name}");
         assert_eq!(x.gprs[abi::ARG_IPC_BUFFER].0, t.ipc_buffer, "{name}");
         assert_eq!(x.ipc_buffer_addr.0, t.ipc_buffer, "{name}");
         assert_eq!((x.ip.0, x.sp.0), (image().entry, t.stack_top), "{name}");
@@ -1719,6 +1741,7 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
     let a_but_the_port: BTreeSet<u64> = a.keys().copied().filter(|&v| v != layout.uart).collect();
     let others: BTreeSet<u64> = layout.b[1..]
         .iter()
+        .chain(&layout.b_counters)
         .flat_map(|t| {
             (t.stack_bottom..t.stack_top)
                 .step_by(PAGE as usize)
@@ -1858,6 +1881,7 @@ fn a_thread_with_a_fixed_stack_is_told_no_page_to_read() {
         caps: Vec::new(),
         fault_endpoint: 0,
         probe: KERNEL_WINDOW + UART_PADDR,
+        counter: 0,
         ipc_paddr: None,
         stack_paddr: Some(STEP1_A_STACK_PADDR),
     };
@@ -1865,6 +1889,38 @@ fn a_thread_with_a_fixed_stack_is_told_no_page_to_read() {
         partition(&mut b, "x_", &image(), vec![both], None, STEP1_A_DOMAIN).err(),
         Some("x_main: a fixed stack and a page to read, both in a3".to_string())
     );
+}
+
+/// Partition b has a thread for each counter a thread may read in user mode, in the order of their
+/// CSR numbers, from `cycle`, 0xc00, to `hpmcounter31`, 0xc1f, each named as the RISC-V manual's
+/// table of CSRs names it ([`abi::FIRST_COUNTER`]); the description gives each its counter's role,
+/// its counter's number in a4, and a priority below the one before, the first below b's last
+/// thread that reads a page: so they run one at a time, in that order.
+#[test]
+fn b_has_a_thread_for_each_counter_each_told_which() {
+    let (spec, layout) = step1_spec();
+    for c in &layout.counters {
+        let Object::Tcb(tcb) = named(&spec, &c.tcb()) else {
+            panic!("{}", c.tcb())
+        };
+        let x = &tcb.extra;
+        assert_eq!(x.gprs[abi::ARG_ROLE].0, abi::ROLE_B_COUNTER, "{}", c.tcb());
+        assert_eq!(x.gprs[abi::ARG_COUNTER].0, c.csr, "{}", c.tcb());
+        assert_eq!(x.prio, c.priority(), "{}", c.tcb());
+    }
+    let csrs: Vec<u64> = layout.counters.iter().map(|c| c.csr).collect();
+    assert_eq!(csrs, (0xc00..=0xc1f).collect::<Vec<u64>>());
+    let names: Vec<String> = layout.counters.iter().map(|c| c.name()).collect();
+    assert_eq!(names[..4], ["cycle", "time", "instret", "hpmcounter3"]);
+    assert_eq!(names[31], "hpmcounter31");
+    assert_eq!(layout.counters[1].tcb(), "b_tcb_time");
+    let priorities: Vec<u8> = layout.counters.iter().map(|c| c.priority()).collect();
+    assert!(priorities[0] < STEP1_B_PROBE_PRIORITIES[3]);
+    assert!(
+        priorities.windows(2).all(|w| w[1] == w[0] - 1),
+        "{priorities:?}"
+    );
+    assert!(priorities[31] > 0);
 }
 
 /// `spec` with the capability `cap` added at virtual address `vaddr` of the address space whose

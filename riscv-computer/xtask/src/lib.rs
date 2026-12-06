@@ -36,7 +36,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tentzhen_system::{Image, InputSpec, Probe, Sizes, policy};
+use tentzhen_system::{Counter, Image, InputSpec, Probe, Sizes, policy};
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -148,12 +148,18 @@ impl System {
     }
 
     /// The description, for the partition image `image`, and the reads it has step 1's partition
-    /// b's threads try, which step 0's has none of.
-    fn describe(self, image: &Image, sizes: &Sizes) -> Result<(InputSpec, Vec<Probe>)> {
+    /// b's threads try, of pages and of counters, which step 0's has none of.
+    fn describe(
+        self,
+        image: &Image,
+        sizes: &Sizes,
+    ) -> Result<(InputSpec, Vec<Probe>, Vec<Counter>)> {
         match self {
-            System::Step0 => tentzhen_system::step0(image, sizes).map(|(spec, _)| (spec, vec![])),
+            System::Step0 => {
+                tentzhen_system::step0(image, sizes).map(|(spec, _)| (spec, vec![], vec![]))
+            }
             System::Step1 => tentzhen_system::step1(image, sizes)
-                .map(|(spec, layout)| (spec, layout.probes.to_vec())),
+                .map(|(spec, layout)| (spec, layout.probes.to_vec(), layout.counters.to_vec())),
         }
     }
 
@@ -174,10 +180,15 @@ impl System {
     }
 
     /// The lines the system is to print on `kernel`, in order, each whole but for its [`HEX`]s,
-    /// and what must appear on no other line ([`check_lines`]); `probes` are the reads the
-    /// description has step 1's partition b's threads try ([`System::describe`]). `None` for a
-    /// kernel it isn't run on.
-    pub fn markers(self, kernel: Kernel, probes: &[Probe]) -> Option<(Vec<String>, Vec<String>)> {
+    /// and what must appear on no other line ([`check_lines`]); `probes` and `counters` are the
+    /// reads the description has step 1's partition b's threads try ([`System::describe`]). `None`
+    /// for a kernel it isn't run on.
+    pub fn markers(
+        self,
+        kernel: Kernel,
+        probes: &[Probe],
+        counters: &[Counter],
+    ) -> Option<(Vec<String>, Vec<String>)> {
         if !self.runs_on(kernel) {
             return None;
         }
@@ -190,10 +201,11 @@ impl System {
             System::Step1 => {
                 let a = "tentzhen-step1: partition a up";
                 let b = "tentzhen-step1: partition b up";
-                // What any of b's threads prints if its read returns: through what it reached, as
+                // What any of b's threads that read a page prints if its read returns: through what it reached, as
                 // if it were the port, and on the debug kernel through the console too.
                 let reached = "tentzhen-step1: partition b reached";
-                let mut forbidden = vec!["unknown role", "panic", reached];
+                // What a counter thread of b's prints if its read returns, on the debug kernel.
+                let mut forbidden = vec!["unknown role", "panic", reached, COUNTED];
                 match kernel {
                     // Partition b's program prints its line that it is up only through the
                     // kernel's console, which the verified kernel doesn't have, so built for it,
@@ -208,8 +220,11 @@ impl System {
                     // a's domain first. As in step 0, the initializer starts the schedule last and
                     // the schedule doesn't run its domain, so it is not to log that it is done.
                     // No thread has a fault handler, and the debug kernel prints a fault that none
-                    // handles: each of b's reads, in the order of its threads' priorities, the
-                    // first's at the address where a maps the port, and no other fault.
+                    // handles: each of b's reads of a page, in the order of its threads'
+                    // priorities, the first's at the address where a maps the port; then each of
+                    // its counter threads', each either refused or read twice and the thread
+                    // stopped at its `ebreak`, as [`READABLE_ON_QEMU`] has it; and no other
+                    // fault.
                     Kernel::Debug => {
                         forbidden.push("CapDL initializer done");
                         forbidden.push("fault");
@@ -222,6 +237,13 @@ impl System {
                         for p in probes {
                             expected.extend(stopped(p));
                         }
+                        for c in counters {
+                            expected.extend(if READABLE_ON_QEMU.contains(&c.name().as_str()) {
+                                counted(c)
+                            } else {
+                                refused(c)
+                            });
+                        }
                         Some((expected, owned(forbidden)))
                     }
                     Kernel::WithFpu => None,
@@ -229,6 +251,123 @@ impl System {
             }
         }
     }
+}
+
+impl System {
+    /// Checks a run of the system on `kernel` that printed `lines`: that it printed what
+    /// [`System::markers`] expects, in order, and nothing it forbids ([`check_lines`]); then, on
+    /// step 1's debug run, where each counter thread stopped
+    /// ([`System::counters_stopped_where_they_say`]). `probes` and `counters` are the reads the
+    /// description has b's threads try; `image`, read from `elf`, is the partition's program.
+    #[allow(clippy::too_many_arguments)]
+    pub fn check_run(
+        self,
+        kernel: Kernel,
+        probes: &[Probe],
+        counters: &[Counter],
+        lines: &[String],
+        image: &Image,
+        elf: &[u8],
+    ) -> Result<()> {
+        let (expected, forbidden) = self.markers(kernel, probes, counters).ok_or(format!(
+            "{} isn't run on the {} kernel",
+            self.name(),
+            kernel.name()
+        ))?;
+        check_lines(lines, &expected, &forbidden)?;
+        self.counters_stopped_where_they_say(kernel, counters, lines, image, elf)
+    }
+
+    /// On step 1's debug run, from the run's `lines` and the partition's `image`, read from `elf`:
+    /// that each of `counters`' threads stopped where its counter's report says it should have, at
+    /// its read of that counter if it was refused ([`refused`]), at its `ebreak` if it returned
+    /// ([`counted`]), as the kernel reports where each thread stopped ([`stopped_at`]); and that
+    /// each that returned ran between its two reads ([`counted_up`]). On any other run, nothing.
+    pub fn counters_stopped_where_they_say(
+        self,
+        kernel: Kernel,
+        counters: &[Counter],
+        lines: &[String],
+        image: &Image,
+        elf: &[u8],
+    ) -> Result<()> {
+        if self != System::Step1 || kernel != Kernel::Debug {
+            return Ok(());
+        }
+        for c in counters {
+            let tcb = c.tcb();
+            let at = stopped_at(lines, &tcb)?;
+            let word = instruction_at(image, elf, at)?;
+            let returned = READABLE_ON_QEMU.contains(&c.name().as_str());
+            if returned {
+                counted_up(lines, c)?;
+            }
+            let right = if returned {
+                is_ebreak(word)
+            } else {
+                reads_csr(word, c.csr)
+            };
+            if !right {
+                return Err(format!(
+                    "{tcb} stopped at {at:#x}, at {word:#x}, not at its {}",
+                    if returned { "ebreak" } else { "read" }
+                ));
+            }
+        }
+        Ok(())
+    }
+}
+
+/// Where the debug kernel says the thread whose TCB is named `tcb` stopped, in `lines`: the address
+/// in the first report in its name ([`unhandled`]).
+pub fn stopped_at(lines: &[String], tcb: &str) -> Result<u64> {
+    let name = format!(" \"{tcb}\" at address 0x");
+    let hex = lines
+        .iter()
+        .filter(|l| l.starts_with("in thread "))
+        .find_map(|l| l.split_once(&name).map(|(_, hex)| hex))
+        .ok_or(format!("no report in {tcb}'s name"))?;
+    u64::from_str_radix(hex, 16).map_err(|e| format!("{tcb} at 0x{hex}: {e}"))
+}
+
+/// The instruction an executable segment of `image`, read from `elf`, loads at `vaddr`: 16 bits
+/// if its lowest two aren't both set, a compressed one, and otherwise 32 ("All the 32-bit
+/// instructions in the base ISA have their lowest two bits set to `11`", `src/unpriv/intro.adoc`,
+/// riscv/riscv-isa-manual at bbc8ddc3).
+pub fn instruction_at(image: &Image, elf: &[u8], vaddr: u64) -> Result<u32> {
+    let bytes = |len: u64| -> Option<&[u8]> {
+        let s = image
+            .segments
+            .iter()
+            .find(|s| s.execute && s.vaddr <= vaddr && vaddr + len <= s.vaddr + s.file_size)?;
+        let at = usize::try_from(s.offset + (vaddr - s.vaddr)).ok()?;
+        elf.get(at..at + len as usize)
+    };
+    let none = || format!("{vaddr:#x} isn't in an executable segment");
+    let low = bytes(2).ok_or_else(none)?;
+    let low = u16::from_le_bytes([low[0], low[1]]);
+    if low & 0b11 != 0b11 {
+        return Ok(low.into());
+    }
+    let word = bytes(4).ok_or_else(none)?;
+    Ok(u32::from_le_bytes(word.try_into().unwrap()))
+}
+
+/// Whether `word` is `csrr` of the CSR numbered `csr`: `csrrs` (`010`, opcode `1110011`) with
+/// `rs1` `x0`, which sets no bit, into any register (`src/unpriv/rv-32-64g.adoc`, the table's
+/// Zicsr rows, riscv/riscv-isa-manual at bbc8ddc3).
+pub fn reads_csr(word: u32, csr: u64) -> bool {
+    word & 0x7f == 0b111_0011
+        && (word >> 12) & 0b111 == 0b010
+        && (word >> 15) & 0b1_1111 == 0
+        && u64::from(word >> 20) == csr
+}
+
+/// Whether `word` is `ebreak`, `0x00100073` (`src/unpriv/rv-32-64g.adoc`, the table's RV32I rows), or
+/// its compressed form, `c.ebreak`, `0x9002`, which the partition's build assembled it to and
+/// objdump (binutils 2.47) reads as `ebreak` (2026-12-05).
+pub fn is_ebreak(word: u32) -> bool {
+    word == 0x0010_0073 || word == 0x9002
 }
 
 /// What seL4's debug kernel prints when `probe`'s read faults and its thread has no fault handler
@@ -240,19 +379,92 @@ impl System {
 /// The thread's kernel address and where it stopped are any number. It goes on to print the
 /// thread's stack, which isn't read.
 pub fn stopped(probe: &Probe) -> Vec<String> {
-    vec![
-        "Caught cap fault in send phase at address 0".to_string(),
-        "while trying to handle:".to_string(),
-        format!(
+    unhandled(
+        &format!(
             "vm fault on data at address {:#x} with status 0x5",
             probe.reads
         ),
-        format!("in thread {HEX} \"{}\" at address {HEX}", probe.tcb),
+        probe.tcb,
+    )
+}
+
+/// What seL4's debug kernel prints when a fault `fault`, as `print_fault` prints it, stops the
+/// thread whose TCB is named `tcb`, which has no fault handler ([`stopped`]).
+fn unhandled(fault: &str, tcb: &str) -> Vec<String> {
+    vec![
+        "Caught cap fault in send phase at address 0".to_string(),
+        "while trying to handle:".to_string(),
+        fault.to_string(),
+        format!("in thread {HEX} \"{tcb}\" at address {HEX}"),
     ]
 }
 
-/// In an expected line, it stands for a number as seL4's `%p` printed one but 0 ([`stopped`]):
-/// `0x` and hex digits ([`line_is`]).
+/// The counters a read of in user mode returns on QEMU, by name: `time` alone, as the debug run
+/// shows ([`counted`], [`refused`]). Why, read at these tags on 2026-12-05, not tested: the OpenSBI
+/// QEMU 11.1.3 bundles, v1.8.1, sets `scounteren` to 0x2, TM alone ("Disable user mode usage of all
+/// perf counters except TM", `mstatus_init`, `lib/sbi/sbi_hart.c`), and writes all ones to
+/// `mcounteren`, of which QEMU keeps the bits of the counters this CPU has (`write_mcounteren`);
+/// neither seL4 at 3338f802 nor rust-sel4's loader at f631577e names `scounteren`. QEMU refuses a
+/// user-mode read of a counter whose bit in either is clear, and of `hpmcounter19` to
+/// `hpmcounter31`, which this CPU doesn't have, whatever the bits (`ctr`, `target/riscv/tcg/csr.c`,
+/// QEMU v11.1.3; OpenSBI's banner gives the hart `hpmcounter3` to `hpmcounter18`, MHPM
+/// 0x0007fff8). OpenSBI takes the illegal-instruction exception first (it doesn't delegate it:
+/// `delegate_traps`), answers none of these reads itself (`hpm_allowed` wants the `scounteren` bit,
+/// and `switchcase_hpm` refuses a counter the hart has: `lib/sbi/sbi_emulate_csr.c`), and hands
+/// each on to seL4 (`truly_illegal_insn`).
+pub const READABLE_ON_QEMU: [&str; 1] = ["time"];
+
+/// The start of the line a counter thread of step 1's partition b prints when its read returns.
+pub const COUNTED: &str = "tentzhen-step1: partition b read counter";
+
+/// What the debug kernel prints when `counter`'s thread's read is refused: an illegal-instruction
+/// exception, 2, which seL4 takes as a fault of the thread's, with code 0 (`c_handle_exception`,
+/// `src/arch/riscv/c_traps.c`, and `print_fault`, seL4 at 3338f802), and stops the thread. That
+/// it stopped at its read of that counter, [`System::counters_stopped_where_they_say`] checks.
+pub fn refused(counter: &Counter) -> Vec<String> {
+    unhandled("user exception 0x2 code 0", &counter.tcb())
+}
+
+/// What `counter`'s thread prints when its read returns, twice, through the kernel's console, and
+/// what the debug kernel prints when the thread then stops itself at its `ebreak`: a breakpoint
+/// exception, 3 (`tentzhen-step1`'s `count`). That the second value is the larger, and that the
+/// thread stopped at its `ebreak`, [`System::counters_stopped_where_they_say`] checks.
+pub fn counted(counter: &Counter) -> Vec<String> {
+    let mut lines = vec![
+        format!("{COUNTED} {:#x}: {HEX}", counter.csr),
+        format!("{COUNTED} {:#x} again: {HEX}", counter.csr),
+    ];
+    lines.extend(unhandled("user exception 0x3 code 0", &counter.tcb()));
+    lines
+}
+
+/// Whether `counter`'s thread's second read, in `lines`, returned more than its first: whether the
+/// counter ran between them. Each line it reads is [`counted`]'s, the first of each it finds.
+pub fn counted_up(lines: &[String], counter: &Counter) -> Result<()> {
+    let value = |prefix: String| -> Result<u64> {
+        let line = lines
+            .iter()
+            .find_map(|l| l.strip_prefix(&prefix))
+            .ok_or(format!("never printed {prefix:?}"))?;
+        let digits = line
+            .strip_prefix("0x")
+            .ok_or(format!("{prefix}{line}: not 0x and hex digits"))?;
+        u64::from_str_radix(digits, 16).map_err(|e| format!("{prefix}{line}: {e}"))
+    };
+    let first = value(format!("{COUNTED} {:#x}: ", counter.csr))?;
+    let again = value(format!("{COUNTED} {:#x} again: ", counter.csr))?;
+    if again > first {
+        Ok(())
+    } else {
+        Err(format!(
+            "{} read {first:#x}, then {again:#x}: it didn't run",
+            counter.name()
+        ))
+    }
+}
+
+/// In an expected line, it stands for a number as seL4's `%p` printed one but 0 ([`stopped`]), or
+/// as the partition prints one with `{:#x}` ([`counted`]): `0x` and hex digits ([`line_is`]).
 pub const HEX: &str = "{hex}";
 
 /// Which kernel to build.
@@ -942,6 +1154,8 @@ pub struct Built {
     pub dir: PathBuf,
     /// The reads its description has step 1's partition b's threads try ([`System::describe`]).
     pub probes: Vec<Probe>,
+    /// The counters its description has step 1's partition b's threads try to read.
+    pub counters: Vec<Counter>,
 }
 
 /// Several builds at once would share the fetched sources and the host tools.
@@ -984,7 +1198,8 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     let elf = fs::read(&elf_path).map_err(|e| format!("{}: {e}", elf_path.display()))?;
     fs::write(fill.join(&file), &elf).map_err(|e| e.to_string())?;
     let image = Image::parse(&file, &elf)?;
-    let (spec, probes) = system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
+    let (spec, probes, counters) =
+        system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
     // The description the initializer gets keeps to its system's policy, or nothing is built.
     policy::check(&spec, &policy::load(system.policy())?).map_err(|e| format!("policy: {e}"))?;
     let spec_path = dir.join("spec.json");
@@ -1023,6 +1238,7 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
         stub,
         dir,
         probes,
+        counters,
     })
 }
 
@@ -1139,11 +1355,14 @@ pub fn check_lines(
 /// after, or the timeout, and checks it. A forbidden line printed later than that second is not
 /// seen. The log is kept as `qemu.log` beside the image.
 pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<Vec<String>> {
-    let (expected, forbidden) = system.markers(kernel, &built.probes).ok_or(format!(
-        "{} isn't run on the {} kernel",
-        system.name(),
-        kernel.name()
-    ))?;
+    // Only for when to stop reading: [`System::check_run`] checks the run.
+    let (expected, _) = system
+        .markers(kernel, &built.probes, &built.counters)
+        .ok_or(format!(
+            "{} isn't run on the {} kernel",
+            system.name(),
+            kernel.name()
+        ))?;
     let mut child = env
         .command("qemu-system-riscv64")
         .args(qemu_args(built))
@@ -1183,13 +1402,19 @@ pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<
     let _ = child.wait();
     let log = built.dir.join("qemu.log");
     fs::write(&log, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
-    check_lines(&lines, &expected, &forbidden).map_err(|e| {
-        format!(
-            "{e} (after {:.1} s; {})",
-            start.elapsed().as_secs_f64(),
-            log.display()
-        )
-    })?;
+    let file = format!("{}.elf", system.partition());
+    let path = built.dir.join("fill").join(&file);
+    let elf = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let image = Image::parse(&file, &elf)?;
+    system
+        .check_run(kernel, &built.probes, &built.counters, &lines, &image, &elf)
+        .map_err(|e| {
+            format!(
+                "{e} (after {:.1} s; {})",
+                start.elapsed().as_secs_f64(),
+                log.display()
+            )
+        })?;
     Ok(lines)
 }
 
