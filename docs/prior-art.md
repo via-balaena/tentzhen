@@ -62,6 +62,11 @@ of record. Each part exists on its own, and several were built in 2026.
   transistors with 5 µm gates (Hacker Fab's March 2026 update). The scarcest input,
   crucible-grade quartz, has a known substitute, synthetic silica, already used on crucibles'
   inner faces. No purity was found for making it from sand by the water-glass route.
+- **Simulating the stepper's image** (project #4): two open lithography simulators are written in
+  Rust, highuvlith and nanoOPC, both MIT, and project #4 builds on highuvlith, in a fork. Toronto
+  Hacker Fab's stepper has the only simulation we found of a DMD stepper's image through its
+  objective, with no licence. A model of that image that then corrects the mirrors' pattern is in
+  nothing we found.
 - **A makerspace's stores** (project #5): open software already lights bins and kits a BOM
   (WLEDger), and keeps stock (InvenTree, Part-DB). CAN nodes that acknowledge a pick, and buttons on
   the shelf, exist apart, mostly without a licence, and none feeds an inventory system others use.
@@ -497,6 +502,46 @@ group's other repositories, past their descriptions. No web search was made.
 | The Open Micro-Manipulator (0x23) | "an open source low-cost, easy-to-build motorized **XYZ Micro-Manipulator** motion control platform achieving submicron precision", where a "'magnetic gearing' approach" on "low-cost magnetic rotary encoders" allows "steps down to 50nm"; "(**Please mind the difference between resolution and accuracy**. The absolute accuracy is significantly worse.)" It takes "simple G-Code commands over a USB serial interface". Its firmware, MotionControllerRP, builds for the Pico 2 (`board = rpipico2`); a commented-out line selects the RP2040 | its licence is MIT's text, widened to "software, hardware design, documentation, or concept", and its notice goes in "products or derivative works based on the presented concepts, designs, or arrangements, even if the original design files are not directly used"; GitHub's API reads it as NOASSERTION. Hacker Fab's paper says its stepper's electromechanical design "is based on the Open Micro-Manipulator project with several improvements", and "Motion control runs on a Raspberry Pi Pico 2 (RP2350)"; Toronto's stepper uses it too | 0x23/MicroManipulatorStepper at 552f7736: `README.md`, `LICENSE` and `firmware/MotionControllerRP/platformio.ini`, **re-read**; arXiv 2510.15082v2, "Electromechanical Design" |
 | Hacker Fab's stepper paper, in full | its "Stepper Specifications" (Table 1): "Developed Optical Resolution 2 µm", "Vibration Susceptibility ≤ 0.62µm", exposures of "1.04mm x 0.58mm" in "8 sec", "Mechanical Step Size 0.30 ± 0.13 µm". In its text that 0.30 ± 0.13 µm is the "apparent displacement" of "Zero-length control moves", "which sets the noise floor of this method". Its light is "a 410nm Lumiled near-UV LED" through "a 10x magnification objective with a 0.25 numerical aperture", and by "the Rayleigh criterion shown in Equation 1", CD = 0.61 λ / NA, they "give a theoretical critical dimension (CD) of 1 µm". It reaches "a practical optical resolution of 2 µm" in AZ P4110 resist | where `fab.md`'s first row of k₁ comes from. Its 2 µm and the V2.1 page's agree. It images the chip "through the lithography objective", "with a pixel scale of 0.62 µm per pixel"; whether its vibration figure and the V2.1 page's 1.2 µm were measured alike is `unknown` | arXiv 2510.15082v2 (27 September 2026), full text through pdftotext, **re-read** |
 
+## Simulating the stepper's image
+
+Searched 2026-12-05, for project #4's stepper (`fab.md`, "Resolution: one formula"): what already
+simulates a lithography tool's image, its resist and its mask, and what corrects a pattern for a
+maskless stepper with a micromirror chip (DMD). The search was an agent's:
+- 22 web searches, in English and Chinese, on a US search engine, and one page fetched, Sam
+  Zeloof's blog;
+- 30 searches of GitHub's repositories, and the repository lists of Hacker Fab, Toronto Hacker
+  Fab, openMLA (on GitHub and Codeberg) and the Minnesota Nanofabrication Club;
+- 7 searches of crates.io, which found no lithography crate;
+- arXiv's API, 4 searches and 5 abstracts; Crossref, 5 records; one repository on Gitee.
+
+On 2026-12-06 the rows marked **re-read** were read in their own text: each file the row names,
+raw, at the commit it names. The rest are as the search summarised them.
+
+Not seen: GitLab, SourceForge, PyPI, Julia's packages, Gitee's search, Chinese journals in full,
+Japanese and Korean sources, Hacker Fab's branches other than `main`, and its website and Discord.
+Four papers on correcting a DMD's patterns were seen only as their Crossref records: Hur and Seo
+(2012); Yang and others (2023); Chen and others (2024 and 2025). Whether any of them released code
+is not known here.
+
+| work | closest part | different | source |
+|---|---|---|---|
+| highuvlith (Martin Peck) | "a Rust physics engine that images a mask through partially coherent projection optics", "from the mercury g-line to hard X-rays", with a Python package, a command line, a desktop app and six notebooks on the same engine. Its capability matrix grades each capability; its README counts "Implemented · 44", "Simplified · 23", "Theoretical · 7" and "Planned · 1" | what project #4 builds on, in our fork, via-balaena/highuvlith (MIT). At b59f7ea4 its core did not build, since one module was in two files; the fork's first change removes the stale one, and is offered upstream with the rest (sonoransun/highuvlith#1). The fork adds an imager for light that overfills the objective, and the stepper as a preset (`fab.md`, "Resolution: one formula") | sonoransun/highuvlith at b59f7ea4 (2026-10-11): `README.md` and `LICENSE`, **re-read**, its code read and its tests run in our fork; via-balaena/highuvlith at 88b5a455 |
+| nanoOPC | "Hopkins/SOCS simulation with exact dual-space TCC eigen-decomposition" and "exact analytical adjoints (VJP)", in Rust with a Python SDK, and solvers for "Continuous Pixel ILT" and "Level-Set Curvilinear ILT". Its resists are "Constant-Threshold Resist (CTR), Differentiable Sigmoid Resist, and Variable-Threshold Resist" | created 2026-12-05. Its templates are at 193 nm and 248 nm; whether it takes a 410 nm DMD stepper is not known here | nanoOPC/nanoOPC at c1ce7279 (MIT), `README.md`, **re-read** |
+| lithosim (VLSIDA) | "Hopkins partially-coherent imaging via SOCS", "Zernike polynomial aberrations", a "lumped parameter" resist and "Pixel-based OPC via simulated annealing", in Python | a cross-check for the fork, not a base; whether it takes light wider than the objective accepts is not known here | VLSIDA/lithosim at bb1b06bc (BSD-3-Clause), `README.md`, **re-read** |
+| K-Litho | images "using the Transmission Cross Coefficient (TCC)" and "derives the Sum of Coherent Systems (SOCS) kernels", in C, with "source shape and intensity data, NA, and defocus" set by its user | last changed 2024-05-15 | LithoSimulator/K-Litho at ddd61e78 (MIT), `README.md`, **re-read** |
+| OpenILT, and TorchLitho 2.0 | OpenILT, "a open-source platform for inverse lithography technology (ILT) research"; TorchLitho 2.0, with "two optical models, Abbe and Hopkins, with results that are well-aligned", in PyTorch | both run the ICCAD 2013 contest's benchmark for optimizing masks; cross-checks for correcting a pattern, later | OpenOPC/OpenILT at dabb97c6 (MIT) and OpenOPC/TorchLitho-2.0 at c5f46ce8 (Apache-2.0), `README.md` each, **re-read** |
+| DMDLitho | "model-based optical proximity correction (OPC) for DMD-based maskless lithography, following Hur & Seo (2012)": "accumulated Gaussian exposure → simplified positive resist response → CD prediction → width or dose pre-compensation" | a Gaussian blur, not an image through an objective; "Explicit 2D DMD scanning and experimentally calibrated process prediction remain outside the model" | yuedawang/DMDLitho at 3468f51e (MIT), `README.md`, **re-read** |
+| LithoForge | a "DIY semiconductor lithography toolkit for MSLA printers", with "Rule-based Optical Proximity Correction for 405 nm exposure" | for a resin printer's LCD, not a DMD; its aerial image "Uses a Gaussian PSF approximation" | OutBlade/lithoforge at 9096a17a (MIT), `README.md` and `lithoforge/opc.py`, **re-read** |
+| Toronto Hacker Fab's `optics/simulate.py` | the only simulation found of a DMD stepper's image through its objective. "The objective is a perfect lens in all of them", at 400 nm and NA 0.25; "The simulations add light intensities (incoherent light)", and the resist "is modelled as a switch" | no licence, so it is read, not copied. Our fork's tests write its method again from reading it, and get its figure back (`fab.md`, "Resolution: one formula") | uofthackerfab/lithography-stepper-3d-cad at 631a33b3: `optics/simulate.py` and `docs/optics.md`, **re-read** |
+| Hacker Fab's stepper software | "Source code for photolithography stepper software" | control software; the search found no optics simulation and no pattern correction in its main files | hacker-fab/stepper at 1640b32d, as the search summarised it |
+
+Also found, as the search summarised them:
+- in Rust, RustRCWA and photonoxide, for gratings and photonics, and lithorust, Helios and
+  tpt-fab, none of them a building block;
+- in other languages, TorchLitho (GPL-3.0), lithox, microlith, LithographySimulator, Optolithium,
+  TorchResist, LithoBench, BiSMO, DimmiLitho, elitho and euvsimulator;
+- RCWA solvers, meent, fmmax, torcwa, grcwa and S4, none of them built for a lithography mask.
+
 ## A makerspace's stores
 
 Searched 2026-11-26, for project #5 (`makerspace.md`): open pick-to-light and bin locators,
@@ -835,6 +880,8 @@ Each is a candidate, to be proposed where it lands:
     use of MakeCredential (`fab-security.md`).
 28. **Use Keylime as the alarm while no one is there,** not as the judgement, and Dasharo built
     from its public source as the fab computers' firmware.
+29. **Simulate the stepper's image in our fork of Martin Peck's highuvlith,** and offer him each
+    change that fits it, one pull request at a time (`fab.md`, "Software").
 
 ## Building blocks we use
 
@@ -856,6 +903,7 @@ Each is a candidate, to be proposed where it lands:
 | `cortenforge-sim-thermostat` 0.9.0; neoTRNG (BSD-3-Clause) | the p-bits' exact distribution; ring oscillators for true randomness | `pbits.md` (planned) |
 | Keylime; Dasharo; Tock; tpm2-protocol; swtpm | the alarm while no one is there; the fab computers' firmware; the verifier's OS; reading quotes on the verifier; a software TPM for the tests | `fab-security.md` (planned) |
 | seL4, in its verified Star64 configuration; rust-sel4 (BSD-2-Clause) and its capDL initializer; sDDF's drivers, read as references; baleen's method; Verus; Atmosphere's method | the RISC-V computer's kernel, its parts, and their proofs | `riscv-computer.md` (planned) |
+| highuvlith (MIT), in our fork, via-balaena/highuvlith | simulating the stepper's image | `fab.md`, "Resolution: one formula" and "Software" |
 
 ## People worth writing to
 
@@ -870,7 +918,8 @@ For project #3: kenchangh and Petros Emmanouilidis, whose hardwired networks are
 tiles; FPGA-Gym's authors, whose environments run in Verilog; and the authors of EnvPool's Craftax
 port, who matched a JAX environment exactly outside JAX.
 For project #4: Hacker Fab's contributors, the authors of its stepper paper, SputterOS's author,
-and the impedance matcher's authors; for its security, André Sperrle, whose token audits TPM
+the impedance matcher's authors, Martin Peck, whose highuvlith our fork builds on, and Toronto
+Hacker Fab's stepper team, whose repository has no licence; for its security, André Sperrle, whose token audits TPM
 quotes for its owner.
 For project #5: WLEDger's author, inventree-wled-locator's author, and NEMO's team at NIST.
 For project #6: ferrotherm's author, WobblyBits' author, neoTRNG's author, and the authors of the
