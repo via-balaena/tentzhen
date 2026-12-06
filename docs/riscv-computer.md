@@ -396,11 +396,13 @@ On seL4, each becomes a partition, and the parts meet:
   allowances joins a and b, each allowance counted both ways whatever authority it gives, which can
   only add paths (`policy::reach`); and since the check holds what one label gets over another to
   the allowances, neither does a chain of the capabilities it reads, but through the initializer,
-  which keeps Control over both (`step1_keeps_to_its_policy_which_keeps_the_partitions_apart`). The
-  check doesn't read where an object is, so two objects at one address, in two labels, would join
-  them unseen (`devices-named`); step 1's description has three objects at a fixed address, the
-  port, a's IPC buffer and a's stack's lowest page, and its policy test holds it to those three. On
-  the verified kernel, the system boots and a says it is up through the port
+  which keeps Control over both (`step1_keeps_to_its_policy_which_keeps_the_partitions_apart`).
+  Memory at the port's address is the port, and the check holds every object at a fixed address
+  outside RAM to the devices its label names: step 1's policy names the port for the serial label
+  alone, and a frame of b's own at the port's address is refused (`devices-named`, below). Step 1's
+  description has three objects at a fixed address, the port, a's IPC buffer and a's stack's lowest
+  page, and its policy test holds it to those three. On the verified kernel, the system boots and a
+  says it is up through the port
   (`step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up`). b says it is up only through
   the kernel's console, which that kernel doesn't have, so there b's program has no such line to
   print. That b runs is shown only on the debug kernel, where it says so through that console, after
@@ -528,12 +530,32 @@ On seL4, each becomes a partition, and the parts meet:
   there, in step 2. On the verified kernel b prints nothing, and nothing shows what its counter
   reads did.
 
+  Where an object is, the check reads too, since memory at a device's address is the device. It
+  reads the platform the kernel is built for from two files seL4's build writes under the kernel's
+  `support/`: `kernel.dtb`, QEMU's device tree with seL4's overlay, and `platform_gen.json`, written
+  from it, which lists the RAM and, as device memory, the rest of the address space below 512 GiB
+  but the 2 MiB at the timer and the interrupt controller's 6 MiB, which the kernel keeps for itself
+  (`tools/hardware/outputs/json.py`, read; `platform-read`, `platform-qemu`). An object the
+  description puts at a fixed address may be anywhere in RAM. Outside RAM, each of its addresses is
+  to be in a page of a device its label names, by the device's path in the tree, and every device
+  whose registers it is over is to be one its label names (`devices-named`); a device is named once,
+  by one label, and is to be in the tree, in device memory, with an object of its label at it
+  (`devices-named-once`). So no label of the policy can hold OpenSBI's 2 MiB, which seL4 hands out
+  as device memory but which is RAM in the tree. rust-sel4's initializer makes the root objects
+  (`root_objects`) at no fixed address in RAM, and each object an untyped object covers inside that
+  untyped object, whatever its label, so the check refuses an untyped object outside RAM that covers
+  any, which it has no case for (`devices-named`). It makes each root object at a fixed address
+  where its walk through untyped memory has reached, without comparing that with the description's
+  address (`create_objects`, read), so the check refuses an object it would make elsewhere: one that
+  isn't a root object, one after a root object at no fixed address, below the end of the one before
+  it, or at an address that isn't a multiple of its size, which seL4 aligns it to
+  (`placed-where-made`). On the board the check is to read the board's tree; whether the reader has
+  a case for each of its nodes is `unknown` until step 2.
+
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an
-  object is: the check labels an object by its name and never reads its address, so a frame or an
-  untyped object at a device's address is in whichever label its name puts it in (step 1's claim
-  `devices-named`). The check reads the description: that rust-sel4's initializer builds what it
-  says is trusted ("The proof bar").
+  object with no fixed address is, which the initializer chooses, in RAM. The check reads the
+  description: that rust-sel4's initializer builds what it says is trusted ("The proof bar").
 
 ## What it borrows
 
@@ -893,6 +915,20 @@ On 2026-12-02, my own reads:
   `src/arch/riscv/mod.rs`, Linux's `arch/riscv/kernel/head.S` and `drivers/perf/riscv_pmu_sbi.c`
   (torvalds/linux at 0fbf78feb38a), and GitHub's code search for `scounteren` in the seL4 and au-ts
   organisations, which found device trees alone (au-ts/sddf, au-ts/microkit_sdf_gen).
+- **For where an object is (`devices-named`):** rust-sel4's `create_objects`, in
+  `crates/sel4-capdl-initializer/src/initialize.rs` at f631577e; seL4's `alignUp`
+  (`src/object/untyped.c`), `create_untypeds` and `insert_region` (`src/kernel/boot.c`),
+  `map_kernel_devices` (`src/arch/riscv/machine/hardware.c`), `arch_init_freemem`
+  (`src/arch/riscv/kernel/boot.c`), and `tools/hardware/outputs/json.py` and
+  `tools/hardware/fdt.py`, at 3338f802; the `fdt` crate 0.1.5; the Devicetree Specification v0.4,
+  2.3.5 and 2.3.8 and chapter 5 (devicetree-org/devicetree-specification at its tag); seL4/microkit
+  at eb16d479, whose tool refuses memory regions whose physical ranges overlap and checks their
+  alignment (`sdf.rs`), and, as it walks the untyped memory as the initializer does, asserts that
+  each object at a fixed address lands there (`capdl/allocation.rs`), where this check states when
+  it will; and au-ts/sddf at 88d69de0, whose `examples/serial/meta.py` picks a driver's device by
+  its path in the device tree (`board.serial.node_path`, through `acacia` from
+  au-ts/microkit_sdf_gen, not read), generating a description rather than checking one. All read
+  2026-12-05.
 - **Trustworthy Systems:** au-ts/sddf at 30e0a87 and au-ts/lionsos at 059fb11, downloaded and
   searched; au-ts/libvmm at 3a47c877.
 - **Asterinas:** asterinas/asterinas at 141dcb21 and asterinas/vostd at 153505ba, downloaded and

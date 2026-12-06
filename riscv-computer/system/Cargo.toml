@@ -8,6 +8,7 @@ license.workspace = true
 repository.workspace = true
 
 [dependencies]
+fdt = "=0.1.5"
 object = { version = "=0.40.0", default-features = false, features = ["read_core", "elf", "std"] }
 sel4-capdl-initializer-types = { workspace = true }
 serde = { version = "=1.0.229", features = ["derive"] }

@@ -75,10 +75,29 @@
 //! edges to itself, which carry every authority, and DeleteDerived stays transitive, since it has
 //! that over every label.
 //!
+//! Where an object is, a policy in l4v's terms doesn't say: a label holds objects by their names.
+//! But memory at a device's address is the device, so [`placed`] holds each object the description
+//! puts at a fixed address (`paddr`, which only frames and untyped objects have) to the platform
+//! the kernel is built for, as seL4's build lists it ([`Platform`]). In RAM it may be anywhere.
+//! Outside RAM, each of its addresses is to be in a page of a device its label names, by the
+//! device's path in the kernel's device tree, and every device whose registers it is over is to be
+//! one its label names. A device a label names is to be in the tree, in memory seL4 hands out as
+//! device memory, which leaves out RAM and the devices the kernel keeps for itself, and to have an
+//! object of its label at it; and no device is named twice. The initializer makes the root objects
+//! (`root_objects`) at no fixed address in RAM, and each object an untyped object covers inside
+//! that untyped object, wherever that is (`create_objects`, `initialize.rs`: read); so [`placed`]
+//! refuses an untyped object outside RAM that covers any, which it has no case for. With that, no
+//! label of the policy holds memory at a device's address that the policy doesn't name for it, and
+//! a partition reaches that memory only as the policy allows it over that label. The initializer
+//! makes each root object at a fixed address at the next free address of the untyped memory it
+//! walks through, without comparing that with the description's (the crate's doc), so [`placed`]
+//! refuses one that it would make elsewhere: one that isn't a root object, one after a root object
+//! at no fixed address, below the end of the one before it, or at an address that isn't a multiple
+//! of its size, which seL4 aligns it to (`alignUp`, `src/object/untyped.c`).
+//!
 //! Left out of `pcs_refined`: interrupts, and of ASIDs all but the initializer's AAuth
 //! (`cdl_state_irqs_to_policy`, `csata_asid` and `csata_asid_lookup` in
-//! `cdl_state_asids_to_policy`). Left out besides: where an object is. A label holds objects by
-//! their names, and the check never reads an object's address. And two of what l4v's
+//! `cdl_state_asids_to_policy`). Left out besides: two of what l4v's
 //! confidentiality theorem assumes of the system (`valid_initial_state_noenabled`, `ADT_IF.thy`),
 //! which it doesn't meet; whether it meets the rest is not checked. Every label but `SilcLabel`,
 //! l4v's label for capabilities shared between labels, which is in no domain, is to be well formed
@@ -93,12 +112,16 @@
 //! This code is `tested` against l4v's definitions, not proved to match them.
 
 use std::collections::{BTreeMap, BTreeSet};
+use std::ops::Range;
 
 use sel4_capdl_initializer_types::{
     Cap, CapSlot, CapTableEntry, DomainSchedDuration, InputSpec, Object, ObjectId, Rights, Word,
     cap, object as obj,
 };
 use serde::Deserialize;
+
+use crate::PAGE;
+use crate::platform::Platform;
 
 /// What one label can do to another (`datatype auth`, `Types.thy`). `AAuth` is RISC-V's one
 /// architecture authority, `AAuth ASIDPoolMapsASID` (`RISCV64/ArchAccess.thy`).
@@ -170,6 +193,10 @@ pub struct Label {
     pub objects: Vec<String>,
     /// The scheduler domain its threads run in (`pasDomainAbs`, `Types.thy`): see [`domains`].
     pub domain: Option<u8>,
+    /// The devices its objects may be at, by their paths in the kernel's device tree: see
+    /// [`placed`].
+    #[serde(default)]
+    pub devices: Vec<String>,
 }
 
 /// What `from` may do to `to`.
@@ -196,12 +223,13 @@ pub const NUM_DOMAINS: u8 = 16;
 
 /// Reads a policy, and refuses one that names a label twice, in other than lowercase, or
 /// [`INITIALIZER`], or gives two labels one domain, or a label [`INITIALIZER_DOMAIN`] or one past
-/// [`NUM_DOMAINS`], or allows
-/// between labels it doesn't name, from a label to itself, or nothing.
+/// [`NUM_DOMAINS`], or names a device twice, in one label or in two, or allows between labels it
+/// doesn't name, from a label to itself, or nothing.
 pub fn load(text: &str) -> Result<Policy, String> {
     let policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
     let mut names = BTreeSet::new();
     let mut domains = BTreeMap::new();
+    let mut devices = BTreeMap::new();
     for label in &policy.label {
         if label.name == INITIALIZER {
             return Err(format!(
@@ -232,6 +260,14 @@ pub fn load(text: &str) -> Result<Policy, String> {
             if let Some(other) = domains.insert(d, label.name.as_str()) {
                 return Err(format!(
                     "label {}: domain {d} is {other}'s: one label to a domain",
+                    label.name
+                ));
+            }
+        }
+        for device in &label.devices {
+            if let Some(other) = devices.insert(device.as_str(), label.name.as_str()) {
+                return Err(format!(
+                    "device {device}: named by {other} and by {}: once, by one label",
                     label.name
                 ));
             }
@@ -327,8 +363,8 @@ fn names_its_kind<D>(cap: &Cap, object: &Object<D>) -> bool {
 /// What `cap` refers to, as `cdl_obj_refs` says (`Dpolicy.thy`): the domain capability, every
 /// object (the initializer's too, which [`derive`] adds); an untyped one, itself, the objects it
 /// covers, and those they cover in turn; any other, its object. l4v gives an untyped capability its
-/// whole range of memory (`transform_cap`, `proof/drefine/StateTranslation_D.thy`); this check,
-/// which never reads an address, takes the range to hold what the description's covers list.
+/// whole range of memory (`transform_cap`, `proof/drefine/StateTranslation_D.thy`); this check
+/// takes the range to hold what the description's covers list, not what its address would.
 fn refs(spec: &InputSpec, cap: &Cap) -> Vec<ObjectId> {
     match cap {
         Cap::DomainSet(_) => (0..spec.objects.len())
@@ -433,6 +469,147 @@ fn labels<'p>(spec: &InputSpec, policy: &'p Policy) -> Result<Vec<&'p str>, Stri
         }
     }
     Ok(of)
+}
+
+/// Where `object` is, if the description puts it at a fixed address: from that address, as many
+/// bytes as its size (`paddr`, `size_bits`). Only frames and untyped objects have one.
+fn at<D>(object: &Object<D>) -> Result<Option<Range<u64>>, String> {
+    let (paddr, size_bits) = match object {
+        Object::Frame(o) => (o.paddr, o.size_bits),
+        Object::Untyped(o) => (o.paddr, o.size_bits),
+        _ => return Ok(None),
+    };
+    let Some(Word(start)) = paddr else {
+        return Ok(None);
+    };
+    1u64.checked_shl(size_bits.into())
+        .and_then(|size| start.checked_add(size))
+        .map(|end| Some(start..end))
+        .ok_or(format!(
+            "at {start:#x}, 2^{size_bits} bytes: past the address space"
+        ))
+}
+
+/// Whether every address of `r` is in one of `within`'s ranges.
+fn covered(r: &Range<u64>, within: &[Range<u64>]) -> bool {
+    let mut from = r.start;
+    while from < r.end {
+        match within.iter().find(|w| w.contains(&from)) {
+            Some(w) => from = w.end,
+            None => return false,
+        }
+    }
+    true
+}
+
+/// `r` widened to whole pages.
+fn pages(r: &Range<u64>) -> Range<u64> {
+    r.start - r.start % PAGE..r.end.next_multiple_of(PAGE)
+}
+
+/// Where each object of the description that it puts at a fixed address may be: see the module's
+/// doc.
+pub fn placed(spec: &InputSpec, policy: &Policy, platform: &Platform) -> Result<(), String> {
+    let of = labels(spec, policy)?;
+    // The pages of the devices each label names.
+    let mut named: BTreeMap<&str, Vec<Range<u64>>> = BTreeMap::new();
+    for label in &policy.label {
+        for device in &label.devices {
+            let regs = platform.nodes.get(device).ok_or(format!(
+                "{}: {device}: not in the kernel's device tree",
+                label.name
+            ))?;
+            for r in regs.iter().map(pages) {
+                if !platform
+                    .devices
+                    .iter()
+                    .any(|d| d.start <= r.start && r.end <= d.end)
+                {
+                    return Err(format!(
+                        "{}: {device}: at {:#x}..{:#x}, which seL4 doesn't hand out as device memory",
+                        label.name, r.start, r.end
+                    ));
+                }
+                named.entry(label.name.as_str()).or_default().push(r);
+            }
+        }
+    }
+    // Where the description puts an object is where the initializer makes it only if it is one of
+    // the root objects, and the root objects at fixed addresses come first, in the order of their
+    // addresses, none over another, each at a multiple of its size: it makes each at the next free
+    // address of the untyped memory it walks through, and each object an untyped object covers
+    // inside that untyped object, wherever that is (`create_objects`, `initialize.rs`); seL4
+    // aligns an object to its size (`alignUp`, `src/object/untyped.c`).
+    let mut placed: Vec<(ObjectId, &str, &str, Range<u64>)> = Vec::new();
+    let mut unfixed: Option<&str> = None;
+    for (i, (o, &label)) in spec.objects.iter().zip(&of).enumerate() {
+        let id = ObjectId(i.try_into().unwrap());
+        let root = spec.root_objects.contains(&id);
+        let name = o.name.as_deref().unwrap_or_default();
+        let Some(r) = at(&o.object).map_err(|e| format!("{name}: {e}"))? else {
+            if root {
+                unfixed.get_or_insert(name);
+            }
+            continue;
+        };
+        let elsewhere = match placed.last() {
+            _ if !root => Some("not one of the root objects".to_string()),
+            _ if r.start % (r.end - r.start) != 0 => Some("not a multiple of its size".to_string()),
+            Some((_, before, _, b)) if r.start < b.end => Some(format!("below {before}'s end")),
+            _ => unfixed.map(|u| format!("after {u}, which is at none")),
+        };
+        if let Some(why) = elsewhere {
+            return Err(format!(
+                "{name}: at {:#x}, {why}: the initializer would make it elsewhere",
+                r.start
+            ));
+        }
+        placed.push((id, name, label, r));
+    }
+    let mut used = BTreeSet::new();
+    for (id, name, label, r) in placed {
+        if platform
+            .memory
+            .iter()
+            .any(|m| m.start <= r.start && r.end <= m.end)
+        {
+            continue;
+        }
+        let (start, end) = (r.start, r.end);
+        if spec.untyped_covers.iter().any(|c| c.parent == id) {
+            return Err(format!(
+                "{name}: outside RAM, covers objects, which the check has no case for"
+            ));
+        }
+        if !covered(&r, named.get(label).map_or(&[], Vec::as_slice)) {
+            return Err(format!(
+                "{name}: at {start:#x}..{end:#x}, outside RAM and the devices {label} names"
+            ));
+        }
+        let mine = &policy
+            .label
+            .iter()
+            .find(|l| l.name == label)
+            .unwrap()
+            .devices;
+        for (path, regs) in &platform.nodes {
+            if regs.iter().any(|g| g.start < end && start < g.end) {
+                if !mine.contains(path) {
+                    return Err(format!("{name}: over {path}, which {label} doesn't name"));
+                }
+                used.insert(path.as_str());
+            }
+        }
+    }
+    for label in &policy.label {
+        if let Some(d) = label.devices.iter().find(|d| !used.contains(d.as_str())) {
+            return Err(format!(
+                "{}: {d}: no object of its label is at it",
+                label.name
+            ));
+        }
+    }
+    Ok(())
 }
 
 /// `policy_wellformed` (`Access.thy`) for `subject`, with no interrupts, over `aag`.
@@ -660,8 +837,8 @@ pub fn allowed(policy: &Policy) -> BTreeSet<Edge<&str>> {
 /// so a label `from` doesn't reach is joined to it by no chain of allowances. [`check`] holds what
 /// the description confers from one label to another to the allowances, so no chain of the
 /// capabilities it reads joins them either, but through the initializer, which no policy names and
-/// which keeps Control over every label. Where an object is, it never reads: two objects at one
-/// address, in two labels, would join them unseen (see the module's doc).
+/// which keeps Control over every label. Nor does memory at a device's address that two of its
+/// labels both hold, which [`placed`] refuses (see the module's doc).
 pub fn reach<'p>(policy: &'p Policy, from: &str) -> BTreeSet<&'p str> {
     let mut found: BTreeSet<&str> = policy
         .label
@@ -766,8 +943,8 @@ pub fn with_initializer<'p>(
     aag
 }
 
-/// Whether `spec` keeps to `policy`: see the module's doc.
-pub fn check(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
+/// Whether `spec` keeps to `policy`, on `platform`: see the module's doc.
+pub fn check(spec: &InputSpec, policy: &Policy, platform: &Platform) -> Result<(), String> {
     initializer_keeps(spec, &INITIALIZER_KEEPS.into())?;
     let ((across, own), subjects) = derive(spec, policy)?;
     let allowed = allowed(policy);
@@ -786,6 +963,7 @@ pub fn check(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
     }
     domains(spec, policy)?;
     schedule(spec, policy)?;
+    placed(spec, policy, platform)?;
     let aag = with_initializer(&allowed, policy);
     for subject in subjects {
         wellformed(&subject_graph(&aag, &own, subject), subject)?;

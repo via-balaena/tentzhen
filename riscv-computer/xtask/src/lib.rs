@@ -37,6 +37,7 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
+use tentzhen_system::platform::Platform;
 use tentzhen_system::{Counter, Image, InputSpec, Probe, Sizes, policy};
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -1120,6 +1121,19 @@ pub struct Built {
     pub counters: Vec<Counter>,
 }
 
+/// The platform the kernel built in `dir` is for, as seL4's build lists it under the kernel's
+/// `support/` ([`Platform::read`]).
+pub fn platform(dir: &Path) -> Result<Platform> {
+    let support = dir.join("kernel/support");
+    let read = |file: &str| {
+        let path = support.join(file);
+        fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))
+    };
+    let platform_gen = String::from_utf8(read("platform_gen.json")?)
+        .map_err(|e| format!("platform_gen.json: {e}"))?;
+    Platform::read(&platform_gen, &read("kernel.dtb")?)
+}
+
 /// Several builds at once would share the fetched sources and the host tools.
 static BUILDING: Mutex<()> = Mutex::new(());
 
@@ -1162,8 +1176,11 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     let image = Image::parse(&file, &elf)?;
     let (spec, probes, counters) =
         system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
-    // The description the initializer gets keeps to its system's policy, or nothing is built.
-    policy::check(&spec, &policy::load(system.policy())?).map_err(|e| format!("policy: {e}"))?;
+    // The description the initializer gets keeps to its system's policy, on the platform the
+    // kernel is built for, or nothing is built.
+    let policy = policy::load(system.policy())?;
+    policy::check(&spec, &policy, &platform(&env.kernel_dir(kernel))?)
+        .map_err(|e| format!("policy: {e}"))?;
     let spec_path = dir.join("spec.json");
     fs::write(&spec_path, tentzhen_system::to_json(&spec)).map_err(|e| e.to_string())?;
 
