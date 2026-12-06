@@ -62,11 +62,11 @@ of record. Each part exists on its own, and several were built in 2026.
   transistors with 5 µm gates (Hacker Fab's March 2026 update). The scarcest input,
   crucible-grade quartz, has a known substitute, synthetic silica, already used on crucibles'
   inner faces. No purity was found for making it from sand by the water-glass route.
-- **Simulating the stepper's image** (project #4): two open lithography simulators are written in
-  Rust, highuvlith and nanoOPC, both MIT, and project #4 builds on highuvlith, in a fork. Toronto
-  Hacker Fab's stepper has the only simulation we found of a DMD stepper's image through its
-  objective, with no licence. A model of that image that then corrects the mirrors' pattern is in
-  nothing we found.
+- **Simulating the stepper's image** (project #4): of the lithography simulators in Rust that the
+  search found, two image a mask in two dimensions, highuvlith and nanoOPC, both MIT, and project #4
+  builds on highuvlith, in a fork. Toronto Hacker Fab's stepper has the only simulation we found of
+  a DMD stepper's image through its objective, with no licence. A model of that image that then
+  corrects the mirrors' pattern is in nothing we found.
 - **A makerspace's stores** (project #5): open software already lights bins and kits a BOM
   (WLEDger), and keeps stock (InvenTree, Part-DB). CAN nodes that acknowledge a pick, and buttons on
   the shelf, exist apart, mostly without a licence, and none feeds an inventory system others use.
@@ -526,8 +526,8 @@ is not known here.
 | work | closest part | different | source |
 |---|---|---|---|
 | highuvlith (Martin Peck) | "a Rust physics engine that images a mask through partially coherent projection optics", "from the mercury g-line to hard X-rays", with a Python package, a command line, a desktop app and six notebooks on the same engine. Its capability matrix grades each capability; its README counts "Implemented · 44", "Simplified · 23", "Theoretical · 7" and "Planned · 1" | what project #4 builds on, in our fork, via-balaena/highuvlith (MIT). At b59f7ea4 its core did not build, since one module was in two files; the fork's first change removes the stale one, and is offered upstream with the rest (sonoransun/highuvlith#1). The fork adds an imager for light that overfills the objective, and the stepper as a preset (`fab.md`, "Resolution: one formula") | sonoransun/highuvlith at b59f7ea4 (2026-10-11): `README.md` and `LICENSE`, **re-read**, its code read and its tests run in our fork; via-balaena/highuvlith at 88b5a455 |
-| nanoOPC | "Hopkins/SOCS simulation with exact dual-space TCC eigen-decomposition" and "exact analytical adjoints (VJP)", in Rust with a Python SDK, and solvers for "Continuous Pixel ILT" and "Level-Set Curvilinear ILT". Its resists are "Constant-Threshold Resist (CTR), Differentiable Sigmoid Resist, and Variable-Threshold Resist" | created 2026-12-05. Its templates are at 193 nm and 248 nm; whether it takes a 410 nm DMD stepper is not known here | nanoOPC/nanoOPC at c1ce7279 (MIT), `README.md`, **re-read** |
-| lithosim (VLSIDA) | "Hopkins partially-coherent imaging via SOCS", "Zernike polynomial aberrations", a "lumped parameter" resist and "Pixel-based OPC via simulated annealing", in Python | a cross-check for the fork, not a base; whether it takes light wider than the objective accepts is not known here | VLSIDA/lithosim at bb1b06bc (BSD-3-Clause), `README.md`, **re-read** |
+| nanoOPC | "Hopkins/SOCS simulation with **exact dual-space TCC eigen-decomposition**" and "exact analytical adjoints (VJP)", in Rust with a Python SDK, and solvers for "Continuous Pixel ILT" and "Level-Set Curvilinear ILT". Its resists are "Constant-Threshold Resist (CTR), Differentiable Sigmoid Resist, and Variable-Threshold Resist" | created 2026-12-05. Its templates are at 193 nm and 248 nm; whether it takes a 410 nm DMD stepper is not known here | nanoOPC/nanoOPC at c1ce7279 (MIT), `README.md`, **re-read** |
+| lithosim (VLSIDA) | "**Hopkins partially-coherent imaging** via SOCS", "Zernike polynomial aberrations", a "lumped parameter" resist and "**Pixel-based OPC** via simulated annealing", in Python | a cross-check for the fork, not a base; whether it takes light wider than the objective accepts is not known here | VLSIDA/lithosim at bb1b06bc (BSD-3-Clause), `README.md`, **re-read** |
 | K-Litho | images "using the Transmission Cross Coefficient (TCC)" and "derives the Sum of Coherent Systems (SOCS) kernels", in C, with "source shape and intensity data, NA, and defocus" set by its user | last changed 2024-05-15 | LithoSimulator/K-Litho at ddd61e78 (MIT), `README.md`, **re-read** |
 | OpenILT, and TorchLitho 2.0 | OpenILT, "a open-source platform for inverse lithography technology (ILT) research"; TorchLitho 2.0, with "two optical models, Abbe and Hopkins, with results that are well-aligned", in PyTorch | both run the ICCAD 2013 contest's benchmark for optimizing masks; cross-checks for correcting a pattern, later | OpenOPC/OpenILT at dabb97c6 (MIT) and OpenOPC/TorchLitho-2.0 at c5f46ce8 (Apache-2.0), `README.md` each, **re-read** |
 | DMDLitho | "model-based optical proximity correction (OPC) for DMD-based maskless lithography, following Hur & Seo (2012)": "accumulated Gaussian exposure → simplified positive resist response → CD prediction → width or dose pre-compensation" | a Gaussian blur, not an image through an objective; "Explicit 2D DMD scanning and experimentally calibrated process prediction remain outside the model" | yuedawang/DMDLitho at 3468f51e (MIT), `README.md`, **re-read** |
@@ -537,7 +537,11 @@ is not known here.
 
 Also found, as the search summarised them:
 - in Rust, RustRCWA and photonoxide, for gratings and photonics, and lithorust, Helios and
-  tpt-fab, none of them a building block;
+  tpt-fab, none of them a building block. These three were re-read on 2026-12-06, each
+  `README.md` at its head: lithorust's (6c6c13d4) has a mask in one dimension and Abbe's method
+  done, and Hopkins's to do; Helios's (556f946f) has its optics phase "Planned"; and tpt-fab's
+  (7c2d3aa3) is a "SECS/GEM control & process-simulation stack", with "best-effort OPC
+  suggestions";
 - in other languages, TorchLitho (GPL-3.0), lithox, microlith, LithographySimulator, Optolithium,
   TorchResist, LithoBench, BiSMO, DimmiLitho, elitho and euvsimulator;
 - RCWA solvers, meent, fmmax, torcwa, grcwa and S4, none of them built for a lithography mask.
@@ -919,8 +923,8 @@ tiles; FPGA-Gym's authors, whose environments run in Verilog; and the authors of
 port, who matched a JAX environment exactly outside JAX.
 For project #4: Hacker Fab's contributors, the authors of its stepper paper, SputterOS's author,
 the impedance matcher's authors, Martin Peck, whose highuvlith our fork builds on, and Toronto
-Hacker Fab's stepper team, whose repository has no licence; for its security, André Sperrle, whose token audits TPM
-quotes for its owner.
+Hacker Fab's stepper team, whose repository has no licence (whether to ask for one is Jon's,
+`fab.md`); for its security, André Sperrle, whose token audits TPM quotes for its owner.
 For project #5: WLEDger's author, inventree-wled-locator's author, and NEMO's team at NIST.
 For project #6: ferrotherm's author, WobblyBits' author, neoTRNG's author, and the authors of the
 sparse Ising machine and of quantinfo's open Verilog.
