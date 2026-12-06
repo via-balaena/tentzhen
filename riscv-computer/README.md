@@ -12,6 +12,7 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
 | `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
+| `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps") | the loader, before seL4, which the build tool puts it in |
 | `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
@@ -31,9 +32,9 @@ cargo test -p xtask -- --ignored    # the QEMU runs, step 0's three and step 1's
                                     # tests, and the three kernels' whole configurations compared
 ```
 
-`cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, makes our change to
-rust-sel4's initializer (`initializer/`), checks that each is the pinned commit, changed by that
-alone, and builds everything under `target/xtask/`. On the Mac, from an empty
+`cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, makes our changes to
+rust-sel4's initializer (`initializer/`) and loader (`loader/`), checks that each is the pinned
+commit, changed by those alone, and builds everything under `target/xtask/`. On the Mac, from an empty
 `target/xtask/`, it took 53 s in one run and 67 s in another, from a fresh checkout, after which
 `cargo xtask control` took 31 s (2026-12-02). A kernel option taken out of the build tool's list
 stays set in an existing kernel build's CMake cache: with `-DKernelPrinting=ON` taken out, the
@@ -144,35 +145,33 @@ has no such console, b's program has no such line to print, so that run shows th
 runs, and that none of b's threads said, through the port, that its read returned; not that b ran.
 
 Then come b's counter threads, one for each counter a thread may read in user mode, in the order of
-their CSR numbers, from `cycle`, 0xc00, to `hpmcounter31`, 0xc1f. `cycle`'s read was refused, an
-illegal instruction, exception 2; `time`'s returned, and its thread said what it read, read it
-again, said that, and stopped itself at an `ebreak`, exception 3; and each of the other 30 was
-refused as `cycle`'s was (2026-12-05; here up to `instret`'s):
+their CSR numbers, from `cycle`, 0xc00, to `hpmcounter31`, 0xc1f. Each read was refused, an illegal
+instruction, exception 2, `time`'s too (2026-12-05; here up to `instret`'s, stacks left out):
 
 ```
 Caught cap fault in send phase at address 0
 while trying to handle:
 user exception 0x2 code 0
 in thread 0xffffffc0802f2a00 "b_tcb_cycle" at address 0x1164c
-tentzhen-step1: partition b read counter 0xc01: 0x2070c18
-tentzhen-step1: partition b read counter 0xc01 again: 0x2073990
 Caught cap fault in send phase at address 0
 while trying to handle:
-user exception 0x3 code 0
-in thread 0xffffffc0802f2e00 "b_tcb_time" at address 0x118f4
+user exception 0x2 code 0
+in thread 0xffffffc0802f2e00 "b_tcb_time" at address 0x116bc
 Caught cap fault in send phase at address 0
 while trying to handle:
 user exception 0x2 code 0
 in thread 0xffffffc0802f3200 "b_tcb_instret" at address 0x1169c
 ```
 
-`time` counts at QEMU's timer's 10 MHz (`timebase-frequency`, 0x989680, in the device tree seL4's
-build dumps, `target/xtask/<kernel>/kernel-build/qemu-riscv-virt.dts`), so its two reads here were
-11640 ticks, 1.164 ms, apart. The OpenSBI QEMU runs before seL4 lets user mode read `time` and no
-other counter, and seL4 doesn't change that (`../docs/riscv-computer.md`, "The steps"). After the
-run the test reads the partition's image at each address the kernel says a counter thread stopped
-at: each refused thread's is its read of its own counter (here `cycle`'s, `rdcycle a1`, as objdump
-prints it, at 0x1164c), and `time`'s its `ebreak`.
+After the run the test reads the partition's image at each address the kernel says a counter thread
+stopped at: each is its read of its own counter (here `cycle`'s, `rdcycle a1`, as objdump prints it,
+at 0x1164c, and `time`'s, `rdtime a1`, at 0x116bc). `time`'s is refused because our change to
+rust-sel4's loader clears `scounteren` before seL4 starts (`loader/`). Before it, under the OpenSBI
+QEMU runs before seL4, which sets `scounteren` to 0x2, `time`'s read returned: its thread said what
+it read, read it again and said that, 11640 ticks of QEMU's 10 MHz timer later
+(`timebase-frequency`, 0x989680, in the device tree seL4's build dumps,
+`target/xtask/<kernel>/kernel-build/qemu-riscv-virt.dts`), 1.164 ms, and stopped itself at its
+`ebreak`, exception 3 (2026-12-05; `../docs/riscv-computer.md`, "The steps").
 
 That a's mark is at physical 0xa0000007 and 0xc0000007 was read once, with QEMU's monitor on a
 socket, a second after the kernel, running step 1's debug image as it was before b's counter

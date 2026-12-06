@@ -937,6 +937,7 @@ mod tests {
             "riscv-computer/README.md",
             "riscv-computer/xtask/src/lib.rs",
             "riscv-computer/initializer/tentzhen.rs",
+            "riscv-computer/loader/tentzhen.rs",
             ".github/workflows/quality-gate.yml",
             ".cargo/config.toml",
             ".gitattributes",

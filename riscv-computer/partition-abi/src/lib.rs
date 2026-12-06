@@ -9,8 +9,8 @@
 //! `step0_boots_and_the_fp_probe_is_stopped`, and a3 and a4 by
 //! `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`, in which the debug
 //! kernel reports each of partition b's reads at byte 7 of the page its a3 gives, and after which
-//! the build tool finds each counter thread stopped at its read of the counter its a4 names, or at
-//! its `ebreak` if that read returned; the Quality Gate runs both.
+//! the build tool finds each counter thread stopped at its read of the counter its a4 names; the
+//! Quality Gate runs both.
 #![no_std]
 
 /// a0: which of the partition's threads this is.

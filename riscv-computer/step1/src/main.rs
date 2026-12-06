@@ -22,8 +22,8 @@
 //!
 //! xtask's QEMU tests read what they print: `step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up`
 //! on the verified kernel, and `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`
-//! on the debug kernel, which reports each of b's reads stopped as a fault no handler takes, and
-//! each thread that stopped itself after a counter read returned.
+//! on the debug kernel, which reports each of b's reads stopped as a fault no handler takes, its
+//! counter reads among them, none of which is to return.
 #![no_std]
 #![no_main]
 

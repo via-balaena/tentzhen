@@ -12,7 +12,8 @@
 //! 2. rust-sel4 at [`RUST_SEL4_COMMIT`]: its kernel loader, its capDL initializer and their two
 //!    host tools, built from source with its own Cargo.lock, and its targets
 //!    (`support/targets/`). The initializer is built with our change
-//!    ([`INITIALIZER_MODULE`], [`change_initializer`]).
+//!    ([`INITIALIZER_MODULE`], [`change_initializer`]), and so is the loader ([`LOADER_MODULE`],
+//!    [`change_loader`]).
 //! 3. The system's partition program, `tentzhen-step0` or `tentzhen-step1`, for rust-sel4's
 //!    `riscv64imac-sel4` target, which has no F or D.
 //! 4. The system's description (`tentzhen-system`), checked against its policy, as JSON, which
@@ -78,6 +79,37 @@ pub fn change_initializer(source: &str) -> Result<String> {
         ))
 }
 
+/// Our change to rust-sel4's kernel loader, riscv-computer/loader/tentzhen.rs: on each core, just
+/// before the loader enters seL4, it clears `scounteren`, so that a counter read in user mode
+/// raises an illegal-instruction exception. The build puts it in rust-sel4's checkout at
+/// [`LOADER_MODULE_PATH`], a module of [`LOADER_SOURCE_PATH`], which [`change_loader`] changes.
+pub const LOADER_MODULE: &str = include_str!("../../loader/tentzhen.rs");
+pub const LOADER_SOURCE_PATH: &str = "crates/sel4-kernel-loader/src/arch/riscv/mod.rs";
+pub const LOADER_MODULE_PATH: &str = "crates/sel4-kernel-loader/src/arch/riscv/tentzhen.rs";
+
+/// rust-sel4's loader's RISC-V code with our module declared, after its first `use`, and called
+/// first in `prepare_to_enter_kernel`, which the loader runs on each core just before it enters
+/// seL4. Refuses a file in which either place is not found exactly once.
+pub fn change_loader(source: &str) -> Result<String> {
+    let after = "use core::arch::naked_asm;\n";
+    let at = "    fn prepare_to_enter_kernel(_core_id: usize) {\n";
+    for anchor in [after, at] {
+        let found = source.matches(anchor).count();
+        if found != 1 {
+            return Err(format!(
+                "{LOADER_SOURCE_PATH}: {anchor:?} found {found} times, not once"
+            ));
+        }
+    }
+    Ok(source
+        .replacen(after, &format!("{after}\nmod tentzhen;\n"), 1)
+        .replacen(
+            at,
+            &format!("{at}        tentzhen::tentzhen_no_user_counters();\n"),
+            1,
+        ))
+}
+
 /// The files a build changes in a checkout, given what a file holds at the commit: each one's
 /// path, and what it is to hold.
 type Changes = fn(&dyn Fn(&str) -> Result<String>) -> Result<Vec<(&'static str, String)>>;
@@ -87,7 +119,7 @@ fn no_changes(_: &dyn Fn(&str) -> Result<String>) -> Result<Vec<(&'static str, S
     Ok(Vec::new())
 }
 
-/// rust-sel4's: our change to its initializer.
+/// rust-sel4's: our changes to its initializer and its loader.
 fn rust_sel4_changes(
     at_commit: &dyn Fn(&str) -> Result<String>,
 ) -> Result<Vec<(&'static str, String)>> {
@@ -97,6 +129,11 @@ fn rust_sel4_changes(
             change_initializer(&at_commit(INITIALIZER_SOURCE_PATH)?)?,
         ),
         (INITIALIZER_MODULE_PATH, INITIALIZER_MODULE.to_string()),
+        (
+            LOADER_SOURCE_PATH,
+            change_loader(&at_commit(LOADER_SOURCE_PATH)?)?,
+        ),
+        (LOADER_MODULE_PATH, LOADER_MODULE.to_string()),
     ])
 }
 
@@ -222,9 +259,8 @@ impl System {
                     // No thread has a fault handler, and the debug kernel prints a fault that none
                     // handles: each of b's reads of a page, in the order of its threads'
                     // priorities, the first's at the address where a maps the port; then each of
-                    // its counter threads', each either refused or read twice and the thread
-                    // stopped at its `ebreak`, as [`READABLE_ON_QEMU`] has it; and no other
-                    // fault.
+                    // its counter threads', each refused, as our change to the loader leaves
+                    // `scounteren` ([`LOADER_MODULE`]); and no other fault.
                     Kernel::Debug => {
                         forbidden.push("CapDL initializer done");
                         forbidden.push("fault");
@@ -238,11 +274,7 @@ impl System {
                             expected.extend(stopped(p));
                         }
                         for c in counters {
-                            expected.extend(if READABLE_ON_QEMU.contains(&c.name().as_str()) {
-                                counted(c)
-                            } else {
-                                refused(c)
-                            });
+                            expected.extend(refused(c));
                         }
                         Some((expected, owned(forbidden)))
                     }
@@ -279,10 +311,9 @@ impl System {
     }
 
     /// On step 1's debug run, from the run's `lines` and the partition's `image`, read from `elf`:
-    /// that each of `counters`' threads stopped where its counter's report says it should have, at
-    /// its read of that counter if it was refused ([`refused`]), at its `ebreak` if it returned
-    /// ([`counted`]), as the kernel reports where each thread stopped ([`stopped_at`]); and that
-    /// each that returned ran between its two reads ([`counted_up`]). On any other run, nothing.
+    /// that each of `counters`' threads stopped at its read of that counter, where the kernel
+    /// reports it stopped ([`stopped_at`]): the reports of refused reads look alike ([`refused`]),
+    /// and this is what ties each to its counter. On any other run, nothing.
     pub fn counters_stopped_where_they_say(
         self,
         kernel: Kernel,
@@ -298,19 +329,9 @@ impl System {
             let tcb = c.tcb();
             let at = stopped_at(lines, &tcb)?;
             let word = instruction_at(image, elf, at)?;
-            let returned = READABLE_ON_QEMU.contains(&c.name().as_str());
-            if returned {
-                counted_up(lines, c)?;
-            }
-            let right = if returned {
-                is_ebreak(word)
-            } else {
-                reads_csr(word, c.csr)
-            };
-            if !right {
+            if !reads_csr(word, c.csr) {
                 return Err(format!(
-                    "{tcb} stopped at {at:#x}, at {word:#x}, not at its {}",
-                    if returned { "ebreak" } else { "read" }
+                    "{tcb} stopped at {at:#x}, at {word:#x}, not at its read"
                 ));
             }
         }
@@ -363,13 +384,6 @@ pub fn reads_csr(word: u32, csr: u64) -> bool {
         && u64::from(word >> 20) == csr
 }
 
-/// Whether `word` is `ebreak`, `0x00100073` (`src/unpriv/rv-32-64g.adoc`, the table's RV32I rows), or
-/// its compressed form, `c.ebreak`, `0x9002`, which the partition's build assembled it to and
-/// objdump (binutils 2.47) reads as `ebreak` (2026-12-05).
-pub fn is_ebreak(word: u32) -> bool {
-    word == 0x0010_0073 || word == 0x9002
-}
-
 /// What seL4's debug kernel prints when `probe`'s read faults and its thread has no fault handler
 /// (`handleDoubleFault`, `print_fault`, `src/kernel/faulthandler.c`, seL4 at 3338f802): the second
 /// fault, from looking up the handler's capability at the null pointer, the first, a fault on data
@@ -399,22 +413,8 @@ fn unhandled(fault: &str, tcb: &str) -> Vec<String> {
     ]
 }
 
-/// The counters a read of in user mode returns on QEMU, by name: `time` alone, as the debug run
-/// shows ([`counted`], [`refused`]). Why, read at these tags on 2026-12-05, not tested: the OpenSBI
-/// QEMU 11.1.3 bundles, v1.8.1, sets `scounteren` to 0x2, TM alone ("Disable user mode usage of all
-/// perf counters except TM", `mstatus_init`, `lib/sbi/sbi_hart.c`), and writes all ones to
-/// `mcounteren`, of which QEMU keeps the bits of the counters this CPU has (`write_mcounteren`);
-/// neither seL4 at 3338f802 nor rust-sel4's loader at f631577e names `scounteren`. QEMU refuses a
-/// user-mode read of a counter whose bit in either is clear, and of `hpmcounter19` to
-/// `hpmcounter31`, which this CPU doesn't have, whatever the bits (`ctr`, `target/riscv/tcg/csr.c`,
-/// QEMU v11.1.3; OpenSBI's banner gives the hart `hpmcounter3` to `hpmcounter18`, MHPM
-/// 0x0007fff8). OpenSBI takes the illegal-instruction exception first (it doesn't delegate it:
-/// `delegate_traps`), answers none of these reads itself (`hpm_allowed` wants the `scounteren` bit,
-/// and `switchcase_hpm` refuses a counter the hart has: `lib/sbi/sbi_emulate_csr.c`), and hands
-/// each on to seL4 (`truly_illegal_insn`).
-pub const READABLE_ON_QEMU: [&str; 1] = ["time"];
-
-/// The start of the line a counter thread of step 1's partition b prints when its read returns.
+/// The start of the line a counter thread of step 1's partition b prints when its read returns,
+/// which none is to do.
 pub const COUNTED: &str = "tentzhen-step1: partition b read counter";
 
 /// What the debug kernel prints when `counter`'s thread's read is refused: an illegal-instruction
@@ -425,46 +425,8 @@ pub fn refused(counter: &Counter) -> Vec<String> {
     unhandled("user exception 0x2 code 0", &counter.tcb())
 }
 
-/// What `counter`'s thread prints when its read returns, twice, through the kernel's console, and
-/// what the debug kernel prints when the thread then stops itself at its `ebreak`: a breakpoint
-/// exception, 3 (`tentzhen-step1`'s `count`). That the second value is the larger, and that the
-/// thread stopped at its `ebreak`, [`System::counters_stopped_where_they_say`] checks.
-pub fn counted(counter: &Counter) -> Vec<String> {
-    let mut lines = vec![
-        format!("{COUNTED} {:#x}: {HEX}", counter.csr),
-        format!("{COUNTED} {:#x} again: {HEX}", counter.csr),
-    ];
-    lines.extend(unhandled("user exception 0x3 code 0", &counter.tcb()));
-    lines
-}
-
-/// Whether `counter`'s thread's second read, in `lines`, returned more than its first: whether the
-/// counter ran between them. Each line it reads is [`counted`]'s, the first of each it finds.
-pub fn counted_up(lines: &[String], counter: &Counter) -> Result<()> {
-    let value = |prefix: String| -> Result<u64> {
-        let line = lines
-            .iter()
-            .find_map(|l| l.strip_prefix(&prefix))
-            .ok_or(format!("never printed {prefix:?}"))?;
-        let digits = line
-            .strip_prefix("0x")
-            .ok_or(format!("{prefix}{line}: not 0x and hex digits"))?;
-        u64::from_str_radix(digits, 16).map_err(|e| format!("{prefix}{line}: {e}"))
-    };
-    let first = value(format!("{COUNTED} {:#x}: ", counter.csr))?;
-    let again = value(format!("{COUNTED} {:#x} again: ", counter.csr))?;
-    if again > first {
-        Ok(())
-    } else {
-        Err(format!(
-            "{} read {first:#x}, then {again:#x}: it didn't run",
-            counter.name()
-        ))
-    }
-}
-
-/// In an expected line, it stands for a number as seL4's `%p` printed one but 0 ([`stopped`]), or
-/// as the partition prints one with `{:#x}` ([`counted`]): `0x` and hex digits ([`line_is`]).
+/// In an expected line, it stands for a number as seL4's `%p` printed one but 0 ([`stopped`]):
+/// `0x` and hex digits ([`line_is`]).
 pub const HEX: &str = "{hex}";
 
 /// Which kernel to build.
