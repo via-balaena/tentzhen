@@ -540,14 +540,17 @@ On seL4, each becomes a partition, and the parts meet:
   to be in a page of a device its label names, by the device's path in the tree, and every device
   whose registers it is over is to be one its label names (`devices-named`); a device is named once,
   by one label, and is to be in the tree, in device memory, with an object of its label at it
-  (`devices-named-once`). So no label can hold OpenSBI's 2 MiB, which seL4 hands out as device
-  memory but which is RAM in the tree. rust-sel4's initializer makes every other object in RAM, and
-  makes each object at a fixed address where its walk through untyped memory has reached, without
-  comparing that with the description's address (`create_objects`, read), so the check refuses an
-  object it would make elsewhere: after one at no fixed address, below the end of the one before it,
-  or at an address that isn't a multiple of its size, which seL4 aligns it to (`placed-where-made`).
-  On the board the check is to read the board's tree; whether the reader has a case for each of its
-  nodes is `unknown` until step 2.
+  (`devices-named-once`). So no label of the policy can hold OpenSBI's 2 MiB, which seL4 hands out
+  as device memory but which is RAM in the tree. rust-sel4's initializer makes the root objects
+  (`root_objects`) at no fixed address in RAM, and each object an untyped object covers inside that
+  untyped object, whatever its label, so the check refuses an untyped object outside RAM that covers
+  any, which it has no case for (`devices-named`). It makes each root object at a fixed address
+  where its walk through untyped memory has reached, without comparing that with the description's
+  address (`create_objects`, read), so the check refuses an object it would make elsewhere: one that
+  isn't a root object, one after a root object at no fixed address, below the end of the one before
+  it, or at an address that isn't a multiple of its size, which seL4 aligns it to
+  (`placed-where-made`). On the board the check is to read the board's tree; whether the reader has
+  a case for each of its nodes is `unknown` until step 2.
 
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an
@@ -912,6 +915,20 @@ On 2026-12-02, my own reads:
   `src/arch/riscv/mod.rs`, Linux's `arch/riscv/kernel/head.S` and `drivers/perf/riscv_pmu_sbi.c`
   (torvalds/linux at 0fbf78feb38a), and GitHub's code search for `scounteren` in the seL4 and au-ts
   organisations, which found device trees alone (au-ts/sddf, au-ts/microkit_sdf_gen).
+- **For where an object is (`devices-named`):** rust-sel4's `create_objects`, in
+  `crates/sel4-capdl-initializer/src/initialize.rs` at f631577e; seL4's `alignUp`
+  (`src/object/untyped.c`), `create_untypeds` and `insert_region` (`src/kernel/boot.c`),
+  `map_kernel_devices` (`src/arch/riscv/machine/hardware.c`), `arch_init_freemem`
+  (`src/arch/riscv/kernel/boot.c`), and `tools/hardware/outputs/json.py` and
+  `tools/hardware/fdt.py`, at 3338f802; the `fdt` crate 0.1.5; the Devicetree Specification v0.4,
+  2.3.5 and 2.3.8 and chapter 5 (devicetree-org/devicetree-specification at its tag); seL4/microkit
+  at eb16d479, whose tool refuses memory regions whose physical ranges overlap and checks their
+  alignment (`sdf.rs`), and, as it walks the untyped memory as the initializer does, asserts that
+  each object at a fixed address lands there (`capdl/allocation.rs`), where this check states when
+  it will; and au-ts/sddf at 88d69de0, whose `examples/serial/meta.py` picks a driver's device by
+  its path in the device tree (`board.serial.node_path`, through `acacia` from
+  au-ts/microkit_sdf_gen, not read), generating a description rather than checking one. All read
+  2026-12-05.
 - **Trustworthy Systems:** au-ts/sddf at 30e0a87 and au-ts/lionsos at 059fb11, downloaded and
   searched; au-ts/libvmm at 3a47c877.
 - **Asterinas:** asterinas/asterinas at 141dcb21 and asterinas/vostd at 153505ba, downloaded and

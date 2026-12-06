@@ -24,9 +24,16 @@ use serde::Deserialize;
 /// A platform's physical memory, as seL4's build lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Platform {
-    /// Its RAM: what seL4 hands out as untyped memory that isn't device memory (`memory`).
+    /// Its RAM (`memory`). seL4 hands it out as untyped memory that isn't device memory, but for
+    /// what it reserves at boot: its own image, the device tree's and the initializer's
+    /// (`arch_init_freemem`, `src/arch/riscv/kernel/boot.c`: read). The check doesn't read those,
+    /// and what the initializer does with an object fixed in them is `unknown`.
     pub memory: Vec<Range<u64>>,
-    /// What seL4 hands out as device memory (`devices`).
+    /// What seL4 hands out as device memory (`devices`). seL4's boot makes device untyped memory
+    /// of every gap below `CONFIG_PADDR_USER_DEVICE_TOP`, 512 GiB here, between the regions it
+    /// reserves, its RAM and its own devices among them (`create_untypeds` and `insert_region`,
+    /// `src/kernel/boot.c`; `map_kernel_devices`, `src/arch/riscv/machine/hardware.c`): read, not
+    /// tested, to be this list.
     pub devices: Vec<Range<u64>>,
     /// Each node of the device tree whose registers are at physical addresses, by its path, with
     /// its registers.

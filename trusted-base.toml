@@ -176,7 +176,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 1540
+lines = 1550
 
 [[entry]]
 id = "riscv-computer-build"

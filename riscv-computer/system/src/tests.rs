@@ -2118,9 +2118,9 @@ fn frame_at(paddr: u64, size_bits: u8) -> Object<Data> {
     })
 }
 
-/// `spec` with `object` added as `name` at `index`: placed's rules read only names, kinds and
-/// addresses, so the capabilities that name objects after it, which now name the one before, are
-/// left as they are.
+/// `spec` with `object` added as `name` at `index`, among the root objects: placed's rules read
+/// only names, kinds, addresses and covers, so the capabilities that name objects after it, which
+/// now name the one before, are left as they are.
 fn inserted(spec: &InputSpec, index: usize, name: &str, object: Object<Data>) -> InputSpec {
     let mut s = spec.clone();
     s.objects.insert(
@@ -2130,6 +2130,23 @@ fn inserted(spec: &InputSpec, index: usize, name: &str, object: Object<Data>) ->
             object,
         },
     );
+    s.root_objects.end = ObjectId(s.root_objects.end.0 + 1);
+    s
+}
+
+/// `spec` with `object` added as `name` after the root objects, made from the untyped object
+/// `parent` covers it with.
+fn covered_by(spec: &InputSpec, parent: &str, name: &str, object: Object<Data>) -> InputSpec {
+    let mut s = spec.clone();
+    let child = ObjectId(s.objects.len().try_into().unwrap());
+    s.objects.push(NamedObject {
+        name: Some(name.to_string()),
+        object,
+    });
+    s.untyped_covers.push(UntypedCover {
+        parent: id_of(&s, parent),
+        children: child..ObjectId(child.0 + 1),
+    });
     s
 }
 
@@ -2141,12 +2158,14 @@ fn step1_edited(from: &str, to: &str) -> policy::Policy {
 }
 
 /// An object the description puts at a fixed address outside RAM is at a device its label names,
-/// by its path in the kernel's device tree, and over no other device: so no partition holds memory
-/// at a device's address that the policy doesn't name for it. Step 1's port is in the serial
-/// label, which names the port; the check refuses it if the label names nothing, and refuses a
-/// frame or an untyped object of a partition's at a device its label doesn't name, a frame over a
-/// device beside the one named, and a frame in OpenSBI's memory, which seL4 hands out as device
-/// memory but which is RAM in the tree, which no label can name.
+/// by its path in the kernel's device tree, and over no other device, and an untyped object there
+/// covers nothing: so no label of the policy holds memory at a device's address that the policy
+/// doesn't name for it. Step 1's port is in the serial label, which names the port; the check
+/// refuses it if the label names nothing, and refuses a frame or an untyped object of a partition's
+/// at a device its label doesn't name, one running from RAM out of it, a frame over a device beside
+/// the one named, a frame in OpenSBI's memory, which seL4 hands out as device memory but which is
+/// RAM in the tree, which no label can name, and a frame of a's that an untyped object of b's at a
+/// device b names covers. A device's registers count to the ends of their pages.
 #[test]
 fn an_object_outside_ram_is_at_a_device_its_label_names_and_over_no_other() {
     let (spec, _) = step1_spec();
@@ -2172,16 +2191,48 @@ fn an_object_outside_ram_is_at_a_device_its_label_names_and_over_no_other() {
     );
     policy::placed(&b_virtio, &b_names_it, &qemu()).unwrap();
 
-    // A frame of b's own at the port's address: beside the port's object, it is over it; in its
-    // place, under a policy with no label for the port, b names no device.
-    let beside_port = inserted(&spec, 1, "b_port", frame_at(UART_PADDR, PAGE_BITS));
-    assert_eq!(
-        policy::placed(&beside_port, &policy, &qemu()),
-        Err(
-            "b_port: at 0x10000000, below uart's end: the initializer would make it elsewhere"
-                .to_string()
-        )
+    // An untyped object of b's at the device b names: what it covers, the initializer makes inside
+    // it, whatever its label and its own address.
+    let b_untyped = inserted(
+        &spec,
+        1,
+        "b_untyped",
+        Object::Untyped(obj::Untyped {
+            size_bits: PAGE_BITS,
+            paddr: Some(Word(VIRTIO)),
+        }),
     );
+    policy::placed(&b_untyped, &b_names_it, &qemu()).unwrap();
+    let a_inside = covered_by(
+        &b_untyped,
+        "b_untyped",
+        "a_inside",
+        Object::Frame(obj::Frame {
+            size_bits: PAGE_BITS,
+            paddr: None,
+            init: no_fill(),
+        }),
+    );
+    assert_eq!(
+        policy::placed(&a_inside, &b_names_it, &qemu()),
+        Err("b_untyped: outside RAM, covers objects, which the check has no case for".to_string())
+    );
+
+    // Registers that start inside a page count from the page's start.
+    let mut mid = qemu();
+    mid.nodes.insert(
+        "/soc/mid@10009800".to_string(),
+        one(0x1000_9800..0x1000_9900),
+    );
+    let b_names_mid = step1_edited(
+        "domain = 2\n",
+        "domain = 2\ndevices = [\"/soc/mid@10009800\"]\n",
+    );
+    let b_mid = inserted(&spec, 1, "b_mid", frame_at(0x1000_9000, PAGE_BITS));
+    policy::placed(&b_mid, &b_names_mid, &mid).unwrap();
+
+    // A frame of b's own at the port's address, in the port's place, under a policy with no label
+    // for the port: b names no device.
     let mut in_place = spec.clone();
     in_place.objects[0].name = Some("b_port".to_string());
     let no_port = policy::load(
@@ -2205,6 +2256,15 @@ fn an_object_outside_ram_is_at_a_device_its_label_names_and_over_no_other() {
         Err(
             "a_untyped: at 0x10001000..0x10002000, outside RAM and the devices a names".to_string()
         )
+    );
+
+    let a_wide = Object::Untyped(obj::Untyped {
+        size_bits: 32,
+        paddr: Some(Word(0x1_0000_0000)),
+    });
+    assert_eq!(
+        policy::placed(&inserted(&spec, 3, "a_wide", a_wide), &policy, &qemu()),
+        Err("a_wide: at 0x100000000..0x200000000, outside RAM and the devices a names".to_string())
     );
 
     let mut large = spec.clone();
@@ -2291,8 +2351,10 @@ fn a_device_is_named_once_and_is_one_sel4_hands_out_that_its_label_has_an_object
 }
 
 /// The check reads an object's address as where the initializer makes it, which it is only if the
-/// objects at fixed addresses come first, in address order, none over another, each at a multiple
-/// of its size; one that isn't is refused, as is one that runs past the address space.
+/// object is one of the root objects, and the root objects at fixed addresses come first, in
+/// address order, none over another, each at a multiple of its size; one that isn't is refused, as
+/// is one that runs past the address space. Among them: a frame of b's own at the port's address,
+/// beside the port's object.
 #[test]
 fn an_object_the_initializer_would_make_elsewhere_is_refused() {
     let (spec, _) = step1_spec();
@@ -2304,6 +2366,36 @@ fn an_object_the_initializer_would_make_elsewhere_is_refused() {
         (
             swapped,
             "a_ipc_buffer_main: at 0xa0000000, below a_stack_main_0's end: the initializer would make it elsewhere".to_string(),
+        ),
+        (
+            inserted(&spec, 1, "b_port", frame_at(UART_PADDR, PAGE_BITS)),
+            "b_port: at 0x10000000, below uart's end: the initializer would make it elsewhere".to_string(),
+        ),
+        (
+            inserted(
+                &inserted(&spec, 1, "a_big", frame_at(0x9fe0_0000, 21)),
+                2,
+                "a_in",
+                frame_at(0x9fe0_1000, PAGE_BITS),
+            ),
+            "a_in: at 0x9fe01000, below a_big's end: the initializer would make it elsewhere".to_string(),
+        ),
+        (
+            covered_by(
+                &inserted(
+                    &spec,
+                    spec.objects.len(),
+                    "a_ram_untyped",
+                    Object::Untyped(obj::Untyped {
+                        size_bits: 21,
+                        paddr: None,
+                    }),
+                ),
+                "a_ram_untyped",
+                "a_child",
+                frame_at(0x9000_0000, PAGE_BITS),
+            ),
+            "a_child: at 0x90000000, not one of the root objects: the initializer would make it elsewhere".to_string(),
         ),
         (
             inserted(&spec, 2, "a_more", frame_at(STEP1_A_PAGE_PADDR, PAGE_BITS)),
@@ -2321,9 +2413,26 @@ fn an_object_the_initializer_would_make_elsewhere_is_refused() {
             inserted(&spec, 3, "a_top", frame_at(0xffff_ffff_ffff_f000, PAGE_BITS)),
             "a_top: at 0xfffffffffffff000, 2^12 bytes: past the address space".to_string(),
         ),
+        (
+            inserted(&spec, 1, "a_huge", frame_at(0, 64)),
+            "a_huge: at 0x0, 2^64 bytes: past the address space".to_string(),
+        ),
     ] {
         assert_eq!(policy::placed(&s, &policy, &qemu()), Err(says));
     }
+    // An object that isn't a root object the initializer makes after them all, wherever it is in
+    // the list: one before them is not one at no fixed address before the port.
+    let mut first = inserted(
+        &spec,
+        0,
+        "a_first",
+        Object::Untyped(obj::Untyped {
+            size_bits: PAGE_BITS,
+            paddr: None,
+        }),
+    );
+    first.root_objects.start = ObjectId(1);
+    policy::placed(&first, &policy, &qemu()).unwrap();
 }
 
 /// A device tree's node, for [`dtb`].

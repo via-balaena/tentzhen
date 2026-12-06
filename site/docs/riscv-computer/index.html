@@ -561,14 +561,17 @@ description puts at a fixed address may be anywhere in RAM. Outside RAM, each of
 to be in a page of a device its label names, by the device's path in the tree, and every device
 whose registers it is over is to be one its label names (<code>devices-named</code>); a device is named once,
 by one label, and is to be in the tree, in device memory, with an object of its label at it
-(<code>devices-named-once</code>). So no label can hold OpenSBI's 2 MiB, which seL4 hands out as device
-memory but which is RAM in the tree. rust-sel4's initializer makes every other object in RAM, and
-makes each object at a fixed address where its walk through untyped memory has reached, without
-comparing that with the description's address (<code>create_objects</code>, read), so the check refuses an
-object it would make elsewhere: after one at no fixed address, below the end of the one before it,
-or at an address that isn't a multiple of its size, which seL4 aligns it to (<code>placed-where-made</code>).
-On the board the check is to read the board's tree; whether the reader has a case for each of its
-nodes is <code>unknown</code> until step 2.</p>
+(<code>devices-named-once</code>). So no label of the policy can hold OpenSBI's 2 MiB, which seL4 hands out
+as device memory but which is RAM in the tree. rust-sel4's initializer makes the root objects
+(<code>root_objects</code>) at no fixed address in RAM, and each object an untyped object covers inside that
+untyped object, whatever its label, so the check refuses an untyped object outside RAM that covers
+any, which it has no case for (<code>devices-named</code>). It makes each root object at a fixed address
+where its walk through untyped memory has reached, without comparing that with the description's
+address (<code>create_objects</code>, read), so the check refuses an object it would make elsewhere: one that
+isn't a root object, one after a root object at no fixed address, below the end of the one before
+it, or at an address that isn't a multiple of its size, which seL4 aligns it to
+(<code>placed-where-made</code>). On the board the check is to read the board's tree; whether the reader has
+a case for each of its nodes is <code>unknown</code> until step 2.</p>
 <p>Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's <code>pcs_refined</code> also
 covers (step 1's claim <code>policy-covers</code>); how long each domain of the schedule runs; and where an
 object with no fixed address is, which the initializer chooses, in RAM. The check reads the
@@ -908,6 +911,20 @@ at its tag (74434f25) and searched whole for <code>CSR_SCOUNTEREN</code> and for
 <code>src/arch/riscv/mod.rs</code>, Linux's <code>arch/riscv/kernel/head.S</code> and <code>drivers/perf/riscv_pmu_sbi.c</code>
 (torvalds/linux at 0fbf78feb38a), and GitHub's code search for <code>scounteren</code> in the seL4 and au-ts
 organisations, which found device trees alone (au-ts/sddf, au-ts/microkit_sdf_gen).</li>
+<li><strong>For where an object is (<code>devices-named</code>):</strong> rust-sel4's <code>create_objects</code>, in
+<code>crates/sel4-capdl-initializer/src/initialize.rs</code> at f631577e; seL4's <code>alignUp</code>
+(<code>src/object/untyped.c</code>), <code>create_untypeds</code> and <code>insert_region</code> (<code>src/kernel/boot.c</code>),
+<code>map_kernel_devices</code> (<code>src/arch/riscv/machine/hardware.c</code>), <code>arch_init_freemem</code>
+(<code>src/arch/riscv/kernel/boot.c</code>), and <code>tools/hardware/outputs/json.py</code> and
+<code>tools/hardware/fdt.py</code>, at 3338f802; the <code>fdt</code> crate 0.1.5; the Devicetree Specification v0.4,
+2.3.5 and 2.3.8 and chapter 5 (devicetree-org/devicetree-specification at its tag); seL4/microkit
+at eb16d479, whose tool refuses memory regions whose physical ranges overlap and checks their
+alignment (<code>sdf.rs</code>), and, as it walks the untyped memory as the initializer does, asserts that
+each object at a fixed address lands there (<code>capdl/allocation.rs</code>), where this check states when
+it will; and au-ts/sddf at 88d69de0, whose <code>examples/serial/meta.py</code> picks a driver's device by
+its path in the device tree (<code>board.serial.node_path</code>, through <code>acacia</code> from
+au-ts/microkit_sdf_gen, not read), generating a description rather than checking one. All read
+2026-12-05.</li>
 <li><strong>Trustworthy Systems:</strong> au-ts/sddf at 30e0a87 and au-ts/lionsos at 059fb11, downloaded and
 searched; au-ts/libvmm at 3a47c877.</li>
 <li><strong>Asterinas:</strong> asterinas/asterinas at 141dcb21 and asterinas/vostd at 153505ba, downloaded and

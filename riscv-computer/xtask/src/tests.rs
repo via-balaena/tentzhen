@@ -113,7 +113,7 @@ fn one(r: std::ops::Range<u64>) -> Vec<std::ops::Range<u64>> {
 /// The platform the policy check holds each description to is read from seL4's build for QEMU's
 /// `virt`, the same for each kernel: its RAM, from past OpenSBI's 2 MiB to the end of QEMU's 3 GiB;
 /// the memory seL4 hands out as device memory, which leaves out the timer and the interrupt
-/// controller it keeps; and the tree's 17 nodes at physical addresses, the serial port's and the
+/// controller it keeps; and the tree's 18 nodes at physical addresses, the serial port's and the
 /// first virtio device's a page apart, and OpenSBI's 2 MiB in the tree's memory: what
 /// tentzhen-system's tests of the check rest on (their `qemu`).
 #[test]
