@@ -57,13 +57,12 @@ fn step1_boots_on_the_verified_kernel_and_partition_a_says_it_is_up() {
 /// stack's lowest page where the window onto memory maps it, in a leaf of its own
 /// ([`System::markers`]); and the kernel reports each stopped by a fault on data at the address it
 /// read, in its TCB's name ([`stopped`]). Then each of b's counter threads tries to read its
-/// counter, and the kernel reports each refused, an illegal instruction ([`refused`]), but
-/// `time`'s, whose thread says what it read, reads it again and says that, and stops itself at an
-/// `ebreak` ([`counted`], [`READABLE_ON_QEMU`]). Each line is read whole ([`check_lines`]), no
-/// other line may report a fault, and no thread may say a read returned but `time`'s. After the
-/// run, `time`'s second value is to be the larger, and each counter thread to have stopped at its
-/// own read, or `time`'s at its `ebreak`, as the partition's image shows at the address the kernel
-/// reports ([`System::counters_stopped_where_they_say`]). The debug kernel's console takes no
+/// counter, and the kernel reports each refused, an illegal instruction ([`refused`]), `time`'s
+/// too, as our change to the loader leaves `scounteren` ([`LOADER_MODULE`]). Each line is read
+/// whole ([`check_lines`]), no other line may report a fault, and no thread may say a read
+/// returned. After the run, each counter thread is to have stopped at its own read, as the
+/// partition's image shows at the address the kernel reports
+/// ([`System::counters_stopped_where_they_say`]). The debug kernel's console takes no
 /// capability, so there b reaches the port through the console: the reads, not the console, are
 /// what this test shows b kept from.
 #[test]
@@ -613,11 +612,12 @@ fn counter_report(tcb: &str, exception: &str, at: &str) -> Vec<String> {
     ]
 }
 
-/// `time`'s thread's two lines, with `first` and `again` read, and its report at `at`.
-fn time_read(first: &str, again: &str, at: &str) -> Vec<String> {
+/// `time`'s thread's lines when its read returns, as they were on QEMU before our change to the
+/// loader (2026-12-05): its two reads, and its report when it stops itself at its `ebreak`, at `at`.
+fn time_returned(at: &str) -> Vec<String> {
     let mut out = vec![
-        format!("tentzhen-step1: partition b read counter 0xc01: {first}"),
-        format!("tentzhen-step1: partition b read counter 0xc01 again: {again}"),
+        "tentzhen-step1: partition b read counter 0xc01: 0x2070c18".to_string(),
+        "tentzhen-step1: partition b read counter 0xc01 again: 0x2073990".to_string(),
     ];
     out.extend(counter_report("b_tcb_time", "0x3", at));
     out
@@ -635,38 +635,27 @@ fn changed(lines: &[String], i: usize, line: Option<&str>) -> Vec<String> {
     out
 }
 
-/// Step 1's debug run, here with two counter threads, `cycle`'s and `time`'s, passes with
-/// `cycle`'s read refused, an illegal instruction, and `time`'s read twice and its thread stopped
-/// at a breakpoint, in that order. It fails with any one line of either changed or missing, one at
-/// a time: `cycle`'s report without its first, second or fourth line, by another exception, or in
-/// `time`'s thread's name; `time`'s without either read line, naming another counter, by an
-/// illegal instruction, or in `cycle`'s thread's name; with a third line of `time`'s, or a line
-/// saying `cycle`'s read returned, though its report is a refusal's; and with the two the other
-/// way round.
+/// Step 1's debug run, here with two counter threads, `cycle`'s and `time`'s, passes with both
+/// reads refused, an illegal instruction each, in that order. It fails with any one line of either
+/// report changed or missing, one at a time: without its first, second or fourth line, by another
+/// exception, or in the other thread's name; with `time`'s read returned, as it did before our
+/// change to the loader; with a line saying `cycle`'s read returned, though its report is a
+/// refusal's; and with the two the other way round.
 #[test]
-fn step1_s_debug_run_expects_each_counter_refused_but_time_s_read_twice() {
+fn step1_s_debug_run_expects_each_counter_read_refused() {
     let counters = [Counter { csr: 0xc00 }, Counter { csr: 0xc01 }];
     let (expected, forbidden) = System::Step1
         .markers(Kernel::Debug, &[], &counters)
         .unwrap();
     let head = lines(&expected[..4].iter().map(String::as_str).collect::<Vec<_>>());
     let run = |cycle: &[String], time: &[String]| -> Vec<String> {
-        let mut out = head.clone();
-        out.extend(cycle.iter().cloned());
-        out.extend(time.iter().cloned());
-        out
+        [head.clone(), cycle.to_vec(), time.to_vec()].concat()
     };
     let cycle = counter_report("b_tcb_cycle", "0x2", "0x1164c");
-    let time = time_read("0x1844bfc", "0x1845bce", "0x118f4");
+    let time = counter_report("b_tcb_time", "0x2", "0x11670");
     assert!(check_lines(&run(&cycle, &time), &expected, &forbidden).is_ok());
-    let third = {
-        let mut t = time.clone();
-        t.insert(
-            2,
-            "tentzhen-step1: partition b read counter 0xc01: 0x1845c00".into(),
-        );
-        t
-    };
+    let in_thread =
+        |tcb: &str, at: &str| format!("in thread 0xffffffc0802f2a00 \"{tcb}\" at address {at}");
     let cycle_said = {
         let mut c = cycle.clone();
         c.insert(
@@ -675,88 +664,50 @@ fn step1_s_debug_run_expects_each_counter_refused_but_time_s_read_twice() {
         );
         c
     };
-    let in_thread =
-        |tcb: &str, at: &str| format!("in thread 0xffffffc0802f2a00 \"{tcb}\" at address {at}");
-    for (why, printed) in [
-        (
-            "cycle's first line missing",
-            run(&changed(&cycle, 0, None), &time),
-        ),
-        (
-            "cycle's second line missing",
-            run(&changed(&cycle, 1, None), &time),
-        ),
-        (
-            "cycle's by a breakpoint",
-            run(
-                &changed(&cycle, 2, Some("user exception 0x3 code 0")),
-                &time,
-            ),
-        ),
-        (
-            "cycle's in time's name",
-            run(
-                &changed(&cycle, 3, Some(&in_thread("b_tcb_time", "0x1164c"))),
-                &time,
-            ),
-        ),
-        (
-            "cycle's fourth line missing",
-            run(&changed(&cycle, 3, None), &time),
-        ),
-        (
-            "time's first read missing",
-            run(&cycle, &changed(&time, 0, None)),
-        ),
-        (
-            "time's second read missing",
-            run(&cycle, &changed(&time, 1, None)),
-        ),
-        (
-            "time's first naming cycle",
-            run(
-                &cycle,
-                &changed(
-                    &time,
-                    0,
-                    Some("tentzhen-step1: partition b read counter 0xc00: 0x1844bfc"),
-                ),
-            ),
-        ),
-        (
-            "time's second naming cycle",
-            run(
-                &cycle,
-                &changed(
-                    &time,
-                    1,
-                    Some("tentzhen-step1: partition b read counter 0xc00 again: 0x1845bce"),
-                ),
-            ),
-        ),
-        (
-            "time's stopped by an illegal instruction",
-            run(
-                &cycle,
-                &changed(&time, 4, Some("user exception 0x2 code 0")),
-            ),
-        ),
-        (
-            "time's in cycle's name",
-            run(
-                &cycle,
-                &changed(&time, 5, Some(&in_thread("b_tcb_cycle", "0x118f4"))),
-            ),
-        ),
-        ("a third line of time's", run(&cycle, &third)),
-        ("cycle's said returned", run(&cycle_said, &time)),
-        ("the other way round", {
-            let mut out = head.clone();
-            out.extend(time.iter().cloned());
-            out.extend(cycle.iter().cloned());
-            out
-        }),
+    let mut cases = Vec::new();
+    for (name, report, other) in [
+        ("cycle", &cycle, "b_tcb_time"),
+        ("time", &time, "b_tcb_cycle"),
     ] {
+        let with = |r: Vec<String>| {
+            if name == "cycle" {
+                run(&r, &time)
+            } else {
+                run(&cycle, &r)
+            }
+        };
+        cases.extend([
+            (
+                format!("{name}'s first line missing"),
+                with(changed(report, 0, None)),
+            ),
+            (
+                format!("{name}'s second line missing"),
+                with(changed(report, 1, None)),
+            ),
+            (
+                format!("{name}'s by a breakpoint"),
+                with(changed(report, 2, Some("user exception 0x3 code 0"))),
+            ),
+            (
+                format!("{name}'s in the other's name"),
+                with(changed(report, 3, Some(&in_thread(other, "0x1164c")))),
+            ),
+            (
+                format!("{name}'s fourth line missing"),
+                with(changed(report, 3, None)),
+            ),
+        ]);
+    }
+    cases.extend([
+        (
+            "time's read returned".to_string(),
+            run(&cycle, &time_returned("0x118f4")),
+        ),
+        ("cycle's said returned".to_string(), run(&cycle_said, &time)),
+        ("the other way round".to_string(), run(&time, &cycle)),
+    ]);
+    for (why, printed) in cases {
         assert!(
             check_lines(&printed, &expected, &forbidden).is_err(),
             "{why}"
@@ -824,16 +775,17 @@ fn step1_s_verified_run_expects_a_s_line_and_forbids_b_s() {
 }
 
 /// A partition image for the after-run check's tests: an executable segment at 0x11000 whose file
-/// holds `csrr a1, cycle` at 0x11000, `c.ebreak` at 0x11004 and `csrr a1, instret` at 0x11006, as
-/// the partition's build assembled them, and whose memory runs on past its file's 10 bytes to
-/// 0x11020; and, right after it in the file, a segment that isn't executable, at 0x12000, holding
-/// `csrr a1, cycle` too. So a read of the file at 0x1100a, past the first segment's file but in its
-/// memory, would find that `csrr`.
+/// holds `csrr a1, cycle` at 0x11000, `csrr a1, time` at 0x11004, `csrr a1, instret` at 0x11008
+/// and `c.ebreak` at 0x1100c, as the partition's build assembled them, and whose memory runs on
+/// past its file's 14 bytes to 0x11020; and, right after it in the file, a segment that isn't
+/// executable, at 0x12000, holding `csrr a1, cycle` too. So a read of the file at 0x1100e, past
+/// the first segment's file but in its memory, would find that `csrr`.
 fn partition_image() -> (Image, Vec<u8>) {
     let mut elf = Vec::new();
     elf.extend(0xc000_25f3u32.to_le_bytes());
-    elf.extend(0x9002u16.to_le_bytes());
+    elf.extend(0xc010_25f3u32.to_le_bytes());
     elf.extend(0xc020_25f3u32.to_le_bytes());
+    elf.extend(0x9002u16.to_le_bytes());
     elf.extend(0xc000_25f3u32.to_le_bytes());
     let segment = |vaddr, offset, file_size, mem_size, execute| tentzhen_system::Segment {
         vaddr,
@@ -848,21 +800,21 @@ fn partition_image() -> (Image, Vec<u8>) {
         file: "tentzhen-step1.elf".into(),
         entry: 0x11000,
         segments: vec![
-            segment(0x11000, 0, 10, 0x20, true),
-            segment(0x12000, 10, 4, 4, false),
+            segment(0x11000, 0, 14, 0x20, true),
+            segment(0x12000, 14, 4, 4, false),
         ],
     };
     (image, elf)
 }
 
 /// After step 1's debug run, the check passes when `cycle`'s thread stopped at its read of
-/// `cycle` and `time`'s at its `ebreak`, its second read the larger; and fails when `cycle`'s
-/// stopped at another counter's read, at a `csrr` of `cycle` that no executable segment loads,
-/// either in a segment that isn't executable or past an executable one's file, or where nothing is
-/// loaded; when `time`'s stopped at a read; when its two reads are the same or the second smaller;
-/// or when there is no report in `time`'s thread's name ([`partition_image`]).
+/// `cycle` and `time`'s at its read of `time`; and fails when `cycle`'s stopped at another
+/// counter's read, at a `csrr` of `cycle` that no executable segment loads, either in a segment
+/// that isn't executable or past an executable one's file, or where nothing is loaded; when
+/// `time`'s stopped at its `ebreak`, as it did when its read returned; or when there is no report
+/// in `time`'s thread's name ([`partition_image`]).
 #[test]
-fn the_counters_check_wants_each_thread_stopped_at_its_own_instruction_and_time_running() {
+fn the_counters_check_wants_each_thread_stopped_at_its_own_read() {
     let (image, elf) = partition_image();
     let counters = [Counter { csr: 0xc00 }, Counter { csr: 0xc01 }];
     let check = |parts: &[Vec<String>]| {
@@ -876,13 +828,13 @@ fn the_counters_check_wants_each_thread_stopped_at_its_own_instruction_and_time_
         )
     };
     let cycle = counter_report("b_tcb_cycle", "0x2", "0x11000");
-    let time = time_read("0x1844bfc", "0x1845bce", "0x11004");
+    let time = counter_report("b_tcb_time", "0x2", "0x11004");
     assert_eq!(check(&[cycle.clone(), time.clone()]), Ok(()));
     let cycle_at = |at| counter_report("b_tcb_cycle", "0x2", at);
     for (why, parts) in [
         (
             "cycle's at instret's read",
-            vec![cycle_at("0x11006"), time.clone()],
+            vec![cycle_at("0x11008"), time.clone()],
         ),
         (
             "cycle's in a segment not executable",
@@ -890,32 +842,15 @@ fn the_counters_check_wants_each_thread_stopped_at_its_own_instruction_and_time_
         ),
         (
             "cycle's past the segment's file",
-            vec![cycle_at("0x1100a"), time.clone()],
+            vec![cycle_at("0x1100e"), time.clone()],
         ),
         (
             "cycle's where nothing is loaded",
             vec![cycle_at("0x13000"), time.clone()],
         ),
         (
-            "time's at a read",
-            vec![
-                cycle.clone(),
-                time_read("0x1844bfc", "0x1845bce", "0x11000"),
-            ],
-        ),
-        (
-            "time's the same twice",
-            vec![
-                cycle.clone(),
-                time_read("0x1844bfc", "0x1844bfc", "0x11004"),
-            ],
-        ),
-        (
-            "time's second smaller",
-            vec![
-                cycle.clone(),
-                time_read("0x1845bce", "0x1844bfc", "0x11004"),
-            ],
+            "time's at its ebreak",
+            vec![cycle.clone(), time_returned("0x1100c")],
         ),
         ("no report of time's", vec![cycle.clone()]),
     ] {
@@ -936,8 +871,8 @@ fn the_counters_check_wants_each_thread_stopped_at_its_own_instruction_and_time_
 
 /// A run is checked for its lines and then for where each counter thread stopped: the check of a
 /// whole run passes a debug run whose lines are right and whose threads stopped where they should,
-/// fails one whose lines are right but whose `cycle` thread stopped at `instret`'s read, and fails
-/// one whose `time` was refused.
+/// and fails one whose lines are right but whose `cycle` thread stopped at `instret`'s read, and
+/// one whose `time` read returned.
 #[test]
 fn a_run_is_checked_for_its_lines_and_then_where_each_counter_thread_stopped() {
     let (image, elf) = partition_image();
@@ -950,7 +885,7 @@ fn a_run_is_checked_for_its_lines_and_then_where_each_counter_thread_stopped() {
         let printed = [head.clone(), cycle, time].concat();
         System::Step1.check_run(Kernel::Debug, &[], &counters, &printed, &image, &elf)
     };
-    let time = time_read("0x1844bfc", "0x1845bce", "0x11004");
+    let time = counter_report("b_tcb_time", "0x2", "0x11004");
     assert_eq!(
         check(
             counter_report("b_tcb_cycle", "0x2", "0x11000"),
@@ -960,7 +895,7 @@ fn a_run_is_checked_for_its_lines_and_then_where_each_counter_thread_stopped() {
     );
     assert!(
         check(
-            counter_report("b_tcb_cycle", "0x2", "0x11006"),
+            counter_report("b_tcb_cycle", "0x2", "0x11008"),
             time.clone()
         )
         .is_err()
@@ -968,7 +903,7 @@ fn a_run_is_checked_for_its_lines_and_then_where_each_counter_thread_stopped() {
     assert!(
         check(
             counter_report("b_tcb_cycle", "0x2", "0x11000"),
-            counter_report("b_tcb_time", "0x2", "0x11004")
+            time_returned("0x1100c")
         )
         .is_err()
     );
@@ -976,7 +911,7 @@ fn a_run_is_checked_for_its_lines_and_then_where_each_counter_thread_stopped() {
 
 /// `csrr` is `csrrs` with `x0`, into any register; `csrrs` from another register, which would set
 /// bits, `csrrw` and `csrrc` aren't, nor is a read of another CSR, nor a load whose immediate holds
-/// the CSR's number where a `csrr` holds it (`lw a1, -1024(zero)`).
+/// the CSR's number where a `csrr` holds it (`lw a1, -1024(zero)`), nor `c.ebreak`.
 #[test]
 fn a_counter_read_is_csrrs_from_x0_of_that_csr() {
     let hpm3_into_a1 = 0xc030_25f3;
@@ -987,8 +922,7 @@ fn a_counter_read_is_csrrs_from_x0_of_that_csr() {
     assert!(!reads_csr(0xc030_15f3, 0xc03), "csrrw");
     assert!(!reads_csr(0xc030_35f3, 0xc03), "csrrc");
     assert!(!reads_csr(0xc000_2583, 0xc00), "lw");
-    assert!(is_ebreak(0x9002) && is_ebreak(0x0010_0073));
-    assert!(!is_ebreak(0x0000_0073), "ecall");
+    assert!(!reads_csr(0x9002, 0xc00), "c.ebreak");
 }
 
 #[test]
@@ -1239,6 +1173,79 @@ fn the_initializer_change_refuses_a_file_without_each_place_once() {
     ] {
         assert_ne!(source, INITIALIZE_RS, "{what}: the fixture changed");
         let e = change_initializer(&source).unwrap_err();
+        assert!(e.contains("not once"), "{what}: {e}");
+    }
+}
+
+/// Enough of rust-sel4's loader's RISC-V code to hold the two places [`change_loader`] changes.
+const LOADER_RS: &str = "use core::arch::naked_asm;\n\
+    \n\
+    impl Arch for ArchImpl {\n\
+    \x20   fn prepare_to_enter_kernel(_core_id: usize) {\n\
+    \x20       switch_page_tables();\n\
+    \x20   }\n\
+    }\n";
+
+#[test]
+fn the_loader_declares_our_module_and_calls_it_before_it_enters_the_kernel() {
+    assert_eq!(
+        change_loader(LOADER_RS).unwrap(),
+        "use core::arch::naked_asm;\n\
+         \n\
+         mod tentzhen;\n\
+         \n\
+         impl Arch for ArchImpl {\n\
+         \x20   fn prepare_to_enter_kernel(_core_id: usize) {\n\
+         \x20       tentzhen::tentzhen_no_user_counters();\n\
+         \x20       switch_page_tables();\n\
+         \x20   }\n\
+         }\n"
+    );
+    assert!(
+        LOADER_MODULE.contains("pub(super) fn tentzhen_no_user_counters() {\n"),
+        "the module has the function the change calls"
+    );
+    assert!(
+        LOADER_MODULE.contains("core::arch::asm!(\"csrw scounteren, zero\""),
+        "and it clears scounteren"
+    );
+    assert_eq!(
+        LOADER_MODULE_PATH,
+        LOADER_SOURCE_PATH.replace("mod.rs", "tentzhen.rs"),
+        "the module is where `mod tentzhen;` in that file looks for it"
+    );
+}
+
+#[test]
+fn the_loader_change_refuses_a_file_without_each_place_once() {
+    for (what, source) in [
+        (
+            "no use line",
+            LOADER_RS.replacen("use core::arch::naked_asm;", "use core::arch::asm;", 1),
+        ),
+        (
+            "no function",
+            LOADER_RS.replacen(
+                "fn prepare_to_enter_kernel(_core_id",
+                "fn prepare(_core_id",
+                1,
+            ),
+        ),
+        (
+            "the use line twice",
+            LOADER_RS.replacen("\n\nimpl", "\nuse core::arch::naked_asm;\n\nimpl", 1),
+        ),
+        (
+            "the function twice",
+            LOADER_RS.replacen(
+                "    }\n}\n",
+                "    }\n    fn prepare_to_enter_kernel(_core_id: usize) {\n    }\n}\n",
+                1,
+            ),
+        ),
+    ] {
+        assert_ne!(source, LOADER_RS, "{what}: the fixture changed");
+        let e = change_loader(&source).unwrap_err();
         assert!(e.contains("not once"), "{what}: {e}");
     }
 }

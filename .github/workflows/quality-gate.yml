@@ -150,8 +150,8 @@ jobs:
         run: cargo build -p tentzhen-verifier --target thumbv8m.main-none-eabi --locked
       # Project #7's workspace (riscv-computer/), on rust-sel4's nightly compiler, which its own
       # rust-toolchain.toml pins: the serial driver, the system's description and the build tool,
-      # on the host. Our change to rust-sel4's initializer is in no workspace: here it is only
-      # formatted, and it compiles in the QEMU tests' build, below.
+      # on the host. Our changes to rust-sel4's initializer and loader are in no workspace: here
+      # they are only formatted, and they compile in the QEMU tests' build, below.
       - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: riscv-computer/target
@@ -162,7 +162,7 @@ jobs:
         run: |
           rustup toolchain install && rustup show active-toolchain
           cargo fmt --all --check
-          rustfmt --edition 2024 --check initializer/tentzhen.rs
+          rustfmt --edition 2024 --check initializer/tentzhen.rs loader/tentzhen.rs
           cargo clippy --all-targets --locked -- -D warnings
           cargo test --locked
       # Project #7's QEMU tests (riscv-computer/README.md) build seL4, rust-sel4's loader and

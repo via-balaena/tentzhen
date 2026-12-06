@@ -109,7 +109,8 @@ loads on the Mac is in riscv-computer/README.md; in the Quality Gate, `LIBCLANG_
 [[entry]]
 id = "rust-sel4"
 assumes = """
-seL4/rust-sel4 at f631577e, as project #7 builds it: its kernel loader, which runs before seL4; its \
+seL4/rust-sel4 at f631577e, as project #7 builds it: its kernel loader, which runs before seL4, \
+with our change to it (riscv-computer-loader); its \
 capDL initializer, which runs with every capability and builds the system from its description, \
 with our change to it (riscv-computer-initializer); \
 the tools that write that description, with our partitions' programs, into the initializer, and \
@@ -180,7 +181,20 @@ and checks each QEMU run's output and where each counter thread stopped, with Sy
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 1184
+lines = 1163
+
+[[entry]]
+id = "riscv-computer-loader"
+assumes = """
+Our change to rust-sel4's kernel loader, which nothing proves (riscv-computer/loader): on each \
+core, just before the loader enters seL4, it clears scounteren, so that no counter can be read in \
+user mode; and that nothing writes scounteren after it while seL4 runs: seL4 at 3338f802 doesn't \
+name it, and OpenSBI v1.8.1 writes it only when it sets a hart up (mstatus_init, \
+lib/sbi/sbi_hart.c) and when it switches between domains of its own (sbi_domain_context.c), which \
+nothing in its tree calls, and seL4's calls into OpenSBI start no hart (include/arch/riscv/arch/sbi.h; \
+all read 2026-12-06). What the board's firmware does is step 2's to probe."""
+code = ["riscv-computer/loader/tentzhen.rs"]
+lines = 3
 
 [[entry]]
 id = "riscv-computer-initializer"
