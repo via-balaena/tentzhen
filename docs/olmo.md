@@ -202,8 +202,7 @@ None of these rules is built: each is a proposal, `unknown` until a test holds i
    partition of their own on project #7's seL4, and an approval is signed with a key the model's
    partition holds no capability for. The model may propose a change, never merge one. This repo
    doesn't meet that for its own commits yet: an agent that can commit signs with the person's key
-   (`architecture.md`, "What the introspection shows"), as `git verify-commit` shows for the commit
-   that added this rule.
+   (`architecture.md`, "What the introspection shows").
 3. **Every checkpoint is a record that never changes:** its parent, the hash of the data that
    changed it, the code's commit, its evaluation results and who approved it, as the Quality
    Gate's steps "A published build version never changes" and "A measurement record never
