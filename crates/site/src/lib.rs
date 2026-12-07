@@ -62,6 +62,7 @@ fn page(up: &str, title: &str, body: &str) -> String {
         <a href="{up}docs/makerspace/index.html">MAKERSPACE STORES</a>
         <a href="{up}docs/pbits/index.html">PROBABILISTIC BITS</a>
         <a href="{up}docs/riscv-computer/index.html">RISC-V COMPUTER</a>
+        <a href="{up}docs/olmo/index.html">OLMO IN RUST</a>
       </div>
     </div>
     <a href="{up}docs/research/index.html">RESEARCH</a>
@@ -1576,6 +1577,7 @@ mod tests {
             "makerspace",
             "pbits",
             "riscv-computer",
+            "olmo",
             "research",
             "verification",
             "roadmap",

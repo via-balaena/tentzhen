@@ -28,6 +28,8 @@ trusted, or unknown.
 - [p-bits](docs/pbits.md) — project #6, a small thermodynamic computer, on the i9 first
 - [A verifiable RISC-V computer](docs/riscv-computer.md) — project #7, Plan 9's ideas in Rust
   on seL4's proved kernel, on the VisionFive 2 first
+- [OLMo in Rust](docs/olmo.md) — project #8, Ai2's fully open language model ported to Rust on
+  Burn, planned before it is coded, toward the RISC-V computer and p-bits
 - [Brand](brand/README.md) — the peregrine mark and the 腾振 lockup
 - [Disclaimer](DISCLAIMER.md) — as is, at your own risk, not certified test equipment
 
