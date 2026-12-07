@@ -821,6 +821,31 @@ proved a whole small stack on an ECP5 (`verification.md`), and Tillitis TKey doe
 boot on an FPGA (above). Plan 9's file trees and namespaces, built as parts kept apart on seL4, are
 in nothing we found.
 
+## A language model in Rust
+
+Searched 2026-12-06, for project #8 (`olmo.md`, "What was searched", which lists the commits read),
+by five research agents, and 2026-12-07 for Burn and the two porting methods: allenai's
+repositories, Hugging Face's API and the Olmo 3, Olmo Hybrid and Olmicro repos, transformers',
+candle's, mistral.rs's, mlx-lm's and llama.cpp's code and pull requests, Burn's crate READMEs at
+v0.22.1, rust-anything's README, and Ai2's blog posts. Not seen: the third-party engines'
+code, the Olmo Hybrid report, Olmicro's modeling code. What it can show is what these found, not
+that nothing closer exists.
+
+| work | closest part | different | source |
+|---|---|---|---|
+| Ai2's Olmo 3 and 3.1 | a fully open model: weights, the Dolma 3 corpus, OLMo-core and open-instruct, intermediate checkpoints; the model project #8 ports | Python and PyTorch; the reference forward pass is transformers' | allenai.org/blog/olmo3; transformers at 4f428dd6, `models/olmo3/` |
+| candle (Hugging Face) | Rust, with `olmo2.rs`, whose block Olmo 3 keeps | no Olmo 3: no sliding window, no YaRN, one RoPE table in the model's dtype, last-position logits only (read, not run) | huggingface/candle at 27c71477, `candle-transformers/src/models/olmo2.rs` |
+| mistral.rs | Rust, with a Gated DeltaNet model (`qwen3_next.rs`), the layer Olmo Hybrid and Olmicro need | no OLMo | EricLBuehler/mistral.rs, `mistralrs-core/src/models` |
+| mlx-lm; llama.cpp | Olmo 3 on Apple silicon, natively in mlx-lm and as llama.cpp's `olmo2` architecture | Python and C++; each shipped a YaRN bug for Olmo 3, since fixed (#628; #33314) | ml-explore/mlx-lm; ggml-org/llama.cpp |
+| lablup/mlxcel, inference.rs, ster, ATLAS, stark | third-party engines with Olmo 3 code | not reviewed or run; correctness, licences and Metal support `unknown` | their GitHub repositories |
+| Burn (Tracel) | a Rust deep-learning framework that loads safetensors, runs on Metal through wgpu, writes kernels in Rust with CubeCL, trains, and runs with no standard library on its Flex backend | no decoder language model of Tracel's own in its models repo, whose README links community ones (Llama 2, RWKV v7), not reviewed; whether its Metal path computes in bf16 is `unknown` | tracel-ai/burn at v0.22.1, `crates/*/README.md`; tracel-ai/models |
+| rust-anything (MIT) | records what the original code does and gates a Rust port until every case matches; Python is a verified source | its README does not say whether it compares floats within a tolerance | erkamyaman/rust-anything, `README.md` |
+| CortenForge's sim-mjcf (ours) | a port to Rust held to the original: MuJoCo 3.5.0, cited by file and line, checked on a start set and a seeded generated set, with a ledger | a physics engine, not a model | via-balaena/CortenForge at 557e96375 |
+
+Olmo 3 runs in engines written in Python and C++, and in Rust only in third-party code nobody here
+has read. A port on Burn, held op for op to transformers' forward pass by vectors of our own,
+with one model code from Metal to a RISC-V board with no standard library, is in nothing we found.
+
 ## What we take from it
 
 Each is a candidate, to be proposed where it lands:
@@ -886,6 +911,9 @@ Each is a candidate, to be proposed where it lands:
     from its public source as the fab computers' firmware.
 29. **Simulate the stepper's image in our fork of Martin Peck's highuvlith,** and offer him each
     change that fits it, one pull request at a time (`fab.md`, "Software").
+30. **Port OLMo the way sim-mjcf ports MuJoCo:** cite the reference's source by file and line,
+    check every layer against vectors written from it, and keep a ledger (`olmo.md`, "The
+    steps").
 
 ## Building blocks we use
 
@@ -908,6 +936,7 @@ Each is a candidate, to be proposed where it lands:
 | Keylime; Dasharo; Tock; tpm2-protocol; swtpm | the alarm while no one is there; the fab computers' firmware; the verifier's OS; reading quotes on the verifier; a software TPM for the tests | `fab-security.md` (planned) |
 | seL4, in its verified Star64 configuration; rust-sel4 (BSD-2-Clause) and its capDL initializer; sDDF's drivers, read as references; baleen's method; Verus; Atmosphere's method | the RISC-V computer's kernel, its parts, and their proofs | `riscv-computer.md` (planned) |
 | highuvlith (MIT), in our fork, via-balaena/highuvlith | simulating the stepper's image | `fab.md`, "Resolution: one formula" and "Software" |
+| Ai2's Olmo 3 weights and tokenizer; Burn and CubeCL; the Rust `tokenizers` crate | the language model, its framework and kernels, and its tokenizer | `olmo.md` (planned) |
 
 ## People worth writing to
 

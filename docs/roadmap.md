@@ -119,3 +119,6 @@ Ultrasonic sonar: transmit a chirp, capture the echo, compute range.
   proved kernel, in QEMU first, then on the VisionFive 2, then time, Plan 9's file trees, secrets
   and drivers, and CortenForge; newer boards and the i9's root of trust later. Its first step needs
   nothing bought.
+- OLMo in Rust, project #8 (`olmo.md`): the architecture first, then reference vectors, tokenizer
+  and template parity, Olmo 3's forward pass on Burn op for op, generation, a second backend, then
+  the RISC-V computer and p-bits. Nothing is bought.

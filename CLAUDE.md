@@ -13,7 +13,9 @@ pick-to-light of our own, growing toward the fab's lot records (`docs/makerspace
 Project #6 is p-bits: a small thermodynamic computer, on the i9 first, checked against
 CortenForge's thermostat sims, toward a p-bit chip (`docs/pbits.md`). Project #7 is a
 verifiable RISC-V computer: Plan 9's ideas in Rust on seL4's proved kernel, on the VisionFive 2
-first (`docs/riscv-computer.md`). Over time Tentzhen is to become "its own simulated shenzhen like
+first (`docs/riscv-computer.md`). Project #8 is OLMo in Rust: Ai2's fully open language model
+ported to Rust on Burn, its architecture planned before any code, toward the RISC-V computer and
+p-bits (`docs/olmo.md`). Over time Tentzhen is to become "its own simulated shenzhen like
 city", this repo "slowly building towards a fully open source planned out city of the future" (Jon,
 2026-11-25; `docs/vision.md`). Pronounced "TENT-zhen" (like "tension").
 
@@ -23,7 +25,8 @@ JLCPCB, incoming QA), `docs/scope.md` (instrument #1), `docs/mesh.md` (project #
 `docs/littlebit.md` (project #3, LittleBit × Taalas), `docs/fab.md` (project #4, the open fab and
 its town), `docs/fab-security.md` (project #4's security, every computer in its building),
 `docs/makerspace.md` (project #5, a makerspace's stores), `docs/pbits.md` (project #6,
-p-bits), `docs/riscv-computer.md` (project #7, a verifiable RISC-V computer),
+p-bits), `docs/riscv-computer.md` (project #7, a verifiable RISC-V computer), `docs/olmo.md`
+(project #8, OLMo in Rust),
 `docs/architecture.md` (how records, code and checks fit, and the rules each test holds),
 `docs/prior-art.md` (what already exists, and who built it). The warehouse is described in
 `docs/data-catalogue.md`, which is generated.
@@ -105,6 +108,7 @@ both read 2026-10-01). So:
 | Host software (ingest, SCPI, MCP, CLI, LCSC client, golden models) | Rust (tokio, duckdb) |
 | Model training (project #3) | Python, PyTorch |
 | SocialJax's game and its trained policy, run on the computer (project #3) | Python, JAX, as SocialJax is written |
+| The language model (project #8) | Rust on Burn (Jon, 2026-12-07; `docs/olmo.md`) |
 | Analog simulation / PCB | ngspice / KiCad |
 | Physics simulation and co-design (stages, structures, fields) | CortenForge's published crates, Rust |
 | Build reproducibility | Nix |
