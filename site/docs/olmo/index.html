@@ -44,8 +44,8 @@
 <h1 id="project-8-olmo-in-rust-on-burn">Project #8: OLMo in Rust, on Burn</h1>
 <p>Research date for everything below: 2026-12-06, unless a line says otherwise.</p>
 <p>A language model that runs offline, ported to Rust from Ai2's OLMo, whose weights, training data,
-training code and intermediate checkpoints are all public, so where its behaviour came from can be
-checked. Jon, 2026-12-07: "I think we try to do an Olmo rust rewrite with Burn and other essential
+training code and intermediate checkpoints are public, so what it was trained on, and how, can be
+inspected. Jon, 2026-12-07: "I think we try to do an Olmo rust rewrite with Burn and other essential
 Rust crates to give it the highest ceiling possible, and plan on having it work with the Risc-V
 Thermodynamic computer in the future." And, the same day, that it is planned before it is coded:
 "I need to find out where the actual ceiling limiters and bottlenecks are of everything,
@@ -53,35 +53,33 @@ visually, and it would be nice to lay it out for others too ... This is for tran
 safety." Nothing is built. Every piece below is <code>unknown</code> until it earns a grade.</p>
 <h2 id="what-it-is-for">What it is for</h2>
 <ul>
-<li><strong>A model whose provenance can be audited.</strong> Other open models publish weights. OLMo also
-publishes its corpus (Dolma 3), the code that trained it (OLMo-core, open-instruct), its
-evaluation code and its intermediate checkpoints, so a claim about where a behaviour came from
-can be checked against the data.</li>
+<li><strong>A model whose training can be inspected.</strong> Beside its weights, OLMo publishes its corpus
+(Dolma 3), the code that trained it (OLMo-core, open-instruct), its evaluation code and its
+intermediate checkpoints.</li>
 <li><strong>The model Concordia needs.</strong> Concordia's agents are built from calls to a language model
 (<a href="../littlebit/index.html"><code>littlebit.md</code></a>, "What it is for"), and project #3's chip is meant to run Concordia.</li>
 <li><strong>A model that outlives any one engine.</strong> Three engines have already shipped a wrong Olmo 3
-between them ("What already exists"). A port of our own, held by tests against the reference,
-carries no engine's bugs silently.</li>
+between them ("What already exists").</li>
 </ul>
 <h2 id="where-it-sits">Where it sits</h2>
 <ul>
 <li><strong>Project #7 is the machine it is aimed at:</strong> Rust on seL4 on the VisionFive 2
-(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>). Burn runs with no standard library only on its Flex backend, so that is
-the backend that would go there.</li>
+(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>). Of Burn's backends not deprecated at v0.22.1, only Flex runs with no
+standard library, so that is the backend that would go there.</li>
 <li><strong>Project #6 gives it randomness first:</strong> a sampler that draws from p-bits, held to
 CortenForge's exact distribution as <a href="../pbits/index.html"><code>pbits.md</code></a> holds its own networks.</li>
 <li><strong>Project #3 is a later option:</strong> layers whose weights are compressed below one bit and built
 into the i9's logic as constants (<a href="../littlebit/index.html"><code>littlebit.md</code></a>).</li>
 <li><strong>CortenForge gives it a method:</strong> sim-mjcf ports MuJoCo 3.5.0 to Rust and checks each piece
 against MuJoCo ("What already exists").</li>
-<li><strong>The language is Rust, on Burn</strong> (Jon, 2026-12-07; CLAUDE.md, "Language policy").</li>
+<li><strong>The language is Rust, on Burn</strong> (Jon, 2026-12-07).</li>
 </ul>
 <h2 id="the-stack-layer-by-layer">The stack, layer by layer</h2>
 <p>One token's trip, from a person's words to the silicon and back. Every token the model writes
 makes the whole trip. "Now" is the development machine, an Apple M4 Pro with a 16-core GPU and
-24 GB of unified memory; "planned" is project #7's computer with project #6's p-bits.</p>
+24 GB of unified memory (<code>sysctl</code> and <code>system_profiler</code>, 2026-12-07); "planned" is project #7's computer with project #6's p-bits.</p>
 <table><thead><tr><th>layer</th><th>now</th><th>planned</th><th>what limits it</th><th>grade</th></tr></thead><tbody>
-<tr><td>people</td><td>whoever types</td><td>the same, and Concordia's agents</td><td>trust, which has no unit</td><td>—</td></tr>
+<tr><td>people</td><td>whoever types</td><td>the same, and Concordia's agents</td><td>trust, which has no unit</td><td><code>unknown</code></td></tr>
 <tr><td>chat template</td><td>each repo's ChatML template, rendered as Hugging Face renders it</td><td>the same</td><td>drift: the template ships apart from the weights</td><td><code>unknown</code></td></tr>
 <tr><td>tokenizer</td><td>each Olmo 3 repo's own <code>tokenizer.json</code>, through the Rust <code>tokenizers</code> crate</td><td>the same, with no standard library: <code>unknown</code> whether the crate builds so</td><td>correctness first (below)</td><td><code>unknown</code></td></tr>
 <tr><td>model</td><td>Olmo 3 7B, <code>Olmo3ForCausalLM</code></td><td>a size the board's memory holds; LittleBit layers later</td><td>14.6 GB of weights at bf16, read in full for every token</td><td><code>unknown</code></td></tr>
@@ -94,15 +92,14 @@ makes the whole trip. "Now" is the development machine, an Apple M4 Pro with a 1
 under it only when the model's logits there match the reference, or, for compressed layers, when
 how far they drift is measured.</p>
 <h2 id="where-the-ceilings-are">Where the ceilings are</h2>
-<p>The one hardware figure in the stack is Apple's 273 GB/s for the M4 Pro (Apple's tech
-specs, support.apple.com/en-gb/121554, as a web search summarised them on 2026-12-07; the page
-itself was not opened). The rest is arithmetic, which no test holds yet.</p>
+<p>The one hardware figure in the stack is Apple's 273 GB/s for the M4 Pro (Apple's tech specs
+for the 14-inch MacBook Pro with M4 Pro, support.apple.com/en-gb/121553, opened 2026-12-07). The
+rest is arithmetic, which no test holds yet.</p>
 <ul>
-<li><strong>Decoding reads every weight once per token,</strong> so its rate is at most bandwidth ÷ bytes of
-weights. Olmo 3 7B has 7,298,011,136 parameters (HF API), 14.6 GB at bf16: at most
+<li><strong>Decoding one sequence a token at a time reads every weight once per token,</strong> so its rate is
+at most bandwidth ÷ bytes of weights. Olmo 3 7B has 7,298,011,136 parameters (HF API), 14.6 GB at bf16: at most
 273 ÷ 14.6 = 18.7 tokens a second. At 4 bits, 3.65 GB: at most 74.8. Olmo 3 32B
-(32,233,522,176 parameters) at 4 bits, 16.1 GB: at most 16.9. Quantization scales, cache reads
-and activations add bytes, so each real ceiling sits lower.</li>
+(32,233,522,176 parameters) at 4 bits, 16.1 GB: at most 16.9.</li>
 <li><strong>The KV cache</strong> at bf16 is 2 × KV heads × 128 × 2 bytes per token per layer. For the 7B,
 32 layers and 32 KV heads, at a 32,768-token context: (8 × 32,768 + 24 × 4,096) × 16,384 bytes
 = 5.5 GiB when the 24 sliding layers keep only their 4,096-token window, and
@@ -110,13 +107,15 @@ and activations add bytes, so each real ceiling sits lower.</li>
 2.75 GiB and 8 GiB. The window cap is a requirement, not an optimisation.</li>
 <li><strong>What fits in 24 GB:</strong> the 7B at bf16 with a windowed 32K cache, 14.6 + 5.9 = 20.5 GB; the 32B
 only at about 4 bits. How much of the 24 GB Metal lets the GPU hold is <code>unknown</code>.</li>
-<li><strong>Training from scratch</strong> costs about 6 × parameters × tokens operations: 50M parameters on
-1B tokens, 3 × 10^17; 275M on 5.5B, 9.1 × 10^18; Olmo 3 7B on its 5.93T-token first-stage mix
+<li><strong>Training from scratch</strong> costs about 6 × parameters × tokens operations. Two sizes chosen
+here for scale, at 20 tokens per parameter and not taken from a source: 50M parameters on
+1B tokens, 3 × 10^17; 275M on 5.5B, 9.1 × 10^18. Olmo 3 7B on its 5.93T-token first-stage mix
 alone (Dolma 3, <code>allenai/dolma3_mix-6T-1025-7B</code>), 2.6 × 10^23. At an assumed 1 TFLOP/s sustained, those take 3.5 days, 105 days and about 8,200
 years. The rate this machine sustains is <code>unknown</code>, so only the ratios hold: the 7B costs about
 28,600 times the 275M run.</li>
-<li><strong>An unexplained pair:</strong> two Ollama runs on the development machine on 2026-12-04, noted in a
-session and with no measurement record here, gave 7.8 GB × 39.6 tokens a second and
+<li><strong>An unexplained pair:</strong> two Ollama runs on the development machine on 2026-12-04
+(<code>qwen3.5:9b</code> and <code>qwen3.8:27b</code>, Ollama 0.40.21), noted in a session and with no measurement
+record here, gave 7.8 GB × 39.6 tokens a second and
 18 GB × 25.3, which would be 309 and 455 GB/s, above Apple's figure. Which input to that sum is
 wrong for them is <code>unknown</code>.</li>
 </ul>
@@ -134,8 +133,8 @@ wrong for them is <code>unknown</code>.</li>
 <h2 id="what-already-exists">What already exists</h2>
 <p>The sources are in <a href="../prior-art/index.html"><code>prior-art.md</code></a>, "A language model in Rust".</p>
 <ul>
-<li><strong>Which OLMo.</strong> Olmo 3 (Ai2's post of 2025-11-20) and its 3.1 update are the newest dense
-transformers, and the only ones with Instruct and Think models at 7B and 32B. Olmo Hybrid 7B
+<li><strong>Which OLMo.</strong> Olmo 3 (Ai2's post of 2025-11-20) and its 3.1 update have Instruct and Think
+models at 7B and 32B. Olmo Hybrid 7B
 (2026-03-05) and five Olmicro base models from 275M to 2.7B (2026-11-30) replace most attention
 layers with Gated DeltaNet, a recurrent layer, and Olmicro ships custom modeling code
 transformers does not include. An "Olmo 3.5" appears in Ai2's code (OLMo-core tags,
@@ -151,18 +150,21 @@ layers, 32 KV heads of 128, full attention at layers 3, 7, …, 31, YaRN factor 
 RoPE theta 500,000, weights shipped in bf16 (<code>Olmo-3-1025-7B/config.json</code>).</li>
 <li><strong>Engines have shipped it wrong.</strong> transformers v5.0.0, v5.10.0 and v5.12.1, the releases
 checked, build one RoPE for every layer; v5.13.0 is the first checked release that builds one
-per layer type (#46911). mlx-lm's output degraded after about 2,000 tokens until #628 swapped
+per layer type (#46911). mlx-lm's output degraded after about 2,000 tokens (#627) until #628 swapped
 which layers got which RoPE and added a rotating cache; which of the two fixed it, #628 does
-not say. llama.cpp measured a full-layer magnitude of 1.459129 where 1.207944 was expected,
-and 1.207944² = 1.459129, YaRN's factor applied twice; #33314 fixes it for older GGUFs.
+not say. In llama.cpp, a contributor's test on a synthetic two-layer OLMo model measured a
+full-layer magnitude of 1.459129 where 1.207944 was expected (#33257, closed in favour of
+#33314); 1.207944² = 1.459129, YaRN's factor applied twice. #33314 fixes it for older GGUFs.
 transformers v5.0.0rc1 and later also overwrote the tokenizer's split rules, so <code>"\n\nhello"</code>
 became <code>['Ċ','Ċ','hello']</code> (#44294); the first release with the fix was not determined. So
 the model's reference vectors come from 4.57.x or 5.13.0 and later, and its token ids from
 4.57.x.</li>
-<li><strong>The tokenizer and template.</strong> Byte-level BPE with 100,000 merges. Each chat turn is
-<code>&lt;|im_start|&gt;{role}\n{content}&lt;|im_end|&gt;\n</code>; only the final assistant turn ends with
-<code>&lt;|endoftext|&gt;</code> (100257). Think templates end the prompt with the literal text <code>&lt;think&gt;</code>, which
-is not one token. Instruct repos give ids 100266-100269 to tool tags, so each repo's own
+<li><strong>The tokenizer and template.</strong> Byte-level BPE with 100,000 merges. A user turn, and an assistant
+turn that is not the last, is <code>&lt;|im_start|&gt;{role}\n{content}&lt;|im_end|&gt;\n</code>; the final assistant
+turn ends with <code>&lt;|endoftext|&gt;</code> (100257). Both template families insert a default system turn
+when none is given, and Instruct renders a <code>tool</code> message as <code>environment</code>. Think templates add
+a line saying no functions are available to the system turn, and end the prompt with the
+literal text <code>&lt;think&gt;</code>, which is not one token. Instruct repos give ids 100266-100269 to tool tags, so each repo's own
 <code>tokenizer.json</code> is read. 7B Instruct, Think and Think-SFT stop on 100265 and 100257; 32B Think
 and the 3.1 32B Think and Instruct on 100257 alone (their <code>generation_config.json</code>).</li>
 <li><strong>No logits fixture for the released weights was found</strong> in transformers' tests or the model
@@ -172,36 +174,40 @@ tokens, were taken on CUDA. So the reference vectors are ours to write (step 1).
 <li><strong>Rust code to start from.</strong> candle has <code>olmo2.rs</code> and no Olmo 3. Read, not run, it would load
 Olmo 3's weights without an error and run every full-attention layer without YaRN, build its
 RoPE table in the model's dtype, and return the last position's logits only (candle at
-27c71477). mistral.rs has a Gated DeltaNet model, <code>qwen3_next.rs</code>, and no OLMo. Five
-third-party engines name Olmo 3, one of them a fork of mistral.rs; none was reviewed, so their
+27c71477). mistral.rs has a Gated DeltaNet model, <code>qwen3_next.rs</code>, and no OLMo.
+Third-party engines with Olmo 3 code are listed in <a href="../prior-art/index.html"><code>prior-art.md</code></a>; none was reviewed, so their
 correctness and licences are <code>unknown</code>.</li>
 <li><strong>Burn,</strong> v0.22.1 (2026-10-20), read 2026-12-07 in its crates' READMEs: <code>burn-store</code> loads
 safetensors, also with no standard library; <code>burn-wgpu</code> runs on Metal; CubeCL compiles one
 kernel source, written in Rust, for CUDA, ROCm, Metal, Vulkan and WebGPU; <code>burn-flex</code> is a CPU
-backend that runs with no standard library and handles bf16 by converting to f32, and "only the
-Flex backend can be used in a <em>no_std</em> environment"; <code>burn-autodiff</code>, <code>burn-optim</code> and
-<code>burn-train</code> train. Tracel's models repo holds encoders and vision models and no decoder
-language model. Whether Burn's Metal path computes in bf16 is <code>unknown</code>.</li>
+backend that runs with no standard library and handles bf16 by converting to f32; the root
+README says "only the Flex backend can be used in a <em>no_std</em> environment", while <code>burn-ndarray</code>'s
+README, deprecated since 0.22.0, says it builds without one too; <code>burn-autodiff</code>, <code>burn-optim</code>
+and <code>burn-train</code> train. Tracel's models repo holds no decoder language model of its own; its
+README links community ones (Llama 2, RWKV v7), not reviewed. Whether Burn's Metal path computes in bf16 is <code>unknown</code>.</li>
 <li><strong>Ai2's pipeline, as stages.</strong> Data (Dolma 3: extraction, filters, dedup, decontamination),
 tokenization to headerless uint32 arrays, pretraining and midtraining in OLMo-core,
 post-training in OLMo-core and open-instruct, evaluation in OLMES and olmo-eval, provenance in
 OlmoTrace on infini-gram, release on Hugging Face, serving in transformers, vLLM, llama.cpp,
-mlx-lm and Ollama. Rust already does the heavy data work there (datamap-rs, duplodocus, decon);
-none is in OLMo-core, open-instruct or the evaluation harnesses. Read as TFX components, the
+mlx-lm and Ollama. Rust already does the heavy data work there (datamap-rs, duplodocus, decon,
+and dolma's deduper and mixer); none is in OLMo-core, open-instruct or the evaluation harnesses
+by their GitHub language counts. Read as TFX components, the
 stages map to ExampleGen, Transform, Trainer, Evaluator, ML Metadata and Pusher; that mapping
 is ours, not Ai2's, and it breaks where TFX has no counterpart: dedup and mixing, an RL stage
-that writes its own data, no automated gate before release, and lineage kept in files.</li>
+that writes its own data, no automated gate before release found by a text search of OLMES and
+olmo-eval, and lineage kept in scripts and files with no metadata store found.</li>
 <li><strong>Two methods for checking a port.</strong> CortenForge's sim-mjcf ports MuJoCo 3.5.0 to Rust,
-citing MuJoCo's source by file and line, and checks a start set and a seeded generated set,
-bit for bit where it can, recording each result in a ledger (via-balaena/CortenForge at
-557e96375, its commit message). rust-anything
+citing MuJoCo's source by file and line, and compares a start set and a seeded generated set
+with MuJoCo in verdict and counts, keeping open items in a numbered ledger
+(via-balaena/CortenForge at 557e96375, its commit message). rust-anything
 (erkamyaman/rust-anything, MIT, read 2026-12-07) records what the original code does and gates
 the port until every recorded case matches; its README does not say whether it compares floats
 within a tolerance. So the parts that must match exactly (template, token ids) suit it, and the
 forward pass follows sim-mjcf.</li>
 </ul>
 <h2 id="the-steps">The steps</h2>
-<p>Each is a proposal, <code>unknown</code> until it earns a grade. Nothing is bought.</p>
+<p>Each is a proposal, <code>unknown</code> until it earns a grade. The grade in the last column is the one a
+step would earn; no test or record for any of them exists yet. Nothing is bought.</p>
 <table><thead><tr><th>step</th><th>what</th><th>passes when</th></tr></thead><tbody>
 <tr><td>0</td><td><strong>The stack drawn on this site,</strong> generated by <code>crates/site</code> like every other page</td><td>a test holds that the drawing's layers are this doc's table (<code>tested</code>)</td></tr>
 <tr><td>1</td><td><strong>Reference vectors</strong> from transformers at a pinned commit: token ids, every layer's hidden state and the logits, for a set of prompts, one past 4,096 tokens, and both RoPE tables at positions 0, 4,095, 4,096 and 65,535</td><td>the Rust tests load them by a schema that refuses a key it doesn't know (<code>tested</code>)</td></tr>
@@ -217,8 +223,9 @@ forward pass follows sim-mjcf.</li>
 <li><strong>Step 1 needs Python's transformers,</strong> which the language policy does not yet allow; the Clean
 Up vectors, written from JAX by <code>models/cleanup/random_vectors.py</code>, are the precedent. Jon
 decides. Where vectors that size are kept is not decided.</li>
-<li><strong>The first model is the 7B,</strong> which the development machine holds at bf16. Which size runs on
-the VisionFive 2 waits on its memory, not checked.</li>
+<li><strong>The first model is the 7B.</strong> Its weights and a windowed 32K cache come to 20.5 GB of the
+development machine's 24 GB by the sum above; whether Metal lets the GPU hold that is
+<code>unknown</code>. Which size runs on the VisionFive 2 waits on its memory, not checked.</li>
 <li><strong>Olmo Hybrid and Olmicro</strong> come after step 5, with a Gated DeltaNet kernel of our own.</li>
 </ul>
 <h2 id="not-established">Not established</h2>
@@ -237,6 +244,8 @@ offset file said 657; why is <code>unknown</code>.</li>
 <li>Whether LittleBit's results at 234,752 weights carry to a language model (<a href="../littlebit/index.html"><code>littlebit.md</code></a>).</li>
 <li>Which of the model's operations, besides drawing the next token, map onto p-bits.</li>
 <li>Whether Apple documents its GPU's instruction set.</li>
+<li>Whether Ai2's Bolmo models (2026-08-26), byte-level and built on Olmo 3 and OLMo 2, change the
+choice of port target; not read.</li>
 </ul>
 <h2 id="where-this-came-from">Where this came from</h2>
 <p>Jon's Claude session of 2026-12-06 and 2026-12-07. It set out to port OLMo to Rust as an
@@ -246,8 +255,8 @@ machine against porting first. Decided by Jon in that session: Burn; the RISC-V 
 p-bits as the target; the architecture before any code; and this doc in Tentzhen "to start".
 Kept from the session: port first, since a port has a reference to be checked against and a
 model trained from scratch does not; train small models later, on Burn, with Olmicro's published
-checkpoints as a reference curve. Left out: the session's estimate of what a 7B can do against a
-hosted model, which nothing measured.</p>
+checkpoints as a reference curve. Jon's words quoted above are from that session; no transcript
+is in the repo.</p>
 <h2 id="what-was-searched">What was searched</h2>
 <p>On 2026-12-06, five research agents, one each for the data pipeline, pretraining, post-training,
 evaluation and provenance, and the architecture and inference. Read: allenai's repositories at
