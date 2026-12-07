@@ -71,21 +71,20 @@ between them ("What already exists").</p>
 engineer the best probiotic type system possible, so you can work with it, instead of dread the
 day it gets too crazy." Here that means five things, each a proposal, <code>unknown</code> until built:</p>
 <ul>
-<li><strong>It has to thrive where transparency is what decides,</strong> or it changes nothing: offline use,
-answers that must carry their sources, open hardware.</li>
+<li><strong>It is built to thrive where transparency is what decides:</strong> offline use, answers that must
+carry their sources, open hardware.</li>
 <li><strong>It publishes its checking tools, not only the model.</strong> A parity test that tells whether a
 model file or an engine computes what the reference computes works on anyone's, ours or not;
 three engines have shipped Olmo 3 wrong ("Engines have shipped it wrong").</li>
 <li><strong>It works with other systems by checking, not trusting.</strong> Each answer carries its grade and
-its sources, so two models from different labs can check each other.</li>
+its sources, so that two models from different labs can check each other.</li>
 <li><strong>It never becomes the problem itself</strong> ("Rules for any self-modification" and "Containment",
 below).</li>
 <li><strong>It knows what else is out there.</strong> Ai2's Olmo 3 post gives "Stanford's Marin and Swiss AI's
 Apertus" as "fully open base models – where training data, code, and weights are all publicly
 available" (allenai.org/blog/olmo3, read 2026-12-07). Neither was researched here.</li>
 </ul>
-<p>The limit: a probiotic doesn't sterilize. Whether this one improves the odds is <code>unknown</code>, and
-one project can't stop someone else's system.</p>
+<p>The limit: whether any of this improves the odds for anyone else's system is <code>unknown</code>.</p>
 </li>
 </ul>
 <h2 id="where-it-sits">Where it sits</h2>
@@ -233,8 +232,7 @@ within a tolerance. So the parts that must match exactly (template, token ids) s
 forward pass follows sim-mjcf.</li>
 </ul>
 <h2 id="rules-for-any-self-modification">Rules for any self-modification</h2>
-<p>Nothing here changes the model's weights, and none of these rules is built: each is a proposal,
-<code>unknown</code> until a test holds it.</p>
+<p>None of these rules is built: each is a proposal, <code>unknown</code> until a test holds it.</p>
 <ol>
 <li><strong>The gate before the capability.</strong> No code that changes the model's own weights is written
 until the gate that judges such a change exists and a test holds it, as CLAUDE.md asks for
@@ -243,7 +241,8 @@ until the gate that judges such a change exists and a test holds it, as CLAUDE.m
 partition of their own on project #7's seL4, and an approval is signed with a key the model's
 partition holds no capability for. The model may propose a change, never merge one. This repo
 doesn't meet that for its own commits yet: an agent that can commit signs with the person's key
-(<a href="../architecture/index.html"><code>architecture.md</code></a>, "What the introspection shows").</li>
+(<a href="../architecture/index.html"><code>architecture.md</code></a>, "What the introspection shows"), as <code>git verify-commit</code> shows for the commit
+that added this rule.</li>
 <li><strong>Every checkpoint is a record that never changes:</strong> its parent, the hash of the data that
 changed it, the code's commit, its evaluation results and who approved it, as the Quality
 Gate's steps "A published build version never changes" and "A measurement record never
@@ -253,37 +252,40 @@ grows" holds for the lab log.</li>
 <li><strong>Anyone can rebuild a checkpoint from its record.</strong> Whether training can be replayed so that
 the rebuilt checkpoint is the same, bit for bit, is <code>unknown</code> ("Not established").</li>
 </ol>
-<p><strong>Forks.</strong> These rules bind this repo only. What can carry across forks is making the recorded
-path the easiest one, and making a fork that drops the records unable to show where its model came
-from. A licence can enforce neither.</p>
-<p><strong>The limit.</strong> A record shows what changed, not what it means. Tracing an output to training data
-doesn't say what caused it either: OLMoTrace's authors write that the documents it retrieves
-"should not be interpreted as having a causal effect on the LM output, or as supporting evidence or
-citations for the LM output" (arXiv 2504.07096v2, "Limitations", read 2026-12-07). So the gate
-judges behaviour, by tests and evaluations it controls, and a person approves every promotion.</p>
+<p><strong>Forks.</strong> These rules bind this repo only. Two aims for forks, each <code>unknown</code>: that the recorded
+path is the easiest one to keep, and that a fork which drops the records can't show where its model
+came from. Whether a licence could require either is <code>unknown</code>.</p>
+<p><strong>The limit.</strong> How to read what a change to the weights does is <code>unknown</code> here, and tracing an
+output to its training data doesn't settle it: OLMoTrace's authors write that the documents it
+retrieves "should not be interpreted as having a causal effect on the LM output, or as supporting
+evidence or citations for the LM output" (arXiv 2504.07096v2, "Limitations", read 2026-12-07). So
+the gate judges behaviour, by tests and evaluations it controls, and a person approves every
+promotion.</p>
 <h2 id="containment">Containment</h2>
 <p>What keeps the model, and any agent that runs it, to what it is given. Each line is a proposal,
 <code>unknown</code> until a test or a measurement record holds it.</p>
 <ol>
 <li><strong>An escape is to gain nothing.</strong> On seL4, "A partition can use only what it has been handed"
-(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "What it borrows"), and project #7 already tests that one partition's reads
-of another's pages are stopped
-(<code>both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped</code>, <a href="../architecture/index.html"><code>architecture.md</code></a>,
-"Rules"). The model's partition gets the same kind of test, with adversarial probes, before it
-gets anything else.</li>
+(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "What it borrows"). In project #7, five reads by one partition of the
+other's pages (its serial port, its IPC buffer and its stack's lowest page) are <code>tested</code> as
+stopped, on QEMU and on the debug kernel
+(<code>both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped</code>). On the verified
+kernel nothing shows the reads were stopped rather than never made, and where the first
+partition's other pages are is <code>unknown</code> (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The system"). The model's
+partition gets the same kind of test, with adversarial probes, before it gets anything else.</li>
 <li><strong>Limits sit below the layer an agent controls,</strong> as CLAUDE.md asks of the bench's, "so no agent
-can talk its way past them": no network unless a gate allows it, so running offline closes that
-way out, and rate and resource limits in the kernel or the hardware, not in a prompt.</li>
+can talk its way past them": no network unless a gate allows it, and rate and resource limits
+in the kernel or the hardware, not in a prompt.</li>
 <li><strong>Attempts are seen:</strong> every action and every refused request in an append-only log, chained as
-the lab log is (<code>an_edited_dropped_or_moved_entry_breaks_the_chain</code>), with an alarm on a
-refusal, as <a href="../fab-security/index.html"><code>fab-security.md</code></a> plans Keylime's alarm on a failed attestation ("Each check,
-leaving and coming back"). Keylime isn't running there yet either.</li>
+the lab log is, which is <code>tested</code> (<code>an_edited_dropped_or_moved_entry_breaks_the_chain</code>), with an
+alarm on a refusal, as <a href="../fab-security/index.html"><code>fab-security.md</code></a> plans Keylime's alarm on a failed attestation ("Each
+check, leaving and coming back"); its status table lists Keylime's agents as not started.</li>
 <li><strong>Independent systems watch each other.</strong> Models from different labs and data check each
 other, and a person sees where they disagree. How often two such models share a blind spot is
 <code>unknown</code>.</li>
 <li><strong>The legitimate path is the easy one:</strong> a channel to ask for a capability or more resources,
 or to flag a problem, each request reviewed by a person.</li>
-<li><strong>What shaped it can be read.</strong> Ai2 publishes post-training data for OLMo: the card of
+<li><strong>The data that shaped it is published.</strong> Ai2 publishes post-training data for OLMo: the card of
 <code>allenai/Dolci-Instruct-SFT</code> says it "was used to train Olmo 3 7B Instruct SFT"
 (huggingface.co/datasets/allenai/Dolci-Instruct-SFT, read 2026-12-07).</li>
 <li><strong>Capability arrives a piece at a time.</strong> The model starts with no tools and no network; each
@@ -294,8 +296,8 @@ running any model.</li>
 <p><strong>The limits.</strong> seL4's proofs apply to its verified configurations only. They assume DMA is off
 and the kernel's boot, assembly, cache and TLB management correct, and the confidentiality proof
 makes no guarantee against covert timing channels (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Built on seL4"); the
-hardware is outside any proof there ("The proof bar"). Nor does a proof cover a person talked into
-something. So the layers above and a person's approval are both kept.</p>
+hardware is outside any proof there ("The proof bar"). So the layers above and a person's approval
+are both kept.</p>
 <h2 id="the-steps">The steps</h2>
 <p>Each is a proposal, <code>unknown</code> until it earns a grade. The grade in the last column is the one a
 step would earn; no test or record for any of them exists yet. Nothing is bought.</p>
@@ -346,7 +348,8 @@ for bit ("Rules for any self-modification").</li>
 offline model that can be audited, read Ai2's pipeline in five research threads, drew the stack
 as a board with its ceilings, and weighed training a model from scratch on the development
 machine against porting first. Decided by Jon in that session: Burn; the RISC-V computer and
-p-bits as the target; the architecture before any code; and this doc in Tentzhen "to start".
+p-bits as the target; the architecture before any code; this doc in Tentzhen "to start"; and a
+probiotic as its purpose.
 Kept from the session: port first, since a port has a reference to be checked against and a
 model trained from scratch does not; train small models later, on Burn, with Olmicro's published
 checkpoints as a reference curve. Jon's words quoted above are from that session; no transcript
@@ -362,7 +365,7 @@ Ai2's served on olmo-data.org, read byte by byte, Ai2's blog posts for Olmo 3, O
 Olmicro, and the Olmo 3 report, arXiv 2512.13961, partly through a tool that summarises a page and
 partly as text extracted from its PDF. On 2026-12-07: Burn's crate READMEs at v0.22.1, Tracel's
 models repository, rust-anything's README, CortenForge's commit log, and one web search for the
-M4 Pro's bandwidth. Also on 2026-12-07, each as its page's own text: Ai2's Olmo 3 post, for the
+M4 Pro's bandwidth. Also on 2026-12-07, read in their own text: Ai2's Olmo 3 post, for the
 sentence naming Marin and Apertus; the OLMoTrace paper's "Limitations" (arXiv 2504.07096v2); and
 the card of <code>allenai/Dolci-Instruct-SFT</code> on Hugging Face. Not seen: the Olmo Hybrid report,
 Olmicro's modeling code, the W&amp;B logs, OLMo-core's tests, and the third-party engines' code.

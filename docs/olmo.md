@@ -23,21 +23,20 @@ safety." Nothing is built. Every piece below is `unknown` until it earns a grade
 - **A probiotic.** Jon, 2026-12-07: "what I'm looking to do is not ignore what's out there, but
   engineer the best probiotic type system possible, so you can work with it, instead of dread the
   day it gets too crazy." Here that means five things, each a proposal, `unknown` until built:
-  - **It has to thrive where transparency is what decides,** or it changes nothing: offline use,
-    answers that must carry their sources, open hardware.
+  - **It is built to thrive where transparency is what decides:** offline use, answers that must
+    carry their sources, open hardware.
   - **It publishes its checking tools, not only the model.** A parity test that tells whether a
     model file or an engine computes what the reference computes works on anyone's, ours or not;
     three engines have shipped Olmo 3 wrong ("Engines have shipped it wrong").
   - **It works with other systems by checking, not trusting.** Each answer carries its grade and
-    its sources, so two models from different labs can check each other.
+    its sources, so that two models from different labs can check each other.
   - **It never becomes the problem itself** ("Rules for any self-modification" and "Containment",
     below).
   - **It knows what else is out there.** Ai2's Olmo 3 post gives "Stanford's Marin and Swiss AI's
     Apertus" as "fully open base models – where training data, code, and weights are all publicly
     available" (allenai.org/blog/olmo3, read 2026-12-07). Neither was researched here.
 
-  The limit: a probiotic doesn't sterilize. Whether this one improves the odds is `unknown`, and
-  one project can't stop someone else's system.
+  The limit: whether any of this improves the odds for anyone else's system is `unknown`.
 
 ## Where it sits
 
@@ -194,8 +193,7 @@ The sources are in `prior-art.md`, "A language model in Rust".
 
 ## Rules for any self-modification
 
-Nothing here changes the model's weights, and none of these rules is built: each is a proposal,
-`unknown` until a test holds it.
+None of these rules is built: each is a proposal, `unknown` until a test holds it.
 
 1. **The gate before the capability.** No code that changes the model's own weights is written
    until the gate that judges such a change exists and a test holds it, as CLAUDE.md asks for
@@ -204,7 +202,8 @@ Nothing here changes the model's weights, and none of these rules is built: each
    partition of their own on project #7's seL4, and an approval is signed with a key the model's
    partition holds no capability for. The model may propose a change, never merge one. This repo
    doesn't meet that for its own commits yet: an agent that can commit signs with the person's key
-   (`architecture.md`, "What the introspection shows").
+   (`architecture.md`, "What the introspection shows"), as `git verify-commit` shows for the commit
+   that added this rule.
 3. **Every checkpoint is a record that never changes:** its parent, the hash of the data that
    changed it, the code's commit, its evaluation results and who approved it, as the Quality
    Gate's steps "A published build version never changes" and "A measurement record never
@@ -214,15 +213,16 @@ Nothing here changes the model's weights, and none of these rules is built: each
 5. **Anyone can rebuild a checkpoint from its record.** Whether training can be replayed so that
    the rebuilt checkpoint is the same, bit for bit, is `unknown` ("Not established").
 
-**Forks.** These rules bind this repo only. What can carry across forks is making the recorded
-path the easiest one, and making a fork that drops the records unable to show where its model came
-from. A licence can enforce neither.
+**Forks.** These rules bind this repo only. Two aims for forks, each `unknown`: that the recorded
+path is the easiest one to keep, and that a fork which drops the records can't show where its model
+came from. Whether a licence could require either is `unknown`.
 
-**The limit.** A record shows what changed, not what it means. Tracing an output to training data
-doesn't say what caused it either: OLMoTrace's authors write that the documents it retrieves
-"should not be interpreted as having a causal effect on the LM output, or as supporting evidence or
-citations for the LM output" (arXiv 2504.07096v2, "Limitations", read 2026-12-07). So the gate
-judges behaviour, by tests and evaluations it controls, and a person approves every promotion.
+**The limit.** How to read what a change to the weights does is `unknown` here, and tracing an
+output to its training data doesn't settle it: OLMoTrace's authors write that the documents it
+retrieves "should not be interpreted as having a causal effect on the LM output, or as supporting
+evidence or citations for the LM output" (arXiv 2504.07096v2, "Limitations", read 2026-12-07). So
+the gate judges behaviour, by tests and evaluations it controls, and a person approves every
+promotion.
 
 ## Containment
 
@@ -230,24 +230,26 @@ What keeps the model, and any agent that runs it, to what it is given. Each line
 `unknown` until a test or a measurement record holds it.
 
 1. **An escape is to gain nothing.** On seL4, "A partition can use only what it has been handed"
-   (`riscv-computer.md`, "What it borrows"), and project #7 already tests that one partition's reads
-   of another's pages are stopped
-   (`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`, `architecture.md`,
-   "Rules"). The model's partition gets the same kind of test, with adversarial probes, before it
-   gets anything else.
+   (`riscv-computer.md`, "What it borrows"). In project #7, five reads by one partition of the
+   other's pages (its serial port, its IPC buffer and its stack's lowest page) are `tested` as
+   stopped, on QEMU and on the debug kernel
+   (`both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`). On the verified
+   kernel nothing shows the reads were stopped rather than never made, and where the first
+   partition's other pages are is `unknown` (`riscv-computer.md`, "The system"). The model's
+   partition gets the same kind of test, with adversarial probes, before it gets anything else.
 2. **Limits sit below the layer an agent controls,** as CLAUDE.md asks of the bench's, "so no agent
-   can talk its way past them": no network unless a gate allows it, so running offline closes that
-   way out, and rate and resource limits in the kernel or the hardware, not in a prompt.
+   can talk its way past them": no network unless a gate allows it, and rate and resource limits
+   in the kernel or the hardware, not in a prompt.
 3. **Attempts are seen:** every action and every refused request in an append-only log, chained as
-   the lab log is (`an_edited_dropped_or_moved_entry_breaks_the_chain`), with an alarm on a
-   refusal, as `fab-security.md` plans Keylime's alarm on a failed attestation ("Each check,
-   leaving and coming back"). Keylime isn't running there yet either.
+   the lab log is, which is `tested` (`an_edited_dropped_or_moved_entry_breaks_the_chain`), with an
+   alarm on a refusal, as `fab-security.md` plans Keylime's alarm on a failed attestation ("Each
+   check, leaving and coming back"); its status table lists Keylime's agents as not started.
 4. **Independent systems watch each other.** Models from different labs and data check each
    other, and a person sees where they disagree. How often two such models share a blind spot is
    `unknown`.
 5. **The legitimate path is the easy one:** a channel to ask for a capability or more resources,
    or to flag a problem, each request reviewed by a person.
-6. **What shaped it can be read.** Ai2 publishes post-training data for OLMo: the card of
+6. **The data that shaped it is published.** Ai2 publishes post-training data for OLMo: the card of
    `allenai/Dolci-Instruct-SFT` says it "was used to train Olmo 3 7B Instruct SFT"
    (huggingface.co/datasets/allenai/Dolci-Instruct-SFT, read 2026-12-07).
 7. **Capability arrives a piece at a time.** The model starts with no tools and no network; each
@@ -258,8 +260,8 @@ What keeps the model, and any agent that runs it, to what it is given. Each line
 **The limits.** seL4's proofs apply to its verified configurations only. They assume DMA is off
 and the kernel's boot, assembly, cache and TLB management correct, and the confidentiality proof
 makes no guarantee against covert timing channels (`riscv-computer.md`, "Built on seL4"); the
-hardware is outside any proof there ("The proof bar"). Nor does a proof cover a person talked into
-something. So the layers above and a person's approval are both kept.
+hardware is outside any proof there ("The proof bar"). So the layers above and a person's approval
+are both kept.
 
 ## The steps
 
@@ -314,7 +316,8 @@ Jon's Claude session of 2026-12-06 and 2026-12-07. It set out to port OLMo to Ru
 offline model that can be audited, read Ai2's pipeline in five research threads, drew the stack
 as a board with its ceilings, and weighed training a model from scratch on the development
 machine against porting first. Decided by Jon in that session: Burn; the RISC-V computer and
-p-bits as the target; the architecture before any code; and this doc in Tentzhen "to start".
+p-bits as the target; the architecture before any code; this doc in Tentzhen "to start"; and a
+probiotic as its purpose.
 Kept from the session: port first, since a port has a reference to be checked against and a
 model trained from scratch does not; train small models later, on Burn, with Olmicro's published
 checkpoints as a reference curve. Jon's words quoted above are from that session; no transcript
@@ -332,7 +335,7 @@ Ai2's served on olmo-data.org, read byte by byte, Ai2's blog posts for Olmo 3, O
 Olmicro, and the Olmo 3 report, arXiv 2512.13961, partly through a tool that summarises a page and
 partly as text extracted from its PDF. On 2026-12-07: Burn's crate READMEs at v0.22.1, Tracel's
 models repository, rust-anything's README, CortenForge's commit log, and one web search for the
-M4 Pro's bandwidth. Also on 2026-12-07, each as its page's own text: Ai2's Olmo 3 post, for the
+M4 Pro's bandwidth. Also on 2026-12-07, read in their own text: Ai2's Olmo 3 post, for the
 sentence naming Marin and Apertus; the OLMoTrace paper's "Limitations" (arXiv 2504.07096v2); and
 the card of `allenai/Dolci-Instruct-SFT` on Hugging Face. Not seen: the Olmo Hybrid report,
 Olmicro's modeling code, the W&B logs, OLMo-core's tests, and the third-party engines' code.
