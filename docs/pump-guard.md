@@ -44,8 +44,8 @@ internet -- network box --serial-- [ outside ] <--page-- [ pump side ] --serial-
   is to keep the outside program from the rest, under a policy file as step 1's is
   (`riscv-computer.md`, "The system"). On the board, step 1's partition b was stopped at each of
   its reads of a's pages, in one load on the debug kernel
-  (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`), and it read a clock there, which it
-  can't on QEMU ("Open", "Time").
+  (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`), and it read a clock there, on the
+  firmware the board arrived with, which it can't on QEMU ("Open", "Time").
 - **The internet is not plugged into this board.** On this board a driver for a device that writes
   memory directly has to be trusted, and Ethernet's would be one (`riscv-computer.md`, "The board"
   and "The system").
@@ -498,6 +498,11 @@ To find out, before the stage that needs it:
     and rest time, which were to keep time from the outside program, is not worked out; nor is
     whether step 1 with that read returning is the "step 1 running on the board" that stage 1
     needs.
+  - Under OpenSBI v1.8.1, built from source and loaded into the board's RAM, step 1's read is
+    refused, in one load on the debug kernel (`lab/records/2026-12-25-vf2-newer-firmware.toml`).
+    The board's flash still holds the firmware it arrived with. So that clock is kept from step
+    1's partition only when the board is started that way, or once such firmware is in its flash,
+    which is not done; the guard's outside program is expected to fare as step 1's did.
   - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
     tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
     (`riscv-computer/goldfish-rtc`), and the pump side timed its silences by it on QEMU ("Stage 1

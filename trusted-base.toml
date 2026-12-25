@@ -234,7 +234,8 @@ in its tree calls; seL4's calls into OpenSBI start and suspend no hart: it makes
 calls 0 to 8, the timer, the console, IPIs, remote fences and shutdown \
 (include/arch/riscv/arch/sbi.h; all read 2026-12-05). On the board the probe has run (step 2): \
 under the firmware it arrived with, OpenSBI v1.2 by its banner, a read of time in user mode returns \
-all the same (board-time-read). \
+all the same (board-time-read); under OpenSBI v1.8.1, loaded into RAM, it is stopped \
+(board-firmware-from-source). \
 And that the loader's generic RISC-V code, to whose platforms the build tool adds the Star64, is \
 right for the board: it reaches the console and other harts through OpenSBI alone \
 (src/plat/riscv_generic/mod.rs, read 2026-12-25)."""

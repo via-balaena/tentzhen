@@ -465,6 +465,9 @@ guide loads its first stage into SRAM over USB, which "does not modify the on-bo
 (`k1-spl.rst`). The JH-7110's BootROM has a "UART Serial XMODEM loader" (`jh7110_common.rst`), and
 oreboot's VisionFive 2 README runs the board "in UART loader mode". CLAUDE.md asks for explicit
 approval before flashing firmware to a device "not listed as a lab target" (`lab/targets.toml`).
+On 2026-12-25 the VisionFive 2 was started that way for project #7, with U-Boot's first stage,
+OpenSBI and U-Boot built from source and its flash not written
+(`lab/records/2026-12-25-vf2-newer-firmware.toml`; `riscv-computer.md`, "Step 2 has begun").
 
 **One board first.** Jon, 2026-11-30, of three VisionFive 2s: "using these in the fab network
 instead of pis or nucs"; then: "i ordered just one visionfive board. i will order the TPM board

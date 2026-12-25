@@ -450,5 +450,10 @@ id = "board-counters-stopped"
 says = "On the board, started from its own flash, each of b's 32 counter reads is stopped, `time`'s among them."
 
 [[step.claim]]
+id = "board-firmware-from-source"
+says = "Firmware built from source, OpenSBI v1.8.1 and U-Boot v2026.10, starts the board from RAM through its boot ROM's serial loader, with its flash not written. Under it step 1's system runs with each of b's 32 counter reads stopped, `time`'s among them. That is one load, on the debug kernel."
+record = "2026-12-25-vf2-newer-firmware"
+
+[[step.claim]]
 id = "board-cpu"
 says = "The board's cores have everything the CPU of steps 0 and 1's QEMU runs lists, but for svade, which has that CPU fault where another may not."

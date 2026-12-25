@@ -16,12 +16,12 @@ it: a proved kernel, with a verified configuration for a board that has this boa
 on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
 That layer is this project's, in Rust.
 
-Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board with one probe not
-stopped: a partition can read a clock there, seen in one load on the debug kernel ("Step 2 has
-begun"). What the board is for first
-is a guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every
-claim here about the computer itself is `unknown` until a step below earns it a grade
-(`verification.md`).
+Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board. On the firmware the
+board arrived with, one probe is not stopped there: a partition can read a clock, seen in one load
+on the debug kernel. Under newer firmware, built from source and loaded into RAM, it is stopped, in
+one load too ("Step 2 has begun"). What the board is for first is a guard for a small town's pump,
+on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim here about the computer itself is
+`unknown` until a step below earns it a grade (`verification.md`).
 
 ## The goal, layer by layer
 
@@ -29,7 +29,7 @@ claim here about the computer itself is `unknown` until a step below earns it a 
 |---|---|---|---|---|
 | CPU core | the core checked against the RISC-V specification | SiFive's U74 cores, closed: to be an entry in `trusted-base.toml` | a soft core we build. VexRiscv is `trusted` (`verification.md`); Lightbulb's one theorem covers its core, compiler, drivers and program, and it ran on an ECP5-85k (`verification.md`, "What does apply: Lightbulb, on the same FPGA family") | our own silicon |
 | Root of trust, as OpenTitan's | a fixed boot ROM; each stage's secret derived from the one before and the measurement of the code it starts, as DICE does; measured boot | StarFive's boot ROM, closed; for measured boot, ST's TPM board, which Jon said he would order (`fab-security.md`, "One board first" and "Its TPM") | a boot ROM we write. Tillitis TKey does "DICE-like measured boot" on an FPGA (`prior-art.md`) | a root of trust on our own chip |
-| Firmware | built from source | OpenSBI, which stays under the kernel ("The board"), and U-Boot, toward source-built (`fab-security.md`, "Toward firmware with no binary after the boot ROM") | ours, from the reset vector | ours |
+| Firmware | built from source | OpenSBI, which stays under the kernel ("The board"), and U-Boot, toward source-built (`fab-security.md`, "Toward firmware with no binary after the boot ROM"); both, built from source, started the board from RAM on 2026-12-25 ("Step 2 has begun") | ours, from the reset vector | ours |
 | Kernel | proved | seL4, in the configuration its proofs cover for a board with this chip ("Built on seL4") | — | seL4, on a board its proofs cover |
 | System, as Plan 9's and Qubes' | small parts, each able to reach only the services named for it; a policy checked against the system's description | ours, in Rust ("The system") | — | the same |
 | Programs | each in its own partition | CortenForge ("CortenForge on it") | — | — |
@@ -208,8 +208,9 @@ IOMMU node. So, on this board, with what seL4 does about each (paths at seL4/seL
   1's claim `counters`, 2026-12-05). So our change to rust-sel4's loader clears `scounteren` just
   before seL4 starts, and on QEMU none of b's counter reads returns, on the debug kernel
   (`no-user-counters`); a's would be refused too, as `scounteren` governs all of user mode (read,
-  not tested). On this board the probe has run: `time` is read all the same, and the other 31
-  reads are stopped ("Step 2 has begun"). What the register holds there is `unknown`.
+  not tested). On this board the probe has run. Under the firmware it arrived with, `time` is read
+  all the same, and the other 31 reads are stopped; under OpenSBI v1.8.1 all 32 are ("Step 2 has
+  begun"). What the register holds there is `unknown`.
 - **No vector registers** (`v`).
 
 seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (`tools/dts/star64.dts`), "by default"
@@ -540,10 +541,11 @@ On seL4, each becomes a partition, and the parts meet:
   This takes the clock away, not the timing channel. Each domain's turn still ends on the kernel's
   tick (`timerTick`, read); whether a partition could count how far its own loop gets in a turn, and
   see in that count what a does, through a cache they share, say, is `unknown`, and a probe that
-  measures it is for a later claim. On the board this probe has run ("Step 2 has begun"): `time` is
-  read there all the same, and the other 31 reads are stopped. What the board's firmware leaves in
-  `scounteren`, and which counters its cores have, are `unknown`. On the verified kernel b prints
-  nothing, and nothing shows what its counter reads did.
+  measures it is for a later claim. On the board this probe has run ("Step 2 has begun"): on the
+  firmware it arrived with, `time` is read there all the same, and the other 31 reads are stopped;
+  under newer firmware all 32 are. What the board's firmware leaves in `scounteren`, and which
+  counters its cores have, are `unknown`. On the verified kernel b prints nothing, and nothing shows
+  what its counter reads did.
 
   Where an object is, the check reads too, since memory at a device's address is the device. It
   reads the platform the kernel is built for from two files seL4's build writes under the kernel's
@@ -795,8 +797,9 @@ which rust-sel4's build loads to read seL4's C headers (`libclang`), the crates 
 that are neither ours nor rust-sel4's (`riscv-computer-crates`), and the computers it is built and
 tested on, with what fetches and installs its tools and sources (`riscv-computer-host`).
 
-**Step 2 has begun.** seL4 and step 0's system boot on the board, and step 1's runs there with one
-probe not stopped. Five things are done:
+**Step 2 has begun.** seL4 and step 0's system boot on the board, and step 1's runs there: with one
+probe not stopped on the firmware the board arrived with, and with all stopped under newer firmware
+loaded into RAM. Six things are done:
 
 - **The board starts, on the firmware it arrived with** (`measured`,
   `lab/records/2026-12-25-vf2-arrival-firmware.toml`): U-Boot 2021.10, built 2023-02-12,
@@ -847,14 +850,32 @@ probe not stopped. Five things are done:
   left out, and whether a later step needs it, is `unknown`.
 
   So on this board, on the firmware it arrived with, a partition can read a clock: seen in that one
-  load, on the debug kernel. OpenSBI answers a read of `time` that traps to it. At v1.2, the
-  version the board's firmware says it is, it does so with the comment "we don't check CSR
-  permissions" (`lib/sbi/sbi_emulate_csr.c`, riscv-software-src/opensbi at 6b5188ca). At v1.8.1,
-  the version QEMU 11.1.3 says it runs, the same case first asks whether the caller is allowed the
-  counter (the same file at 74434f25; both read 2026-12-25). The source the board's firmware was
-  built from was not read, so that this is why is `unknown`. Firmware that refuses the read would
-  be a change to the board's firmware, and loading any is Jon's to approve ("Loading code is
-  flashing").
+  load, on the debug kernel. OpenSBI answers a read of `time` that traps to it. At v1.2, the version
+  the board's firmware says it is, it does so with the comment "we don't check CSR permissions"
+  (`lib/sbi/sbi_emulate_csr.c`, riscv-software-src/opensbi at 6b5188ca). At v1.8.1, the version QEMU
+  11.1.3 says it runs, the same case first asks whether the caller is allowed the counter (the same
+  file at 74434f25; both read 2026-12-25). The source the board's firmware was built from was not
+  read, so that this is why is `unknown`. Firmware that refuses the read would be a change to the
+  board's firmware, and loading any is Jon's to approve ("Loading code is flashing"). Jon,
+  2026-12-25: "we can write newer firmware on the board or whatever will help us".
+- **Newer firmware, built from source and loaded into RAM, stops that read** (`measured`,
+  `lab/records/2026-12-25-vf2-newer-firmware.toml`): OpenSBI v1.8.1 and U-Boot v2026.10
+  (riscv-software-src/opensbi at 74434f25, u-boot/u-boot at 55084065). With both boot switches at
+  H, the chip's boot ROM takes U-Boot's first stage over the serial line, and that takes the rest
+  (`doc/board/starfive/jh7110_common.rst`, at 55084065). Each load had Jon's approval. The flash
+  was not written, and still holds the firmware the board arrived with. OpenSBI started on hart 1,
+  and U-Boot reached its prompt and took step 1's debug image by the commands used before. The
+  kernel reported each of b's 32 counter reads as an illegal instruction, `time`'s among them, and
+  `cargo xtask board-check` accepts the recording. That is one load, on the debug kernel; the
+  verified kernel was not loaded under this firmware.
+
+  The first try went quiet once the boot ROM had the first stage. LLVM's linker had put a section
+  after `_end`, where the first stage looks for its device tree, so the tree was 568 bytes further
+  on. Linked by GNU ld from the same objects, with the tree at `_end`, it ran (the same record).
+  The firmware was built by hand on the Mac (`riscv-computer/README.md`, "Step 2, begun"). It is
+  not a command of the build tool, and it stamps its time, so another build does not make the same
+  files. Every stage after the boot ROM came from those two source trees; whether either tree
+  holds a binary that its build links in was not checked.
 
 **Step 0's first load**, before the one that booted, went quiet: the loader ran and printed
 `Entering kernel`, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
@@ -865,10 +886,11 @@ of 1,022 entries, and in its header's checksums, and in nothing else
 quiet too, `cargo xtask board-debug` makes the same system on the kernel that prints.
 
 The commands, and where each part goes in memory, are in `riscv-computer/README.md` ("Step 2,
-begun"). What is `unknown`: whether either system boots every time; what b's reads do on the
-verified kernel on the board, where nothing prints them; why `time`'s read returns there, and
-what the board's firmware leaves in `scounteren`; what the debug kernel's 28 lines left out; and
-whether the board's cores have all that QEMU's CPU lists (`board-cpu`).
+begun"). What is `unknown`: whether either system, or the firmware from source, starts every time;
+what step 1 does on the verified kernel under that firmware; what b's reads do on the verified
+kernel on the board, where nothing prints them; why `time`'s read returns on the firmware the board
+arrived with, and what that firmware leaves in `scounteren`; what the debug kernel's 28 lines left
+out; and whether the board's cores have all that QEMU's CPU lists (`board-cpu`).
 
 ## How it is reviewed
 

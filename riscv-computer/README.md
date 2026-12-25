@@ -288,6 +288,21 @@ returns, so `board-check` refuses the debug kernel's recording (`../docs/riscv-c
 has begun"). Its description differs from QEMU's in where a's two marked pages are, 0x60000000 and
 0x80000000 (`Places`, `system/src/lib.rs`).
 
+Under newer firmware that read is stopped (`../lab/records/2026-12-25-vf2-newer-firmware.toml`).
+With both boot switches (RGPIO_0 and RGPIO_1) at H, the chip's boot ROM waits on the serial line.
+It takes U-Boot's first stage, `spl/u-boot-spl.bin.normal.out`, by XMODEM, and that takes
+`u-boot.itb`, OpenSBI and U-Boot, by YMODEM (U-Boot's `doc/board/starfive/jh7110_common.rst`, at
+55084065). Nothing is written, and with the switches back at L the board starts from its flash as
+before. U-Boot's commands above then load an image as they did. The firmware was OpenSBI v1.8.1
+and U-Boot v2026.10 (`starfive_visionfive2_defconfig`), built by hand on the Mac, not by the build
+tool:
+
+- OpenSBI by clang and lld, since Homebrew's `riscv64-elf-ld` makes no position-independent
+  executable, which OpenSBI's build asks for.
+- U-Boot by `riscv64-elf-gcc`, its main part linked by lld for the same reason.
+- U-Boot's first stage linked by GNU ld. lld puts `.got` after `_end`, where the first stage
+  looks for its device tree, and a first stage linked that way printed nothing on the board.
+
 `image.elf`, beside each, is the same image as an ELF. In step 0's build of 2026-12-25, addresses
 physical:
 
