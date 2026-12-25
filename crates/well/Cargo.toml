@@ -1,0 +1,17 @@
+[package]
+name = "tentzhen-well"
+version = "0.0.0"
+description = "A simulated well for the pump guard's bench: a tank, a demand, a pump and its controller"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The SDK's one crate, as its README asks of an application, for its co-design seam
+# (`sim::codesign`). `sim` is the narrowest feature that has it.
+[dependencies]
+cortenforge = { version = "=0.10.0", default-features = false, features = ["sim"] }
+
+# The pump guard's own line, so the tests have it read the well.
+[dev-dependencies]
+tentzhen-pump-guard = { path = "../../firmware/pump-guard" }

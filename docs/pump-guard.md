@@ -1,9 +1,9 @@
 # A guard for a small town's pump
 
 **Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed"). The
-guard is not built.** Of stage 1 there is the pump side's logic, checked by itself and run nowhere
-("What is built"). Every other claim about the guard is `unknown` until a stage below earns it a
-grade (`verification.md`).
+guard is not built.** Of stage 1 there is the pump side's logic, checked by itself and run nowhere,
+and a simulated well for it to read ("What is built"). Every other claim about the guard is
+`unknown` until a stage below earns it a grade (`verification.md`).
 
 The guard is what project #7's VisionFive 2 is for, and stays part of that project
 (`riscv-computer.md`; Jon, 2026-12-24). It sits between the internet and a pump's controller, and it
@@ -116,8 +116,8 @@ for every load, as a measurement record.
 
 ## What is built
 
-Of stage 1, the pump side's logic, in `firmware/pump-guard` (2026-12-25). No partition uses it, and
-none of it has run on QEMU or on the board.
+**The pump side's logic,** of stage 1, in `firmware/pump-guard` (2026-12-25). No partition uses it,
+and none of it has run on QEMU or on the board.
 
 | what | grade | shown by |
 |---|---|---|
@@ -140,8 +140,54 @@ What this leaves `unknown`:
   bytes are dropped before each read, 16 at most. A frame carries nothing that ties a reply to its
   request, so a late reply to a read given up can be taken as the answer to the same read asked
   again.
-- **The controller's side.** The unit, the two addresses and millimetres are choices made here, for
-  the simulated controller to match.
+- **The controller's side.** The unit, the two addresses and millimetres are choices made here. The
+  simulated controller matches them, and a real one's are its own.
+
+**The simulated well,** in `crates/well` (2026-12-25): a tank, what a town draws from it through a
+day, a pump, and the controller that keeps the tank filled by its own level sensor, stepped a second
+at a time on the Mac. Every number in it is made up. Its controller has only its automatic mode and
+takes no command, so nothing of what stage 3 asks of the controller's program is in it yet. It has
+met the pump side only inside a test, with the bytes handed over in memory.
+
+| what | grade | shown by |
+|---|---|---|
+| The controller keeps the tank between its two settings by itself through a week of the town's demand, with nothing spilled and no demand unmet | `tested` | `the_controller_keeps_the_tank_between_its_levels_by_itself` |
+| The tank holds what was pumped less what was served and what spilled, on a site that spills and runs dry too | `tested` | `the_tank_holds_what_came_in_less_what_went_out` |
+| The pump starts with the level at the lower setting, stops with it at the upper, and starts again only when the motor has rested its time | `tested` | `a_level_at_a_setting_counts_and_so_does_the_last_second_of_rest`, `the_motor_rests_before_it_starts_again`, `the_pump_starts_at_the_lower_level_and_stops_at_the_upper` |
+| The pump side's own `Line` reads the well's level and its pump. Every other function code, so every write, is refused with Modbus's exception, and a frame that is not whole or is for another unit gets no answer | `tested` | `the_pump_guard_reads_the_well`, `the_two_reads_are_answered`, `anything_else_is_refused_or_gets_no_answer` |
+| The bench's settings, 2.125 m and 5.75 m, give one pump start a day where 3 m and 5 m give two, with 2 m kept in the tank and nothing spilled. A search found them ("What CortenForge lacks for this") | `tested` | `the_bench_s_levels_are_what_the_search_finds` |
+
+Each rule in its code was broken on purpose, 103 ways, and a test failed for each (2026-12-25).
+
+What this leaves `unknown`:
+
+- **Whether a real well behaves so.** It is compared with none. Here the pump's flow is the same at
+  every level, the level sensor reads true, and nothing leaks.
+- **Whether one start a day is the fewest.** It is what one search found from one starting point.
+- **The line.** There is no serial line here, and no time between a read and its answer.
+
+## What CortenForge lacks for this
+
+Jon, 2026-12-25, on simulating the well: "i'd also like to use this as a way to develop the
+cortenforge harness and see what its missing". So the well uses CortenForge where it can, and this
+is the list of where it couldn't. It is against CortenForge 0.10.0 as published on crates.io, and
+its repository at ff29f8b6b, both read 2026-12-25. CortenForge needs Rust 1.97.1 or later, so the
+repo's compiler went from 1.96.0 to 1.98.1 first.
+
+What it gave: its co-design module (`cortenforge::sim::codesign`) took a question with no physics
+engine behind it. `FewestStarts` (`crates/well/src/levels.rs`) is the question, as the module's
+`ScalarObjective`: the two settings, their bounds, the pump starts in a day as the loss, and
+settings that spill the tank, run it dry or break its reserve marked infeasible. The module's
+driver, `optimize_scalar_with`, ran its own optimizer and one of ours.
+
+| what is missing | shown by |
+|---|---|
+| **Anything for water:** a tank, a pump, a pipe or a valve | None of its 56 crates on crates.io has one in its name. Its Rust files have no "pump", "hydraulic", "reservoir", "water tank", "centrifugal" or "pipe flow", and "valve" only of an engine's valve cover and in a build tool. So the tank is written by hand: `Well::step`, `crates/well/src/lib.rs` |
+| **A way to step a system that is not a MuJoCo model** | `Environment` (`cortenforge-sim-ml-chassis` 0.9.0, `src/env.rs`) requires `model() -> &Model` and `data() -> &Data`, and `PassiveComponent::apply` (`cortenforge-sim-thermostat` 0.9.0, `src/component.rs`) takes a `Model` and a `Data`. The well has its own `step` and `run` |
+| **Those crates at 0.10.0** | ml-chassis, thermostat, therm-env, rl and opt are at 0.9.0 on crates.io, and 0.10.0's `cortenforge-sim` re-exports none of them (`src/lib.rs`) |
+| **The co-design module without the simulator** | Through the SDK's one crate the narrowest feature that has it is `sim`. With it the well builds 122 packages on the Mac, and `Cargo.lock` gains 147. The module's own crate, `cortenforge-sim-autograd`, builds 12 and would add 1. The well takes the SDK's crate, as its README asks of an application |
+| **A search for a loss that moves in steps** | The starts in a day are a whole number over the days counted, so the loss is flat between the settings where a start is added or dropped. `FdGradientDescent`, as it comes, runs the well 50 times in ten rounds, each run within a ten-thousandth of a metre of where it began and each with the same loss, and ends where it began (`tested`: `cortenforge_s_own_search_ends_where_it_began_as_it_comes`). With its `fd_step` at 0.25 it finds one start a day (`tested`: `cortenforge_s_own_search_finds_one_start_a_day_with_a_wider_step`). Its other optimizer, `AdamDesignOptimizer`, is refused for want of a gradient (the first test). `DesignOptimizer`'s documentation names pattern search among what it is for, and its tests carry one (`custom_external_batch_optimizer_plugs_in_via_trait_and_parallel_hook`, `src/codesign/builtin.rs`), which only that test can use. Ours is `PatternSearch`, `crates/well/src/levels.rs`: one start a day in 49 runs of the well (`tested`: `the_bench_s_levels_are_what_the_search_finds`) |
+| **A result that says the search never moved** | That run of `FdGradientDescent` ends with `MaxIters`, and its `final_grad_inf` is not a number, as its documentation says of a run with no gradient (`tested`: the first test above) |
 
 ## What it can't do
 
@@ -195,7 +241,8 @@ To find out, before the stage that needs it:
 - **The signature (stages 2 and 3),** chosen with "Post-quantum readiness" in mind
   (`riscv-computer.md`).
 - **The limits (stage 3).** No limit on a pump's starts was found in the standard that was read
-  (`prior-art.md`). The simulated motor's rest time is made up, and is to say so.
+  (`prior-art.md`). The simulated motor's rest time, 15 minutes, is made up, and says so
+  (`Site::bench`, `crates/well/src/lib.rs`).
 
 ## How it was reviewed
 
