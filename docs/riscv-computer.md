@@ -29,7 +29,7 @@ on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim here about the
 |---|---|---|---|---|
 | CPU core | the core checked against the RISC-V specification | SiFive's U74 cores, closed: to be an entry in `trusted-base.toml` | a soft core we build. VexRiscv is `trusted` (`verification.md`); Lightbulb's one theorem covers its core, compiler, drivers and program, and it ran on an ECP5-85k (`verification.md`, "What does apply: Lightbulb, on the same FPGA family") | our own silicon |
 | Root of trust, as OpenTitan's | a fixed boot ROM; each stage's secret derived from the one before and the measurement of the code it starts, as DICE does; measured boot | StarFive's boot ROM, closed; for measured boot, ST's TPM board, which Jon said he would order (`fab-security.md`, "One board first" and "Its TPM") | a boot ROM we write. Tillitis TKey does "DICE-like measured boot" on an FPGA (`prior-art.md`) | a root of trust on our own chip |
-| Firmware | built from source | OpenSBI, which stays under the kernel ("The board"), and U-Boot, toward source-built (`fab-security.md`, "Toward firmware with no binary after the boot ROM"); both, built from source, started the board from RAM on 2026-12-25 ("Step 2 has begun") | ours, from the reset vector | ours |
+| Firmware | built from source | OpenSBI, which stays under the kernel ("The board"), and U-Boot, toward source-built (`fab-security.md`, "Toward firmware with no binary after the boot ROM"); both, built from source, started the board from RAM on 2026-12-25, and the build tool builds both since ("Step 2 has begun") | ours, from the reset vector | ours |
 | Kernel | proved | seL4, in the configuration its proofs cover for a board with this chip ("Built on seL4") | — | seL4, on a board its proofs cover |
 | System, as Plan 9's and Qubes' | small parts, each able to reach only the services named for it; a policy checked against the system's description | ours, in Rust ("The system") | — | the same |
 | Programs | each in its own partition | CortenForge ("CortenForge on it") | — | — |
@@ -872,10 +872,24 @@ loaded into RAM. Six things are done:
   The first try went quiet once the boot ROM had the first stage. LLVM's linker had put a section
   after `_end`, where the first stage looks for its device tree, so the tree was 568 bytes further
   on. Linked by GNU ld from the same objects, with the tree at `_end`, it ran (the same record).
-  The firmware was built by hand on the Mac (`riscv-computer/README.md`, "Step 2, begun"). It is
-  not a command of the build tool, and it stamps its time, so another build does not make the same
-  files. Every stage after the boot ROM came from those two source trees; whether either tree
-  holds a binary that its build links in was not checked.
+  That firmware was built by hand on the Mac (`riscv-computer/README.md`, "Step 2, begun"), and
+  the build stamped its time, so no later build makes the same files. Every stage after the boot
+  ROM came from those two source trees; whether either tree holds a binary that its build links
+  in was not checked.
+- **The build tool builds that firmware** (`tested`,
+  `the_boards_firmware_builds_to_the_recorded_bytes`): `cargo xtask firmware` fetches the two
+  trees at those commits and builds them with the GCC that builds seL4 and one linker, GNU ld of
+  binutils 2.47 for `riscv64-linux-gnu`. It builds that linker from the archive the Quality Gate
+  builds its own from, checked against its sha256. No part is LLVM's. The time the builds stamp
+  is fixed, at U-Boot's commit's. The build tool then checks three things, and stops on a
+  refusal: that the first stage's device tree starts at `_end`
+  (`the_first_stage_s_device_tree_is_to_start_at_its_end_symbol`, which refuses the 568 bytes
+  above), that U-Boot's configuration kept the two options the build changes, and that the second
+  stage holds the OpenSBI it built. Last, it refuses two files that are not the bytes it records
+  (`xtask/src/firmware.rs`). The test passed on the Mac from an empty output folder (2026-12-25).
+  `unknown`: whether the Quality Gate's build, on Linux, makes those bytes, which its first run
+  of the test shows; and whether these files start the board (`board-firmware-build-runs`). They
+  are not the files that ran there, and have run on nothing.
 
 **Step 0's first load**, before the one that booted, went quiet: the loader ran and printed
 `Entering kernel`, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
@@ -887,6 +901,7 @@ quiet too, `cargo xtask board-debug` makes the same system on the kernel that pr
 
 The commands, and where each part goes in memory, are in `riscv-computer/README.md` ("Step 2,
 begun"). What is `unknown`: whether either system, or the firmware from source, starts every time;
+whether the firmware the build tool builds starts the board at all;
 what step 1 does on the verified kernel under that firmware; what b's reads do on the verified
 kernel on the board, where nothing prints them; why `time`'s read returns on the firmware the board
 arrived with, and what that firmware leaves in `scounteren`; what the debug kernel's 28 lines left

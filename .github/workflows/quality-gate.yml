@@ -265,11 +265,15 @@ jobs:
         # unless each but git is the README's, so a tool at another version found first on the
         # PATH, or a GCC by another prefix, fails it. target/xtask, the kernels' builds, is removed: the cache of
         # riscv-computer/target would keep it, and a CMake cache left there keeps an option the
-        # build no longer sets (README.md).
+        # build no longer sets (README.md). One of the tests builds the board's firmware, OpenSBI
+        # and U-Boot, whose builds run bc, bison and flex and, for U-Boot's image tool, read
+        # OpenSSL's headers; its linker the test builds from the binutils archive, checked
+        # against its sha256.
         run: |
           set -euo pipefail
           sudo apt-get update -qq
-          sudo apt-get install -y -qq --no-install-recommends libxml2-utils libclang-18-dev
+          sudo apt-get install -y -qq --no-install-recommends libxml2-utils libclang-18-dev \
+            bc bison flex libssl-dev
           export PATH="$HOME/riscv-computer-tools/bin:$PATH"
           cargo test --locked -p xtask -- --ignored
           cat target/xtask/verified/versions.txt

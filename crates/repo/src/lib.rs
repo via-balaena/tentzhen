@@ -1908,8 +1908,9 @@ mod tests {
         assert!(rust > 0 && manifests > 0);
     }
 
-    /// Each Python project under models/, and seL4's build tools' packages for project #7
-    /// (riscv-computer/sel4-python), pins its own dependencies to one version each, its Python to
+    /// Each Python project under models/, and seL4's build tools' packages and U-Boot's for
+    /// project #7 (riscv-computer/sel4-python, riscv-computer/board-firmware), pins its own
+    /// dependencies to one version each, its Python to
     /// one release (`.python-version`) in the one series `requires-python` allows, and the rest in
     /// the uv.lock beside it (CLAUDE.md: "Pin every dependency version"). That the lock matches its
     /// pyproject.toml is held only where `uv sync --locked` runs, not here.
@@ -1920,13 +1921,14 @@ mod tests {
             .unwrap()
             .map(|e| e.unwrap().path())
             .collect();
-        let sel4 = root().join("riscv-computer/sel4-python");
-        assert!(
-            sel4.join("pyproject.toml").is_file(),
-            "no {}",
-            sel4.display()
-        );
-        dirs.push(sel4);
+        for ours in [
+            "riscv-computer/sel4-python",
+            "riscv-computer/board-firmware",
+        ] {
+            let dir = root().join(ours);
+            assert!(dir.join("pyproject.toml").is_file(), "no {}", dir.display());
+            dirs.push(dir);
+        }
         for dir in dirs {
             let file = dir.join("pyproject.toml");
             if !file.is_file() {

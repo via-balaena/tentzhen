@@ -455,5 +455,19 @@ says = "Firmware built from source, OpenSBI v1.8.1 and U-Boot v2026.10, starts t
 record = "2026-12-25-vf2-newer-firmware"
 
 [[step.claim]]
+id = "board-firmware-build"
+says = "The build tool builds that firmware from OpenSBI at 74434f25 and U-Boot at 55084065, with GCC and one linker, GNU ld built from an archive it checks, and at a fixed time; it refuses a build whose two files are not the bytes recorded in it."
+test = "xtask the_boards_firmware_builds_to_the_recorded_bytes"
+
+[[step.claim]]
+id = "board-firmware-tree"
+says = "The build tool's check of U-Boot's first stage refuses one whose device tree does not start at its `_end`, as in the first stage that printed nothing on the board, where it was 568 bytes further on."
+test = "xtask the_first_stage_s_device_tree_is_to_start_at_its_end_symbol"
+
+[[step.claim]]
+id = "board-firmware-build-runs"
+says = "The firmware the build tool builds starts the board, as the firmware built by hand did."
+
+[[step.claim]]
 id = "board-cpu"
 says = "The board's cores have everything the CPU of steps 0 and 1's QEMU runs lists, but for svade, which has that CPU fault where another may not."

@@ -9,6 +9,8 @@ repository.workspace = true
 
 [dependencies]
 serde_json = "=1.0.154"
+# The hashes of the board firmware's source archive and of the files built from it (src/firmware.rs).
+sha2 = "=0.11.0"
 # The pump guard's frames and its CRC, for the build tool to play its controller with.
 tentzhen-pump-guard = { path = "../../firmware/pump-guard" }
 tentzhen-partition-abi = { path = "../partition-abi" }

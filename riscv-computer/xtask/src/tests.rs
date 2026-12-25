@@ -3025,3 +3025,217 @@ fn guard_off_holds_only_with_the_bench_keeping_the_tank_and_the_others_losing_it
          stops unasked 0.000-5.750 m, 12 m3 unmet, 0 m3 spilled"
     );
 }
+
+#[test]
+#[ignore = "builds the board's firmware from source (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_boards_firmware_builds_to_the_recorded_bytes() {
+    let (env, _) = Env::new().unwrap();
+    let built = firmware::build(&env).unwrap();
+    for file in [&built.first_stage, &built.second_stage, &built.opensbi] {
+        assert!(file.is_file(), "{}", file.display());
+    }
+}
+
+/// A device tree's header, saying it is `size` bytes, and that many bytes in all.
+fn tree(size: u32) -> Vec<u8> {
+    let mut tree = vec![0xd0, 0x0d, 0xfe, 0xed];
+    tree.extend(size.to_be_bytes());
+    tree.resize(size as usize, 0x11);
+    tree
+}
+
+#[test]
+fn the_first_stage_s_device_tree_is_to_start_at_its_end_symbol() {
+    // As the first stage GNU ld linked: the program, then the tree at once.
+    let mut image = vec![0x22; 0x400];
+    image.extend(tree(0x80));
+    assert_eq!(firmware::tree_at(&image, 0x400), Ok(()));
+    // As lld linked it (2026-12-25): a section after `_end`, and the tree 568 bytes further on.
+    let mut misplaced = vec![0x22; 0x400 + 568];
+    misplaced.extend(tree(0x80));
+    assert_eq!(
+        firmware::tree_at(&misplaced, 0x400),
+        Err("no device tree at 0x400: one starts at 0x638".to_string())
+    );
+    // One byte either way is as wrong.
+    for offset in [0x3ff, 0x401] {
+        assert!(firmware::tree_at(&image, offset).is_err(), "{offset:#x}");
+    }
+    assert_eq!(
+        firmware::tree_at(&[0x22; 0x400], 0x100),
+        Err("no device tree at 0x100: none in the image".to_string())
+    );
+    // A tree cut short: its header says more bytes than the image has.
+    image.pop();
+    assert_eq!(
+        firmware::tree_at(&image, 0x400),
+        Err("the device tree at 0x400 says it is 0x80 bytes, past the image's 0x47f".to_string())
+    );
+    // An offset at or past the image's end, or with no room for a header.
+    for offset in [0x47f, 0x478, 0x480, u64::MAX] {
+        assert!(firmware::tree_at(&image, offset).is_err(), "{offset:#x}");
+    }
+    // The header alone is no tree, and a size smaller than the header is taken as it is said.
+    assert!(firmware::tree_at(&tree(8), 0).is_ok());
+    assert!(firmware::tree_at(&[0xd0, 0x0d, 0xfe, 0xed, 0, 0, 0], 0).is_err());
+}
+
+#[test]
+fn a_symbol_s_address_is_read_from_nm_s_lines() {
+    let nm = "0000000008021928 D _end\n\
+              0000000008000010 t _end_of\n\
+              0000000008000000 T _start\n\
+              \x20                U _undefined\n";
+    assert_eq!(firmware::symbol(nm, "_end"), Ok(0x802_1928));
+    assert_eq!(firmware::symbol(nm, "_start"), Ok(0x800_0000));
+    assert_eq!(
+        firmware::symbol(nm, "_en"),
+        Err("no symbol _en".to_string())
+    );
+    assert_eq!(
+        firmware::symbol(nm, "_undefined"),
+        Err("no symbol _undefined".to_string())
+    );
+    assert!(firmware::symbol("zz D _end\n", "_end").is_err());
+}
+
+#[test]
+fn u_boot_s_build_needs_gnu_make_4() {
+    assert_eq!(firmware::make_major("GNU Make 4.4.1"), Some(4));
+    assert_eq!(firmware::make_major("GNU Make 3.81"), Some(3));
+    assert_eq!(firmware::make_major("GNU Make 10.0"), Some(10));
+    assert_eq!(firmware::make_major("bmake 4.4"), None);
+    assert_eq!(firmware::make_major(""), None);
+}
+
+#[test]
+fn an_option_is_at_its_value_or_off_in_u_boot_s_configuration() {
+    let config = "CONFIG_SPL_OPENSBI_SCRATCH_OPTIONS=0x0\n\
+                  # CONFIG_TOOLS_MKEFICAPSULE is not set\n\
+                  CONFIG_TOOLS_LIBCRYPTO=y\n\
+                  CONFIG_SPL_OPENSBI_SCRATCH_OPTIONS_MORE=0x7\n";
+    for (name, value) in firmware::U_BOOT_OPTIONS {
+        assert!(firmware::option_is(config, name, value), "{name}");
+    }
+    assert!(firmware::option_is(config, "TOOLS_LIBCRYPTO", Some("y")));
+    assert!(!firmware::option_is(config, "TOOLS_LIBCRYPTO", None));
+    assert!(!firmware::option_is(
+        config,
+        "TOOLS_MKEFICAPSULE",
+        Some("y")
+    ));
+    assert!(!firmware::option_is(
+        config,
+        "SPL_OPENSBI_SCRATCH_OPTIONS",
+        Some("0x1")
+    ));
+    assert!(!firmware::option_is(
+        config,
+        "SPL_OPENSBI_SCRATCH_OPTIONS",
+        None
+    ));
+    // A longer name that starts the same is another option.
+    assert!(firmware::option_is(config, "SPL_OPENSBI_SCRATCH", None));
+    // As U-Boot's own defaults leave the first: the build is to refuse it.
+    let default = config.replace("OPTIONS=0x0", "OPTIONS=0x1");
+    assert!(!firmware::option_is(
+        &default,
+        "SPL_OPENSBI_SCRATCH_OPTIONS",
+        Some("0x0")
+    ));
+}
+
+#[test]
+fn the_second_stage_is_to_hold_the_opensbi_built_whole() {
+    let opensbi = [1u8, 2, 3, 4, 5];
+    assert!(firmware::holds(&[9, 9, 1, 2, 3, 4, 5, 9], &opensbi));
+    assert!(firmware::holds(&opensbi, &opensbi));
+    // All but its last byte, or its bytes in two pieces.
+    assert!(!firmware::holds(&[9, 9, 1, 2, 3, 4, 9, 5], &opensbi));
+    assert!(!firmware::holds(&[1, 2, 3, 4], &opensbi));
+    assert!(!firmware::holds(&[1, 2, 3, 9, 4, 5], &opensbi));
+    // An OpenSBI of no bytes is not held by anything.
+    assert!(!firmware::holds(&opensbi, &[]));
+}
+
+#[test]
+fn the_firmware_s_files_are_held_to_the_recorded_bytes() {
+    let (first, second) = (firmware::FIRST_STAGE_SHA256, firmware::SECOND_STAGE_SHA256);
+    assert_eq!(firmware::recorded(first, second), Ok(()));
+    let other = firmware::sha256(b"another file");
+    assert!(firmware::recorded(&other, second).is_err());
+    assert!(firmware::recorded(first, &other).is_err());
+    assert!(firmware::recorded(second, first).is_err());
+    assert_ne!(first, second);
+    // The hash is SHA-256: FIPS 180-2's first example.
+    assert_eq!(
+        firmware::sha256(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    let hex = |s: &str, len: usize| {
+        s.len() == len && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    };
+    for hash in [first, second, firmware::BINUTILS_SHA256] {
+        assert!(hex(hash, 64), "{hash}");
+    }
+    for commit in [firmware::OPENSBI_COMMIT, firmware::U_BOOT_COMMIT] {
+        assert!(hex(commit, 40), "{commit}");
+    }
+    for url in firmware::BINUTILS_URLS {
+        assert!(
+            url.starts_with("https://")
+                && url.ends_with(&format!("/{}.tar.xz", firmware::BINUTILS)),
+            "{url}"
+        );
+    }
+}
+
+/// Runs the linker wrapper as GCC runs it, with a stand-in linker that prints each argument it
+/// is given on a line of its own.
+fn ld_wrapper(args: &[&str]) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = env::temp_dir().join(format!("tentzhen-xtask-ld-wrapper-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let (wrapper, linker) = (dir.join("ld-wrapper.sh"), dir.join("linker.sh"));
+    fs::write(&wrapper, firmware::LD_WRAPPER).unwrap();
+    fs::write(&linker, "#!/bin/sh\nfor a; do echo \"linker: $a\"; done\n").unwrap();
+    fs::set_permissions(&linker, fs::Permissions::from_mode(0o755)).unwrap();
+    let out = Command::new("sh")
+        .arg(&wrapper)
+        .args(args)
+        .env("TENTZHEN_PIE_LD", &linker)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn the_linker_wrapper_runs_our_linker_in_place_of_gcc_s_and_nothing_else() {
+    // GCC's link step: our linker, with every argument but collect2's own and the plugin's, in
+    // their order, and one with a space in it still one.
+    assert_eq!(
+        ld_wrapper(&[
+            "/gcc/libexec/collect2",
+            "-plugin",
+            "/gcc/libexec/liblto_plugin.so",
+            "-plugin-opt=/gcc/libexec/lto-wrapper",
+            "-plugin-opt=-fresolution=/tmp/cc.res",
+            "-fuse-ld=bfd",
+            "-pie",
+            "-T",
+            "fw dynamic.ld",
+            "a.o",
+            "-o",
+            "out.elf",
+        ]),
+        "linker: -pie\nlinker: -T\nlinker: fw dynamic.ld\nlinker: a.o\nlinker: -o\nlinker: out.elf\n"
+    );
+    // Any other subprogram runs as it is, with its arguments as they are: a compiler pass named
+    // collect2-something, and one given `-plugin`.
+    assert_eq!(
+        ld_wrapper(&["/bin/echo", "-plugin", "-fuse-ld=bfd", "a.o"]),
+        "-plugin -fuse-ld=bfd a.o\n"
+    );
+    assert_eq!(ld_wrapper(&["echo", "collect2"]), "collect2\n");
+}

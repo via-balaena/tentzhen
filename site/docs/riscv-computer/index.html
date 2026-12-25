@@ -66,7 +66,7 @@ on the bench only (<a href="../pump-guard/index.html"><code>pump-guard.md</code>
 <table><thead><tr><th>layer</th><th>what makes it checkable</th><th>on the VisionFive 2</th><th>on the i9</th><th>later</th></tr></thead><tbody>
 <tr><td>CPU core</td><td>the core checked against the RISC-V specification</td><td>SiFive's U74 cores, closed: to be an entry in <code>trusted-base.toml</code></td><td>a soft core we build. VexRiscv is <code>trusted</code> (<a href="../verification/index.html"><code>verification.md</code></a>); Lightbulb's one theorem covers its core, compiler, drivers and program, and it ran on an ECP5-85k (<a href="../verification/index.html"><code>verification.md</code></a>, "What does apply: Lightbulb, on the same FPGA family")</td><td>our own silicon</td></tr>
 <tr><td>Root of trust, as OpenTitan's</td><td>a fixed boot ROM; each stage's secret derived from the one before and the measurement of the code it starts, as DICE does; measured boot</td><td>StarFive's boot ROM, closed; for measured boot, ST's TPM board, which Jon said he would order (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "One board first" and "Its TPM")</td><td>a boot ROM we write. Tillitis TKey does "DICE-like measured boot" on an FPGA (<a href="../prior-art/index.html"><code>prior-art.md</code></a>)</td><td>a root of trust on our own chip</td></tr>
-<tr><td>Firmware</td><td>built from source</td><td>OpenSBI, which stays under the kernel ("The board"), and U-Boot, toward source-built (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Toward firmware with no binary after the boot ROM"); both, built from source, started the board from RAM on 2026-12-25 ("Step 2 has begun")</td><td>ours, from the reset vector</td><td>ours</td></tr>
+<tr><td>Firmware</td><td>built from source</td><td>OpenSBI, which stays under the kernel ("The board"), and U-Boot, toward source-built (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Toward firmware with no binary after the boot ROM"); both, built from source, started the board from RAM on 2026-12-25, and the build tool builds both since ("Step 2 has begun")</td><td>ours, from the reset vector</td><td>ours</td></tr>
 <tr><td>Kernel</td><td>proved</td><td>seL4, in the configuration its proofs cover for a board with this chip ("Built on seL4")</td><td>—</td><td>seL4, on a board its proofs cover</td></tr>
 <tr><td>System, as Plan 9's and Qubes'</td><td>small parts, each able to reach only the services named for it; a policy checked against the system's description</td><td>ours, in Rust ("The system")</td><td>—</td><td>the same</td></tr>
 <tr><td>Programs</td><td>each in its own partition</td><td>CortenForge ("CortenForge on it")</td><td>—</td><td>—</td></tr>
@@ -882,10 +882,26 @@ verified kernel was not loaded under this firmware.</p>
 <p>The first try went quiet once the boot ROM had the first stage. LLVM's linker had put a section
 after <code>_end</code>, where the first stage looks for its device tree, so the tree was 568 bytes further
 on. Linked by GNU ld from the same objects, with the tree at <code>_end</code>, it ran (the same record).
-The firmware was built by hand on the Mac (<code>riscv-computer/README.md</code>, "Step 2, begun"). It is
-not a command of the build tool, and it stamps its time, so another build does not make the same
-files. Every stage after the boot ROM came from those two source trees; whether either tree
-holds a binary that its build links in was not checked.</p>
+That firmware was built by hand on the Mac (<code>riscv-computer/README.md</code>, "Step 2, begun"), and
+the build stamped its time, so no later build makes the same files. Every stage after the boot
+ROM came from those two source trees; whether either tree holds a binary that its build links
+in was not checked.</p>
+</li>
+<li>
+<p><strong>The build tool builds that firmware</strong> (<code>tested</code>,
+<code>the_boards_firmware_builds_to_the_recorded_bytes</code>): <code>cargo xtask firmware</code> fetches the two
+trees at those commits and builds them with the GCC that builds seL4 and one linker, GNU ld of
+binutils 2.47 for <code>riscv64-linux-gnu</code>. It builds that linker from the archive the Quality Gate
+builds its own from, checked against its sha256. No part is LLVM's. The time the builds stamp
+is fixed, at U-Boot's commit's. The build tool then checks three things, and stops on a
+refusal: that the first stage's device tree starts at <code>_end</code>
+(<code>the_first_stage_s_device_tree_is_to_start_at_its_end_symbol</code>, which refuses the 568 bytes
+above), that U-Boot's configuration kept the two options the build changes, and that the second
+stage holds the OpenSBI it built. Last, it refuses two files that are not the bytes it records
+(<code>xtask/src/firmware.rs</code>). The test passed on the Mac from an empty output folder (2026-12-25).
+<code>unknown</code>: whether the Quality Gate's build, on Linux, makes those bytes, which its first run
+of the test shows; and whether these files start the board (<code>board-firmware-build-runs</code>). They
+are not the files that ran there, and have run on nothing.</p>
 </li>
 </ul>
 <p><strong>Step 0's first load</strong>, before the one that booted, went quiet: the loader ran and printed
@@ -897,6 +913,7 @@ of 1,022 entries, and in its header's checksums, and in nothing else
 quiet too, <code>cargo xtask board-debug</code> makes the same system on the kernel that prints.</p>
 <p>The commands, and where each part goes in memory, are in <code>riscv-computer/README.md</code> ("Step 2,
 begun"). What is <code>unknown</code>: whether either system, or the firmware from source, starts every time;
+whether the firmware the build tool builds starts the board at all;
 what step 1 does on the verified kernel under that firmware; what b's reads do on the verified
 kernel on the board, where nothing prints them; why <code>time</code>'s read returns on the firmware the board
 arrived with, and what that firmware leaves in <code>scounteren</code>; what the debug kernel's 28 lines left
