@@ -11,9 +11,10 @@
 //!
 //! Every number in [`Site::bench`] is made up. The units are SI: metres, cubic metres, seconds.
 //!
-//! [`levels`] asks which settings give the fewest pump starts, through CortenForge's co-design
-//! seam.
+//! `levels` asks which settings give the fewest pump starts, through CortenForge's co-design
+//! seam. It is the crate's `codesign` feature, on unless it is turned off (`Cargo.toml`).
 
+#[cfg(feature = "codesign")]
 pub mod levels;
 mod modbus;
 
@@ -81,7 +82,7 @@ pub struct Levels {
 }
 
 impl Levels {
-    /// The bench's settings: what [`levels::PatternSearch`] finds for [`levels::FewestStarts`]'s
+    /// The bench's settings: what `levels::PatternSearch` finds for `levels::FewestStarts`'s
     /// bench question from 3 m and 5 m, one start a day. A test runs the search again, and
     /// another shows that the widest band the limits allow does as well.
     pub fn bench() -> Levels {

@@ -31,7 +31,7 @@ cargo xtask debug                   # the same on a debug kernel, where the init
                                     # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
 cargo test -p xtask -- --ignored    # the QEMU runs, step 0's four, step 1's two and the pump
-                                    # guard's five, as tests, the three kernels' whole
+                                    # guard's seven, as tests, the three kernels' whole
                                     # configurations compared, the
                                     # board's kernel against seL4's own for the Star64, and step
                                     # 0's image for the board
@@ -231,6 +231,16 @@ cargo xtask test guard1-breached    # the control: passes when the byte its thre
 
 They are eleven tries, not every one there is (`../docs/pump-guard.md`, "Stage 1's Takeover on
 QEMU").
+
+With the simulated well (`../crates/well`) as the controller, in place of fixed answers: 83 rounds
+in which its tank drains and its pump starts and stops, and then silence. The well is a simulation
+in the build tool; nothing is connected to a controller.
+
+```
+cargo xtask well                    # on the verified kernel: the reads, and no other byte
+cargo xtask well-debug              # on the debug kernel: the outside program says the well's
+                                    # level and pump each round
+```
 
 ## Step 2, begun: the systems for the board
 

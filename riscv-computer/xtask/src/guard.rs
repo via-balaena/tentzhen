@@ -27,6 +27,7 @@ use std::time::{Duration, Instant};
 use tentzhen_partition_abi as abi;
 use tentzhen_pump_guard::{FRAMES, Read, crc16};
 use tentzhen_system::{Attempt, Image, Sizes};
+use tentzhen_well::{Levels, Site, Well};
 
 use crate::{BOOT_TIMEOUT, Built, Env, Kernel, Result, System};
 
@@ -741,4 +742,128 @@ pub fn breached() -> Result<()> {
             built.dir.join("guard.raw").display()
         )),
     }
+}
+
+/// How far above the level at which its pump starts the well's tank is when a run begins: 10 mm.
+pub const WELL_ABOVE_START_M: f64 = 0.010;
+
+/// How long the well runs between the watch's rounds, a second at a time: five minutes.
+pub const WELL_STEP_S: u32 = 300;
+
+/// How many rounds the well is played for after its pump has stopped.
+pub const WELL_ROUNDS_AFTER_STOP: usize = 3;
+
+/// The most rounds a run of the well may take.
+pub const WELL_ROUNDS_AT_MOST: usize = 200;
+
+/// The simulated well the build tool plays as the controller (`tentzhen-well`, `crates/well`):
+/// the bench's site and settings, every number of which is made up, at midnight, with the tank
+/// [`WELL_ABOVE_START_M`] above the level at which the pump starts.
+pub fn bench_well() -> Well {
+    let levels = Levels::bench();
+    Well::new(
+        Site::bench(),
+        levels,
+        levels.on_below_m + WELL_ABOVE_START_M,
+    )
+}
+
+/// One round of the well: what its two values are, and its own answers to the watch's two reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    pub millimetres: u16,
+    pub running: bool,
+    pub tank: Vec<u8>,
+    pub pump: Vec<u8>,
+}
+
+/// The rounds the well is played for: `well` as it is, and then as it is each
+/// [`WELL_STEP_S`] on, until its pump has started, has stopped, and
+/// [`WELL_ROUNDS_AFTER_STOP`] rounds more have passed. Each round holds the well's answers to
+/// the frames of the watch's two reads. Refused if the well gives no answer to one, or the pump
+/// has not started and stopped within [`WELL_ROUNDS_AT_MOST`] rounds.
+pub fn well_rounds(mut well: Well) -> Result<Vec<Round>> {
+    let mut rounds = Vec::new();
+    let (mut started, mut stopped_at) = (false, None);
+    while stopped_at.is_none_or(|at| rounds.len() < at + WELL_ROUNDS_AFTER_STOP) {
+        if rounds.len() == WELL_ROUNDS_AT_MOST {
+            return Err(format!(
+                "the well's pump has not started and stopped in {WELL_ROUNDS_AT_MOST} rounds"
+            ));
+        }
+        let running = well.pump_running();
+        started |= running;
+        if started && !running && stopped_at.is_none() {
+            stopped_at = Some(rounds.len());
+        }
+        let answer = |read: Read| {
+            well.answer(&FRAMES[read as usize])
+                .ok_or(format!("the well gave no answer to {read:?}"))
+        };
+        rounds.push(Round {
+            millimetres: well.level_register(),
+            running,
+            tank: answer(Read::TankLevel)?,
+            pump: answer(Read::PumpRunning)?,
+        });
+        well.run(WELL_STEP_S);
+    }
+    Ok(rounds)
+}
+
+/// The guard's run with the simulated well as its controller, on either kernel: each round the
+/// pump side asks its two reads and the build tool gives the well's own answers. Then the
+/// controller stops answering, and the tank is asked again once the watch's patience has run
+/// out. Each read that follows an answer is held to the watch's quiet ([`rested`]).
+///
+/// On the debug kernel the outside program is to say each page, and nothing else: first the
+/// empty page, then each round's, the count two higher each time, with the level and the pump
+/// the well had in that round, and then silent. A round's answers are given only once the
+/// outside program has said the round before, so that it sees every page.
+pub fn watches_the_well(c: &mut Conversation, rounds: &[Round]) -> Result<()> {
+    use Read::{PumpRunning, TankLevel};
+    let debug = c.kernel == Kernel::Debug;
+    let mut page = page_line(0, None);
+    let says = |c: &mut Conversation, page: &str, within| match c.said(within)? {
+        said if said == page => Ok(()),
+        said => Err(format!("the outside program said {said:?}, not {page:?}")),
+    };
+    for (at, round) in rounds.iter().enumerate() {
+        c.expect(TankLevel, if at == 0 { BOOT_TIMEOUT } else { LATE })
+            .map_err(|e| format!("round {at}: {e}"))?;
+        if debug {
+            says(c, &page, LATE).map_err(|e| format!("round {at}: {e}"))?;
+        }
+        c.answer(&round.tank)?;
+        c.expect(PumpRunning, LATE)
+            .map_err(|e| format!("round {at}: {e}"))?;
+        c.answer(&round.pump)?;
+        let count = 2 * (at as u32 + 1);
+        page = page_line(count, Some((round.millimetres, round.running)));
+    }
+    let silent = c.expect(TankLevel, LATE)?;
+    if debug {
+        says(c, &page, LATE)?;
+    }
+    let again = c.expect(TankLevel, PATIENCE + LATE)?;
+    waited_out(silent, again, "the well's controller, silent")?;
+    if debug {
+        let count = 2 * (rounds.len() as u32 + 1);
+        says(c, &page_line(count, None), LATE)?;
+    }
+    Ok(())
+}
+
+/// Builds the guard's stage 1 image for `kernel`, boots it on QEMU and runs
+/// [`watches_the_well`] with [`bench_well`]'s rounds ([`well_rounds`]); what the port gave is
+/// then held to [`only_the_guard_s`]. The well is a simulation on the machine that runs the
+/// build tool, and nothing here is connected to a controller.
+pub fn well(kernel: Kernel) -> Result<()> {
+    let rounds = well_rounds(bench_well())?;
+    let (env, built) = built(kernel, System::Guard1)?;
+    let mut c = Conversation::start(&env, &built, kernel)?;
+    let run = watches_the_well(&mut c, &rounds);
+    let line = c.end()?;
+    run.map_err(|e| format!("{e} ({})", built.dir.join("guard.raw").display()))?;
+    only_the_guard_s(&line, kernel)
 }

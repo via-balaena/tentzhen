@@ -1192,6 +1192,8 @@ mod tests {
             "riscv-computer/loader/tentzhen.rs",
             "firmware/pump-guard/src/lib.rs",
             "firmware/pump-guard/Cargo.toml",
+            "crates/well/src/modbus.rs",
+            "crates/well/Cargo.toml",
             "Cargo.toml",
             ".github/workflows/quality-gate.yml",
             ".cargo/config.toml",
@@ -1771,7 +1773,7 @@ mod tests {
     /// laid out as rustfmt lays them out, no file uses what [`escapes_the_count`] lists, and what
     /// each manifest names ([`manifest_paths`]) is in the repo and is no `tests.rs`. A manifest may
     /// name a crate's folder outside `riscv-computer/`, as the pump guard's partition names its
-    /// pump side: that crate is then project #7's code too, so its files are held to all of the
+    /// pump side and the build tool the simulated well: that crate is then project #7's code too, so its files are held to all of the
     /// above, and since the QEMU tests then build it, the Quality Gate's step "Which steps this
     /// run needs" is to list its folder, and the root `Cargo.toml` if its manifest takes anything
     /// from the workspace's. The workspace's `target/`, which its builds write, is not walked.
@@ -1866,10 +1868,12 @@ mod tests {
                 }
             }
         }
-        assert!(
-            walked.contains(&repo.join("firmware/pump-guard")),
-            "the pump guard's pump side is no longer walked: {walked:?}"
-        );
+        for outside in ["firmware/pump-guard", "crates/well"] {
+            assert!(
+                walked.contains(&repo.join(outside)),
+                "{outside} is no longer walked: {walked:?}"
+            );
+        }
         let (mut rust, mut manifests) = (0, 0);
         for file in files {
             let rel = in_repo(&file);

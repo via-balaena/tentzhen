@@ -13,3 +13,6 @@ serde_json = "=1.0.154"
 tentzhen-pump-guard = { path = "../../firmware/pump-guard" }
 tentzhen-partition-abi = { path = "../partition-abi" }
 tentzhen-system = { path = "../system" }
+# The simulated well, played as the pump guard's controller on QEMU (src/guard.rs): its tank, its
+# controller and its Modbus answers, without its search for settings, which is CortenForge's.
+tentzhen-well = { path = "../../crates/well", default-features = false }

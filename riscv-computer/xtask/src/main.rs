@@ -26,6 +26,11 @@ const USAGE: &str =
            notification, step 1's partitions are each to say they are up, and the kernel is
            to report each of b's five reads of a's pages stopped, and each of its counter
            reads refused
+  well     the pump guard's stage 1 on QEMU with the simulated well as its controller
+           (crates/well), through a pump start and a stop, and then silent: the pump side's
+           reads, and no other byte on the port; whatever system is named
+  well-debug  the same on the debug kernel, where the outside program is to say the well's
+           level and pump each round
   board    build the system for the board, on seL4's Star64 platform with 4 GB of RAM, as an
            image its U-Boot is to start (step 0's: target/xtask/star64/verified/image.uimage;
            step 1's: target/xtask/star64/verified/step1/image.uimage); it loads nothing
@@ -66,6 +71,8 @@ fn main() -> ExitCode {
                 Err(format!("QEMU: {status}"))
             }
         }),
+        "well" => xtask::guard::well(Kernel::Verified),
+        "well-debug" => xtask::guard::well(Kernel::Debug),
         "test" if system == System::Guard1 => xtask::guard::check(Kernel::Verified),
         "debug" if system == System::Guard1 => xtask::guard::check(Kernel::Debug),
         "test" if system == System::Guard1Takeover => xtask::guard::takeover(Kernel::Verified),

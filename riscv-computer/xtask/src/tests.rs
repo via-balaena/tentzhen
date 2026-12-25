@@ -2534,3 +2534,96 @@ fn the_control_s_breach_is_the_stored_byte_on_the_line() {
         Err(guard::breach())
     );
 }
+
+/// The pump guard's stage 1 on QEMU with the simulated well as its controller, on the verified
+/// kernel ([`guard::well`]): the pump side asks its two reads, round after round, of a well
+/// whose tank drains, whose pump starts, fills it and stops, 83 rounds
+/// ([`the_well_s_rounds_go_through_a_pump_start_and_a_stop`]); the build tool gives each read
+/// the well's own answer, and then none, and the tank is asked again once the watch's patience
+/// has run out. Each read that follows an answer comes more than 2 ms after it, and the port
+/// carries the reads, whole, and no other byte. What the pump side put on the page is not seen
+/// on this kernel. The well is a simulation in the build tool; nothing is connected to a
+/// controller.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_guard_reads_the_simulated_well_through_a_pump_start_and_a_stop() {
+    guard::well(Kernel::Verified).unwrap();
+}
+
+/// The same on the debug kernel, where the outside program says each page it reads: the empty
+/// page, then each of the 83 rounds' with the level and the pump the well had in that round,
+/// the count two higher each time, and then silent; and nothing else. So what the well answered
+/// came through QEMU's port, the pump side's driver and watch, the page and the outside
+/// program's reading of it, each round. The answers' bytes are 151 values of the 256, a line
+/// feed, a carriage return, XON, XOFF, an escape, 0x00, 0x03 and 0xFF among them.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_the_debug_kernel_the_outside_program_says_the_well_s_level_and_pump() {
+    guard::well(Kernel::Debug).unwrap();
+}
+
+/// The rounds the well is played for, from the bench's well 10 mm above the level at which its
+/// pump starts, five minutes of the well's time to a round: 83 rounds. The pump is off for two,
+/// runs from the third to the eightieth, and is off for the last three. The level is 2135 mm,
+/// then 2126 mm, never lower, and 5747 mm in the first round after the pump has stopped, never
+/// higher. Each round's answers are the well's own to the watch's two frames, and they are the
+/// frames the build tool's own framing gives for the round's level and pump. Their bytes are
+/// 151 values, with the ones a terminal would take for itself among them.
+#[test]
+fn the_well_s_rounds_go_through_a_pump_start_and_a_stop() {
+    assert_eq!(guard::WELL_STEP_S, 300);
+    assert_eq!(guard::WELL_ABOVE_START_M, 0.010);
+    assert_eq!(guard::WELL_ROUNDS_AFTER_STOP, 3);
+    let well = guard::bench_well();
+    assert_eq!((well.level_register(), well.pump_running()), (2135, false));
+    assert_eq!(well.time_s(), 0.0);
+
+    let rounds = guard::well_rounds(well).unwrap();
+    assert_eq!(rounds.len(), 83);
+    let running: Vec<usize> = (0..rounds.len()).filter(|&i| rounds[i].running).collect();
+    assert_eq!(running, (2..=79).collect::<Vec<_>>());
+    let levels: Vec<u16> = rounds.iter().map(|r| r.millimetres).collect();
+    assert_eq!(levels[..4], [2135, 2126, 2170, 2221]);
+    assert_eq!(levels[78..], [5704, 5728, 5747, 5711, 5675]);
+    assert_eq!(levels.iter().min(), Some(&2126));
+    assert_eq!(levels.iter().max(), Some(&5747));
+    // The level rises while the pump runs, round on round, and falls while it doesn't.
+    for at in 3..=79 {
+        assert!(levels[at] > levels[at - 1], "{at}");
+    }
+    assert!(levels[1] < levels[0] && levels[81] < levels[80] && levels[82] < levels[81]);
+
+    let mut bytes = BTreeSet::new();
+    for round in &rounds {
+        assert_eq!(round.tank, guard::tank(round.millimetres));
+        assert_eq!(round.pump, guard::pump(round.running));
+        bytes.extend(round.tank.iter().chain(&round.pump).copied());
+    }
+    assert_eq!(bytes.len(), 151);
+    for byte in [
+        0x00, 0x03, 0x04, 0x0a, 0x0d, 0x11, 0x13, 0x1b, 0x1c, 0x7f, 0xff,
+    ] {
+        assert!(bytes.contains(&byte), "{byte:#04x}");
+    }
+}
+
+/// A well whose pump never starts and stops is refused once 200 rounds have passed: one whose
+/// pump is never to stop, and one that is never to start.
+#[test]
+fn a_well_whose_pump_does_not_start_and_stop_is_refused() {
+    use tentzhen_well::{Levels, Site, Well};
+    assert_eq!(guard::WELL_ROUNDS_AT_MOST, 200);
+    let refused = Err("the well's pump has not started and stopped in 200 rounds".to_string());
+    let never_stops = Levels {
+        on_below_m: 2.125,
+        off_above_m: 1000.0,
+    };
+    let never_starts = Levels {
+        on_below_m: -1.0,
+        off_above_m: 5.75,
+    };
+    for levels in [never_stops, never_starts] {
+        let well = Well::new(Site::bench(), levels, 2.135);
+        assert_eq!(guard::well_rounds(well), refused);
+    }
+}

@@ -7,10 +7,18 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+# The search for the bench's settings (`levels`) is a feature, on unless it is turned off. The
+# RISC-V computer's build tool turns it off: it plays the well as the pump guard's controller on
+# QEMU (riscv-computer/xtask), and takes the tank, the controller and its Modbus answers alone,
+# so CortenForge and what it depends on are not built into that tool.
+[features]
+default = ["codesign"]
+codesign = ["dep:cortenforge"]
+
 # The SDK's one crate, as its README asks of an application, for its co-design seam
 # (`sim::codesign`). `sim` is the narrowest feature that has it.
 [dependencies]
-cortenforge = { version = "=0.10.0", default-features = false, features = ["sim"] }
+cortenforge = { version = "=0.10.0", default-features = false, features = ["sim"], optional = true }
 
 # The pump guard's own line, so the tests have it read the well.
 [dev-dependencies]

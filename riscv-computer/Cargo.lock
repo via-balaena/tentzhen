@@ -568,6 +568,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-well"
+version = "0.0.0"
+
+[[package]]
 name = "tinyvec"
 version = "1.13.3"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -638,6 +642,7 @@ dependencies = [
  "tentzhen-partition-abi",
  "tentzhen-pump-guard",
  "tentzhen-system",
+ "tentzhen-well",
 ]
 
 [[package]]

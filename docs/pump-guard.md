@@ -246,8 +246,9 @@ What this leaves `unknown`:
 - **The time.** A silence is timed by the Mac's clock as the build tool reads the port, to within
   50 ms, and QEMU's clock is the Mac's. On the gate's runner these two tests have not run; whether
   50 ms is enough there is `unknown`.
-- **The well and the board.** The controller here is the build tool's fixed answers, not the
-  simulated well. Nothing of this has run on the board, and the system is described for QEMU alone.
+- **The well and the board.** The controller in these runs is the build tool's fixed answers. With
+  the simulated well: "The well as the controller on QEMU", below. Nothing of this has run on the
+  board, and the system is described for QEMU alone.
 
 **Stage 1's Takeover on QEMU** (2026-12-25): the guard's system with the outside program's one
 thread swapped for eleven, each of which tries one thing the outside program is not allowed
@@ -309,8 +310,9 @@ What this leaves `unknown`:
 **The simulated well,** in `crates/well` (2026-12-25): a tank, what a town draws from it through a
 day, a pump, and the controller that keeps the tank filled by its own level sensor, stepped a second
 at a time on the Mac. Every number in it is made up. Its controller has only its automatic mode and
-takes no command, so nothing of what stage 3 asks of the controller's program is in it yet. It has
-met the pump side only inside a test, with the bytes handed over in memory.
+takes no command, so nothing of what stage 3 asks of the controller's program is in it yet. In its
+own tests it meets the pump side with the bytes handed over in memory; on QEMU the build tool
+plays it as the guard's controller ("The well as the controller on QEMU", below).
 
 | what | grade | shown by |
 |---|---|---|
@@ -332,6 +334,44 @@ What this leaves `unknown`:
   the tank's top. The test that names them was written after the search ran, and the simulation
   that chose them is the one that judges them.
 - **The line.** There is no serial line here, and no time between a read and its answer.
+
+**The well as the controller on QEMU** (2026-12-25): the build tool plays the simulated well as
+the guard's controller on the machine's serial port (`well`, in
+`riscv-computer/xtask/src/guard.rs`; `cargo xtask well`, `cargo xtask well-debug`). The well
+starts at midnight with its tank 10 mm above the level at which the pump starts, and runs five
+minutes of its own time between the watch's rounds: 83 rounds, in which the tank drains, the pump
+starts, fills it for about six and a half hours and stops. Each read gets the well's own answer. Then
+the controller stops answering. The build tool takes the well's tank, controller and Modbus
+answers and not its search for settings, which is now a feature of the crate, on unless turned
+off; so CortenForge is not built into the build tool.
+
+| what | grade | shown by |
+|---|---|---|
+| The well's 83 rounds: the pump is off for two, runs from the third to the eightieth and is off for the last three; the level goes from 2135 mm down to 2126 mm, up to 5747 mm and down again. Each answer is the frame the build tool's own framing gives for that round's level and pump. The answers' bytes are 151 values of the 256, with a line feed, a carriage return, XON, XOFF, an escape, 0x00, 0x03 and 0xFF among them | `tested`, on the Mac | `the_well_s_rounds_go_through_a_pump_start_and_a_stop`, `a_well_whose_pump_does_not_start_and_stop_is_refused` |
+| On the debug kernel the outside program says each of the 83 rounds' page with the level and the pump the well had in that round, the count two higher each time, then silent once the controller has stopped answering, and nothing else. So each value came through QEMU's port, the pump side's driver and watch, the page, and the outside program's reading of it | `tested`, on QEMU | `on_the_debug_kernel_the_outside_program_says_the_well_s_level_and_pump` |
+| On the verified kernel the pump side asks its two reads through the same 83 rounds; once the controller is silent it asks the tank again when its patience has run out; each read that follows an answer comes more than 2 ms after it; and the port carries the reads, whole, and no other byte | `tested`, on QEMU, for that run's bytes | `the_guard_reads_the_simulated_well_through_a_pump_start_and_a_stop` |
+
+The well's plan and its Modbus answers were broken 12 ways, and a test on the Mac failed for each.
+The watch, and the build tool's side of the run, were broken seven ways: the debug kernel's test
+failed for each, and the verified kernel's for two, the two that change which read comes next.
+The other five change only what is on the page, which the verified kernel's run can't see.
+
+What this leaves `unknown`:
+
+- **The page on the verified kernel.** Nothing there shows what the pump side wrote.
+- **The well's time is not the guard's.** A round takes milliseconds on the Mac and stands for
+  five minutes of the well. The well does not run while the guard waits, and nothing here is in
+  real time.
+- **Every page seen.** The build tool answers a round only once the outside program has said the
+  round before. Whether the outside program would keep up with a controller that doesn't wait
+  for it is not tried.
+- **One day's shape, one start level.** One run of the bench's well. A well that spills or runs
+  dry, a level above 65535 mm, and a controller that answers late, in pieces or with exceptions
+  are not in it; the fixed answers of "Stage 1 on QEMU" have a bad CRC, an exception and another
+  unit's reply.
+- **Guard off.** Stage 1's check that the tank stays between its levels with the guard stopped
+  at each byte is not this run.
+- **On the gate's runner** the two tests have not run.
 
 ## What CortenForge lacks for this
 
