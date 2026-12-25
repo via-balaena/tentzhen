@@ -123,14 +123,16 @@ and none of it has run on QEMU or on the board.
 |---|---|---|
 | Its `Line` puts on the controller's line only one of two frames: Modbus function 04 for input register 0, the tank's level in millimetres, or function 02 for discrete input 0, the pump running, each to unit 1 | `checked` | Kani 0.68.0, `only_a_listed_read_goes_out`: one call on a line in any state, with any bytes coming in. `every_frame_is_a_read_on_the_list` holds the two frames to bytes written out by hand |
 | It takes a reply only whole: the unit, the function asked, that read's length and count, and the CRC | `tested` | `a_whole_reply_is_taken`, `a_reply_is_refused_for_each_thing_wrong_with_it` |
+| A reply is refused when its port reports, while it comes, that a byte was lost or came in wrong, and no status that says what was heard comes of a turn with such a report | `checked` | Kani 0.68.0, `only_a_listed_read_goes_out` and `a_turn_asks_waits_or_ends_the_round`, for one call and one turn; the tests `a_reply_the_port_reports_on_is_refused_wherever_the_report_falls`, `a_round_the_port_reports_on_says_silent` |
 | A reader of the status page gets a whole status or none, at any pace of the writer and wherever a write stops, and each write changes the page's count | `checked` | Kani 0.68.0, `a_reader_gets_a_whole_status_or_none` and `a_write_cut_anywhere_reads_as_half_written`: from a page holding anything, two writes and one read |
 | Its `Watch` does the pump side's work a turn at a time, and no turn waits. A turn sends nothing or one of the two frames; it asks for the pump only on the tank's answer, and keeps the level in it; a turn that waits leaves the page alone; and when a turn ends a round the page reads whole, with a new count, and what it says was heard is the level kept and the pump's own reply | `checked` | Kani 0.68.0, `a_turn_asks_waits_or_ends_the_round`: one turn of a watch in any state, with any clock, any bytes coming in and anything on the page |
 | A round ends silent when a reply is refused, the line stays noisy, the watch's patience runs out, at its last tick and not before, or its clock reads earlier than when it asked | `tested` | `a_round_that_fails_says_silent`, `patience_runs_out_at_its_last_tick_and_not_before`, `a_clock_that_goes_back_ends_the_round`, `a_level_from_a_failed_round_is_not_carried`; `a_round_puts_what_it_heard_on_the_page` is the round that goes well |
 
 The harnesses and tests are in the crate, and the rules they hold are in `architecture.md`
-("Rules"). Each rule in the code was broken on purpose, 58 ways, and a test failed for each
+("Rules"). Each rule in the code was broken on purpose, 64 ways, and a test failed for each
 (2026-12-25). Of the watch's 17, Kani's harness fails for nine, the gate's check that every cover
-is met for one more, and seven are about counting time, which only the tests hold.
+is met for one more, and seven are about counting time, which only the tests hold. Of the six for
+the port's report, Kani's harnesses fail for five.
 
 What this leaves `unknown`:
 
@@ -251,8 +253,8 @@ To find out, before the stage that needs it:
   port but the debug port is `unknown` too.
 - **Reading (stage 1).** Our serial driver reads by polling (`riscv-computer/ns16550`, "What is
   built"), and the pump side would call it in its domain's turns. How many bytes the board's port
-  keeps between turns is `unknown`, and so is whether its firmware leaves the port's queue on.
-  The driver reports a byte the port loses; the pump side doesn't take that report yet.
+  keeps between turns is `unknown`, and so is whether its firmware leaves the port's queue on. A
+  byte the port loses is reported, and the round then says silent.
 - **Time (stage 1).** A reply's time-out in stage 1, and the expiry and the rest time in stage 3,
   need a time source the outside program can't read. Chosen (Jon, 2026-12-25): a timer of the pump
   side's own, a device no other partition is given, read by polling with no interrupt. The chip's

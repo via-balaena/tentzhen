@@ -88,7 +88,7 @@ mod tests {
     use std::collections::VecDeque;
     use std::rc::Rc;
     use tentzhen_pump_guard::{
-        Answer, Clock, Line, Poll, Port, Read, Status, Turn, WORDS, Watch, Words, seen,
+        Answer, Clock, Damaged, Line, Poll, Port, Read, Status, Turn, WORDS, Watch, Words, seen,
     };
 
     fn well(level_m: f64) -> Well {
@@ -213,8 +213,8 @@ mod tests {
                 self.sent.clear();
             }
         }
-        fn get(&mut self) -> Option<u8> {
-            self.coming.pop_front()
+        fn get(&mut self) -> Result<Option<u8>, Damaged> {
+            Ok(self.coming.pop_front())
         }
     }
 
@@ -265,8 +265,8 @@ mod tests {
                 }
             }
         }
-        fn get(&mut self) -> Option<u8> {
-            self.coming.pop_front()
+        fn get(&mut self) -> Result<Option<u8>, Damaged> {
+            Ok(self.coming.pop_front())
         }
     }
 

@@ -130,6 +130,8 @@ pub enum Refused {
     Count,
     /// Its input byte has a bit set that was not asked for.
     Value,
+    /// The port said it lost a byte, or that one came in wrong, while the reply was coming.
+    Damaged,
 }
 
 /// The answer in `bytes`, a whole frame, to `read`.
@@ -173,9 +175,14 @@ pub fn reply(read: Read, bytes: &[u8]) -> Result<Answer, Refused> {
 pub trait Port {
     /// Sends one byte, waiting until the port can take it.
     fn put(&mut self, byte: u8);
-    /// The next byte received, if one is waiting.
-    fn get(&mut self) -> Option<u8>;
+    /// The next byte received, if one is waiting, or the port's report that it lost a byte or
+    /// that one came in wrong. A report is made once, and no byte comes with it.
+    fn get(&mut self) -> Result<Option<u8>, Damaged>;
 }
+
+/// A port's report that a received byte was lost, or came in wrong.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Damaged;
 
 /// The longest frame taken: a register's reply.
 pub const LONGEST: usize = 7;
@@ -219,12 +226,13 @@ impl<P: Port> Line<P> {
         }
     }
 
-    /// Drops what is waiting on the line and what was asked before, and sends `read`'s frame. On
-    /// a line that doesn't go quiet it sends nothing, and nothing is asked.
+    /// Drops what is waiting on the line and what was asked before, and sends `read`'s frame. A
+    /// report waiting on the port is dropped as a byte is. On a line that doesn't go quiet it
+    /// sends nothing, and nothing is asked.
     pub fn ask(&mut self, read: Read) -> Result<(), Noisy> {
         self.give_up();
         let mut dropped = 0;
-        while self.port.get().is_some() {
+        while self.port.get() != Ok(None) {
             if dropped == DROPPED_AT_MOST {
                 return Err(Noisy);
             }
@@ -239,17 +247,24 @@ impl<P: Port> Line<P> {
 
     /// Takes the bytes that are waiting, as far as the end of the reply. A reply ends at an
     /// exception's length when its second byte is the function asked with its top bit set, and at
-    /// the read's own length otherwise. Once it has ended, whole or not, nothing is asked.
+    /// the read's own length otherwise. It ends, refused, at a report from the port too, whatever
+    /// has come. Once it has ended, whole or not, nothing is asked.
     pub fn poll(&mut self) -> Poll {
         let Some(read) = self.asked else {
             return Poll::Idle;
         };
         while self.len < self.ends_at(read) {
-            let Some(byte) = self.port.get() else {
-                return Poll::Waiting;
-            };
-            self.got[self.len] = byte;
-            self.len += 1;
+            match self.port.get() {
+                Ok(Some(byte)) => {
+                    self.got[self.len] = byte;
+                    self.len += 1;
+                }
+                Ok(None) => return Poll::Waiting,
+                Err(Damaged) => {
+                    self.give_up();
+                    return Poll::Refused(Refused::Damaged);
+                }
+            }
         }
         let result = reply(read, &self.got[..self.len]);
         self.give_up();
@@ -518,10 +533,12 @@ mod proofs {
     use super::*;
     use core::cell::Cell;
 
-    /// A port that gives any bytes, or none, and keeps what is sent to it.
+    /// A port that gives any bytes, or none, or a report, and keeps what is sent to it and
+    /// whether it made a report.
     struct AnyPort {
         sent: [u8; 8],
         count: usize,
+        reported: bool,
     }
 
     impl Port for AnyPort {
@@ -530,8 +547,13 @@ mod proofs {
             self.sent[self.count] = byte;
             self.count += 1;
         }
-        fn get(&mut self) -> Option<u8> {
-            kani::any()
+        fn get(&mut self) -> Result<Option<u8>, Damaged> {
+            if kani::any() {
+                self.reported = true;
+                Err(Damaged)
+            } else {
+                Ok(kani::any())
+            }
         }
     }
 
@@ -541,6 +563,7 @@ mod proofs {
             port: AnyPort {
                 sent: [0; 8],
                 count: 0,
+                reported: false,
             },
             asked: if kani::any() { Some(kani::any()) } else { None },
             got: kani::any(),
@@ -552,8 +575,9 @@ mod proofs {
 
     /// One call on a line in any state, with any bytes coming in, sends nothing or one frame on
     /// the list, whole, and leaves the reply so far fitting. So every sequence of calls sends only
-    /// those frames. The longest loop is `ask`'s, which drops up to 16 bytes and then finds one
-    /// more.
+    /// those frames. A poll in which the port made a report ends refused for that, with nothing
+    /// asked and nothing kept, and no other poll ends so. The longest loop is `ask`'s, which
+    /// drops up to 16 bytes and then finds one more.
     #[kani::proof]
     #[kani::unwind(19)]
     fn only_a_listed_read_goes_out() {
@@ -578,7 +602,12 @@ mod proofs {
                 kani::cover!(matches!(poll, Poll::Answer(Answer::PumpRunning(true))));
                 kani::cover!(matches!(poll, Poll::Refused(Refused::Exception(_))));
                 kani::cover!(matches!(poll, Poll::Waiting));
+                kani::cover!(poll == Poll::Refused(Refused::Damaged));
                 assert!(line.port.count == 0);
+                assert!(line.port.reported == (poll == Poll::Refused(Refused::Damaged)));
+                if line.port.reported {
+                    assert!(line.asked.is_none() && line.len == 0);
+                }
             }
             _ => {
                 line.give_up();
@@ -603,7 +632,8 @@ mod proofs {
     /// the watch then holds the level in that answer. If it says it waited, nothing went out, the
     /// page is as it was, and the read it waits for is still asked. If it says it published, the
     /// page reads whole as that status with a new count, and a `Heard` came of the pump's read,
-    /// with what that reply says of the pump and the tank's level the watch held.
+    /// with what that reply says of the pump and the tank's level the watch held, in a turn in
+    /// which the port made no report.
     #[kani::proof]
     #[kani::unwind(19)]
     fn a_turn_asks_waits_or_ends_the_round() {
@@ -657,6 +687,7 @@ mod proofs {
                 {
                     // The pump's reply is still where the line took it: its fourth byte.
                     assert!(asked == Some(Read::PumpRunning));
+                    assert!(!watch.line.port.reported);
                     assert!(tank_millimetres == tank);
                     assert!(watch.line.got[3] == pump_running as u8);
                 }
@@ -866,19 +897,29 @@ mod tests {
         );
     }
 
-    /// A port with the bytes still to come in, and what was sent.
+    /// A port with the bytes still to come in, and what was sent. It makes one report, after
+    /// `report_after` more bytes have been taken, if that is set.
     #[derive(Default)]
     struct Tape {
         coming: VecDeque<u8>,
         sent: Vec<u8>,
+        report_after: Option<usize>,
     }
 
     impl Port for Tape {
         fn put(&mut self, byte: u8) {
             self.sent.push(byte);
         }
-        fn get(&mut self) -> Option<u8> {
-            self.coming.pop_front()
+        fn get(&mut self) -> Result<Option<u8>, Damaged> {
+            if self.report_after == Some(0) {
+                self.report_after = None;
+                return Err(Damaged);
+            }
+            let byte = self.coming.pop_front();
+            if let (Some(_), Some(left)) = (byte, &mut self.report_after) {
+                *left -= 1;
+            }
+            Ok(byte)
         }
     }
 
@@ -954,6 +995,65 @@ mod tests {
             .coming
             .extend([0x01, 0x02, 0x01, 0x00, 0xA1, 0x88]);
         assert_eq!(line.poll(), Poll::Answer(Answer::PumpRunning(false)));
+    }
+
+    /// A whole, good reply is waiting, and the port makes its report before the reply's first
+    /// byte, or after any of its first six: the reply is refused for that, nothing is asked any
+    /// more, and the bytes not yet taken are left for the next `ask` to drop. A report that comes
+    /// only after the reply's last byte is not looked for, and the next `ask` drops it.
+    #[test]
+    fn a_reply_the_port_reports_on_is_refused_wherever_the_report_falls() {
+        let reply = framed(&[1, 4, 2, 0x04, 0xD2]);
+        for taken in 0..reply.len() {
+            let mut line = Line::new(Tape::default());
+            line.ask(Read::TankLevel).unwrap();
+            line.port.coming.extend(&reply);
+            line.port.report_after = Some(taken);
+            assert_eq!(line.poll(), Poll::Refused(Refused::Damaged), "{taken}");
+            assert_eq!(line.port.coming.len(), reply.len() - taken);
+            assert_eq!(line.poll(), Poll::Idle);
+            assert_eq!(line.port.coming.len(), reply.len() - taken);
+
+            assert_eq!(line.ask(Read::PumpRunning), Ok(()));
+            assert!(line.port.coming.is_empty());
+            line.port.coming.extend(framed(&[1, 2, 1, 1]));
+            assert_eq!(line.poll(), Poll::Answer(Answer::PumpRunning(true)));
+        }
+
+        let mut line = Line::new(Tape::default());
+        line.ask(Read::TankLevel).unwrap();
+        line.port.coming.extend(&reply);
+        line.port.report_after = Some(reply.len());
+        assert_eq!(
+            line.poll(),
+            Poll::Answer(Answer::TankLevel { millimetres: 1234 })
+        );
+        assert_eq!(line.port.report_after, Some(0));
+        assert_eq!(line.ask(Read::PumpRunning), Ok(()));
+        assert_eq!(line.port.report_after, None);
+        assert_eq!(line.poll(), Poll::Waiting);
+    }
+
+    /// A report among what `ask` drops counts as one byte dropped: with fifteen bytes it is the
+    /// sixteenth and the read goes out, and with sixteen it is one too many.
+    #[test]
+    fn a_report_is_dropped_as_a_byte_is() {
+        for after in [0, 7, DROPPED_AT_MOST - 1] {
+            let mut line = Line::new(Tape::default());
+            line.port.coming.extend([0xEE; DROPPED_AT_MOST - 1]);
+            line.port.report_after = Some(after);
+            assert_eq!(line.ask(Read::TankLevel), Ok(()), "{after}");
+            assert_eq!(line.port.sent, LISTED[0]);
+            assert_eq!(line.port.report_after, None);
+            assert!(line.port.coming.is_empty());
+        }
+        for after in [0, 7, DROPPED_AT_MOST] {
+            let mut line = Line::new(Tape::default());
+            line.port.coming.extend([0xEE; DROPPED_AT_MOST]);
+            line.port.report_after = Some(after);
+            assert_eq!(line.ask(Read::TankLevel), Err(Noisy), "{after}");
+            assert!(line.port.sent.is_empty());
+        }
     }
 
     /// `ask` drops as many as `DROPPED_AT_MOST` waiting bytes and sends; with one more waiting it
@@ -1273,6 +1373,32 @@ mod tests {
         assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
         assert_eq!(says(&page), (4, Status::Silent));
         assert!(watch.line.port.sent.is_empty());
+    }
+
+    /// Good replies, and the port reports on one of them: the round says silent, whichever reply
+    /// it was and wherever in it, and the next round begins.
+    #[test]
+    fn a_round_the_port_reports_on_says_silent() {
+        for at_the_pump in [false, true] {
+            for taken in 0..6 {
+                let (mut watch, mut page) = watch();
+                publish(&mut page, HIGH);
+                assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+                feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+                if at_the_pump {
+                    assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+                    feed(&mut watch, &[1, 2, 1, 1]);
+                }
+                watch.line.port.report_after = Some(taken);
+                assert_eq!(
+                    watch.turn(&mut page),
+                    Turn::Published(Status::Silent),
+                    "{at_the_pump} {taken}"
+                );
+                assert_eq!(says(&page), (4, Status::Silent));
+                assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+            }
+        }
     }
 
     /// A tank's level from a round that failed at the pump is not what the next round says.
