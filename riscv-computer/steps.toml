@@ -318,7 +318,7 @@ test = "xtask the_loader_change_refuses_a_file_without_each_place_once"
 
 [[step.claim]]
 id = "rust-sel4-changes"
-says = "The build tool's changes to rust-sel4 are five files, the initializer's two and the loader's three, each holding what its change makes of the file at the commit."
+says = "The build tool's changes to rust-sel4 are six files, the initializer's two and the loader's four, each holding what its change makes of the file at the commit."
 test = "xtask the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else"
 
 [[step.claim]]
@@ -381,6 +381,16 @@ says = "The build tool adds the Star64 to the platforms rust-sel4's loader has i
 test = "xtask the_loader_s_risc_v_platforms_gain_the_star64_alone"
 
 [[step.claim]]
+id = "loader-tables"
+says = "The build tool sets the accessed and dirty bits in each RISC-V leaf of the page tables rust-sel4's loader enters seL4 with, and changes nothing else in that file; it refuses the file if the place is not in it once."
+test = "xtask the_loader_s_risc_v_leaves_are_marked_accessed_and_dirty"
+
+[[step.claim]]
+id = "loader-tables-boot"
+says = "Step 0's system boots on a QEMU CPU that faults on a page whose accessed bit is clear, or on a write to one whose dirty bit is (svade), as every QEMU test here now runs on. Built without loader-tables's change, it printed nothing there after the loader's `Entering kernel` (2026-12-25)."
+test = "xtask step0_boots_and_the_fp_probe_is_stopped"
+
+[[step.claim]]
 id = "board-serial-registers"
 says = "The serial driver reads and writes the board's registers as the low bytes of eight 32-bit words, four bytes apart, and a write to one reaches no other. This is on a model in memory, not the port."
 test = "tentzhen-ns16550 the_board_s_registers_are_the_low_bytes_of_eight_words"
@@ -419,4 +429,4 @@ says = "Step 1's system runs on the board, and its probes are stopped there: b's
 
 [[step.claim]]
 id = "board-cpu"
-says = "The board's cores have everything the CPU of steps 0 and 1's QEMU runs lists."
+says = "The board's cores have everything the CPU of steps 0 and 1's QEMU runs lists, but for svade, which has that CPU fault where another may not."

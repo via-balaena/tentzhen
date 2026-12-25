@@ -178,7 +178,11 @@ IOMMU node. So, on this board, with what seL4 does about each (paths at seL4/seL
 - **The page tables' A and D bits.** The device tree lists neither `svade` nor `svadu`, and Linux's
   binding says that then "It is technically unknown whether the platform uses Svade or Svadu"
   (`Documentation/devicetree/bindings/riscv/extensions.yaml`, at 0810bd27). seL4 sets both bits in
-  every leaf entry it writes (`src/arch/riscv/kernel/vspace.c`), so neither choice should fault.
+  every leaf entry it writes (`src/arch/riscv/kernel/vspace.c`), so neither choice faults on those.
+  The page tables rust-sel4's loader enters seL4 with had both clear in every leaf
+  (`crates/sel4-kernel-loader/add-payload/src/page_tables/scheme.rs`, at f631577e), and a CPU that
+  leaves them to software faults on the first instruction it fetches through them. So the build tool
+  sets both there too (step 2's `loader-tables`). Which choice the U74 makes is `unknown` here.
 - **No entropy instruction** (`zkr`). The chip has a random number generator,
   `starfive,jh7110-trng` (`jh7110.dtsi`), which would need a driver of our own.
 - **Drivers for devices that write memory directly are trusted** ("Built on seL4"). Linux's device
@@ -722,7 +726,7 @@ supervisor and user modes and the MMU, which a bare `rv64i` leaves off:
 
 ```
 -cpu rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,\
-zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,mmu=true,pmp=true
+zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,svade=true,mmu=true,pmp=true
 ```
 
 The line first written here had no `s`, `u`, `mmu` or `pmp`. On it QEMU 11.1.3 printed nothing at
@@ -731,6 +735,10 @@ instruction fetch at one of its mapped addresses faulted; `pmp` gives OpenSBI ph
 protection, of which it reports 16 regions (2026-12-02). The step 0 test builds the kernel for this
 line and boots on it, and `the_riscv_computer_spec_names_the_cpu_its_qemu_test_runs` (`crates/repo`)
 holds the line here to the one it runs.
+
+`svade` was added on 2026-12-25, after the board's first load ("Step 2 has begun", below). With it,
+the CPU faults on a page whose accessed bit is clear, or on a write to one whose dirty bit is.
+Without it, steps 0 and 1 had passed on loader page tables that left both clear.
 
 QEMU 11.1.3's device tree for it lists `rv64imafdc` with `zba` and `zbb`, Sv39, and no `h`, `v`,
 `sstc` or `zicbom`. Its default `rv64` CPU lists `h`, `sstc` and `zicbom` and offers Sv57, so a
@@ -780,7 +788,7 @@ which rust-sel4's build loads to read seL4's C headers (`libclang`), the crates 
 that are neither ours nor rust-sel4's (`riscv-computer-crates`), and the computers it is built and
 tested on, with what fetches and installs its tools and sources (`riscv-computer-host`).
 
-**Step 2 has begun.** Three things are done, and nothing of ours has been loaded onto the board:
+**Step 2 has begun.** Three things are done, and a first load went quiet at seL4's start:
 
 - **The board starts, on the firmware it arrived with** (`measured`,
   `lab/records/2026-12-25-vf2-arrival-firmware.toml`): U-Boot 2021.10, built 2023-02-12,
@@ -808,8 +816,15 @@ tested on, with what fetches and installs its tools and sources (`riscv-computer
   kernel's place, and the loader can copy the kernel into it. On QEMU, which has no such board, the
   image built for QEMU boots from the bytes such an image holds (`image-flat-boots`).
 
-What is `unknown` until Jon approves a load: whether the board's U-Boot starts the image, and
-everything after. The commands, and where each part goes in memory, are in `riscv-computer/README.md`
+**The first load** (2026-12-25, with Jon's approval; `lab/log/2026-12-25.jsonl`, entry 35) was step
+0's image as built then, into the board's RAM over the serial line. The board's U-Boot found its
+checksums good and started it, and the loader ran on hart 1 and printed its lines, the last of them
+`Entering kernel`. Nothing more came in the 15 s recorded. Why is `unknown`: this kernel prints
+nothing itself. One thing that stops the QEMU build at that same line was found and changed, the page
+tables' A and D bits ("The board"). Whether it is what stopped the board is for the next load to
+show, and `cargo xtask board-debug` makes the same image on the kernel that prints.
+
+Everything from seL4's start on is `unknown` on the board. The commands, and where each part goes in memory, are in `riscv-computer/README.md`
 ("Step 2, begun"). Step 1's system isn't built for the board yet: its description aims partition b's
 reads where QEMU's kernel has its windows, and its partition a writes its mark where QEMU's port has
 its scratch register.

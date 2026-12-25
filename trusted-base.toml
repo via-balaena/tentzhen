@@ -184,7 +184,8 @@ lines = 1568
 id = "riscv-computer-build"
 assumes = """
 Project #7's build tool, ours, which nothing proves (riscv-computer/xtask): it fetches seL4 and \
-rust-sel4 at the commits it pins, makes our changes to rust-sel4's initializer and loader, runs \
+rust-sel4 at the commits it pins, makes our changes to rust-sel4's initializer and loader, the \
+page tables add-payload makes for the loader included, runs \
 its checks of \
 the kernel's options and of the description's policy, on the platform seL4's build lists, on what \
 it builds, and stops on a refusal, \
@@ -198,7 +199,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 1443
+lines = 1464
 
 [[entry]]
 id = "riscv-computer-loader"

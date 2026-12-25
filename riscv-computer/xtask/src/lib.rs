@@ -22,8 +22,9 @@
 //! 5. QEMU boots it ([`boot`]) on the CPU the spec names ([`QEMU_CPU`]), with the memory the kernel
 //!    was built for, and what the system prints is checked ([`check_lines`]).
 //!
-//! For the board, it builds the kernel alone so far ([`build_board_kernel`]): the same options, for
-//! seL4's `star64` platform, whose model is the one with 4 GB of RAM ([`Machine::Star64`]).
+//! For the board, it builds step 0's system ([`build_board`]): the kernel with the same options, for
+//! seL4's `star64` platform, whose model is the one with 4 GB of RAM ([`Machine::Star64`]), and the
+//! image as the board's U-Boot is to start it ([`uimage`]).
 //!
 //! Everything goes under `target/xtask/`. The tools it runs, and the versions it was run with,
 //! are in README.md.
@@ -141,6 +142,29 @@ pub fn change_loader_platforms(source: &str) -> Result<String> {
     ))
 }
 
+/// Where rust-sel4's `add-payload` makes the entries of the loader's page tables, which
+/// [`change_loader_tables`] changes.
+pub const LOADER_TABLES_PATH: &str =
+    "crates/sel4-kernel-loader/add-payload/src/page_tables/scheme.rs";
+
+/// rust-sel4's `scheme.rs` with the accessed and dirty bits, 6 and 7, set in each RISC-V leaf of the
+/// page tables the loader enters seL4 with. As rust-sel4 has it they are clear, and a CPU that
+/// leaves them to software (Svade, `src/priv/supervisor.adoc`, riscv/riscv-isa-manual at bbc8ddc3)
+/// faults at the first instruction it fetches through them: with `svade=true`, QEMU 11.1.3 printed
+/// nothing after the loader's `Entering kernel`, as the board didn't (`lab/log/2026-12-25.jsonl`,
+/// entry 35). seL4 sets both in its own (`src/arch/riscv/kernel/vspace.c`, at 3338f802). Refuses a
+/// file in which the place is not found exactly once.
+pub fn change_loader_tables(source: &str) -> Result<String> {
+    let at = "        let raw = paddr >> 2;\n";
+    let found = source.matches(at).count();
+    if found != 1 {
+        return Err(format!(
+            "{LOADER_TABLES_PATH}: {at:?} found {found} times, not once"
+        ));
+    }
+    Ok(source.replacen(at, "        let raw = paddr >> 2 | 1 << 6 | 1 << 7;\n", 1))
+}
+
 /// The files a build changes in a checkout, given what a file holds at the commit: each one's
 /// path, and what it is to hold.
 type Changes = fn(&dyn Fn(&str) -> Result<String>) -> Result<Vec<(&'static str, String)>>;
@@ -169,6 +193,10 @@ fn rust_sel4_changes(
             LOADER_PLATFORMS_PATH,
             change_loader_platforms(&at_commit(LOADER_PLATFORMS_PATH)?)?,
         ),
+        (
+            LOADER_TABLES_PATH,
+            change_loader_tables(&at_commit(LOADER_TABLES_PATH)?)?,
+        ),
     ])
 }
 
@@ -176,8 +204,10 @@ fn rust_sel4_changes(
 /// steps", which a test in crates/repo holds to this line). Without `s` and `u` QEMU 11.1.3 printed
 /// nothing at all; without `mmu` it ignored seL4's page tables, and seL4's first instruction fetch
 /// at one of its mapped addresses faulted; `pmp` gives OpenSBI its physical memory protection
-/// (2026-12-02).
-pub const QEMU_CPU: &str = "rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,mmu=true,pmp=true";
+/// (2026-12-02). With `svade` it faults on a page whose accessed bit is clear, or a write to one
+/// whose dirty bit is; without, it sets them, which hid what [`change_loader_tables`] changes
+/// (2026-12-25).
+pub const QEMU_CPU: &str = "rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,svade=true,mmu=true,pmp=true";
 
 /// seL4's default for 64-bit QEMU (`src/plat/qemu-riscv-virt/config.cmake`), given to both the
 /// kernel's build, which reads its memory map from the device tree QEMU dumps for it, and the run,
@@ -1292,13 +1322,12 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     })
 }
 
-/// Builds `system`'s image for the board, with the verified kernel's options, for seL4's Star64
-/// platform, naming no RAM past the first 4 GB; returns the folder it is in, where `image.elf` is
+/// Builds `system`'s image for the board's `kernel`, seL4 for its Star64 platform, naming no RAM past the first 4 GB; returns the folder it is in, where `image.elf` is
 /// the loader's and `image.uimage` the same for U-Boot ([`uimage`]). It loads nothing. Only step 0's
 /// system is built for the board so far: step 1's description aims partition b's reads where QEMU's
 /// kernel has its windows (`KERNEL_IMAGE_GIB`), and its partition a writes its mark where QEMU's
 /// port has its scratch register.
-pub fn build_board(env: &Env, system: System) -> Result<PathBuf> {
+pub fn build_board(env: &Env, kernel: Kernel, system: System) -> Result<PathBuf> {
     if system != System::Step0 {
         return Err(format!(
             "{} isn't built for the board yet: it holds addresses of QEMU's machine",
@@ -1306,7 +1335,7 @@ pub fn build_board(env: &Env, system: System) -> Result<PathBuf> {
         ));
     }
     let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
-    let (kernel, machine) = (Kernel::Verified, Machine::Star64);
+    let machine = Machine::Star64;
     let (path, _, _) = assemble(env, kernel, machine, system)?;
     let elf = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
     let flat = uimage::flatten(&Image::parse("image.elf", &elf)?, &elf)?;

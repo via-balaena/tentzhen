@@ -207,8 +207,11 @@ It builds seL4 for its `star64` platform, which has the VisionFive 2's chip, wit
 and refuses it if it names RAM past the board's first 4 GB; then rust-sel4's loader and initializer
 and step 0's partition for that kernel, holding the description to its policy on that platform; then
 the image as `bootm` takes it (`xtask/src/uimage.rs`). On the Mac, with the sources fetched and that
-kernel built before, it took 28 s (2026-12-25). It loads nothing, and nothing it makes has run on the
-board.
+kernel built before, it took 28 s (2026-12-25). It loads nothing. `cargo xtask board-debug` makes the
+same on the debug kernel, which prints (`target/xtask/star64/debug/image.uimage`).
+
+The first image it made was loaded into the board's RAM on 2026-12-25: the loader ran, and nothing
+came after its `Entering kernel` (`../docs/riscv-computer.md`, "The first load").
 
 `image.elf`, beside it, is the same image as an ELF. In the build of 2026-12-25, addresses physical:
 
@@ -222,8 +225,8 @@ board.
 | U-Boot, while it runs | from below 0xfff45000 to 4 GiB |
 | the initializer, which the loader copies there | 0x13ffce000 to 0x13fffffff |
 
-What is to be typed at U-Boot's prompt, none of it tried yet, and none of it to be tried without Jon's
-approval (`../docs/riscv-computer.md`, "Rules for the board"):
+What is typed at U-Boot's prompt, as it was for that load, and only with Jon's approval, each time
+(`../docs/riscv-computer.md`, "Rules for the board"):
 
 ```
 loady 0xa0000000

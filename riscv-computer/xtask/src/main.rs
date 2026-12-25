@@ -17,7 +17,8 @@ const USAGE: &str = "usage: cargo xtask <command> [step0 | step1], step 0's syst
            reads refused
   board    build step 0's system for the board, on seL4's Star64 platform with 4 GB of RAM, as an
            image its U-Boot is to start (target/xtask/star64/verified/image.uimage); it loads
-           nothing";
+           nothing
+  board-debug  the same on the debug kernel (target/xtask/star64/debug/image.uimage)";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -52,7 +53,11 @@ fn main() -> ExitCode {
         "control" => xtask::build_and_boot(Kernel::WithFpu, system).map(|lines| print(&lines)),
         "debug" => xtask::build_and_boot(Kernel::Debug, system).map(|lines| print(&lines)),
         "board" => Env::new().and_then(|(env, _)| {
-            xtask::build_board(&env, system)
+            xtask::build_board(&env, Kernel::Verified, system)
+                .map(|dir| println!("{}", dir.join("image.uimage").display()))
+        }),
+        "board-debug" => Env::new().and_then(|(env, _)| {
+            xtask::build_board(&env, Kernel::Debug, system)
                 .map(|dir| println!("{}", dir.join("image.uimage").display()))
         }),
         _ => {

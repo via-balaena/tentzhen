@@ -115,7 +115,7 @@ fn each_kernel_s_whole_configuration_differs_from_the_verified_one_only_where_th
 #[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path() {
     let (env, _) = Env::new().unwrap();
-    let ours = build_board(&env, System::Step0).unwrap();
+    let ours = build_board(&env, Kernel::Verified, System::Step0).unwrap();
     let config = ours.join("kernel/libsel4/include/kernel/gen_config.json");
     let config: Value = serde_json::from_str(&read_text(&config).unwrap()).unwrap();
     let theirs = env.out.join("star64/sel4-s-own");
@@ -157,7 +157,7 @@ fn the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path() {
 #[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
 fn step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place() {
     let (env, _) = Env::new().unwrap();
-    let dir = build_board(&env, System::Step0).unwrap();
+    let dir = build_board(&env, Kernel::Verified, System::Step0).unwrap();
     let p = platform(&dir).unwrap();
     let port = tentzhen_system::UART_PADDR;
     assert_eq!(p.nodes["/soc/serial@10000000"], one(port..port + 0x1_0000));
@@ -202,7 +202,7 @@ fn step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place() {
     assert!(load > end - 0xffff_ffff_4000_0000, "{load:#x}, {end:#x}");
     assert_eq!(p.memory[0].start, 0x4020_0000);
 
-    let e = build_board(&env, System::Step1).unwrap_err();
+    let e = build_board(&env, Kernel::Verified, System::Step1).unwrap_err();
     assert!(e.contains("step1 isn't built for the board"), "{e}");
 }
 
@@ -1720,7 +1720,32 @@ fn the_loader_s_risc_v_platforms_gain_the_star64_alone() {
     }
 }
 
-/// The build's changes to rust-sel4 are the initializer's two files and the loader's three, each
+/// The lines of rust-sel4's `add-payload` that make a RISC-V leaf, at f631577e.
+const LOADER_TABLES_RS: &str = "    fn from_level_paddr(_level: Level, paddr: u64) -> Self {\n        let raw = paddr >> 2;\n        Self { raw }\n";
+
+/// Each leaf of the loader's RISC-V page tables has its accessed and dirty bits set, 6 and 7, and
+/// the address it had; and a file without the place, or with it twice, is refused.
+#[test]
+fn the_loader_s_risc_v_leaves_are_marked_accessed_and_dirty() {
+    let changed = change_loader_tables(LOADER_TABLES_RS).unwrap();
+    assert_eq!(
+        changed,
+        "    fn from_level_paddr(_level: Level, paddr: u64) -> Self {\n        let raw = paddr >> 2 | 1 << 6 | 1 << 7;\n        Self { raw }\n"
+    );
+    // What that expression is, for the board's kernel's first page: the address in bits 10 up.
+    let paddr = 0x4020_0000u64;
+    let raw = paddr >> 2 | 1 << 6 | 1 << 7;
+    assert_eq!((raw >> 10 << 12, raw & 0x3ff), (paddr, 0b1100_0000));
+    for (source, times) in [
+        (changed, "0 times"),
+        (LOADER_TABLES_RS.repeat(2), "2 times"),
+    ] {
+        let e = change_loader_tables(&source).unwrap_err();
+        assert!(e.contains(times), "{e}");
+    }
+}
+
+/// The build's changes to rust-sel4 are the initializer's two files and the loader's four, each
 /// holding what its change makes of the file at the commit, and no other file: here with each file
 /// at the commit as the tests' fixtures hold it.
 #[test]
@@ -1730,6 +1755,7 @@ fn the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else() {
             INITIALIZER_SOURCE_PATH => Ok(INITIALIZE_RS.to_string()),
             LOADER_SOURCE_PATH => Ok(LOADER_RS.to_string()),
             LOADER_PLATFORMS_PATH => Ok(LOADER_PLATFORMS_RS.to_string()),
+            LOADER_TABLES_PATH => Ok(LOADER_TABLES_RS.to_string()),
             _ => Err(format!("no {path} here")),
         }
     };
@@ -1746,6 +1772,10 @@ fn the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else() {
             (
                 LOADER_PLATFORMS_PATH,
                 change_loader_platforms(LOADER_PLATFORMS_RS).unwrap()
+            ),
+            (
+                LOADER_TABLES_PATH,
+                change_loader_tables(LOADER_TABLES_RS).unwrap()
             ),
         ]
     );
