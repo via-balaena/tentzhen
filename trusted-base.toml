@@ -153,15 +153,17 @@ id = "riscv-computer-partition"
 assumes = """
 Project #7's code in its partitions, ours, which nothing proves: step 0's partition \
 (riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), for \
-QEMU's port and the board's, and what \
+QEMU's port and the board's, the reader of QEMU's clock that the pump guard's partition is to \
+use, which no partition holds yet (goldfish-rtc), and what \
 their threads find in their registers at their first instruction (partition-abi)."""
 code = [
     "riscv-computer/step0/src/main.rs",
     "riscv-computer/step1/src/main.rs",
+    "riscv-computer/goldfish-rtc/src/lib.rs",
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
 ]
-lines = 356
+lines = 405
 
 [[entry]]
 id = "riscv-computer-description"

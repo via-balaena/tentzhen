@@ -509,6 +509,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-goldfish-rtc"
+version = "0.0.0"
+
+[[package]]
 name = "tentzhen-ns16550"
 version = "0.0.0"
 

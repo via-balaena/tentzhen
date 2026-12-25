@@ -144,10 +144,31 @@ What this leaves `unknown`:
   to its request, so a late reply to a read given up can be taken as the answer to the same read
   asked again.
 - **The watch's clock.** The watch counts its patience on a clock the partition is to give: a timer
-  of its own ("Open"), whose driver is not written. How many ticks the patience should be is not
-  chosen.
+  of its own ("Open"). The driver for QEMU's is below; the board's is not written. How many ticks
+  the patience should be is not chosen.
 - **The controller's side.** The unit, the two addresses and millimetres are choices made here. The
   simulated controller matches them, and a real one's are its own.
+
+**The two drivers the pump side's partition is to use on QEMU,** in `riscv-computer`
+(2026-12-25), each tested on the Mac against a model written from QEMU 11.1.3's source. Neither has
+run on QEMU or on the board, and no partition holds either.
+
+| what | grade | shown by |
+|---|---|---|
+| The serial driver (`ns16550`) now reads as well as writes, by polling. It takes a byte only when the chip says one waits, in the order they came. When the chip reports a byte lost or come in wrong, it gives the report, once, and no byte beside it | `tested` | `received_bytes_come_in_their_order_each_after_one_look_at_the_status`, `a_byte_lost_with_no_queue_is_reported_once_and_no_byte_beside_it`, `a_byte_lost_past_a_full_queue_is_reported_once_and_costs_the_one_waiting`, `each_status_gives_its_byte_or_its_report` |
+| The clock's driver (`goldfish-rtc`) gives the time in nanoseconds, its two halves of one moment, and touches no register but the time's two | `tested` | `the_two_halves_are_of_one_moment`, `the_time_is_its_two_halves_low_read_first`, `the_mapped_registers_refuse_every_offset_but_the_two` |
+
+Each rule in their code was broken on purpose, 37 ways, and a test failed for each (2026-12-25).
+
+What this leaves `unknown`:
+
+- **Whether the models are QEMU.** Each is a reading of its source file, by the one who wrote the
+  driver. Running on QEMU is what would show it.
+- **The board's port.** It is a relative of the 16550, which StarFive's U-Boot drives as one
+  (`riscv-computer/ns16550`'s notes). That its status reports a lost byte in the same bit is not
+  read from its manual.
+- **Parity and framing.** QEMU's port never reports either, so on QEMU that half of the report
+  can't be made to happen.
 
 **The simulated well,** in `crates/well` (2026-12-25): a tank, what a town draws from it through a
 day, a pump, and the controller that keeps the tank filled by its own level sensor, stepped a second
@@ -228,9 +249,10 @@ To find out, before the stage that needs it:
   ready is `unknown`. If it doesn't, something has to set the chip's pin, clock and reset
   controllers first, and what holds those could move a port's pins. Whether U-Boot listens on any
   port but the debug port is `unknown` too.
-- **Reading (stage 1).** Our serial driver only writes (`riscv-computer/ns16550`). The pump side
-  would read by polling, in its domain's turns, and how many bytes the board's port keeps between
-  turns is `unknown`.
+- **Reading (stage 1).** Our serial driver reads by polling (`riscv-computer/ns16550`, "What is
+  built"), and the pump side would call it in its domain's turns. How many bytes the board's port
+  keeps between turns is `unknown`, and so is whether its firmware leaves the port's queue on.
+  The driver reports a byte the port loses; the pump side doesn't take that report yet.
 - **Time (stage 1).** A reply's time-out in stage 1, and the expiry and the rest time in stage 3,
   need a time source the outside program can't read. Chosen (Jon, 2026-12-25): a timer of the pump
   side's own, a device no other partition is given, read by polling with no interrupt. The chip's
@@ -238,10 +260,12 @@ To find out, before the stage that needs it:
   (`scounteren`, in the RISC-V manual), the loader clears it (step 1's `no-user-counters`), and
   seL4 at 3338f802 never writes it. Step 3 is every domain getting its turn, not a clock.
   - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
-    tree QEMU 11.1.3 gives seL4's build on the Mac).
+    tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
+    (`riscv-computer/goldfish-rtc`). It reads the host's clock, which can be set back, and the
+    watch ends a round whose clock went back.
   - On the board it is the chip's timer (`starfive,jh7110-timers` at 0x13050000, 24 MHz,
     `tools/dts/star64.dts` at 3338f802). Its counters are 32 bits, so one comes round every 179 s,
-    and the pump side reads it every turn.
+    and the pump side reads it every turn. Its driver is not written.
   - sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, `drivers/timer/jh7110` and
     `drivers/timer/goldfish`, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.
 

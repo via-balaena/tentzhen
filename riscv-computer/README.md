@@ -6,7 +6,8 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 
 | directory | what it is | runs on |
 |---|---|---|
-| `ns16550/` | a polled output driver for the 16550 UART, QEMU `virt`'s serial port, and for the board's, whose registers are 32 bits wide and 4 bytes apart | seL4, in a partition; its tests on the host |
+| `goldfish-rtc/` | a reader of the Goldfish clock, QEMU `virt`'s real-time clock: the time in nanoseconds, by two reads and no write. For the pump guard (`../docs/pump-guard.md`); no partition holds it yet | seL4, in a partition; its tests on the host |
+| `ns16550/` | a polled driver for the 16550 UART, QEMU `virt`'s serial port, and for the board's, whose registers are 32 bits wide and 4 bytes apart. It sends, and takes what has come in a byte at a time; step 0's and step 1's partitions only send | seL4, in a partition; its tests on the host |
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
 | `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
