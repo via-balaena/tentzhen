@@ -57,7 +57,8 @@ it: a proved kernel, with a verified configuration for a board that has this boa
 on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
 That layer is this project's, in Rust.</p>
 <p>Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board with one probe not
-stopped: a partition can read a clock there ("Step 2 has begun"). What the board is for first
+stopped: a partition can read a clock there, seen in one load on the debug kernel ("Step 2 has
+begun"). What the board is for first
 is a guard for a small town's pump, on the bench only (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>; Jon, 2026-12-24). Every
 claim here about the computer itself is <code>unknown</code> until a step below earns it a grade
 (<a href="../verification/index.html"><code>verification.md</code></a>).</p>
@@ -515,10 +516,10 @@ QEMU's monitor read 0xa5 at physical 0xa0000007 and 0xc0000007, and zeros in the
 the page after the stack page (<code>xp</code>, 2026-12-05). On the verified kernel, nothing shows these
 reads were stopped, and one that returned would print nothing there, since it didn't reach the
 port.</p>
-<p>Then b reaches for the counters, and reads none. Each of b's other 32 threads tries to read one of
-the counters a thread may read in user mode, <code>cycle</code>, <code>time</code>, <code>instret</code> and <code>hpmcounter3</code> to
-<code>hpmcounter31</code>, CSRs 0xc00 to 0xc1f (<code>src/priv/csrs.adoc</code>, riscv/riscv-isa-manual at bbc8ddc3),
-told which in a register of its own, and they run one at a time in that order
+<p>Then b reaches for the counters, and on QEMU reads none. Each of b's other 32 threads tries to
+read one of the counters a thread may read in user mode, <code>cycle</code>, <code>time</code>, <code>instret</code> and
+<code>hpmcounter3</code> to <code>hpmcounter31</code>, CSRs 0xc00 to 0xc1f (<code>src/priv/csrs.adoc</code>, riscv/riscv-isa-manual
+at bbc8ddc3), told which in a register of its own, and they run one at a time in that order
 (<code>b_has_a_thread_for_each_counter_each_told_which</code>). On QEMU each read is refused, an illegal
 instruction, which seL4 takes as a fault of the thread's and stops it
 (<code>both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped</code>). The reports look alike,
@@ -526,10 +527,10 @@ so after the run the test reads the partition's image where the kernel reports e
 stopped, and wants each at its own counter's read: with <code>hpmcounter3</code>'s thread told
 <code>hpmcounter4</code>'s number, or the partition reading <code>hpmcounter4</code> in that thread, the kernel's
 reports were the same, and of the QEMU test's checks only that one failed (2026-12-05).</p>
-<p><code>time</code>'s read is refused because of a change of ours. Before it, <code>time</code>'s read returned: its
-thread said what it read, read it again and said that, the second the larger, and stopped itself
-at an <code>ebreak</code> (2026-12-05). The OpenSBI QEMU bundles, v1.8.1, sets <code>scounteren</code> to 0x2, TM alone
-(<code>mstatus_init</code>, <code>lib/sbi/sbi_hart.c</code>), and neither seL4 nor rust-sel4's loader at f631577e,
+<p>On QEMU, <code>time</code>'s read is refused because of a change of ours. Before it, <code>time</code>'s read returned:
+its thread said what it read, read it again and said that, the second the larger, and stopped
+itself at an <code>ebreak</code> (2026-12-05). The OpenSBI QEMU bundles, v1.8.1, sets <code>scounteren</code> to 0x2, TM
+alone (<code>mstatus_init</code>, <code>lib/sbi/sbi_hart.c</code>), and neither seL4 nor rust-sel4's loader at f631577e,
 before our change, names <code>scounteren</code>: b's threads had a clock counting at 10 MHz (QEMU's device
 tree, <code>timebase-frequency</code> 0x989680), which a timing channel between domains needs, and a's could
 have had it too (read, not tested). Linux opens it itself: it writes 0x2 ("Enable time CSR",
@@ -564,8 +565,8 @@ tick (<code>timerTick</code>, read); whether a partition could count how far its
 see in that count what a does, through a cache they share, say, is <code>unknown</code>, and a probe that
 measures it is for a later claim. On the board this probe has run ("Step 2 has begun"): <code>time</code> is
 read there all the same, and the other 31 reads are stopped. What the board's firmware leaves in
-<code>scounteren</code> is <code>unknown</code>. On the verified kernel b prints nothing, and nothing shows what its
-counter reads did.</p>
+<code>scounteren</code>, and which counters its cores have, are <code>unknown</code>. On the verified kernel b prints
+nothing, and nothing shows what its counter reads did.</p>
 <p>Where an object is, the check reads too, since memory at a device's address is the device. It
 reads the platform the kernel is built for from two files seL4's build writes under the kernel's
 <code>support/</code>: <code>kernel.dtb</code>, QEMU's device tree with seL4's overlay, and <code>platform_gen.json</code>, written
@@ -845,32 +846,38 @@ loaded once.</p>
 <code>lab/records/2026-12-25-vf2-step1-on-the-board.toml</code>): loaded as step 0 was, once on the debug
 kernel and once on the verified one. On the debug kernel both partitions said they were up, and
 the kernel reported each of b's five reads of a's pages as a fault and 31 of its 32 counter reads
-as illegal instructions. The thirty-second, <code>time</code>, returned: b printed a count, and a higher one
-when it read again, as it did on QEMU before the loader cleared <code>scounteren</code> ("The steps").
-<code>cargo xtask board-check</code> refuses that recording. On the verified kernel a said it was up and
-nothing else came, which is all that kernel's run shows. Before it started the initializer, the
+as illegal instructions, each at its own counter's read. That last was checked by hand against
+the partition's program, as the test does on QEMU ("The system"): <code>board-check</code> refused the
+recording before its own check of it. The remaining read, <code>time</code>, returned: b printed a count,
+and a higher one when it read again, as it did on QEMU before the loader cleared <code>scounteren</code>
+("The system"). <code>cargo xtask board-check</code> refuses that recording. On the verified kernel a said
+it was up and nothing else came before the recording ended, which is all that kernel's run
+shows: not that b ran. Before it started the initializer, the
 debug kernel printed <code>Kernel init: Too many untyped regions for boot info</code> 28 times; what it
 left out, and whether a later step needs it, is <code>unknown</code>.</p>
-<p>So on this board, on the firmware it arrived with, a partition can read a clock. OpenSBI answers
-a read of <code>time</code> that traps to it. At v1.2, the version the board's firmware says it is, it does
-so with the comment "we don't check CSR permissions" (<code>lib/sbi/sbi_emulate_csr.c</code>,
-riscv-software-src/opensbi at 6b5188ca). At v1.8.1, the version QEMU 11.1.3 says it runs, the
-same case first asks whether the caller is allowed the counter (the same file at 74434f25). The
-source the board's firmware was built from was not read, so that this is why is <code>unknown</code>.
-Firmware that refuses the read would be a change to the board's firmware, which is Jon's to
-decide ("The board's own firmware first").</p>
+<p>So on this board, on the firmware it arrived with, a partition can read a clock: seen in that one
+load, on the debug kernel. OpenSBI answers a read of <code>time</code> that traps to it. At v1.2, the
+version the board's firmware says it is, it does so with the comment "we don't check CSR
+permissions" (<code>lib/sbi/sbi_emulate_csr.c</code>, riscv-software-src/opensbi at 6b5188ca). At v1.8.1,
+the version QEMU 11.1.3 says it runs, the same case first asks whether the caller is allowed the
+counter (the same file at 74434f25; both read 2026-12-25). The source the board's firmware was
+built from was not read, so that this is why is <code>unknown</code>. Firmware that refuses the read would
+be a change to the board's firmware, and loading any is Jon's to approve ("Loading code is
+flashing").</p>
 </li>
 </ul>
-<p><strong>The first load</strong>, before that one, went quiet: the loader ran and printed
+<p><strong>Step 0's first load</strong>, before the one that booted, went quiet: the loader ran and printed
 <code>Entering kernel</code>, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
 its CPU was made to fault on a clear accessed or dirty bit, and the build tool was changed to set both
 in the loader's page tables ("The board"). The image that booted differs from the first in those bits
-of 1,022 entries, and in its header's checksums, and in nothing else (the same record). Had it gone
+of 1,022 entries, and in its header's checksums, and in nothing else
+(<code>lab/records/2026-12-25-vf2-step0-boots.toml</code>). Had it gone
 quiet too, <code>cargo xtask board-debug</code> makes the same system on the kernel that prints.</p>
 <p>The commands, and where each part goes in memory, are in <code>riscv-computer/README.md</code> ("Step 2,
 begun"). What is <code>unknown</code>: whether either system boots every time; what b's reads do on the
-verified kernel on the board, where nothing prints them; and whether the board's cores have all
-that QEMU's CPU lists (<code>board-cpu</code>).</p>
+verified kernel on the board, where nothing prints them; why <code>time</code>'s read returns there, and
+what the board's firmware leaves in <code>scounteren</code>; what the debug kernel's 28 lines left out; and
+whether the board's cores have all that QEMU's CPU lists (<code>board-cpu</code>).</p>
 <h2 id="how-it-is-reviewed">How it is reviewed</h2>
 <p>Each layer is finished before the next is built on it (Jon, 2026-12-03: "I like to build via
 diamonding the foundational most layer, and build up by doing that"), and "the lower the level the

@@ -232,7 +232,9 @@ from a suspend that loses its state (mstatus_init, through sbi_hart_reinit: lib/
 sbi_init.c), and when it switches between domains of its own (sbi_domain_context.c), which nothing \
 in its tree calls; seL4's calls into OpenSBI start and suspend no hart: it makes only the legacy \
 calls 0 to 8, the timer, the console, IPIs, remote fences and shutdown \
-(include/arch/riscv/arch/sbi.h; all read 2026-12-05). What the board's firmware does is step 2's to probe. \
+(include/arch/riscv/arch/sbi.h; all read 2026-12-05). On the board the probe has run (step 2): \
+under the firmware it arrived with, OpenSBI v1.2 by its banner, a read of time in user mode returns \
+all the same (board-time-read). \
 And that the loader's generic RISC-V code, to whose platforms the build tool adds the Star64, is \
 right for the board: it reaches the console and other harts through OpenSBI alone \
 (src/plat/riscv_generic/mod.rs, read 2026-12-25)."""

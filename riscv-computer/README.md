@@ -14,7 +14,7 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
 | `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`); and the pump guard's stage 1 system for QEMU, held to `system/guard1-policy.toml` the same way (`../docs/pump-guard.md`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
-| `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps"); the build tool also adds the Star64 to the loader's list of platforms, and sets the accessed and dirty bits in the page tables it enters seL4 with | the loader, before seL4, which the build tool puts it in |
+| `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps"), which on the board, under the firmware it arrived with, `time`'s read does not ("Step 2, begun"); the build tool also adds the Star64 to the loader's list of platforms, and sets the accessed and dirty bits in the page tables it enters seL4 with | the loader, before seL4, which the build tool puts it in |
 | `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images its U-Boot is to start; and checks a recording of the board's serial port as it checks a QEMU run; for the pump guard it plays the controller on QEMU's serial port (`xtask/src/guard.rs`) | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
@@ -281,10 +281,11 @@ The image loaded before it, without the change to the loader's page tables, prin
 loader's `Entering kernel` (`../docs/riscv-computer.md`, "The first load").
 
 Step 1's was loaded on 2026-12-25, on the debug kernel and then on the verified one
-(`../lab/records/2026-12-25-vf2-step1-on-the-board.toml`). Both partitions start, each of b's reads
-of a's pages is stopped, and 31 of its 32 counter reads are. Its read of `time` returns, so
-`board-check` refuses the debug kernel's recording (`../docs/riscv-computer.md`, "Step 2 has
-begun"). Its description differs from QEMU's in where a's two marked pages are, 0x60000000 and
+(`../lab/records/2026-12-25-vf2-step1-on-the-board.toml`). On the debug kernel both partitions say
+they are up, and the kernel reports each of b's reads of a's pages stopped, and 31 of its 32 counter
+reads. On the verified kernel a says it is up, and nothing shows what b did. Its read of `time`
+returns, so `board-check` refuses the debug kernel's recording (`../docs/riscv-computer.md`, "Step 2
+has begun"). Its description differs from QEMU's in where a's two marked pages are, 0x60000000 and
 0x80000000 (`Places`, `system/src/lib.rs`).
 
 `image.elf`, beside each, is the same image as an ELF. In step 0's build of 2026-12-25, addresses
@@ -300,7 +301,7 @@ physical:
 | U-Boot, while it runs | from below 0xfff45000 to 4 GiB |
 | the initializer, which the loader copies there | 0x13ffce000 to 0x13fffffff |
 
-What is typed at U-Boot's prompt, as it was for both loads, and only with Jon's approval, each time
+What is typed at U-Boot's prompt, as it was for each load, and only with Jon's approval, each time
 (`../docs/riscv-computer.md`, "Rules for the board"):
 
 ```

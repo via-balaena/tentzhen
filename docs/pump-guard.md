@@ -43,8 +43,9 @@ internet -- network box --serial-- [ outside ] <--page-- [ pump side ] --serial-
   used SSH software on victims' modems to get remote access (FBI, CISA and others, AA26-097A). seL4
   is to keep the outside program from the rest, under a policy file as step 1's is
   (`riscv-computer.md`, "The system"). On the board, step 1's partition b was stopped at each of
-  its reads of a's pages, in one load (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`), and
-  it read a clock there, which it can't on QEMU ("Open", "Time").
+  its reads of a's pages, in one load on the debug kernel
+  (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`), and it read a clock there, which it
+  can't on QEMU ("Open", "Time").
 - **The internet is not plugged into this board.** On this board a driver for a device that writes
   memory directly has to be trusted, and Ethernet's would be one (`riscv-computer.md`, "The board"
   and "The system").
@@ -488,10 +489,15 @@ To find out, before the stage that needs it:
   seL4 at 3338f802 never writes it. Step 3 is every domain getting its turn, not a clock.
   - That holds on QEMU. On the board, on the firmware it arrived with, step 1's partition b read
     `time` all the same (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`;
-    `riscv-computer.md`, "Step 2 has begun"). Takeover's `time` try is the same read. So there the
-    outside program can read a clock, whichever timer the pump side is given, until the board's
-    firmware refuses that read. What follows for stages 2 and 3, which were to keep time from the
-    outside program, is not worked out.
+    `riscv-computer.md`, "Step 2 has begun"), in one load on the debug kernel. Why is `unknown`.
+    The guard has not run on the board. Takeover's `time` try is the same instruction
+    (`TAKEOVER_COUNTER`, `riscv-computer/partition-abi`), so there it is expected to return too,
+    whichever timer the pump side is given, and Takeover's check on the debug kernel, which wants
+    an illegal instruction at that read ("Stage 1 on QEMU"), to refuse the run as `board-check`
+    refused step 1's: expected, not run. What follows for stage 1's time-out and stage 3's expiry
+    and rest time, which were to keep time from the outside program, is not worked out; nor is
+    whether step 1 with that read returning is the "step 1 running on the board" that stage 1
+    needs.
   - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
     tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
     (`riscv-computer/goldfish-rtc`), and the pump side timed its silences by it on QEMU ("Stage 1
