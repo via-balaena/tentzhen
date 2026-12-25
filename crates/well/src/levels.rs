@@ -312,7 +312,8 @@ mod tests {
 
     /// The bench's settings are what the search finds for the bench's question, from 3 m and 5 m,
     /// with steps from 1 m down to 1 cm, through CortenForge's driver: one start a day where the
-    /// start had two, in 49 runs. This is what this search found, not the fewest there can be.
+    /// start had two. This holds the settings to the search, as it ran when they were taken from
+    /// it. It is what this search found, not the fewest there can be.
     #[test]
     fn the_bench_s_levels_are_what_the_search_finds() {
         let question = FewestStarts::bench();
@@ -329,6 +330,17 @@ mod tests {
         let tally = question.tally(bench).unwrap();
         assert_eq!(tally.starts, 7);
         assert!(tally.lowest_m >= 2.0 && tally.highest_m < 6.0, "{tally:?}");
+    }
+
+    /// The search was not needed to get one start a day: the fewest starts are had by the widest
+    /// band, and the widest the reserve and the tank's top allow, to a centimetre, does as well.
+    #[test]
+    fn the_widest_band_does_as_well_as_the_search() {
+        let question = FewestStarts::bench();
+        assert_eq!(question.try_evaluate_loss(&[2.01, 5.99]), Ok(1.0));
+        let bench = Levels::bench();
+        let found = [bench.on_below_m, bench.off_above_m];
+        assert_eq!(question.try_evaluate_loss(&found), Ok(1.0));
     }
 
     /// A point asked about, and the loss there.

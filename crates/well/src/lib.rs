@@ -82,7 +82,8 @@ pub struct Levels {
 
 impl Levels {
     /// The bench's settings: what [`levels::PatternSearch`] finds for [`levels::FewestStarts`]'s
-    /// bench question from 3 m and 5 m, one start a day. A test runs the search again.
+    /// bench question from 3 m and 5 m, one start a day. A test runs the search again, and
+    /// another shows that the widest band the limits allow does as well.
     pub fn bench() -> Levels {
         Levels {
             on_below_m: 2.125,
