@@ -172,6 +172,30 @@ What this leaves `unknown`:
 - **Parity and framing.** QEMU's port never reports either, so on QEMU that half of the report
   can't be made to happen.
 
+**Stage 1's system, described for QEMU,** in `riscv-computer/system` (`guard1`, 2026-12-25), with
+its policy, `guard1-policy.toml`. It is a description only: the program its two partitions are to
+run is not written, and nothing builds or boots it.
+
+| what | grade | shown by |
+|---|---|---|
+| Two partitions, each its own address space and domain. The pump side maps the controller's port, its clock, to read alone, and the status page; the outside program maps the status page, to read alone, and no device. No other frame is in both | `tested` | `the_guard_is_two_partitions_and_one_page_the_outside_program_only_reads` |
+| Stage 1's Policy check, on QEMU's platform: the description gives each part exactly what the policy allows; the page has a label of its own; and nothing the outside program is allowed changes any label but its own. A description in which the outside program maps the page to write, or the port, or the clock, is refused | `tested` | `guard1_keeps_to_its_policy_and_the_outside_program_changes_nothing_but_itself`, `changes_follow_writes_forward_and_reads_back` |
+
+Each rule in the new code and each line of the policy was broken on purpose, 44 ways, and a test
+failed for 43. The one left is the number of the threads' priority, which decides nothing: each
+partition has one thread.
+
+What this leaves `unknown`:
+
+- **What "changes" means.** That nothing the outside program is allowed changes another label is
+  a rule written here, over reads and writes alone, and not l4v's own account of what flows
+  where. The check that the description confers what the policy allows is the one step 1 has
+  (`riscv-computer.md`, "The system").
+- **The board.** Stage 1's Policy also asks that no label holds the chip's pin, clock or reset
+  controllers. QEMU's machine has none, and the board's system is not described.
+- **Time.** What the capabilities allow says nothing of how long a partition takes, which the
+  outside program can watch.
+
 **The simulated well,** in `crates/well` (2026-12-25): a tank, what a town draws from it through a
 day, a pump, and the controller that keeps the tank filled by its own level sensor, stepped a second
 at a time on the Mac. Every number in it is made up. Its controller has only its automatic mode and

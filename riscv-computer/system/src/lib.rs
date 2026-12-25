@@ -61,6 +61,9 @@ pub const PAGE: u64 = 1 << PAGE_BITS;
 /// device tree (QEMU 11.1.3, 2026-12-02), and the board's, `serial@10000000` in seL4's tree for the
 /// Star64 (`tools/dts/star64.dts`, at 3338f802).
 pub const UART_PADDR: u64 = 0x1000_0000;
+/// Where QEMU's `virt` has its Goldfish clock (`rtc@101000`, in the device tree QEMU 11.1.3 gives
+/// seL4's build): the pump guard's pump side's time (`tentzhen-goldfish-rtc`).
+pub const RTC_PADDR: u64 = 0x10_1000;
 
 /// Where seL4 maps physical address 0, and from there all of physical memory, for itself: its
 /// window onto memory, on 64-bit RISC-V with three levels of page table (`PPTR_BASE`, with
@@ -210,6 +213,21 @@ const _: () = {
     assert!(STEP1_B_COUNTER_PRIORITY as usize >= STEP1_COUNTERS - 1);
 };
 
+/// The scheduler domains the pump guard's two partitions run in, the pump side's and the outside
+/// program's, which its policy names for them: neither the initializer's, and they differ.
+pub const GUARD1_PUMP_DOMAIN: u8 = 1;
+pub const GUARD1_OUTSIDE_DOMAIN: u8 = 2;
+const _: () = assert!(
+    GUARD1_PUMP_DOMAIN != policy::INITIALIZER_DOMAIN
+        && GUARD1_OUTSIDE_DOMAIN != policy::INITIALIZER_DOMAIN
+        && GUARD1_PUMP_DOMAIN != GUARD1_OUTSIDE_DOMAIN
+);
+/// How long, in kernel ticks, each turn of the pump guard's domain schedule lasts: step 1's
+/// length, 10 ms. What another length would change is `unknown`.
+pub const GUARD1_DOMAIN_TICKS: u64 = STEP1_DOMAIN_TICKS;
+/// The priority of each partition's one thread. It decides nothing: see [`STEP1_PRIORITY`].
+pub const GUARD1_PRIORITY: u8 = 100;
+
 /// Each thread's CNode holds two slots: step 0's threads use slot [`abi::FAULT_ENDPOINT_SLOT`],
 /// and step 1's none.
 const CNODE_BITS: u8 = 1;
@@ -333,6 +351,22 @@ pub struct Step1Layout {
     /// b's counter threads' pieces, in the counters' order.
     pub b_counters: [ThreadLayout; STEP1_COUNTERS],
     pub counters: [Counter; STEP1_COUNTERS],
+}
+
+/// Where the pump guard's stage 1 description puts each partition's thread's pieces, and where
+/// each partition maps what it shares or holds, for its tests.
+#[derive(Clone, Copy, Debug)]
+pub struct Guard1Layout {
+    pub pump: ThreadLayout,
+    pub outside: ThreadLayout,
+    /// Where the pump side maps the controller's serial port.
+    pub uart: u64,
+    /// Where the pump side maps its clock.
+    pub clock: u64,
+    /// Where the pump side maps the status page, to read and write.
+    pub pump_page: u64,
+    /// Where the outside program maps the status page, to read.
+    pub outside_page: u64,
 }
 
 /// A counter one of partition b's threads tries to read ([`abi::ROLE_B_COUNTER`]), by its CSR
@@ -626,20 +660,37 @@ struct Thread<'a> {
     /// thread is then told that page's address, to write a mark into, in place of a page to try to
     /// read ([`abi::ARG_PAGE`]), so it may have only one of the two.
     stack_paddr: Option<u64>,
+    /// Which of its partition's [`Extra`] frames it is told the address of in [`abi::ARG_PAGE`],
+    /// if any: then it may have neither of the two above.
+    page: Option<usize>,
+    /// Which of them it is told the address of in [`abi::ARG_CLOCK`], if any: then it may have no
+    /// counter to read, which is that register too.
+    clock: Option<usize>,
+}
+
+/// A frame [`partition`] maps besides the partition's own: a device's, or one another partition
+/// maps too. It is mapped to be read, and not executed.
+struct Extra {
+    frame: ObjectId,
+    write: bool,
+    /// A mark only, on RISC-V: see the module's doc.
+    cached: bool,
 }
 
 /// One partition, its objects' names starting with `prefix`: an address space mapped from `image`;
 /// the serial port's frame, `uart`, if it is given; and for each of `threads` a stack, an IPC
-/// buffer and a CNode. Its threads run in `domain`. Returns where each thread's pieces are, in
-/// `threads`' order, and where the serial port is mapped, or 0 if it isn't.
+/// buffer and a CNode; and each of `extras`. Its threads run in `domain`. Returns where each
+/// thread's pieces are, in `threads`' order, where the serial port is mapped, or 0 if it isn't,
+/// and where each of `extras` is mapped, in their order.
 fn partition(
     b: &mut Builder,
     prefix: &str,
     image: &Image,
     threads: Vec<Thread>,
     uart: Option<ObjectId>,
+    extras: &[Extra],
     domain: u8,
-) -> Result<(Vec<ThreadLayout>, u64), String> {
+) -> Result<(Vec<ThreadLayout>, u64, Vec<u64>), String> {
     let pages = image_pages(image)?;
     let image_end = pages.keys().next_back().map_or(0, |p| p + PAGE);
     let in_image = |a: u64| pages.contains_key(&(a / PAGE * PAGE));
@@ -675,7 +726,7 @@ fn partition(
     // unmapped page where it would be, and an unmapped page; then for each thread its stack, an
     // unmapped page, its IPC buffer and an unmapped page. So the port's address is the same in
     // every partition built from one image, whatever its threads, and one that doesn't map the
-    // port maps nothing there.
+    // port maps nothing there. After the threads, each extra frame and an unmapped page.
     let port = image_end + PAGE;
     let uart_vaddr = match uart {
         Some(frame) => {
@@ -733,6 +784,20 @@ fn partition(
         });
         ipc_caps.push(ipc_cap);
     }
+    let mut extra_vaddrs = Vec::new();
+    for extra in extras {
+        maps.insert(
+            cursor,
+            cap::Frame {
+                object: extra.frame,
+                rights: rights(true, extra.write),
+                cached: extra.cached,
+                executable: false,
+            },
+        );
+        extra_vaddrs.push(cursor);
+        cursor += 2 * PAGE;
+    }
     let vspace = b.page_tables(prefix, &maps)?;
 
     let mut cnodes = Vec::new();
@@ -754,13 +819,29 @@ fn partition(
         gprs[abi::ARG_ROLE] = Word(t.role);
         gprs[abi::ARG_IPC_BUFFER] = Word(layout.ipc_buffer);
         gprs[abi::ARG_UART] = Word(uart_vaddr);
-        gprs[abi::ARG_COUNTER] = Word(t.counter);
-        gprs[abi::ARG_PAGE] = Word(match t.stack_paddr {
-            None => t.probe,
-            Some(_) if t.probe == 0 => layout.stack_bottom,
+        let extra = |which: usize| {
+            extra_vaddrs.get(which).copied().ok_or(format!(
+                "{prefix}{}: no extra frame {which} in its partition",
+                t.name
+            ))
+        };
+        gprs[abi::ARG_COUNTER] = Word(match t.clock {
+            None => t.counter,
+            Some(which) if t.counter == 0 => extra(which)?,
             Some(_) => {
                 return Err(format!(
-                    "{prefix}{}: a fixed stack and a page to read, both in a3",
+                    "{prefix}{}: a counter and a clock, both in a4",
+                    t.name
+                ));
+            }
+        });
+        gprs[abi::ARG_PAGE] = Word(match (t.stack_paddr, t.page) {
+            (None, None) => t.probe,
+            (Some(_), None) if t.probe == 0 => layout.stack_bottom,
+            (None, Some(which)) if t.probe == 0 => extra(which)?,
+            _ => {
+                return Err(format!(
+                    "{prefix}{}: more than one of a fixed stack, a page to read and a page it shares, in a3",
                     t.name
                 ));
             }
@@ -803,7 +884,7 @@ fn partition(
             }),
         );
     }
-    Ok((layouts, uart_vaddr))
+    Ok((layouts, uart_vaddr, extra_vaddrs))
 }
 
 /// A domain schedule that runs each of `domains` in turn, `ticks` kernel ticks a turn, from its
@@ -857,6 +938,8 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
             counter: 0,
             ipc_paddr: None,
             stack_paddr: None,
+            page: None,
+            clock: None,
         },
         Thread {
             name: "probe",
@@ -873,9 +956,11 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
             counter: 0,
             ipc_paddr: None,
             stack_paddr: None,
+            page: None,
+            clock: None,
         },
     ];
-    let (layouts, uart) = partition(&mut b, "", image, threads, Some(uart), STEP0_DOMAIN)?;
+    let (layouts, uart, _) = partition(&mut b, "", image, threads, Some(uart), &[], STEP0_DOMAIN)?;
     let layout = Layout {
         fault_handler: layouts[0],
         probe: layouts[1],
@@ -920,8 +1005,10 @@ pub fn step1(
         counter: 0,
         ipc_paddr: None,
         stack_paddr: None,
+        page: None,
+        clock: None,
     };
-    let (a, a_uart) = partition(
+    let (a, a_uart, _) = partition(
         &mut b,
         "a_",
         image,
@@ -931,6 +1018,7 @@ pub fn step1(
             ..thread("main", abi::ROLE_A, STEP1_PRIORITY, 0)
         }],
         Some(uart),
+        &[],
         STEP1_A_DOMAIN,
     )?;
     let in_image_window = KERNEL_IMAGE_WINDOW + (places.a_page - places.kernel_image_gib);
@@ -958,7 +1046,8 @@ pub fn step1(
             ..thread(name, abi::ROLE_B_COUNTER, c.priority(), 0)
         });
     }
-    let (mut b_layouts, _) = partition(&mut b, "b_", image, b_threads, None, STEP1_B_DOMAIN)?;
+    let (mut b_layouts, _, _) =
+        partition(&mut b, "b_", image, b_threads, None, &[], STEP1_B_DOMAIN)?;
     let b_counters = b_layouts.split_off(5);
     let layout = Step1Layout {
         a: a[0],
@@ -977,6 +1066,86 @@ pub fn step1(
         &mut spec,
         &[STEP1_A_DOMAIN, STEP1_B_DOMAIN],
         STEP1_DOMAIN_TICKS,
+    );
+    Ok((spec, layout))
+}
+
+/// The pump guard's stage 1 system on QEMU's `virt` (`docs/pump-guard.md`, "The stages"), for the
+/// partition image `image`: two partitions, each its own address space, both from `image`, each
+/// with one thread, which the role register tells apart. The pump side, `pump_`, holds the
+/// controller's serial port, to read and write, and its clock, mapped to be read alone, which is
+/// all its driver does; the outside program, `outside_`, holds no device. One page of RAM, the
+/// status page, is in both: the pump side maps it to read and write, and the outside program to
+/// read. Each thread is told where its partition maps the page, and the pump side's where the
+/// port and the clock are. The pump side's thread runs in [`GUARD1_PUMP_DOMAIN`], the outside
+/// program's in [`GUARD1_OUTSIDE_DOMAIN`], and the domain schedule runs the two in turn, the pump
+/// side first. No thread has a capability in its CNode, nor a fault endpoint: a fault stops it.
+pub fn guard1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Guard1Layout), String> {
+    let mut b = Builder {
+        objects: Vec::new(),
+    };
+    let uart = b.frame("uart", Some(UART_PADDR), no_fill());
+    let rtc = b.frame("rtc", Some(RTC_PADDR), no_fill());
+    let status = b.frame("status_page", None, no_fill());
+    let thread = |role, clock| Thread {
+        name: "main",
+        role,
+        priority: GUARD1_PRIORITY,
+        caps: Vec::new(),
+        fault_endpoint: 0,
+        probe: 0,
+        counter: 0,
+        ipc_paddr: None,
+        stack_paddr: None,
+        page: Some(0),
+        clock,
+    };
+    let (pump, pump_uart, pump_extras) = partition(
+        &mut b,
+        "pump_",
+        image,
+        vec![thread(abi::ROLE_PUMP_SIDE, Some(1))],
+        Some(uart),
+        &[
+            Extra {
+                frame: status,
+                write: true,
+                cached: true,
+            },
+            Extra {
+                frame: rtc,
+                write: false,
+                cached: false,
+            },
+        ],
+        GUARD1_PUMP_DOMAIN,
+    )?;
+    let (outside, _, outside_extras) = partition(
+        &mut b,
+        "outside_",
+        image,
+        vec![thread(abi::ROLE_OUTSIDE, None)],
+        None,
+        &[Extra {
+            frame: status,
+            write: false,
+            cached: true,
+        }],
+        GUARD1_OUTSIDE_DOMAIN,
+    )?;
+    let layout = Guard1Layout {
+        pump: pump[0],
+        outside: outside[0],
+        uart: pump_uart,
+        clock: pump_extras[1],
+        pump_page: pump_extras[0],
+        outside_page: outside_extras[0],
+    };
+    let mut spec = b.finish(sizes)?;
+    schedule(
+        &mut spec,
+        &[GUARD1_PUMP_DOMAIN, GUARD1_OUTSIDE_DOMAIN],
+        GUARD1_DOMAIN_TICKS,
     );
     Ok((spec, layout))
 }

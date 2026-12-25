@@ -193,6 +193,27 @@ read from its manual.</li>
 <li><strong>Parity and framing.</strong> QEMU's port never reports either, so on QEMU that half of the report
 can't be made to happen.</li>
 </ul>
+<p><strong>Stage 1's system, described for QEMU,</strong> in <code>riscv-computer/system</code> (<code>guard1</code>, 2026-12-25), with
+its policy, <code>guard1-policy.toml</code>. It is a description only: the program its two partitions are to
+run is not written, and nothing builds or boots it.</p>
+<table><thead><tr><th>what</th><th>grade</th><th>shown by</th></tr></thead><tbody>
+<tr><td>Two partitions, each its own address space and domain. The pump side maps the controller's port, its clock, to read alone, and the status page; the outside program maps the status page, to read alone, and no device. No other frame is in both</td><td><code>tested</code></td><td><code>the_guard_is_two_partitions_and_one_page_the_outside_program_only_reads</code></td></tr>
+<tr><td>Stage 1's Policy check, on QEMU's platform: the description gives each part exactly what the policy allows; the page has a label of its own; and nothing the outside program is allowed changes any label but its own. A description in which the outside program maps the page to write, or the port, or the clock, is refused</td><td><code>tested</code></td><td><code>guard1_keeps_to_its_policy_and_the_outside_program_changes_nothing_but_itself</code>, <code>changes_follow_writes_forward_and_reads_back</code></td></tr>
+</tbody></table>
+<p>Each rule in the new code and each line of the policy was broken on purpose, 44 ways, and a test
+failed for 43. The one left is the number of the threads' priority, which decides nothing: each
+partition has one thread.</p>
+<p>What this leaves <code>unknown</code>:</p>
+<ul>
+<li><strong>What "changes" means.</strong> That nothing the outside program is allowed changes another label is
+a rule written here, over reads and writes alone, and not l4v's own account of what flows
+where. The check that the description confers what the policy allows is the one step 1 has
+(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The system").</li>
+<li><strong>The board.</strong> Stage 1's Policy also asks that no label holds the chip's pin, clock or reset
+controllers. QEMU's machine has none, and the board's system is not described.</li>
+<li><strong>Time.</strong> What the capabilities allow says nothing of how long a partition takes, which the
+outside program can watch.</li>
+</ul>
 <p><strong>The simulated well,</strong> in <code>crates/well</code> (2026-12-25): a tank, what a town draws from it through a
 day, a pump, and the controller that keeps the tank filled by its own level sensor, stepped a second
 at a time on the Mac. Every number in it is made up. Its controller has only its automatic mode and

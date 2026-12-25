@@ -163,7 +163,7 @@ code = [
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
 ]
-lines = 405
+lines = 408
 
 [[entry]]
 id = "riscv-computer-description"
@@ -180,7 +180,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 1587
+lines = 1756
 
 [[entry]]
 id = "riscv-computer-build"

@@ -1983,28 +1983,107 @@ fn for_the_board_step1_s_description_moves_a_s_marked_pages_and_b_s_reads_alone(
     }
 }
 
-/// A thread's a3 holds one page: a thread whose stack's lowest page is at a fixed address, which it
-/// is told, to mark, can't also be told a page to try to read.
+/// A thread's a3 holds one page: of a stack's lowest page at a fixed address, which the thread is
+/// told, to mark, a page to try to read, and a page its partition shares, a thread may have one.
+/// Its a4 holds a counter to read or where its clock is, not both. And a thread is told of an
+/// extra frame only if its partition maps one there.
 #[test]
-fn a_thread_with_a_fixed_stack_is_told_no_page_to_read() {
-    let mut b = Builder {
-        objects: Vec::new(),
-    };
-    let both = Thread {
+fn a_thread_s_a3_and_a4_each_hold_one_thing() {
+    let thread = || Thread {
         name: "main",
         role: abi::ROLE_A,
         priority: STEP1_PRIORITY,
         caps: Vec::new(),
         fault_endpoint: 0,
-        probe: KERNEL_WINDOW + UART_PADDR,
+        probe: 0,
         counter: 0,
         ipc_paddr: None,
-        stack_paddr: Some(VIRT.a_stack),
+        stack_paddr: None,
+        page: None,
+        clock: None,
     };
-    assert_eq!(
-        partition(&mut b, "x_", &image(), vec![both], None, STEP1_A_DOMAIN).err(),
-        Some("x_main: a fixed stack and a page to read, both in a3".to_string())
-    );
+    let built = |thread: Thread, extras: usize| {
+        let mut b = Builder {
+            objects: Vec::new(),
+        };
+        let extras: Vec<Extra> = (0..extras)
+            .map(|i| Extra {
+                frame: b.frame(format!("extra_{i}"), None, no_fill()),
+                write: false,
+                cached: true,
+            })
+            .collect();
+        partition(
+            &mut b,
+            "x_",
+            &image(),
+            vec![thread],
+            None,
+            &extras,
+            STEP1_A_DOMAIN,
+        )
+        .map(|(_, _, extras)| extras)
+    };
+    let a3 = "x_main: more than one of a fixed stack, a page to read and a page it shares, in a3";
+    let probe = KERNEL_WINDOW + UART_PADDR;
+    let stack = Some(VIRT.a_stack);
+    let cases = [
+        (
+            Thread {
+                probe,
+                stack_paddr: stack,
+                ..thread()
+            },
+            a3,
+        ),
+        (
+            Thread {
+                stack_paddr: stack,
+                page: Some(0),
+                ..thread()
+            },
+            a3,
+        ),
+        (
+            Thread {
+                probe,
+                page: Some(0),
+                ..thread()
+            },
+            a3,
+        ),
+        (
+            Thread {
+                counter: abi::FIRST_COUNTER,
+                clock: Some(0),
+                ..thread()
+            },
+            "x_main: a counter and a clock, both in a4",
+        ),
+        (
+            Thread {
+                page: Some(1),
+                ..thread()
+            },
+            "x_main: no extra frame 1 in its partition",
+        ),
+        (
+            Thread {
+                clock: Some(1),
+                ..thread()
+            },
+            "x_main: no extra frame 1 in its partition",
+        ),
+    ];
+    for (thread, says) in cases {
+        assert_eq!(built(thread, 1), Err(says.to_string()));
+    }
+    let both = Thread {
+        page: Some(0),
+        clock: Some(1),
+        ..thread()
+    };
+    assert_eq!(built(both, 2).map(|extras| extras.len()), Ok(2));
 }
 
 /// Partition b has a thread for each counter a thread may read in user mode, in the order of their
@@ -2795,4 +2874,304 @@ fn the_platform_is_read_where_the_device_tree_s_addresses_are_physical() {
             .unwrap_err()
             .starts_with("platform_gen.json: unknown field `kernel`")
     );
+}
+
+fn guard1_spec() -> (InputSpec, Guard1Layout) {
+    guard1(&image(), &Sizes::new(false)).unwrap()
+}
+
+fn guard1_policy() -> policy::Policy {
+    policy::load(policy::GUARD1).unwrap()
+}
+
+/// The pump guard's stage 1 system is two partitions (`guard1`'s doc), each its own address space
+/// and domain, each with one thread told its role and where its partition maps what it is to use.
+/// One frame is in both, the status page: the pump side maps it to read and write, the outside
+/// program to read, and neither to execute. The pump side alone maps a device: the controller's
+/// port, to read and write, and its clock, to read. Each of those three pages has an unmapped page
+/// on either side, in both partitions. The schedule runs the pump side's domain, then the outside
+/// program's.
+#[test]
+fn the_guard_is_two_partitions_and_one_page_the_outside_program_only_reads() {
+    let (spec, layout) = guard1_spec();
+    let fixed: Vec<(&str, u64)> = spec
+        .objects
+        .iter()
+        .filter_map(|o| Some((o.name.as_deref()?, o.object.paddr()?.0)))
+        .collect();
+    assert_eq!(fixed, [("rtc", RTC_PADDR), ("uart", UART_PADDR)]);
+
+    let pump = mappings_of(&spec, "pump_vspace");
+    let outside = mappings_of(&spec, "outside_vspace");
+    let frames = |m: &BTreeMap<u64, cap::Frame>| -> BTreeSet<ObjectId> {
+        m.values().map(|f| f.object).collect()
+    };
+    let status = id_of(&spec, "status_page");
+    assert_eq!(
+        &frames(&pump) & &frames(&outside),
+        BTreeSet::from([status]),
+        "the frames both map"
+    );
+    let shown = |m: &BTreeMap<u64, cap::Frame>, at: u64| {
+        let f = &m[&at];
+        (f.object, f.rights.read, f.rights.write, f.executable)
+    };
+    assert_eq!(shown(&pump, layout.pump_page), (status, true, true, false));
+    assert_eq!(
+        shown(&outside, layout.outside_page),
+        (status, true, false, false)
+    );
+    assert_eq!(
+        shown(&pump, layout.uart),
+        (id_of(&spec, "uart"), true, true, false)
+    );
+    assert_eq!(
+        shown(&pump, layout.clock),
+        (id_of(&spec, "rtc"), true, false, false)
+    );
+    assert!(!pump[&layout.uart].cached && !pump[&layout.clock].cached);
+    assert!(pump[&layout.pump_page].cached && outside[&layout.outside_page].cached);
+    // The status page is mapped once in each, and the outside program maps no device.
+    let places = |m: &BTreeMap<u64, cap::Frame>, frame: ObjectId| -> Vec<u64> {
+        m.iter()
+            .filter(|(_, f)| f.object == frame)
+            .map(|(&v, _)| v)
+            .collect()
+    };
+    assert_eq!(places(&pump, status), [layout.pump_page]);
+    assert_eq!(places(&outside, status), [layout.outside_page]);
+    assert!(
+        outside
+            .values()
+            .all(|f| object(&spec, f.object).object.paddr().is_none())
+    );
+    for (maps, page) in [
+        (&pump, layout.uart),
+        (&pump, layout.clock),
+        (&pump, layout.pump_page),
+        (&outside, layout.outside_page),
+    ] {
+        assert!(!maps.contains_key(&(page - PAGE)), "{page:#x}");
+        assert!(!maps.contains_key(&(page + PAGE)), "{page:#x}");
+    }
+
+    let threads = [
+        (
+            "pump",
+            abi::ROLE_PUMP_SIDE,
+            GUARD1_PUMP_DOMAIN,
+            layout.pump,
+            layout.uart,
+            layout.pump_page,
+            layout.clock,
+        ),
+        (
+            "outside",
+            abi::ROLE_OUTSIDE,
+            GUARD1_OUTSIDE_DOMAIN,
+            layout.outside,
+            0,
+            layout.outside_page,
+            0,
+        ),
+    ];
+    for (p, role, domain, t, uart, page, clock) in threads {
+        let name = format!("{p}_tcb_main");
+        let Object::Tcb(tcb) = named(&spec, &name) else {
+            panic!()
+        };
+        let x = &tcb.extra;
+        assert_eq!(x.domain, Some(domain), "{name}");
+        assert_eq!(x.gprs.len(), abi::ARGS, "{name}");
+        assert_eq!(x.gprs[abi::ARG_ROLE].0, role, "{name}");
+        assert_eq!(x.gprs[abi::ARG_IPC_BUFFER].0, t.ipc_buffer, "{name}");
+        assert_eq!(x.gprs[abi::ARG_UART].0, uart, "{name}");
+        assert_eq!(x.gprs[abi::ARG_PAGE].0, page, "{name}");
+        assert_eq!(x.gprs[abi::ARG_CLOCK].0, clock, "{name}");
+        assert_eq!((x.ip.0, x.sp.0), (image().entry, t.stack_top), "{name}");
+        assert_eq!((x.prio, x.max_prio), (GUARD1_PRIORITY, 0), "{name}");
+        assert_eq!(x.master_fault_ep, Some(Word(0)), "{name}");
+        assert!(x.resume, "{name}");
+        let cap_in = |slot| &tcb.slots.iter().find(|e| e.slot == slot).unwrap().cap;
+        assert_eq!(
+            cap_in(obj::Tcb::SLOT_VSPACE).obj(),
+            id_of(&spec, &format!("{p}_vspace")),
+            "{name}"
+        );
+        let cnode = cap_in(obj::Tcb::SLOT_CSPACE).obj();
+        assert_eq!(slots(&object(&spec, cnode).object), [], "{name}'s CNode");
+    }
+    let tcbs = spec
+        .objects
+        .iter()
+        .filter(|o| matches!(o.object, Object::Tcb(_)));
+    assert_eq!(tcbs.count(), 2);
+
+    let turn = |domain| DomainSchedEntry {
+        domain,
+        duration: DomainSchedDuration::Ticks(NonZero::new(5).unwrap()),
+    };
+    assert_eq!(
+        spec.domain_schedule,
+        Some(vec![turn(GUARD1_PUMP_DOMAIN), turn(GUARD1_OUTSIDE_DOMAIN)])
+    );
+    assert_eq!(spec.domain_set_start, Some(Word(0)));
+}
+
+/// Stage 1's Policy check, on QEMU's platform (`docs/pump-guard.md`, "The stages"). The
+/// description keeps to the policy, exactly. The status page has a label of its own, which the
+/// pump side may read and write and the outside program only read, and the policy allows nothing
+/// else from the outside program. So what the outside program does changes no label but its own
+/// (`policy::changes`), where what comes in on the controller's port, or the clock, reaches all
+/// of them. The policy names two devices, the port and the clock, each the pump side's alone.
+///
+/// A description in which the outside program maps the page to write, or maps the clock or the
+/// port, or the pump side maps its clock to write, is refused; and under a policy that let the
+/// outside program write the page, what it does would reach the pump side and the controller's
+/// port.
+#[test]
+fn guard1_keeps_to_its_policy_and_the_outside_program_changes_nothing_but_itself() {
+    let (spec, layout) = guard1_spec();
+    let policy = guard1_policy();
+    policy::check(&spec, &policy, &qemu()).unwrap();
+
+    let allowed: Vec<(&str, &str, &[policy::Auth])> = policy
+        .allow
+        .iter()
+        .map(|a| (a.from.as_str(), a.to.as_str(), a.auth.as_slice()))
+        .collect();
+    use policy::Auth::{Read, Write};
+    assert_eq!(
+        allowed,
+        [
+            ("pump", "serial", &[Read, Write][..]),
+            ("pump", "clock", &[Read][..]),
+            ("pump", "status", &[Read, Write][..]),
+            ("outside", "status", &[Read][..]),
+        ]
+    );
+    let devices: Vec<(&str, &[String])> = policy
+        .label
+        .iter()
+        .filter(|l| !l.devices.is_empty())
+        .map(|l| (l.name.as_str(), l.devices.as_slice()))
+        .collect();
+    assert_eq!(
+        devices,
+        [
+            ("serial", &["/soc/serial@10000000".to_string()][..]),
+            ("clock", &["/soc/rtc@101000".to_string()][..]),
+        ]
+    );
+
+    fn changes<'p>(policy: &'p policy::Policy, from: &str) -> BTreeSet<&'p str> {
+        policy::changes(policy, from).unwrap()
+    }
+    let all = BTreeSet::from(["clock", "outside", "pump", "serial", "status"]);
+    assert_eq!(changes(&policy, "outside"), BTreeSet::from(["outside"]));
+    assert_eq!(
+        changes(&policy, "status"),
+        BTreeSet::from(["outside", "pump", "serial", "status"])
+    );
+    assert_eq!(
+        changes(&policy, "pump"),
+        BTreeSet::from(["outside", "pump", "serial", "status"])
+    );
+    assert_eq!(
+        changes(&policy, "serial"),
+        BTreeSet::from(["outside", "pump", "serial", "status"])
+    );
+    assert_eq!(changes(&policy, "clock"), all);
+
+    let pump = mappings_of(&spec, "pump_vspace");
+    let writable = |at: u64| {
+        let mut cap = pump[&at].clone();
+        cap.rights.write = true;
+        cap
+    };
+    let free = layout.outside_page + 2 * PAGE;
+    let cases = [
+        (
+            mapped_in(&spec, "outside_", free, writable(layout.pump_page)),
+            r#"{"not in the policy": [("outside", Write, "status")]}"#,
+        ),
+        (
+            mapped_in(&spec, "outside_", free, pump[&layout.clock].clone()),
+            r#"{"not in the policy": [("outside", Read, "clock")]}"#,
+        ),
+        (
+            mapped_in(&spec, "outside_", free, pump[&layout.uart].clone()),
+            r#"{"not in the policy": [("outside", Write, "serial"), ("outside", Read, "serial")]}"#,
+        ),
+        (
+            mapped_in(
+                &spec,
+                "pump_",
+                layout.clock + 2 * PAGE,
+                writable(layout.clock),
+            ),
+            r#"{"not in the policy": [("pump", Write, "clock")]}"#,
+        ),
+    ];
+    for (changed, says) in &cases {
+        assert_eq!(
+            policy::check(changed, &policy, &qemu()),
+            Err(says.to_string())
+        );
+    }
+
+    let lets_outside_write = policy::load(&policy::GUARD1.replace(
+        "from = \"outside\"\nto = \"status\"\nauth = [\"Read\"]",
+        "from = \"outside\"\nto = \"status\"\nauth = [\"Read\", \"Write\"]",
+    ))
+    .unwrap();
+    policy::check(&cases[0].0, &lets_outside_write, &qemu()).unwrap();
+    assert_eq!(
+        changes(&lets_outside_write, "outside"),
+        BTreeSet::from(["outside", "pump", "serial", "status"])
+    );
+}
+
+/// `policy::changes` follows a write from its holder to what is written and a read from what is
+/// read to its reader, through any number of labels, and never the other way; a label no chain
+/// leads to is not in it, nor is one a policy doesn't name; and it refuses a policy that allows
+/// an authority it has no case for.
+#[test]
+fn changes_follow_writes_forward_and_reads_back() {
+    use policy::Auth::{Read, Write};
+    let label = |name: &str| format!("[[label]]\nname = \"{name}\"\nobjects = [\"{name}\"]\n");
+    let allow = |from: &str, to: &str, auth: &str| {
+        format!("[[allow]]\nfrom = \"{from}\"\nto = \"{to}\"\nauth = [\"{auth}\"]\n")
+    };
+    // p writes q; r reads q; r writes s; t reads p; u is alone.
+    let text = ["p", "q", "r", "s", "t", "u"].map(label).concat()
+        + &allow("p", "q", "Write")
+        + &allow("r", "q", "Read")
+        + &allow("r", "s", "Write")
+        + &allow("t", "p", "Read");
+    let policy = policy::load(&text).unwrap();
+    let changes = |from: &str| policy::changes(&policy, from).unwrap();
+    assert_eq!(changes("p"), BTreeSet::from(["p", "q", "r", "s", "t"]));
+    assert_eq!(changes("q"), BTreeSet::from(["q", "r", "s"]));
+    assert_eq!(changes("r"), BTreeSet::from(["r", "s"]));
+    assert_eq!(changes("s"), BTreeSet::from(["s"]));
+    assert_eq!(changes("t"), BTreeSet::from(["t"]));
+    assert_eq!(changes("u"), BTreeSet::from(["u"]));
+    assert_eq!(changes("v"), BTreeSet::new());
+
+    for auth in policy::EVERY_AUTH {
+        let text = ["p", "q"].map(label).concat() + &allow("p", "q", &format!("{auth:?}"));
+        let policy = policy::load(&text).unwrap();
+        let result = policy::changes(&policy, "p");
+        match auth {
+            Write => assert_eq!(result, Ok(BTreeSet::from(["p", "q"]))),
+            Read => assert_eq!(result, Ok(BTreeSet::from(["p"]))),
+            _ => assert_eq!(
+                result,
+                Err(format!(
+                    "p to q: {auth:?}: no case written for what it changes"
+                ))
+            ),
+        }
+    }
 }

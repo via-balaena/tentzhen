@@ -22,11 +22,16 @@ pub const ARG_UART: usize = 2;
 /// a3: a page, whose byte at the serial port's scratch register's offset the thread is to use (7 on
 /// QEMU, 28 on the board), or 0 for none. For step 1's partition b's
 /// threads, a page of partition a's that the thread doesn't map, to try to read: a's serial port, or
-/// a page of a's RAM. For a's thread, the lowest page of its own stack, to write a mark into.
+/// a page of a's RAM. For a's thread, the lowest page of its own stack, to write a mark into. For
+/// the pump guard's threads, the status page, whole, where the thread's partition maps it.
 pub const ARG_PAGE: usize = 3;
 /// a4: the CSR number of a counter the thread is to try to read, from [`FIRST_COUNTER`] to
 /// [`LAST_COUNTER`], or 0 for none.
 pub const ARG_COUNTER: usize = 4;
+/// a4, for the pump guard's pump side: where its clock's registers are mapped, or 0 if they
+/// aren't. The register [`ARG_COUNTER`] is for step 1's threads; a thread has one role, so one of
+/// the two.
+pub const ARG_CLOCK: usize = 4;
 /// How many registers the description sets.
 pub const ARGS: usize = 5;
 
@@ -60,6 +65,13 @@ pub const ROLE_B_PROBE: u64 = 4;
 /// they hold.
 pub const ROLE_B_COUNTER: u64 = 5;
 
+/// The pump guard's pump side (`docs/pump-guard.md`): its one thread holds the controller's serial
+/// port ([`ARG_UART`]) and its clock ([`ARG_CLOCK`]), and writes the status page, which is at
+/// [`ARG_PAGE`] (`tentzhen-guard1`).
+pub const ROLE_PUMP_SIDE: u64 = 6;
+/// The pump guard's outside program: its one thread holds no device, and reads the status page,
+/// which is at [`ARG_PAGE`] and which it can't write.
+pub const ROLE_OUTSIDE: u64 = 7;
 /// The slot, in each of step 0's threads' own CNode, of its one capability: the fault endpoint.
 /// Step 1's threads' CNodes are empty. The probe's
 /// can send, with grant-reply, the rights seL4 looks for in the faulting thread's own CSpace before
