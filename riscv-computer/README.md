@@ -287,10 +287,10 @@ loader's `Entering kernel` (`../docs/riscv-computer.md`, "The first load").
 Step 1's was loaded on 2026-12-25, on the debug kernel and then on the verified one
 (`../lab/records/2026-12-25-vf2-step1-on-the-board.toml`). On the debug kernel both partitions say
 they are up, and the kernel reports each of b's reads of a's pages stopped, and 31 of its 32 counter
-reads. On the verified kernel a says it is up, and nothing shows what b did. Its read of `time`
-returns, so `board-check` refuses the debug kernel's recording (`../docs/riscv-computer.md`, "Step 2
-has begun"). Its description differs from QEMU's in where a's two marked pages are, 0x60000000 and
-0x80000000 (`Places`, `system/src/lib.rs`).
+reads. On the verified kernel a says it is up, and nothing shows what b did. On the debug kernel
+b's read of `time` returns, so `board-check` refuses that recording
+(`../docs/riscv-computer.md`, "Step 2 has begun"). The board's description differs from QEMU's in
+where a's two marked pages are, 0x60000000 and 0x80000000 (`Places`, `system/src/lib.rs`).
 
 Under newer firmware that read is stopped (`../lab/records/2026-12-25-vf2-newer-firmware.toml`).
 With both boot switches (RGPIO_0 and RGPIO_1) at H, the chip's boot ROM waits on the serial line.

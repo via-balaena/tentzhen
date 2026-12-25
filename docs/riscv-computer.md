@@ -799,7 +799,7 @@ tested on, with what fetches and installs its tools and sources (`riscv-computer
 
 **Step 2 has begun.** seL4 and step 0's system boot on the board, and step 1's runs there: with one
 probe not stopped on the firmware the board arrived with, and with all stopped under newer firmware
-loaded into RAM. Six things are done:
+loaded into RAM. Seven things are done:
 
 - **The board starts, on the firmware it arrived with** (`measured`,
   `lab/records/2026-12-25-vf2-arrival-firmware.toml`): U-Boot 2021.10, built 2023-02-12,
