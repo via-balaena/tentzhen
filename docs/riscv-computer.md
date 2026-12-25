@@ -561,7 +561,7 @@ On seL4, each becomes a partition, and the parts meet:
   isn't a root object, one after a root object at no fixed address, below the end of the one before
   it, or at an address that isn't a multiple of its size, which seL4 aligns it to
   (`placed-where-made`). For the board, the check reads the Star64's tree, which seL4 is built from:
-  step 0's description keeps to its policy there (`board-system-builds`). Two of that tree's nodes
+  each step's description keeps to its policy there (`board-system-builds`). Two of that tree's nodes
   that translate their children's addresses have children, `/soc/e24@0` and `/soc/xrp@0`; neither has
   a register below it to translate, and the check refuses a tree in which such a node does
   (`platform-read`).
@@ -808,15 +808,19 @@ tested on, with what fetches and installs its tools and sources (`riscv-computer
   has a tree of its own, read out of its memory (`lab/log/2026-12-25.jsonl`, entry 33): the two put
   the serial port, the interrupt controller and the timer at the same addresses, and the serial
   port's registers 4 bytes apart.
-- **Step 0's system builds for the board** (`tested`,
-  `step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place`): `cargo xtask board` makes an
+- **Both steps' systems build for the board** (`tested`,
+  `each_system_is_built_for_the_board_as_an_image_u_boot_can_place`): `cargo xtask board` makes an
   image for `bootm`. It took a second way for the partition's driver to reach the port's registers,
   32 bits at a time and 4 bytes apart; a case in the policy check's reader ("The system"); and one
   more change to rust-sel4's loader, whose list of platforms had no Star64 (`board-loader`). U-Boot
   is linked at 0x40200000, where this kernel goes too, but has moved itself to 0xfff45000 by the time
   it prompts (`relocaddr`, the same log's entry 32), so `bootm` can put the image just past the
   kernel's place, and the loader can copy the kernel into it. On QEMU, which has no such board, the
-  image built for QEMU boots from the bytes such an image holds (`image-flat-boots`).
+  image built for QEMU boots from the bytes such an image holds (`image-flat-boots`). Step 1's
+  description for the board has the two pages of a's that b reaches for elsewhere, in RAM the board
+  has: the IPC buffer at 0x60000000, in the gigabyte the kernel's image is in there, and the lowest
+  page of a's stack at 0x80000000, in the next. a's marks and b's reads are 32 bits wide, at byte 28
+  of each page, where the board's port has its scratch register (`board-places`).
 - **Step 0 runs on the board** (`measured`, `lab/records/2026-12-25-vf2-step0-boots.toml`): loaded
   into RAM over the serial line by the board's own U-Boot, with Jon's approval and nothing written to
   its flash, it printed the three lines it prints on QEMU, through the board's serial port, the last
@@ -831,9 +835,8 @@ of 1,022 entries, and in its header's checksums, and in nothing else (the same r
 quiet too, `cargo xtask board-debug` makes the same system on the kernel that prints.
 
 The commands, and where each part goes in memory, are in `riscv-computer/README.md` ("Step 2,
-begun"). What is `unknown`: whether it boots every time, and everything of step 1 on the board, whose
-system isn't built for it yet: its description aims partition b's reads where QEMU's kernel has its
-windows, and its partition a writes its mark where QEMU's port has its scratch register.
+begun"). What is `unknown`: whether step 0 boots every time, and whether step 1's system boots on the
+board and its probes are stopped there. It has been built for the board, and not loaded.
 
 ## How it is reviewed
 

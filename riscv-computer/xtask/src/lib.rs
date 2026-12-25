@@ -22,9 +22,10 @@
 //! 5. QEMU boots it ([`boot`]) on the CPU the spec names ([`QEMU_CPU`]), with the memory the kernel
 //!    was built for, and what the system prints is checked ([`check_lines`]).
 //!
-//! For the board, it builds step 0's system ([`build_board`]): the kernel with the same options, for
+//! For the board, it builds either system ([`build_board`]): the kernel with the same options, for
 //! seL4's `star64` platform, whose model is the one with 4 GB of RAM ([`Machine::Star64`]), and the
-//! image as the board's U-Boot is to start it ([`uimage`]).
+//! image as the board's U-Boot is to start it ([`uimage`]). It loads nothing, and checks what a
+//! recording of the board's serial port holds as it checks a QEMU run ([`check_recording`]).
 //!
 //! Everything goes under `target/xtask/`. The tools it runs, and the versions it was run with,
 //! are in README.md.
@@ -43,7 +44,7 @@ use std::time::{Duration, Instant};
 
 use serde_json::Value;
 use tentzhen_system::platform::{Platform, Ranges};
-use tentzhen_system::{Counter, Image, InputSpec, Probe, Sizes, policy};
+use tentzhen_system::{Counter, Image, InputSpec, Places, Probe, Sizes, policy};
 
 pub mod uimage;
 
@@ -255,12 +256,13 @@ impl System {
         self,
         image: &Image,
         sizes: &Sizes,
+        machine: Machine,
     ) -> Result<(InputSpec, Vec<Probe>, Vec<Counter>)> {
         match self {
             System::Step0 => {
                 tentzhen_system::step0(image, sizes).map(|(spec, _)| (spec, vec![], vec![]))
             }
-            System::Step1 => tentzhen_system::step1(image, sizes)
+            System::Step1 => tentzhen_system::step1(image, sizes, machine.places())
                 .map(|(spec, layout)| (spec, layout.probes.to_vec(), layout.counters.to_vec())),
         }
     }
@@ -512,6 +514,14 @@ impl Machine {
         match self {
             Machine::Virt => "qemu-riscv-virt",
             Machine::Star64 => "star64",
+        }
+    }
+
+    /// Where step 1's description has what it puts at a fixed address on it.
+    pub fn places(self) -> &'static Places {
+        match self {
+            Machine::Virt => &tentzhen_system::VIRT,
+            Machine::Star64 => &tentzhen_system::STAR64,
         }
     }
 }
@@ -1097,17 +1107,15 @@ fn build_kernel(env: &Env, kernel: Kernel, machine: Machine) -> Result<PathBuf> 
     let options = kernel.cmake_options(machine);
     let (install, config) = install_sel4(env, VERIFIED_INCLUDE, &options, &dir)?;
     check_config(&config, kernel, machine)?;
-    match machine {
-        // Where step 1's description aims partition b's reads, on QEMU's `virt`, the one machine its
-        // system is built for so far.
-        Machine::Virt => check_kernel_windows(
-            &read_text(&src.join(KERNEL_LAYOUT_HEADER))?,
-            &read_text(&dir.join("kernel-build").join(KERNEL_DEVICES_HEADER))?,
-        )?,
-        Machine::Star64 => {
-            check_star64_config(&read_text(&src.join(STAR64_CONFIG))?)?;
-            check_board_ram(&regions(&dir)?.0)?;
-        }
+    // Where step 1's description aims partition b's reads.
+    check_kernel_windows(
+        &read_text(&src.join(KERNEL_LAYOUT_HEADER))?,
+        &read_text(&dir.join("kernel-build").join(KERNEL_DEVICES_HEADER))?,
+        machine.places(),
+    )?;
+    if machine == Machine::Star64 {
+        check_star64_config(&read_text(&src.join(STAR64_CONFIG))?)?;
+        check_board_ram(&regions(&dir)?.0)?;
     }
     Ok(install)
 }
@@ -1126,11 +1134,11 @@ const KERNEL_DEVICES_HEADER: &str = "gen_headers/plat/machine/devices_gen.h";
 /// Checks the kernel windows step 1's description aims partition b's reads at against where the
 /// kernel puts them: [`tentzhen_system::KERNEL_WINDOW`] at `PPTR_BASE`, mapping physical
 /// `PADDR_BASE`, 0; [`tentzhen_system::KERNEL_IMAGE_WINDOW`] at `PPTR_TOP`; and
-/// [`tentzhen_system::KERNEL_IMAGE_GIB`], the gigabyte that window maps, at the kernel image's
+/// [`Places::kernel_image_gib`] of `places`, the gigabyte that window maps, at the kernel image's
 /// physical address, `PHYS_BASE_RAW`, rounded down to a gigabyte, as `map_kernel_window` rounds it
 /// (`src/arch/riscv/kernel/vspace.c`). `hardware_h` is [`KERNEL_LAYOUT_HEADER`], and
 /// `devices_gen_h` the build's [`KERNEL_DEVICES_HEADER`].
-pub fn check_kernel_windows(hardware_h: &str, devices_gen_h: &str) -> Result<()> {
+pub fn check_kernel_windows(hardware_h: &str, devices_gen_h: &str, places: &Places) -> Result<()> {
     let define = |text: &str, file: &str, name: &str| -> Result<u64> {
         let found: Vec<u64> = text
             .lines()
@@ -1173,8 +1181,8 @@ pub fn check_kernel_windows(hardware_h: &str, devices_gen_h: &str) -> Result<()>
             define(hardware_h, "hardware.h", "PPTR_TOP")?,
         ),
         (
-            "KERNEL_IMAGE_GIB",
-            tentzhen_system::KERNEL_IMAGE_GIB,
+            "the gigabyte of the kernel's image",
+            places.kernel_image_gib,
             "PHYS_BASE_RAW rounded down to a gigabyte",
             gib,
         ),
@@ -1322,18 +1330,10 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     })
 }
 
-/// Builds `system`'s image for the board's `kernel`, seL4 for its Star64 platform, naming no RAM past the first 4 GB; returns the folder it is in, where `image.elf` is
-/// the loader's and `image.uimage` the same for U-Boot ([`uimage`]). It loads nothing. Only step 0's
-/// system is built for the board so far: step 1's description aims partition b's reads where QEMU's
-/// kernel has its windows (`KERNEL_IMAGE_GIB`), and its partition a writes its mark where QEMU's
-/// port has its scratch register.
+/// Builds `system`'s image for the board's `kernel`, seL4 for its Star64 platform, naming no RAM
+/// past the first 4 GB; returns the folder it is in, where `image.elf` is the loader's and
+/// `image.uimage` the same for U-Boot ([`uimage`]). It loads nothing.
 pub fn build_board(env: &Env, kernel: Kernel, system: System) -> Result<PathBuf> {
-    if system != System::Step0 {
-        return Err(format!(
-            "{} isn't built for the board yet: it holds addresses of QEMU's machine",
-            system.name()
-        ));
-    }
     let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
     let machine = Machine::Star64;
     let (path, _, _) = assemble(env, kernel, machine, system)?;
@@ -1392,7 +1392,7 @@ fn assemble(
     fs::write(fill.join(&file), &elf).map_err(|e| e.to_string())?;
     let image = Image::parse(&file, &elf)?;
     let (spec, probes, counters) =
-        system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
+        system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu), machine)?;
     // The description the initializer gets keeps to its system's policy, on the platform the
     // kernel is built for, or nothing is built.
     let policy = policy::load(system.policy())?;
@@ -1591,10 +1591,7 @@ pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<
     let _ = child.wait();
     let log = built.dir.join("qemu.log");
     fs::write(&log, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
-    let file = format!("{}.elf", system.partition());
-    let path = built.dir.join("fill").join(&file);
-    let elf = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let image = Image::parse(&file, &elf)?;
+    let (image, elf) = partition_in(&built.dir, system)?;
     system
         .check_run(kernel, &built.probes, &built.counters, &lines, &image, &elf)
         .map_err(|e| {
@@ -1605,6 +1602,39 @@ pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<
             )
         })?;
     Ok(lines)
+}
+
+/// The partition's program `system`'s build in `dir` put in its image, and the file it was read from.
+fn partition_in(dir: &Path, system: System) -> Result<(Image, Vec<u8>)> {
+    let file = format!("{}.elf", system.partition());
+    let path = dir.join("fill").join(&file);
+    let elf = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((Image::parse(&file, &elf)?, elf))
+}
+
+/// What the board printed from the last time its U-Boot started an image, in `recording`, a
+/// recording of its serial port: its lines after U-Boot's `Starting kernel ...`. What the board
+/// printed before is its firmware's, some of whose lines hold words [`System::markers`] forbids
+/// ("default" holds "fault").
+pub fn since_started(recording: &[u8]) -> Result<Vec<String>> {
+    let text = String::from_utf8_lossy(recording);
+    let lines: Vec<String> = text.split('\n').map(|l| l.trim_end().to_string()).collect();
+    let started = lines
+        .iter()
+        .rposition(|l| l == "Starting kernel ...")
+        .ok_or("no image is started in the recording")?;
+    Ok(lines[started + 1..].to_vec())
+}
+
+/// Holds the run of `system` on the board's `kernel` that `recording` holds ([`since_started`]) to
+/// what a QEMU run is held to ([`System::check_run`]), by the build there is of it. That the board
+/// ran that build is for whoever loaded it to say.
+pub fn check_recording(env: &Env, kernel: Kernel, system: System, recording: &[u8]) -> Result<()> {
+    let (image, elf) = partition_in(&system.dir(env, kernel, Machine::Star64), system)?;
+    let sizes = Sizes::new(kernel == Kernel::WithFpu);
+    let (_, probes, counters) = system.describe(&image, &sizes, Machine::Star64)?;
+    let lines = since_started(recording)?;
+    system.check_run(kernel, &probes, &counters, &lines, &image, &elf)
 }
 
 /// Builds `system`'s image for `kernel`, boots it and checks what it prints.

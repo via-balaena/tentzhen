@@ -57,8 +57,9 @@ pub type Data = Fill<FillEntryContentFileOffset>;
 pub const PAGE_BITS: u8 = 12;
 pub const PAGE: u64 = 1 << PAGE_BITS;
 
-/// QEMU `virt`'s serial port: `serial@10000000`, `reg = <0x00 0x10000000 0x00 0x100>` in its device
-/// tree (QEMU 11.1.3, 2026-12-02).
+/// The serial port: QEMU `virt`'s, `serial@10000000`, `reg = <0x00 0x10000000 0x00 0x100>` in its
+/// device tree (QEMU 11.1.3, 2026-12-02), and the board's, `serial@10000000` in seL4's tree for the
+/// Star64 (`tools/dts/star64.dts`, at 3338f802).
 pub const UART_PADDR: u64 = 0x1000_0000;
 
 /// Where seL4 maps physical address 0, and from there all of physical memory, for itself: its
@@ -75,7 +76,7 @@ pub const UART_PADDR: u64 = 0x1000_0000;
 pub const KERNEL_WINDOW: u64 = 0xffff_ffc0_0000_0000;
 
 /// Where seL4 maps, a second time, the gigabyte of physical memory its own image is in
-/// ([`KERNEL_IMAGE_GIB`]): `PPTR_TOP`, onto `KERNEL_ELF_PADDR_BASE` rounded down to a gigabyte, in
+/// ([`Places::kernel_image_gib`]): `PPTR_TOP`, onto `KERNEL_ELF_PADDR_BASE` rounded down to a gigabyte, in
 /// 2 MiB leaves a user can't use (`map_kernel_window` and `pte_next`, `src/arch/riscv/kernel/
 /// vspace.c`, seL4 at 3338f802). They are in one table, which [`KERNEL_WINDOW`]'s entry for that
 /// gigabyte points at too, so a read of it through either window ends at the same leaf: the two
@@ -84,37 +85,63 @@ pub const KERNEL_WINDOW: u64 = 0xffff_ffc0_0000_0000;
 /// at each build (`check_kernel_windows`).
 pub const KERNEL_IMAGE_WINDOW: u64 = 0xffff_ffff_8000_0000;
 
-/// The gigabyte [`KERNEL_IMAGE_WINDOW`] maps: seL4's image starts at 0x80200000 on QEMU's `virt`
-/// (`PHYS_BASE_RAW`, in the build's generated `devices_gen.h`, 2026-12-05), which rounded down to a
-/// gigabyte is 0x80000000. xtask checks it against that header at each build
-/// (`check_kernel_windows`).
-pub const KERNEL_IMAGE_GIB: u64 = 0x8000_0000;
-const _: () = assert!(KERNEL_IMAGE_GIB.is_multiple_of(1 << 30));
+/// What step 1's description takes from the machine it is for ([`VIRT`], [`STAR64`]).
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Places {
+    /// The gigabyte [`KERNEL_IMAGE_WINDOW`] maps, which seL4's image starts in: its physical
+    /// address (`PHYS_BASE_RAW`, in the build's generated `devices_gen.h`) rounded down to a
+    /// gigabyte. xtask checks it against that header at each build (`check_kernel_windows`).
+    pub kernel_image_gib: u64,
+    /// The physical address of partition a's IPC buffer, a page of RAM into which a writes a mark:
+    /// in [`Places::kernel_image_gib`], which both of seL4's windows onto memory map, through the
+    /// same leaves ([`KERNEL_IMAGE_WINDOW`]).
+    pub a_page: u64,
+    /// The physical address of the lowest page of partition a's thread's stack, a page of RAM into
+    /// which a writes the same mark: outside [`Places::kernel_image_gib`], so of seL4's windows only
+    /// [`KERNEL_WINDOW`] maps it, in a leaf of a gigabyte, its own.
+    pub a_stack: u64,
+    /// How far into its page the serial port's scratch register is, where a writes the mark in all
+    /// three of its pages, and b's threads read.
+    pub scratch: u64,
+}
 
-/// The physical address of partition a's IPC buffer in step 1, a page of RAM into which a writes a
-/// mark: in [`KERNEL_IMAGE_GIB`], which both of seL4's windows onto memory map, through the same
-/// leaves ([`KERNEL_IMAGE_WINDOW`]), at the start of an untyped object the initializer was given on
-/// QEMU, [0xa0000000..0xc0000000) (it lists them when an object's address is in none: debug kernel,
+impl Places {
+    /// Itself, if the addresses are as its fields say, or a build that fails.
+    const fn checked(self) -> Self {
+        assert!(self.kernel_image_gib.is_multiple_of(1 << 30));
+        assert!(self.a_page.is_multiple_of(PAGE) && self.a_stack.is_multiple_of(PAGE));
+        assert!(self.a_page >> 30 == self.kernel_image_gib >> 30);
+        assert!(self.a_stack >> 30 != self.kernel_image_gib >> 30);
+        // The description lists the two in address order.
+        assert!(self.a_stack > self.a_page);
+        self
+    }
+}
+
+/// QEMU's `virt`, whose kernel's image starts at 0x80200000 (2026-12-05). Each of a's two pages is
+/// at the start of an untyped object the initializer was given there, [0xa0000000..0xc0000000) and
+/// [0xc0000000..0x100000000) (it lists them when an object's address is in none: debug kernel,
 /// 2026-12-05). At an address in none, it stops at boot, and a never said it was up, on either
 /// kernel (2026-12-05).
-pub const STEP1_A_PAGE_PADDR: u64 = 0xa000_0000;
-const _: () = assert!(
-    STEP1_A_PAGE_PADDR.is_multiple_of(PAGE)
-        && STEP1_A_PAGE_PADDR >= KERNEL_IMAGE_GIB
-        && STEP1_A_PAGE_PADDR + PAGE <= KERNEL_IMAGE_GIB + (1 << 30)
-);
+pub const VIRT: Places = Places {
+    kernel_image_gib: 0x8000_0000,
+    a_page: 0xa000_0000,
+    a_stack: 0xc000_0000,
+    scratch: tentzhen_ns16550::Mmio::at(tentzhen_ns16550::SCR) as u64,
+}
+.checked();
 
-/// The physical address of the lowest page of partition a's thread's stack in step 1, a page of RAM
-/// into which a writes the same mark: outside [`KERNEL_IMAGE_GIB`], so of seL4's windows only
-/// [`KERNEL_WINDOW`] maps it, in a leaf of a gigabyte, its own; at the start of an untyped object
-/// the initializer was given on QEMU, [0xc0000000..0x100000000) (its list, as for
-/// [`STEP1_A_PAGE_PADDR`], debug kernel, 2026-12-05).
-pub const STEP1_A_STACK_PADDR: u64 = 0xc000_0000;
-const _: () = assert!(
-    STEP1_A_STACK_PADDR.is_multiple_of(PAGE)
-        && STEP1_A_STACK_PADDR >> 30 != KERNEL_IMAGE_GIB >> 30
-        && STEP1_A_STACK_PADDR > STEP1_A_PAGE_PADDR
-);
+/// The board, as seL4's Star64 platform has it, whose kernel's image starts at 0x40200000
+/// (2026-12-25). Each of a's two pages is in the RAM that kernel's build names, 0x40200000 to
+/// 0xc010ffff, past the image; that the initializer is given an untyped object at each is `unknown`
+/// until it runs there.
+pub const STAR64: Places = Places {
+    kernel_image_gib: 0x4000_0000,
+    a_page: 0x6000_0000,
+    a_stack: 0x8000_0000,
+    scratch: tentzhen_ns16550::Mmio32::at(tentzhen_ns16550::SCR) as u64,
+}
+.checked();
 
 /// Each thread's stack, in pages.
 pub const STACK_PAGES: u64 = 4;
@@ -347,7 +374,7 @@ impl Counter {
 /// A read one of partition b's threads tries at its start, of a page of partition a's that b
 /// doesn't map: the thread's TCB's name, which the debug kernel prints with a fault no handler
 /// takes; where the description tells it the page is ([`abi::ARG_PAGE`]); and the address it
-/// reads, the page's byte at the serial port's scratch register's offset, 7: of the port, its
+/// reads, the page's byte at the serial port's scratch register's offset ([`Places::scratch`]): of the port, its
 /// scratch register, and of a's IPC buffer and its stack's lowest page, the byte a writes the same
 /// mark into (`tentzhen-step1`).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -358,11 +385,11 @@ pub struct Probe {
 }
 
 impl Probe {
-    fn new(tcb: &'static str, page: u64) -> Self {
+    fn new(tcb: &'static str, page: u64, places: &Places) -> Self {
         Self {
             tcb,
             page,
-            reads: page + tentzhen_ns16550::SCR as u64,
+            reads: page + places.scratch,
         }
     }
 }
@@ -860,10 +887,10 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
     Ok((spec, layout))
 }
 
-/// Step 1's system, for the partition image `image`: two partitions, `a` and `b`, each its own
+/// Step 1's system, for the partition image `image`, on the machine `places` is of: two partitions, `a` and `b`, each its own
 /// address space, both from `image`, whose threads the role register tells apart. Partition a holds
-/// the serial port, and has one thread, whose IPC buffer is at [`STEP1_A_PAGE_PADDR`] and its
-/// stack's lowest page at [`STEP1_A_STACK_PADDR`]. Partition b holds no device. Its first five
+/// the serial port, and has one thread, whose IPC buffer is at [`Places::a_page`] and its
+/// stack's lowest page at [`Places::a_stack`]. Partition b holds no device. Its first five
 /// threads are each told where a page of a's is that b doesn't map, to try to read it ([`Probe`]):
 /// b's first thread where a maps the port, at an address b maps nothing at; its second at the
 /// port's physical address in the kernel's window onto memory ([`KERNEL_WINDOW`]); its third and
@@ -874,7 +901,11 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
 /// to read it ([`Counter`]). Partition a's thread runs in [`STEP1_A_DOMAIN`], b's in
 /// [`STEP1_B_DOMAIN`], and the domain schedule runs the two in turn, a first. No thread has a
 /// capability in its CNode, nor a fault endpoint: a fault stops it.
-pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), String> {
+pub fn step1(
+    image: &Image,
+    sizes: &Sizes,
+    places: &Places,
+) -> Result<(InputSpec, Step1Layout), String> {
     let mut b = Builder {
         objects: Vec::new(),
     };
@@ -895,24 +926,22 @@ pub fn step1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step1Layout), S
         "a_",
         image,
         vec![Thread {
-            ipc_paddr: Some(STEP1_A_PAGE_PADDR),
-            stack_paddr: Some(STEP1_A_STACK_PADDR),
+            ipc_paddr: Some(places.a_page),
+            stack_paddr: Some(places.a_stack),
             ..thread("main", abi::ROLE_A, STEP1_PRIORITY, 0)
         }],
         Some(uart),
         STEP1_A_DOMAIN,
     )?;
-    let a_page = STEP1_A_PAGE_PADDR;
+    let in_image_window = KERNEL_IMAGE_WINDOW + (places.a_page - places.kernel_image_gib);
     let probes = [
-        Probe::new("b_tcb_main", a_uart),
-        Probe::new("b_tcb_port_window", KERNEL_WINDOW + UART_PADDR),
-        Probe::new("b_tcb_ram_window", KERNEL_WINDOW + a_page),
-        Probe::new(
-            "b_tcb_ram_image_window",
-            KERNEL_IMAGE_WINDOW + (a_page - KERNEL_IMAGE_GIB),
-        ),
-        Probe::new("b_tcb_stack_window", KERNEL_WINDOW + STEP1_A_STACK_PADDR),
-    ];
+        ("b_tcb_main", a_uart),
+        ("b_tcb_port_window", KERNEL_WINDOW + UART_PADDR),
+        ("b_tcb_ram_window", KERNEL_WINDOW + places.a_page),
+        ("b_tcb_ram_image_window", in_image_window),
+        ("b_tcb_stack_window", KERNEL_WINDOW + places.a_stack),
+    ]
+    .map(|(tcb, page)| Probe::new(tcb, page, places));
     let [p0, p1, p2, p3] = STEP1_B_PROBE_PRIORITIES;
     let counters = Counter::all();
     let names: Vec<String> = counters.iter().map(|c| c.name()).collect();

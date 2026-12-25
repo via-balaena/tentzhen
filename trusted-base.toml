@@ -161,7 +161,7 @@ code = [
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
 ]
-lines = 331
+lines = 356
 
 [[entry]]
 id = "riscv-computer-description"
@@ -178,7 +178,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 1568
+lines = 1587
 
 [[entry]]
 id = "riscv-computer-build"
@@ -189,9 +189,9 @@ page tables add-payload makes for the loader included, runs \
 its checks of \
 the kernel's options and of the description's policy, on the platform seL4's build lists, on what \
 it builds, and stops on a refusal, \
-builds step 0's system for the board, holds its kernel to its checks of the options and the RAM, \
-and writes it as an image for U-Boot, once its check of where U-Boot is to put it passes, \
-and checks each QEMU run's output and where each counter thread stopped, with System::check_run \
+builds the systems for the board, holds their kernel to its checks of the options and the RAM, \
+and writes each as an image for U-Boot, once its check of where U-Boot is to put it passes, \
+and checks each QEMU run's output, or a recording of the board's, and where each counter thread stopped, with System::check_run \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = [
@@ -199,7 +199,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 1464
+lines = 1504
 
 [[entry]]
 id = "riscv-computer-loader"

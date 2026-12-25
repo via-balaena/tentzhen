@@ -15,10 +15,13 @@ const USAGE: &str = "usage: cargo xtask <command> [step0 | step1], step 0's syst
            notification, step 1's partitions are each to say they are up, and the kernel is
            to report each of b's five reads of a's pages stopped, and each of its counter
            reads refused
-  board    build step 0's system for the board, on seL4's Star64 platform with 4 GB of RAM, as an
-           image its U-Boot is to start (target/xtask/star64/verified/image.uimage); it loads
-           nothing
-  board-debug  the same on the debug kernel (target/xtask/star64/debug/image.uimage)";
+  board    build the system for the board, on seL4's Star64 platform with 4 GB of RAM, as an
+           image its U-Boot is to start (step 0's: target/xtask/star64/verified/image.uimage;
+           step 1's: target/xtask/star64/verified/step1/image.uimage); it loads nothing
+  board-debug  the same on the debug kernel (under target/xtask/star64/debug)
+  board-check <system> <verified | debug> <file>
+           hold what a recording of the board's serial port has after U-Boot last started an
+           image to what test, or debug, holds a QEMU run to";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -60,6 +63,24 @@ fn main() -> ExitCode {
             xtask::build_board(&env, Kernel::Debug, system)
                 .map(|dir| println!("{}", dir.join("image.uimage").display()))
         }),
+        "board-check" => {
+            let kernel = match args.next().as_deref() {
+                Some("verified") => Kernel::Verified,
+                Some("debug") => Kernel::Debug,
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let Some(file) = args.next() else {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            };
+            Env::new().and_then(|(env, _)| {
+                let recording = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+                xtask::check_recording(&env, kernel, system, &recording)
+            })
+        }
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;

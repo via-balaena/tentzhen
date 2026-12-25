@@ -8,7 +8,7 @@
 //! (`tentzhen-step0`). That a0 to a2 arrive is `tested` by xtask's
 //! `step0_boots_and_the_fp_probe_is_stopped`, and a3 and a4 by
 //! `both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stopped`, in which the debug
-//! kernel reports each of partition b's reads at byte 7 of the page its a3 gives, and after which
+//! kernel reports each of partition b's reads at the marked byte of the page its a3 gives, and after which
 //! the build tool finds each counter thread stopped at its read of the counter its a4 names; the
 //! Quality Gate runs both.
 #![no_std]
@@ -19,7 +19,8 @@ pub const ARG_ROLE: usize = 0;
 pub const ARG_IPC_BUFFER: usize = 1;
 /// a2: where the serial port's registers are mapped, or 0 if they aren't.
 pub const ARG_UART: usize = 2;
-/// a3: a page, whose byte 7 the thread is to use, or 0 for none. For step 1's partition b's
+/// a3: a page, whose byte at the serial port's scratch register's offset the thread is to use (7 on
+/// QEMU, 28 on the board), or 0 for none. For step 1's partition b's
 /// threads, a page of partition a's that the thread doesn't map, to try to read: a's serial port, or
 /// a page of a's RAM. For a's thread, the lowest page of its own stack, to write a mark into.
 pub const ARG_PAGE: usize = 3;
@@ -43,7 +44,7 @@ pub const ROLE_FAULT_HANDLER: u64 = 0;
 /// The thread that runs the floating-point probe.
 pub const ROLE_PROBE: u64 = 1;
 /// Step 1's partition a's thread, which holds the serial port, and writes a mark into its scratch
-/// register, and into byte 7 of its own IPC buffer and of the page at [`ARG_PAGE`], its stack's
+/// register, and into the same byte of its own IPC buffer and of the page at [`ARG_PAGE`], its stack's
 /// lowest (`tentzhen-step1`).
 pub const ROLE_A: u64 = 2;
 /// Step 1's partition b's first thread, which holds no device: it says it is up, then tries to

@@ -22,7 +22,8 @@
 //! The chip is reached through [`Registers`], so the driver's logic is tested on the host against a
 //! model of it (the tests below) and runs on seL4 against the mapped device: [`Mmio`] on QEMU,
 //! [`Mmio32`] on the board. That it prints on QEMU is `tested` by xtask's
-//! `step0_boots_and_the_fp_probe_is_stopped`; that it prints on the board is `unknown`.
+//! `step0_boots_and_the_fp_probe_is_stopped`; that it prints on the board is `measured`
+//! (`lab/records/2026-12-25-vf2-step0-boots.toml`).
 #![cfg_attr(not(test), no_std)]
 
 use core::fmt;
@@ -59,6 +60,11 @@ impl Mmio {
     pub unsafe fn new(base: *mut u8) -> Self {
         Self { base }
     }
+
+    /// How many bytes past the first the register at `offset` is.
+    pub const fn at(offset: usize) -> usize {
+        offset
+    }
 }
 
 impl Registers for Mmio {
@@ -88,6 +94,11 @@ impl Mmio32 {
     /// lives, and is a multiple of 4.
     pub unsafe fn new(base: *mut u8) -> Self {
         Self { base: base.cast() }
+    }
+
+    /// How many bytes past the first the register at `offset` is.
+    pub const fn at(offset: usize) -> usize {
+        offset * size_of::<u32>()
     }
 }
 

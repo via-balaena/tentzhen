@@ -583,7 +583,7 @@ address (<code>create_objects</code>, read), so the check refuses an object it w
 isn't a root object, one after a root object at no fixed address, below the end of the one before
 it, or at an address that isn't a multiple of its size, which seL4 aligns it to
 (<code>placed-where-made</code>). For the board, the check reads the Star64's tree, which seL4 is built from:
-step 0's description keeps to its policy there (<code>board-system-builds</code>). Two of that tree's nodes
+each step's description keeps to its policy there (<code>board-system-builds</code>). Two of that tree's nodes
 that translate their children's addresses have children, <code>/soc/e24@0</code> and <code>/soc/xrp@0</code>; neither has
 a register below it to translate, and the check refuses a tree in which such a node does
 (<code>platform-read</code>).</p>
@@ -809,15 +809,19 @@ Whether that tree fits the VisionFive 2 in all seL4 reads from it is <code>unkno
 has a tree of its own, read out of its memory (<code>lab/log/2026-12-25.jsonl</code>, entry 33): the two put
 the serial port, the interrupt controller and the timer at the same addresses, and the serial
 port's registers 4 bytes apart.</li>
-<li><strong>Step 0's system builds for the board</strong> (<code>tested</code>,
-<code>step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place</code>): <code>cargo xtask board</code> makes an
+<li><strong>Both steps' systems build for the board</strong> (<code>tested</code>,
+<code>each_system_is_built_for_the_board_as_an_image_u_boot_can_place</code>): <code>cargo xtask board</code> makes an
 image for <code>bootm</code>. It took a second way for the partition's driver to reach the port's registers,
 32 bits at a time and 4 bytes apart; a case in the policy check's reader ("The system"); and one
 more change to rust-sel4's loader, whose list of platforms had no Star64 (<code>board-loader</code>). U-Boot
 is linked at 0x40200000, where this kernel goes too, but has moved itself to 0xfff45000 by the time
 it prompts (<code>relocaddr</code>, the same log's entry 32), so <code>bootm</code> can put the image just past the
 kernel's place, and the loader can copy the kernel into it. On QEMU, which has no such board, the
-image built for QEMU boots from the bytes such an image holds (<code>image-flat-boots</code>).</li>
+image built for QEMU boots from the bytes such an image holds (<code>image-flat-boots</code>). Step 1's
+description for the board has the two pages of a's that b reaches for elsewhere, in RAM the board
+has: the IPC buffer at 0x60000000, in the gigabyte the kernel's image is in there, and the lowest
+page of a's stack at 0x80000000, in the next. a's marks and b's reads are 32 bits wide, at byte 28
+of each page, where the board's port has its scratch register (<code>board-places</code>).</li>
 <li><strong>Step 0 runs on the board</strong> (<code>measured</code>, <code>lab/records/2026-12-25-vf2-step0-boots.toml</code>): loaded
 into RAM over the serial line by the board's own U-Boot, with Jon's approval and nothing written to
 its flash, it printed the three lines it prints on QEMU, through the board's serial port, the last
@@ -831,9 +835,8 @@ in the loader's page tables ("The board"). The image that booted differs from th
 of 1,022 entries, and in its header's checksums, and in nothing else (the same record). Had it gone
 quiet too, <code>cargo xtask board-debug</code> makes the same system on the kernel that prints.</p>
 <p>The commands, and where each part goes in memory, are in <code>riscv-computer/README.md</code> ("Step 2,
-begun"). What is <code>unknown</code>: whether it boots every time, and everything of step 1 on the board, whose
-system isn't built for it yet: its description aims partition b's reads where QEMU's kernel has its
-windows, and its partition a writes its mark where QEMU's port has its scratch register.</p>
+begun"). What is <code>unknown</code>: whether step 0 boots every time, and whether step 1's system boots on the
+board and its probes are stopped there. It has been built for the board, and not loaded.</p>
 <h2 id="how-it-is-reviewed">How it is reviewed</h2>
 <p>Each layer is finished before the next is built on it (Jon, 2026-12-03: "I like to build via
 diamonding the foundational most layer, and build up by doing that"), and "the lower the level the

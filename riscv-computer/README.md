@@ -12,8 +12,8 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
 | `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
-| `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps"); the build tool also adds the Star64 to the loader's list of platforms | the loader, before seL4, which the build tool puts it in |
-| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; and builds step 0's system for the board, as an image its U-Boot is to start | the host |
+| `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps"); the build tool also adds the Star64 to the loader's list of platforms, and sets the accessed and dirty bits in the page tables it enters seL4 with | the loader, before seL4, which the build tool puts it in |
+| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images its U-Boot is to start; and checks a recording of the board's serial port as it checks a QEMU run | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
 
@@ -197,20 +197,24 @@ debug kernel, and nothing on the verified kernel, whose test passed (2026-12-05)
 tentzhen-step1: partition b reached a page of a's at 0x15000: its byte 7 holds 0xa5
 ```
 
-## Step 2, begun: step 0's system for the board
+## Step 2, begun: the systems for the board
 
 ```
-cargo xtask board                   # target/xtask/star64/verified/image.uimage
+cargo xtask board                   # step 0's: target/xtask/star64/verified/image.uimage
+cargo xtask board step1             # step 1's: target/xtask/star64/verified/step1/image.uimage
+cargo xtask board-debug [step1]     # the same on the debug kernel, which prints, under star64/debug
+cargo xtask board-check <system> <verified | debug> <file>
 ```
 
 It builds seL4 for its `star64` platform, which has the VisionFive 2's chip, with step 0's options,
 and refuses it if it names RAM past the board's first 4 GB; then rust-sel4's loader and initializer
-and step 0's partition for that kernel, holding the description to its policy on that platform; then
+and the partition for that kernel, holding the description to its policy on that platform; then
 the image as `bootm` takes it (`xtask/src/uimage.rs`). On the Mac, with the sources fetched and that
-kernel built before, it took 28 s (2026-12-25). It loads nothing. `cargo xtask board-debug` makes the
-same on the debug kernel, which prints (`target/xtask/star64/debug/image.uimage`).
+kernel built before, step 0's took 28 s (2026-12-25). It loads nothing. `board-check` holds a
+recording of the board's serial port, from where U-Boot last started an image, to what `test` or
+`debug` holds a QEMU run to.
 
-Loaded into the board's RAM on 2026-12-25, it printed, after OpenSBI's, U-Boot's and the loader's
+Step 0's, loaded into the board's RAM on 2026-12-25, it printed, after OpenSBI's, U-Boot's and the loader's
 lines, the three step 0 prints on QEMU (`../lab/records/2026-12-25-vf2-step0-boots.toml`):
 
 ```
@@ -222,7 +226,11 @@ tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's a
 The image loaded before it, without the change to the loader's page tables, printed nothing after the
 loader's `Entering kernel` (`../docs/riscv-computer.md`, "The first load").
 
-`image.elf`, beside it, is the same image as an ELF. In the build of 2026-12-25, addresses physical:
+Step 1's has not been loaded. Its description differs from QEMU's in where a's two marked pages are,
+0x60000000 and 0x80000000 (`Places`, `system/src/lib.rs`).
+
+`image.elf`, beside each, is the same image as an ELF. In step 0's build of 2026-12-25, addresses
+physical:
 
 | what | where |
 |---|---|

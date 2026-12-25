@@ -148,17 +148,37 @@ fn the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path() {
     assert!(e.contains("0x240000000"), "{e}");
 }
 
-/// Step 0's system is built for the board: its description keeps to its policy on the Star64's
+/// Each step's system is built for the board: its description keeps to its policy on the Star64's
 /// platform, whose serial port is where the description puts it, with no other device in its page;
 /// and the image for U-Boot holds the loader's ELF, each segment's bytes at the address it is
-/// linked at, where U-Boot can put it ([`uimage::check_place`]). Step 1's is refused. Nothing here
-/// runs on the board.
+/// linked at, where U-Boot can put it ([`uimage::check_place`]). A recording of the board's port is
+/// held to what the system prints on QEMU ([`check_recording`]): one that ends at the loader's last
+/// line is refused, as the board's first was. Nothing here runs on the board.
 #[test]
 #[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
-fn step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place() {
+fn each_system_is_built_for_the_board_as_an_image_u_boot_can_place() {
     let (env, _) = Env::new().unwrap();
-    let dir = build_board(&env, Kernel::Verified, System::Step0).unwrap();
-    let p = platform(&dir).unwrap();
+    let went_quiet = "Starting kernel ...\r\n\r\nseL4 kernel loader | INFO   Entering kernel\r\n";
+    let step0 = "tentzhen-step0: fault handler waiting\r\ntentzhen-step0: fp probe start\r\n\
+                 tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address\r\n";
+    for (system, prints) in [
+        (System::Step0, step0),
+        (System::Step1, "tentzhen-step1: partition a up\r\n"),
+    ] {
+        let dir = build_board(&env, Kernel::Verified, system).unwrap();
+        is_an_image_u_boot_can_place(&dir, &env.kernel_dir(Kernel::Verified, Machine::Star64));
+        let check =
+            |recording: &str| check_recording(&env, Kernel::Verified, system, recording.as_bytes());
+        assert_eq!(check(&format!("{went_quiet}{prints}")), Ok(()));
+        let e = check(went_quiet).unwrap_err();
+        assert!(e.contains("never printed"), "{e}");
+    }
+}
+
+/// Holds the image in `dir`, for the board's kernel in `kernel_dir`, to what
+/// `each_system_is_built_for_the_board_as_an_image_u_boot_can_place` says of it.
+fn is_an_image_u_boot_can_place(dir: &Path, kernel_dir: &Path) {
+    let p = platform(kernel_dir).unwrap();
     let port = tentzhen_system::UART_PADDR;
     assert_eq!(p.nodes["/soc/serial@10000000"], one(port..port + 0x1_0000));
     let in_page: Vec<&String> = p
@@ -191,7 +211,7 @@ fn step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place() {
         );
     }
     // The loader is linked past the kernel's end, in the RAM the kernel's build names.
-    let kernel = fs::read(dir.join("kernel/bin/kernel.elf")).unwrap();
+    let kernel = fs::read(kernel_dir.join("kernel/bin/kernel.elf")).unwrap();
     let kernel = Image::parse("kernel.elf", &kernel).unwrap();
     let end = kernel
         .segments
@@ -201,9 +221,6 @@ fn step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place() {
         .unwrap();
     assert!(load > end - 0xffff_ffff_4000_0000, "{load:#x}, {end:#x}");
     assert_eq!(p.memory[0].start, 0x4020_0000);
-
-    let e = build_board(&env, Kernel::Verified, System::Step1).unwrap_err();
-    assert!(e.contains("step1 isn't built for the board"), "{e}");
 }
 
 /// Step 0's system boots on QEMU from the bytes an image for U-Boot holds, as it does from the
@@ -222,6 +239,22 @@ fn step0_boots_on_qemu_from_the_bytes_an_image_for_u_boot_holds() {
     built.at = Some(flat.load);
     fs::write(&built.image, &file[uimage::HEADER..]).unwrap();
     boot(&env, &built, Kernel::Verified, System::Step0).unwrap();
+}
+
+/// A recording is read from where U-Boot last started an image: not what the board's firmware
+/// printed before, whose "default" holds a word a debug run may not print, nor an earlier image's
+/// lines; and one in which no image is started is refused.
+#[test]
+fn a_recording_is_read_from_when_u_boot_last_started_an_image() {
+    let firmware = "*** Warning - bad CRC, using default environment\r\n";
+    let start = "Starting kernel ...\r\n\r\n";
+    let recording = format!("{firmware}{start}first\r\n{firmware}{start}second\r\nlast");
+    assert_eq!(
+        since_started(recording.as_bytes()),
+        Ok(vec!["".to_string(), "second".into(), "last".into()])
+    );
+    let e = since_started(firmware.as_bytes()).unwrap_err();
+    assert!(e.contains("no image is started"), "{e}");
 }
 
 /// A list of the one range `r`.
@@ -560,7 +593,7 @@ fn the_config_check_refuses_each_option_set_otherwise() {
 
 /// The kernel-window check reads `PADDR_BASE`, `PPTR_BASE` and `PPTR_TOP` as seL4's layout header
 /// writes them, and `PHYS_BASE_RAW` as the generated header does (seL4 at 3338f802, and its QEMU
-/// build, 2026-12-05): it takes the image anywhere in the gigabyte [`KERNEL_IMAGE_GIB`] names, and
+/// build, 2026-12-05): it takes the image anywhere in the gigabyte [`Places::kernel_image_gib`] names, and
 /// refuses each of them set otherwise, one defined twice or not at all, and a longer name that
 /// starts with one, read in its place.
 #[test]
@@ -575,11 +608,32 @@ fn the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere() {
                     #define PPTR_TOP UL_CONST(0xFFFFFFFF80000000)\n\
                     #define KERNEL_ELF_PADDR_BASE physBase()\n";
     let devices = "#define PHYS_BASE_RAW 0x80200000\n    return PHYS_BASE_RAW;\n";
-    assert_eq!(check_kernel_windows(hardware, devices), Ok(()));
     assert_eq!(
-        check_kernel_windows(hardware, &devices.replace("0x80200000", "0xbfe00000")),
+        check_kernel_windows(hardware, devices, Machine::Virt.places()),
         Ok(())
     );
+    assert_eq!(
+        check_kernel_windows(
+            hardware,
+            &devices.replace("0x80200000", "0xbfe00000"),
+            Machine::Virt.places()
+        ),
+        Ok(())
+    );
+    // The board's kernel's image is in another gigabyte, and each machine's places are refused for
+    // the other's.
+    let board = devices.replace("0x80200000", "0x40200000");
+    assert_eq!(
+        check_kernel_windows(hardware, &board, Machine::Star64.places()),
+        Ok(())
+    );
+    for (devices, places) in [
+        (devices, Machine::Star64.places()),
+        (board.as_str(), Machine::Virt.places()),
+    ] {
+        let e = check_kernel_windows(hardware, devices, places).unwrap_err();
+        assert!(e.contains("the gigabyte of the kernel's image is"), "{e}");
+    }
     let wrong = |what: &str| {
         format!("the kernel's windows aren't where the description aims b's reads: {what}")
     };
@@ -608,7 +662,7 @@ fn the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere() {
             hardware.to_string(),
             devices.replace("0x80200000", "0xc0200000"),
             wrong(
-                "KERNEL_IMAGE_GIB is 0x80000000, and PHYS_BASE_RAW rounded down to a gigabyte \
+                "the gigabyte of the kernel's image is 0x80000000, and PHYS_BASE_RAW rounded down to a gigabyte \
                  0xc0000000",
             ),
         ),
@@ -632,7 +686,7 @@ fn the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere() {
         ),
     ] {
         assert_eq!(
-            check_kernel_windows(&hardware, &devices),
+            check_kernel_windows(&hardware, &devices, Machine::Virt.places()),
             Err(refusal),
             "{why}"
         );

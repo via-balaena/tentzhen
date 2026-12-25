@@ -154,7 +154,7 @@ test = "xtask both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stop
 
 [[step.claim]]
 id = "probes-placed"
-says = "In step 1's description, b's first five threads are told, in the order of their priorities, highest first, to read: the port where a maps it; the port's physical address in the kernel's window onto memory; a's IPC buffer's physical address, 0xa0000000, which the description fixes, in that window and in the window onto the gigabyte the kernel's image is in; and the physical address of a's stack's lowest page, 0xc0000000, which the description fixes too, outside that gigabyte, in the window onto memory; the last four above every address a user may map. b maps nothing at any of the five, and each read is of byte 7 of its page, the offset of the port's scratch register. The windows' addresses, that the first maps physical 0, and the gigabyte the second maps are checked against the kernel's sources and the build's generated headers at each build (xtask's the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere)."
+says = "In step 1's description for QEMU, b's first five threads are told, in the order of their priorities, highest first, to read: the port where a maps it; the port's physical address in the kernel's window onto memory; a's IPC buffer's physical address, 0xa0000000, which the description fixes, in that window and in the window onto the gigabyte the kernel's image is in; and the physical address of a's stack's lowest page, 0xc0000000, which the description fixes too, outside that gigabyte, in the window onto memory; the last four above every address a user may map. b maps nothing at any of the five, and each read is of byte 7 of its page, the offset of the port's scratch register. The windows' addresses, that the first maps physical 0, and the gigabyte the second maps are checked against the kernel's sources and the build's generated headers at each build (xtask's the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere)."
 test = "tentzhen-system b_s_threads_are_told_to_read_a_s_pages_where_b_maps_nothing"
 
 [[step.claim]]
@@ -372,8 +372,18 @@ test = "xtask the_board_s_kernel_may_name_no_ram_past_the_first_4_gb"
 
 [[step.claim]]
 id = "board-system-builds"
-says = "Step 0's system is built for the board's kernel. Its description keeps to its policy on the platform seL4's build lists for the Star64, whose serial port is at the address the description has, with no other device of the tree in its page. The image for U-Boot holds each segment of the loader's ELF at the address it is linked at, past the kernel's end. The build tool refuses to build step 1's for the board. This is of the build; that it runs is board-boots."
-test = "xtask step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place"
+says = "Step 0's and step 1's systems are each built for the board's kernel. Each one's description keeps to its policy on the platform seL4's build lists for the Star64, whose serial port is at the address the description has, with no other device of the tree in its page. The image for U-Boot holds each segment of the loader's ELF at the address it is linked at, past the kernel's end. This is of the builds; that they run is board-boots and board-partitions."
+test = "xtask each_system_is_built_for_the_board_as_an_image_u_boot_can_place"
+
+[[step.claim]]
+id = "board-places"
+says = "Step 1's description for the board is QEMU's but for four numbers: a's IPC buffer at 0x60000000, in the gigabyte that kernel's image is in; the lowest page of a's stack at 0x80000000, outside it; and where b's third and fifth threads are told those pages are in the kernel's window onto memory. In the window onto the image's gigabyte, the IPC buffer comes out at the same address. b's reads are to be of byte 28 of each page, the offset of the board's port's scratch register, 32 bits wide. The gigabyte is checked against the board's kernel's generated header at each build (xtask's the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere)."
+test = "tentzhen-system for_the_board_step1_s_description_moves_a_s_marked_pages_and_b_s_reads_alone"
+
+[[step.claim]]
+id = "board-recording"
+says = "A recording of the board's serial port is held to what a QEMU run is held to, from where its U-Boot last started an image, and is refused if it started none. That the board ran the build it is held to is not checked."
+test = "xtask a_recording_is_read_from_when_u_boot_last_started_an_image"
 
 [[step.claim]]
 id = "board-loader"
@@ -422,7 +432,8 @@ record = "2026-12-25-vf2-step0-boots"
 
 [[step.claim]]
 id = "board-policy"
-says = "The policy check holds step 1's description to the board's platform. Step 0's it does (board-system-builds); step 1's is not built for the board yet."
+says = "The policy check holds step 1's description to the board's platform, as it does step 0's, before the build tool builds either for the board."
+test = "xtask each_system_is_built_for_the_board_as_an_image_u_boot_can_place"
 
 [[step.claim]]
 id = "board-partitions"

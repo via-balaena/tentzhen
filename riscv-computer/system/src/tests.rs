@@ -1579,7 +1579,7 @@ fn the_schedule_runs_each_label_s_domain_and_never_the_initializer_s() {
 }
 
 fn step1_spec() -> (InputSpec, Step1Layout) {
-    step1(&image(), &Sizes::new(false)).unwrap()
+    step1(&image(), &Sizes::new(false), &VIRT).unwrap()
 }
 
 fn step1_policy() -> policy::Policy {
@@ -1614,7 +1614,7 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         .filter_map(|o| o.object.paddr())
         .map(|w| w.0)
         .collect();
-    assert_eq!(fixed, [UART_PADDR, STEP1_A_PAGE_PADDR, STEP1_A_STACK_PADDR]);
+    assert_eq!(fixed, [UART_PADDR, VIRT.a_page, VIRT.a_stack]);
     assert!(spec.objects[..3].iter().all(|o| o.object.paddr().is_some()));
     let rest: Vec<u8> = spec.objects[3..]
         .iter()
@@ -1794,8 +1794,8 @@ fn step1_is_two_partitions_each_its_own_address_space_and_domain() {
         fixed(&a),
         [
             (layout.uart, UART_PADDR),
-            (layout.a.stack_bottom, STEP1_A_STACK_PADDR),
-            (layout.a.ipc_buffer, STEP1_A_PAGE_PADDR)
+            (layout.a.stack_bottom, VIRT.a_stack),
+            (layout.a.ipc_buffer, VIRT.a_page)
         ]
     );
     assert_eq!(fixed(&b), []);
@@ -1846,19 +1846,22 @@ fn b_s_threads_are_told_to_read_a_s_pages_where_b_maps_nothing() {
     );
     let [_, port_window, ram_window, ram_image_window, stack_window] = layout.probes;
     assert_eq!(port_window.page, KERNEL_WINDOW + UART_PADDR);
-    assert_eq!(ram_window.page, KERNEL_WINDOW + STEP1_A_PAGE_PADDR);
+    assert_eq!(ram_window.page, KERNEL_WINDOW + VIRT.a_page);
     assert_eq!(
         ram_image_window.page,
-        KERNEL_IMAGE_WINDOW + (STEP1_A_PAGE_PADDR - KERNEL_IMAGE_GIB)
+        KERNEL_IMAGE_WINDOW + (VIRT.a_page - VIRT.kernel_image_gib)
     );
-    assert_eq!(stack_window.page, KERNEL_WINDOW + STEP1_A_STACK_PADDR);
+    assert_eq!(stack_window.page, KERNEL_WINDOW + VIRT.a_stack);
     // The window onto memory maps the kernel's image's gigabyte through the image window's table,
     // and every other gigabyte in a leaf of its own (`KERNEL_WINDOW`'s doc).
     let gib = |paddr: u64| paddr >> 30;
-    assert_eq!(gib(ram_window.page - KERNEL_WINDOW), gib(KERNEL_IMAGE_GIB));
+    assert_eq!(
+        gib(ram_window.page - KERNEL_WINDOW),
+        gib(VIRT.kernel_image_gib)
+    );
     assert_ne!(
         gib(stack_window.page - KERNEL_WINDOW),
-        gib(KERNEL_IMAGE_GIB)
+        gib(VIRT.kernel_image_gib)
     );
     assert!(b.keys().all(|&v| v < USER_TOP));
     let mut priorities = Vec::new();
@@ -1883,7 +1886,7 @@ fn b_s_threads_are_told_to_read_a_s_pages_where_b_maps_nothing() {
     let Object::Frame(ipc) = named(&spec, "a_ipc_buffer_main") else {
         panic!()
     };
-    assert_eq!(ipc.paddr, Some(Word(STEP1_A_PAGE_PADDR)));
+    assert_eq!(ipc.paddr, Some(Word(VIRT.a_page)));
     assert_eq!(
         a[&layout.a.ipc_buffer].object,
         id_of(&spec, "a_ipc_buffer_main"),
@@ -1892,12 +1895,92 @@ fn b_s_threads_are_told_to_read_a_s_pages_where_b_maps_nothing() {
     let Object::Frame(stack) = named(&spec, "a_stack_main_0") else {
         panic!()
     };
-    assert_eq!(stack.paddr, Some(Word(STEP1_A_STACK_PADDR)));
+    assert_eq!(stack.paddr, Some(Word(VIRT.a_stack)));
     assert_eq!(
         a[&layout.a.stack_bottom].object,
         id_of(&spec, "a_stack_main_0"),
         "where b's fifth thread reads is a's stack's lowest page"
     );
+}
+
+/// For the board, step 1's description is QEMU's but for where a's two marked pages are, and where
+/// b's threads are told a's pages are in seL4's windows: the kernel's image is in the gigabyte at
+/// 0x40000000 there, so the IPC buffer is in that one and the stack's lowest page in another. Each
+/// of b's reads is of byte 28, the scratch register's offset with registers 32 bits wide.
+#[test]
+fn for_the_board_step1_s_description_moves_a_s_marked_pages_and_b_s_reads_alone() {
+    let (qemu, on_qemu) = step1_spec();
+    let (board, on_board) = step1(&image(), &Sizes::new(false), &STAR64).unwrap();
+    let paddr = |spec: &InputSpec, name| named(spec, name).paddr().map(|w| w.0);
+    let page = |spec: &InputSpec, name| {
+        let Object::Tcb(tcb) = named(spec, name) else {
+            panic!("{name}")
+        };
+        tcb.extra.gprs[abi::ARG_PAGE].0
+    };
+    let moved = [
+        ("a_ipc_buffer_main", 0xa000_0000, 0x6000_0000),
+        ("a_stack_main_0", 0xc000_0000, 0x8000_0000),
+    ];
+    let aimed = [
+        (
+            "b_tcb_ram_window",
+            0xffff_ffc0_a000_0000,
+            0xffff_ffc0_6000_0000,
+        ),
+        (
+            "b_tcb_ram_image_window",
+            0xffff_ffff_a000_0000,
+            0xffff_ffff_a000_0000,
+        ),
+        (
+            "b_tcb_stack_window",
+            0xffff_ffc0_c000_0000,
+            0xffff_ffc0_8000_0000,
+        ),
+    ];
+    let mut same = board.clone();
+    for (name, there, here) in moved {
+        assert_eq!(
+            (paddr(&qemu, name), paddr(&board, name)),
+            (Some(there), Some(here)),
+            "{name}"
+        );
+        let at = same
+            .objects
+            .iter()
+            .position(|o| o.name.as_deref() == Some(name))
+            .unwrap();
+        let Object::Frame(frame) = &mut same.objects[at].object else {
+            panic!("{name}")
+        };
+        frame.paddr = Some(Word(there));
+    }
+    for (name, there, here) in aimed {
+        assert_eq!(
+            (page(&qemu, name), page(&board, name)),
+            (there, here),
+            "{name}"
+        );
+        let at = same
+            .objects
+            .iter()
+            .position(|o| o.name.as_deref() == Some(name))
+            .unwrap();
+        let Object::Tcb(tcb) = &mut same.objects[at].object else {
+            panic!("{name}")
+        };
+        tcb.extra.gprs[abi::ARG_PAGE] = Word(there);
+    }
+    assert!(
+        to_json(&same) == to_json(&qemu),
+        "they differ elsewhere too"
+    );
+    assert_eq!(on_board.uart, on_qemu.uart);
+    for (p, q) in on_board.probes.iter().zip(&on_qemu.probes) {
+        assert_eq!((p.tcb, p.reads, q.reads), (q.tcb, p.page + 28, q.page + 7));
+        assert_eq!(p.page, page(&board, p.tcb));
+    }
 }
 
 /// A thread's a3 holds one page: a thread whose stack's lowest page is at a fixed address, which it
@@ -1916,7 +1999,7 @@ fn a_thread_with_a_fixed_stack_is_told_no_page_to_read() {
         probe: KERNEL_WINDOW + UART_PADDR,
         counter: 0,
         ipc_paddr: None,
-        stack_paddr: Some(STEP1_A_STACK_PADDR),
+        stack_paddr: Some(VIRT.a_stack),
     };
     assert_eq!(
         partition(&mut b, "x_", &image(), vec![both], None, STEP1_A_DOMAIN).err(),
@@ -2000,8 +2083,8 @@ fn step1_keeps_to_its_policy_which_keeps_the_partitions_apart() {
         fixed,
         [
             ("uart", UART_PADDR),
-            ("a_ipc_buffer_main", STEP1_A_PAGE_PADDR),
-            ("a_stack_main_0", STEP1_A_STACK_PADDR)
+            ("a_ipc_buffer_main", VIRT.a_page),
+            ("a_stack_main_0", VIRT.a_stack)
         ]
     );
     assert_eq!(policy::reach(&policy, "a"), BTreeSet::from(["a", "serial"]));
@@ -2398,7 +2481,7 @@ fn an_object_the_initializer_would_make_elsewhere_is_refused() {
             "a_child: at 0x90000000, not one of the root objects: the initializer would make it elsewhere".to_string(),
         ),
         (
-            inserted(&spec, 2, "a_more", frame_at(STEP1_A_PAGE_PADDR, PAGE_BITS)),
+            inserted(&spec, 2, "a_more", frame_at(VIRT.a_page, PAGE_BITS)),
             "a_more: at 0xa0000000, below a_ipc_buffer_main's end: the initializer would make it elsewhere".to_string(),
         ),
         (
