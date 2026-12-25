@@ -293,7 +293,9 @@ impl<'a> Ours<'a> {
 /// The digest size the Spec ID event gives `algorithm`, from its list of (algorithm, size) pairs.
 fn digest_size(sizes: &[u8], algorithm: u16) -> Option<usize> {
     sizes
-        .chunks_exact(4)
+        .as_chunks::<4>()
+        .0
+        .iter()
         .find(|s| s[..2] == algorithm.to_le_bytes())
         .map(|s| usize::from(u16::from_le_bytes([s[2], s[3]])))
 }

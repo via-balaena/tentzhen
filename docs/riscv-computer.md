@@ -153,7 +153,7 @@ in the initializer's own image (`embed_fill`, `can_embed`, `types/src/transform.
 initializer then maps instead of making them from untyped memory; it also notes where the
 initializer is to keep each original capability, sets its log level, and drops objects' names
 (`reserialize_spec.rs`). rust-sel4's compiler is
-a nightly, `nightly-2026-10-28` (its `rust-toolchain.toml`), and Tentzhen's is 1.96.0, so this
+a nightly, `nightly-2026-10-28` (its `rust-toolchain.toml`), and Tentzhen's is 1.98.1, so this
 project's code stays outside Tentzhen's Cargo workspace, with a toolchain file of its own. The
 kernel is seL4's, in C; every part of ours is Rust.
 

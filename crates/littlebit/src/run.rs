@@ -240,8 +240,10 @@ impl Run {
             ));
         }
         let mut values = bytes
-            .chunks_exact(4)
-            .map(|b| f32::from_le_bytes(b.try_into().unwrap()));
+            .as_chunks::<4>()
+            .0
+            .iter()
+            .map(|b| f32::from_le_bytes(*b));
         let mut tensors = BTreeMap::new();
         for t in &summary.layout {
             let n: usize = t.shape.iter().product();
