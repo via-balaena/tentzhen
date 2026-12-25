@@ -1859,7 +1859,8 @@ fn the_check_s_domains_are_the_kernel_s() {
 /// machine's serial port and clock, asks the controller the build tool plays for the tank's level
 /// and then the pump, round after round ([`guard::silences_and_refusals`]). At a silent
 /// controller it asks the tank again when its patience has run out, by its clock, and not
-/// before; after a reply it refuses it asks again at once. From its first frame on, the port
+/// before; after a reply it refuses it asks again sooner; and a read that follows an answer comes
+/// more than 2 ms after it ([`guard::rested`]). From its first frame on, the port
 /// carries its two reads, whole, and no other byte: the pump side prints no text, and on this
 /// kernel the outside program can print none. Nothing here shows that the outside program runs,
 /// or what is on the page, which only the debug kernel shows.
@@ -2173,6 +2174,35 @@ fn a_silence_is_held_to_the_patience_and_a_refusal_to_less() {
             ))
         );
     }
+}
+
+/// A read that follows an answer is held to the watch's gap, which is the partition program's
+/// own number, three ticks of a clock in whole milliseconds: it is to be seen more than 2 ms
+/// after the build tool began to send the answer. At 2 ms and sooner it is refused, and a read
+/// seen before the answer was sent is too.
+#[test]
+fn a_read_after_an_answer_is_held_to_the_gap() {
+    let source = include_str!("../../guard1/src/main.rs");
+    assert!(source.contains("\nconst GAP_MS: u64 = 3;\n"));
+    assert!(source.contains("Watch::new(controller, clock, PATIENCE_MS, GAP_MS)"));
+    assert!(source.contains("self.0.nanoseconds() / 1_000_000"));
+    assert_eq!(guard::GAP, Duration::from_millis(3));
+    assert_eq!(guard::QUIET, Duration::from_millis(2));
+
+    let answered = Instant::now();
+    let after = |us| answered + Duration::from_micros(us);
+    for us in [2001, 3000, 500_000] {
+        assert_eq!(guard::rested(answered, after(us), "read 4"), Ok(()));
+    }
+    for (us, said) in [(2000, "2ms"), (1999, "1.999ms"), (150, "150µs"), (0, "0ns")] {
+        assert_eq!(
+            guard::rested(answered, after(us), "read 4"),
+            Err(format!(
+                "read 4 came {said} after the answer before it, with a gap of 3ms"
+            ))
+        );
+    }
+    assert!(guard::rested(after(5000), answered, "read 4").is_err());
 }
 
 /// Each of the pump guard's systems is built under its own name, all three from the guard's one

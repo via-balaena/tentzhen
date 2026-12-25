@@ -22,13 +22,13 @@
 //! outside program is not allowed ([`abi::ROLE_TAKEOVER_STORE`] and the roles after it): a store
 //! or a load at an address its partition maps nothing at, or maps to be read alone; a read of the
 //! counter `time`; a call on each empty slot of its CNode, and on a pointer that is no slot of
-//! it; a system call the verified kernel doesn't have. None has a fault handler, so a fault stops it there. One whose try returns says
-//! so through the kernel's console, on a kernel that prints, and stops itself at a breakpoint, so
-//! that the threads below it run. Each try is written in assembly, so the compiler neither drops
-//! it nor assumes anything of it.
+//! it; a system call the verified kernel doesn't have. None has a fault handler, so a fault stops
+//! it there. One whose try returns says so through the kernel's console, on a kernel that prints,
+//! and stops itself at a breakpoint, so that the threads below it run. Each try is written in
+//! assembly, so the compiler neither drops it nor assumes anything of it.
 //!
-//! There is no pause between the watch's rounds: a round begins as soon as the last has ended.
-//! The watch's patience is [`PATIENCE_MS`], a number chosen here.
+//! The watch's patience is [`PATIENCE_MS`], a number chosen here, and the quiet it keeps before
+//! each frame is [`GAP_MS`]. Its clock counts whole milliseconds.
 //!
 //! Only QEMU's `virt` has the two devices this program is written for; for any other platform
 //! there is no `Port`, and it doesn't compile.
@@ -48,6 +48,13 @@ sel4::sel4_cfg_if! {
 
 /// How long the watch waits for a reply before it ends the round silent, in milliseconds.
 const PATIENCE_MS: u64 = 500;
+
+/// How long the line is to have been quiet, by the watch's clock, before the watch sends a
+/// frame, in milliseconds. Between two readings of a clock in whole milliseconds that are three
+/// apart, more than 2 ms pass. Modbus asks for 3.5 characters of silence between frames, and
+/// above 19200 baud recommends 1.750 ms ("MODBUS over Serial Line Specification and
+/// Implementation Guide V1.02", 2.5.1.1, the remark).
+const GAP_MS: u64 = 3;
 
 // Each thread starts here, with its stack pointer and a0 to a4 set by the description, as step
 // 1's do (`tentzhen-step1`).
@@ -144,7 +151,7 @@ fn pump_side(uart: u64, page: u64, clock: u64) -> ! {
         goldfish::Mmio::new(clock as *const u8)
     }));
     let mut page = Page(page as *mut u32);
-    let mut watch = Watch::new(controller, clock, PATIENCE_MS);
+    let mut watch = Watch::new(controller, clock, PATIENCE_MS, GAP_MS);
     loop {
         watch.turn(&mut page);
     }

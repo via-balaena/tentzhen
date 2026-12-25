@@ -169,7 +169,7 @@ code = [
     "riscv-computer/partition-abi/src/lib.rs",
     "firmware/pump-guard/src/lib.rs",
 ]
-lines = 1230
+lines = 1313
 
 [[entry]]
 id = "riscv-computer-description"
@@ -210,7 +210,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 2072
+lines = 2090
 
 [[entry]]
 id = "riscv-computer-loader"

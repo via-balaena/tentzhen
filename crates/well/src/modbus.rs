@@ -290,8 +290,9 @@ mod tests {
         }
     }
 
-    /// The pump guard's watch on the well, three turns a second through a pump start: each
-    /// second's round puts the well's level and its pump on the page. Then the controller stops
+    /// The pump guard's watch on the well, four turns a second through a pump start, with no gap
+    /// kept between frames, the clock here counting whole seconds: each second's round puts the
+    /// well's level and its pump on the page. Then the controller stops
     /// answering, and the page says silent once the watch's five seconds of patience are up, and
     /// not before.
     #[test]
@@ -305,7 +306,7 @@ mod tests {
             sent: Vec::new(),
             coming: VecDeque::new(),
         };
-        let mut watch = Watch::new(wire, Seconds(bench.clone()), 5);
+        let mut watch = Watch::new(wire, Seconds(bench.clone()), 5, 0);
         let mut page = Page([0; WORDS]);
         let mut started = false;
         for round in 1..=6 {
@@ -315,6 +316,7 @@ mod tests {
             };
             started |= bench.well.borrow().pump_running();
             assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+            assert_eq!(watch.turn(&mut page), Turn::Resting);
             assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
             assert_eq!(watch.turn(&mut page), Turn::Published(heard));
             let seen = seen(&page).unwrap();

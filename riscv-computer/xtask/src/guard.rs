@@ -33,6 +33,14 @@ use crate::{BOOT_TIMEOUT, Built, Env, Kernel, Result, System};
 /// The watch's patience in `tentzhen-guard1`, which the runs below wait out.
 pub const PATIENCE: Duration = Duration::from_millis(500);
 
+/// The quiet the watch in `tentzhen-guard1` keeps before each frame, by its clock, which counts
+/// whole milliseconds.
+pub const GAP: Duration = Duration::from_millis(3);
+
+/// What passes, at the least, between two readings of that clock that are [`GAP`] apart: a
+/// millisecond less, since each reading may be up to a millisecond behind the time.
+pub const QUIET: Duration = Duration::from_millis(2);
+
 /// A Modbus frame: `body` and its CRC, low byte first.
 pub fn framed(body: &[u8]) -> Vec<u8> {
     let mut frame = body.to_vec();
@@ -158,6 +166,8 @@ pub struct Conversation {
     /// Reads that are whole and that [`Conversation::asked`] hasn't given yet, each with when its
     /// last byte was read from the port.
     waiting: VecDeque<(Instant, Read)>,
+    /// When the build tool began to send its last answer, if no read has been given since.
+    answered: Option<Instant>,
     /// How many of the threads' lines [`Conversation::said`] has given.
     heard: usize,
     kernel: Kernel,
@@ -193,6 +203,7 @@ impl Conversation {
             from_port,
             line: Line::default(),
             waiting: VecDeque::new(),
+            answered: None,
             heard: 0,
             kernel,
             raw: Vec::new(),
@@ -238,10 +249,16 @@ impl Conversation {
     }
 
     /// The next read the pump side asked, and when its last byte came, waiting `within` at most.
+    /// A read that follows an answer of the build tool's is held to the watch's quiet
+    /// ([`rested`]).
     pub fn asked(&mut self, within: Duration) -> Result<(Instant, Read)> {
         let until = Instant::now() + within;
         loop {
             if let Some(next) = self.waiting.pop_front() {
+                if let Some(answered) = self.answered.take() {
+                    let read = self.line.asked.len() - self.waiting.len();
+                    rested(answered, next.0, &format!("read {read}"))?;
+                }
                 return Ok(next);
             }
             if !self.more(until)? {
@@ -264,8 +281,9 @@ impl Conversation {
         }
     }
 
-    /// Sends `bytes` to the port, as the controller.
+    /// Sends `bytes` to the port, as the controller, and keeps when it began to.
     pub fn answer(&mut self, bytes: &[u8]) -> Result<()> {
+        self.answered = Some(Instant::now());
         self.stdin
             .write_all(bytes)
             .and_then(|()| self.stdin.flush())
@@ -343,6 +361,23 @@ pub fn waited_out(earlier: Instant, later: Instant, what: &str) -> Result<()> {
     Ok(())
 }
 
+/// A read seen at `read` is to come more than [`QUIET`] after the build tool began, at
+/// `answered`, to send the answer before it. The watch takes an answer's last byte no sooner than
+/// the build tool began to send it, counts its quiet from its clock's reading in a later turn,
+/// and sends when that clock reads [`GAP`] more; the build tool sees the read later still. QEMU's
+/// clock and the build tool's are the same machine's. So a read seen sooner was sent on a line
+/// that had not been quiet for the gap. One seen later says nothing of how long the line was
+/// quiet: the time also holds QEMU's and the build tool's own delays.
+pub fn rested(answered: Instant, read: Instant, what: &str) -> Result<()> {
+    let after = read.saturating_duration_since(answered);
+    if after <= QUIET {
+        return Err(format!(
+            "{what} came {after:?} after the answer before it, with a gap of {GAP:?}"
+        ));
+    }
+    Ok(())
+}
+
 /// The time from `earlier` to `later` is to be less than the watch's patience, by [`SLACK`] or
 /// more.
 pub fn at_once(earlier: Instant, later: Instant, what: &str) -> Result<()> {
@@ -359,8 +394,9 @@ pub fn at_once(earlier: Instant, later: Instant, what: &str) -> Result<()> {
 /// either kernel. Three rounds are answered: the tank is asked, then the pump, each time. Then
 /// the controller is silent at a tank's read, and at a pump's: each time the tank is asked again
 /// once the watch's patience has run out, and not before. Then it answers a tank's read with a
-/// bad CRC, with an exception, and for another unit: each time the tank is asked again at once.
-/// Then a round is answered again. That the pump side sent nothing but reads on its list is
+/// bad CRC, with an exception, and for another unit: each time the tank is asked again sooner
+/// than that. Then a round is answered again. Each read that follows an answer is held to the
+/// watch's quiet ([`rested`]). That the pump side sent nothing but reads on its list is
 /// [`Line::take`]'s to refuse.
 pub fn silences_and_refusals(c: &mut Conversation) -> Result<()> {
     use Read::{PumpRunning, TankLevel};

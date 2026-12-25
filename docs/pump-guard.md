@@ -121,18 +121,22 @@ partition runs it on QEMU ("Stage 1 on QEMU", below). None of it has run on the 
 
 | what | grade | shown by |
 |---|---|---|
-| Its `Line` puts on the controller's line only one of two frames: Modbus function 04 for input register 0, the tank's level in millimetres, or function 02 for discrete input 0, the pump running, each to unit 1 | `checked` | Kani 0.68.0, `only_a_listed_read_goes_out`: one call on a line in any state, with any bytes coming in. `every_frame_is_a_read_on_the_list` holds the two frames to bytes written out by hand |
+| Its `Line` puts on the controller's line only one of two frames: Modbus function 04 for input register 0, the tank's level in millimetres, or function 02 for discrete input 0, the pump running, each to unit 1. It sends one only when nothing is waiting on its port; what is waiting it drops, and sends nothing | `checked` | Kani 0.68.0, `only_a_listed_read_goes_out`: one call on a line in any state, with any bytes coming in. The tests `a_line_with_anything_waiting_is_not_asked`, `a_report_is_dropped_as_a_byte_is`. `every_frame_is_a_read_on_the_list` holds the two frames to bytes written out by hand |
 | It takes a reply only whole: the unit, the function asked, that read's length and count, and the CRC | `tested` | `a_whole_reply_is_taken`, `a_reply_is_refused_for_each_thing_wrong_with_it` |
-| A reply is refused when its port reports, while it comes, that a byte was lost or came in wrong, and no status that says what was heard comes of a turn with such a report | `checked` | Kani 0.68.0, `only_a_listed_read_goes_out` and `a_turn_asks_waits_or_ends_the_round`, for one call and one turn; the tests `a_reply_the_port_reports_on_is_refused_wherever_the_report_falls`, `a_round_the_port_reports_on_says_silent` |
+| A reply is refused when its port reports, while it comes, that a byte was lost or came in wrong, and no status that says what was heard comes of a turn with such a report | `checked` | Kani 0.68.0, `only_a_listed_read_goes_out` and `a_turn_asks_rests_waits_or_ends_the_round`, for one call and one turn; the tests `a_reply_the_port_reports_on_is_refused_wherever_the_report_falls`, `a_round_the_port_reports_on_says_silent` |
 | A reader of the status page gets a whole status or none, at any pace of the writer and wherever a write stops, and each write changes the page's count | `checked` | Kani 0.68.0, `a_reader_gets_a_whole_status_or_none` and `a_write_cut_anywhere_reads_as_half_written`: from a page holding anything, two writes and one read |
-| Its `Watch` does the pump side's work a turn at a time, and no turn waits. A turn sends nothing or one of the two frames; it asks for the pump only on the tank's answer, and keeps the level in it; a turn that waits leaves the page alone; and when a turn ends a round the page reads whole, with a new count, and what it says was heard is the level kept and the pump's own reply | `checked` | Kani 0.68.0, `a_turn_asks_waits_or_ends_the_round`: one turn of a watch in any state, with any clock, any bytes coming in and anything on the page |
-| A round ends silent when a reply is refused, the line stays noisy, the watch's patience runs out, at its last tick and not before, or its clock reads earlier than when it asked | `tested` | `a_round_that_fails_says_silent`, `patience_runs_out_at_its_last_tick_and_not_before`, `a_clock_that_goes_back_ends_the_round`, `a_level_from_a_failed_round_is_not_carried`; `a_round_puts_what_it_heard_on_the_page` is the round that goes well |
+| Its `Watch` does the pump side's work a turn at a time, and no turn waits. A turn sends nothing or one of the two frames, and the one it sends is the read that is due; the pump's read becomes due only on the tank's answer, whose level the watch keeps, and every round's end makes the tank's due; a turn that waits leaves the page alone; and when a turn ends a round the page reads whole, with a new count, and what it says was heard is the level kept and the pump's own reply | `checked` | Kani 0.68.0, `a_turn_asks_rests_waits_or_ends_the_round`: one turn of a watch in any state, with any clock, any bytes coming in and anything on the page |
+| A round ends silent when a reply is refused, bytes are waiting when a read is due, the watch's patience runs out, at its last tick and not before, or its clock reads earlier than when it asked or than the start of the line's quiet | `tested` | `a_round_that_fails_says_silent`, `patience_runs_out_at_its_last_tick_and_not_before`, `a_clock_that_goes_back_ends_the_round`, `bytes_nobody_asked_for_end_the_round_and_the_quiet_starts_again`, `a_level_from_a_failed_round_is_not_carried`; `a_round_puts_what_it_heard_on_the_page` is the round that goes well |
+| The gap between frames: the watch sends a read only in a turn in which its port gives it nothing, and only when its clock reads the gap or more past its reading in the first turn after the port last gave it anything or took a frame from it. Each turn reads the clock before it looks at the port | `checked`, for one turn; `tested`, over turns | Kani 0.68.0, `a_turn_asks_rests_waits_or_ends_the_round`, which also holds how the start of the quiet moves in every turn. The tests `a_read_goes_out_only_once_the_line_has_been_quiet_for_the_gap`, `bytes_nobody_asked_for_end_the_round_and_the_quiet_starts_again`, `the_line_says_when_the_port_gave_or_took_anything` |
 
 The harnesses and tests are in the crate, and the rules they hold are in `architecture.md`
-("Rules"). Each rule in the code was broken on purpose, 64 ways, and a test failed for each
-(2026-12-25). Of the watch's 17, Kani's harness fails for nine, the gate's check that every cover
-is met for one more, and seven are about counting time, which only the tests hold. Of the six for
-the port's report, Kani's harnesses fail for five.
+("Rules"). Each rule in the code was broken on purpose and the tests run, again once the gap was
+in (2026-12-25): 79 ways, 57 from before the gap and 22 for it, and a test failed for each. Three
+from before no longer apply: `ask` sending after it dropped what was waiting is now one of the
+22. Kani was run on 41 of them. It fails for 18 of the gap's 22; the four it passes are in the
+watch's constructor and in how many bytes one `ask` drops, which only the tests hold. It fails
+for eight of the watch's other 14; the six it passes are about patience and the clock. It fails
+for all five of the port's report.
 
 What this leaves `unknown`:
 
@@ -207,7 +211,8 @@ guard1`.
 
 | what | grade | shown by |
 |---|---|---|
-| On the verified kernel the pump side asks a controller that answers for the tank's level and then the pump, round after round. At a silent controller it asks the tank again once 500 ms have passed, and not before. After a reply with a bad CRC, an exception, or another unit's reply, it asks again at once. | `tested`, on QEMU | `the_guard_s_pump_side_asks_its_two_reads_and_waits_out_a_silent_controller` |
+| On the verified kernel the pump side asks a controller that answers for the tank's level and then the pump, round after round. At a silent controller it asks the tank again once 500 ms have passed, and not before. After a reply with a bad CRC, an exception, or another unit's reply, it asks again without waiting its patience out. | `tested`, on QEMU | `the_guard_s_pump_side_asks_its_two_reads_and_waits_out_a_silent_controller` |
+| On both kernels, each read that follows an answer is seen more than 2 ms after the build tool began to send the answer: the partition's gap is 3 ticks of a clock in whole milliseconds. With the gap set to nothing the read came 0.2 ms after the first answer, and the three tests named here failed. | `tested`, on QEMU | the test above, `on_the_debug_kernel_the_outside_program_says_what_the_pump_side_heard`, and the Takeover's `with_the_outside_program_swapped_the_line_carries_the_same_reads`; the rule by `a_read_after_an_answer_is_held_to_the_gap` |
 | In that run, from the loader's last line on, the port carries the two reads, whole, and no other byte. | `tested`, on QEMU, for that run's bytes | the same test; the check itself by `only_frames_and_the_outside_program_s_page_lines_are_let_through`, `bytes_that_are_no_read_on_the_list_are_refused`, `the_port_s_bytes_come_apart_into_boot_frames_and_text` |
 | On the debug kernel the outside program reads on the page what the controller answered: the empty page, then each round's level and pump, then silent, the page's count two higher each time. It says nothing else. | `tested`, on QEMU | `on_the_debug_kernel_the_outside_program_says_what_the_pump_side_heard` |
 
@@ -411,10 +416,26 @@ To find out, before the stage that needs it:
   has started. The Policy check is also to show that only the pump side holds the timer. How long
   the watch's patience should be on a real line is not chosen: the QEMU runs use 500 ms, picked
   for them. And the outside program can still tell time as coarsely as the page's count changes.
-- **The gap between frames (stage 1).** The watch begins a round as soon as the last has ended,
-  and on QEMU it asked again as fast as the answers came. Modbus over a serial line asks for a
-  silence of at least 3.5 characters between frames (the serial line guide, 2.5.1.1). The watch
-  keeps none.
+- **The gap between frames (stage 1).** Modbus over a serial line asks for a silence of at least
+  3.5 characters between frames, and above 19200 baud recommends 1.750 ms (the serial line guide,
+  2.5.1.1 and its remark). The watch now keeps a gap before each frame it sends ("What is
+  built"), and the partition on QEMU sets it to 3 ticks of a millisecond clock, so more than
+  2 ms. What that leaves:
+  - **A reply still ends by its length,** not by the silence after it. Bytes that follow a reply
+    are found only when the next read is due, and end that round silent; if they follow the
+    pump's answer, that answer is already on the page.
+  - **The watch's own frame.** The quiet counts from the turn after the watch gave its frame to
+    the port. When the port has sent it, the watch can't see. A patience longer than a frame
+    takes on the line covers it; nothing checks that it is.
+  - **Between the look and the send.** A byte that comes after a turn has found the port empty,
+    and before its frame is out, is not seen.
+  - **The port.** The rule counts on the port keeping every byte until it is taken, or reporting
+    the loss. The driver reports a lost byte ("What is built"); that never happened on QEMU.
+  - **Inside a frame.** The guide's 1.5 characters between a frame's own bytes is not kept or
+    looked for.
+  - **QEMU has no line.** Its port has no character time, so the runs show the watch's rule by
+    the machine's clock, and not a silence on a wire. On the board the baud rate is not chosen;
+    at 19200 baud or less the gap is 3.5 characters of that rate, not 1.750 ms.
 - **The outside program on QEMU (stage 1).** A line of its own there, out and in. QEMU's `virt`
   has one serial port, and the pump side holds it. On the debug kernel the outside program's status
   goes out through the kernel's console, down the controller's line; on the verified kernel it has

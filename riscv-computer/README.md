@@ -209,7 +209,8 @@ reply begins with, as its escape.
 
 ```
 cargo xtask test guard1             # on the verified kernel: the pump side's two reads, its
-                                    # silences and its refusals, and no other byte on the port
+                                    # silences and its refusals, the quiet it keeps before a
+                                    # read, and no other byte on the port
 cargo xtask debug guard1            # the same on the debug kernel, and then what the outside
                                     # program says it reads on the status page
 ```

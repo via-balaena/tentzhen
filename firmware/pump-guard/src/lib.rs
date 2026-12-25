@@ -17,23 +17,27 @@
 //! The frames are Modbus over a serial line in RTU mode: the unit's address, the function, its
 //! data, then a CRC, low byte first ("MODBUS over Serial Line Specification and Implementation
 //! Guide V1.02", 2.5.1; "MODBUS Application Protocol Specification V1.1b3", 6.2, 6.4 and 7; both
-//! from modbus.org, read 2026-12-25). RTU mode ends a frame by silence on the line, which takes a
-//! clock, and no partition has one (`docs/pump-guard.md`, "Open"). So a reply here ends by its
-//! length, the caller decides when to stop waiting ([`Line::give_up`]), and [`Line::ask`] drops
-//! what is waiting before it sends. A frame carries nothing that ties a reply to its request, so
-//! a reply that comes after its read was given up can be taken as the answer to the same read
-//! asked again.
+//! from modbus.org, read 2026-12-25). RTU mode ends a frame by silence on the line, at least 3.5
+//! characters of it (the serial line guide, 2.5.1.1). A reply here still ends by its length, and
+//! not by the silence after it: the caller decides when to stop waiting ([`Line::give_up`]). A
+//! frame carries nothing that ties a reply to its request, so a reply that comes after its read
+//! was given up could be taken as the answer to the same read asked again; [`Line::ask`] sends
+//! nothing while anything is waiting, and drops what is.
 //!
 //! - **A status says what one round heard.** [`Watch::turn`] does a little and never waits: it
 //!   asks for the tank's level, then for the pump, and puts a [`Status::Heard`] on the page only
-//!   when each was answered whole within its patience, counted on a [`Clock`]. A refusal, a noisy
-//!   line, patience run out, or a clock that has gone back puts [`Status::Silent`] there, and the
-//!   round begins again. The clock is the partition's to give: a timer of its own
-//!   (`docs/pump-guard.md`, "Open"), whose driver is not written.
+//!   when each was answered whole within its patience, counted on a [`Clock`]. A refusal, a line
+//!   that is not quiet when a read is due, patience run out, or a clock that has gone back puts
+//!   [`Status::Silent`] there, and the round begins again. The clock is the partition's to give:
+//!   a timer of its own (`docs/pump-guard.md`, "Open").
+//! - **A frame goes out only on a line that has been quiet.** The watch sends a read only when
+//!   its gap has passed, by its clock, since the first turn after the port last gave it anything
+//!   or took a frame from it, and only in a turn in which nothing is waiting ([`Watch::turn`]).
+//!   The gap is the partition's to give. What the watch can't see is in `docs/pump-guard.md`.
 //!
-//! Kani checks the first, third and fourth rules (the `proofs` module): one call on a [`Line`] in
-//! any state, one reader against two writes cut or passed at any point, and one turn of a
-//! [`Watch`] in any state. The tests hold all four on examples.
+//! Kani checks the first, third, fourth and fifth rules (the `proofs` module): one call on a
+//! [`Line`] in any state, one reader against two writes cut or passed at any point, and one turn
+//! of a [`Watch`] in any state. The tests hold all five on examples.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -187,14 +191,14 @@ pub struct Damaged;
 /// The longest frame taken: a register's reply.
 pub const LONGEST: usize = 7;
 
-/// How many waiting bytes [`Line::ask`] drops before it calls the line noisy. A number chosen
-/// here, twice the longest frame and two more; how many bytes the board's port keeps is `unknown`
+/// How many waiting bytes one [`Line::ask`] drops at most. A number chosen here, twice the
+/// longest frame and two more; how many bytes the board's port keeps is `unknown`
 /// (`docs/pump-guard.md`, "Open").
 pub const DROPPED_AT_MOST: usize = 16;
 
-/// The line was still giving bytes after [`DROPPED_AT_MOST`] were dropped, so nothing was sent.
+/// Something was waiting on the line, so nothing was sent.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub struct Noisy;
+pub struct NotQuiet;
 
 /// What [`Line::poll`] found.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -207,13 +211,16 @@ pub enum Poll {
     Refused(Refused),
 }
 
-/// The controller's line: the port, the read that is waiting for its reply, and the reply so far.
-/// It owns the port, and its fields are private, so what goes out goes through [`Line::ask`].
+/// The controller's line: the port, the read that is waiting for its reply, the reply so far,
+/// and whether the port has given or taken anything since that was last asked
+/// ([`Line::was_busy`]). It owns the port, and its fields are private, so what goes out goes
+/// through [`Line::ask`].
 pub struct Line<P> {
     port: P,
     asked: Option<Read>,
     got: [u8; LONGEST],
     len: usize,
+    busy: bool,
 }
 
 impl<P: Port> Line<P> {
@@ -223,26 +230,38 @@ impl<P: Port> Line<P> {
             asked: None,
             got: [0; LONGEST],
             len: 0,
+            busy: false,
         }
     }
 
-    /// Drops what is waiting on the line and what was asked before, and sends `read`'s frame. A
-    /// report waiting on the port is dropped as a byte is. On a line that doesn't go quiet it
-    /// sends nothing, and nothing is asked.
-    pub fn ask(&mut self, read: Read) -> Result<(), Noisy> {
+    /// Forgets what was asked before, and sends `read`'s frame if nothing is waiting on the
+    /// line. If anything is, it drops it, as many as [`DROPPED_AT_MOST`] bytes of it, sends
+    /// nothing, and nothing is asked. A report waiting on the port is dropped as a byte is.
+    pub fn ask(&mut self, read: Read) -> Result<(), NotQuiet> {
         self.give_up();
         let mut dropped = 0;
         while self.port.get() != Ok(None) {
-            if dropped == DROPPED_AT_MOST {
-                return Err(Noisy);
-            }
+            self.busy = true;
             dropped += 1;
+            if dropped == DROPPED_AT_MOST {
+                break;
+            }
+        }
+        if dropped != 0 {
+            return Err(NotQuiet);
         }
         for byte in FRAMES[read as usize] {
             self.port.put(byte);
         }
+        self.busy = true;
         self.asked = Some(read);
         Ok(())
+    }
+
+    /// Whether the port gave a byte or a report, or took a frame, since this was last asked. A
+    /// byte that is waiting and was not taken is not seen.
+    pub fn was_busy(&mut self) -> bool {
+        core::mem::take(&mut self.busy)
     }
 
     /// Takes the bytes that are waiting, as far as the end of the reply. A reply ends at an
@@ -256,11 +275,13 @@ impl<P: Port> Line<P> {
         while self.len < self.ends_at(read) {
             match self.port.get() {
                 Ok(Some(byte)) => {
+                    self.busy = true;
                     self.got[self.len] = byte;
                     self.len += 1;
                 }
                 Ok(None) => return Poll::Waiting,
                 Err(Damaged) => {
+                    self.busy = true;
                     self.give_up();
                     return Poll::Refused(Refused::Damaged);
                 }
@@ -401,72 +422,104 @@ pub enum Turn {
     Asked(Read),
     /// The reply is not all here, and there is patience left.
     Waiting,
+    /// A read is due, and the line has not been quiet for the gap.
+    Resting,
     /// A round ended, and this went on the page.
     Published(Status),
 }
 
 /// The pump side's work, a turn at a time: the line, the clock, how many ticks it waits for a
-/// reply, when it last asked, and the tank's level as this round heard it.
+/// reply, how many ticks the line is to have been quiet before a read goes out, when it last
+/// asked, since when the line has been quiet, the read that is due, and the tank's level as this
+/// round heard it.
 pub struct Watch<P, C> {
     line: Line<P>,
     clock: C,
     patience: u64,
+    gap: u64,
     asked_at: u64,
+    /// The clock's reading in the first turn after the one in which the port last gave anything
+    /// or took a frame; none until that turn comes.
+    quiet_since: Option<u64>,
+    due: Read,
     tank_millimetres: u16,
 }
 
 impl<P: Port, C: Clock> Watch<P, C> {
-    pub const fn new(port: P, clock: C, patience: u64) -> Self {
+    /// A watch that waits `patience` ticks for a reply, and sends a read only when the line has
+    /// been quiet for `gap` ticks. A clock's reading is a whole number of ticks, so between two
+    /// readings `gap` apart more than `gap - 1` ticks have passed, and not always `gap`.
+    pub const fn new(port: P, clock: C, patience: u64, gap: u64) -> Self {
         Watch {
             line: Line::new(port),
             clock,
             patience,
+            gap,
             asked_at: 0,
+            quiet_since: None,
+            due: Read::TankLevel,
             tank_millimetres: 0,
         }
     }
 
     /// One turn. It reads the clock once, takes what has come in, and then does one thing: asks
-    /// the next read, waits, or ends the round by writing the page. The pump is asked only in the
-    /// turn the tank's answer comes, so a `Heard` is one round's two answers.
+    /// the read that is due, rests, waits, or ends the round by writing the page.
+    ///
+    /// The tank's answer makes the pump's read due, and every round's end the tank's, so a
+    /// `Heard` is one round's two answers.
+    ///
+    /// A read goes out only when the clock reads `gap` or more past its reading in the first turn
+    /// after the port last gave anything or took a frame, and nothing is waiting on the port in
+    /// this turn. Each turn reads the clock before it looks at the port. So the port gave nothing
+    /// from before the earlier reading until after the later one, if it keeps every byte that
+    /// comes until it is taken, or reports the loss. A read that is due on a line that is not
+    /// quiet ends the round silent.
     pub fn turn(&mut self, page: &mut impl Words) -> Turn {
         let now = self.clock.now();
-        match self.line.poll() {
-            Poll::Idle => self.ask(Read::TankLevel, now, page),
+        let quiet_since = *self.quiet_since.get_or_insert(now);
+        let turn = match self.line.poll() {
+            Poll::Idle => match now.checked_sub(quiet_since) {
+                Some(quiet) if quiet < self.gap => Turn::Resting,
+                Some(_) => match self.line.ask(self.due) {
+                    Ok(()) => {
+                        self.asked_at = now;
+                        Turn::Asked(self.due)
+                    }
+                    Err(NotQuiet) => self.end(page, Status::Silent),
+                },
+                // The clock has gone back and is not believed.
+                None => self.end(page, Status::Silent),
+            },
             Poll::Waiting => match now.checked_sub(self.asked_at) {
                 Some(waited) if waited < self.patience => Turn::Waiting,
                 // Patience has run out, or the clock has gone back and is not believed.
                 _ => {
                     self.line.give_up();
-                    Self::end(page, Status::Silent)
+                    self.end(page, Status::Silent)
                 }
             },
             Poll::Answer(Answer::TankLevel { millimetres }) => {
                 self.tank_millimetres = millimetres;
-                self.ask(Read::PumpRunning, now, page)
+                self.due = Read::PumpRunning;
+                Turn::Resting
             }
-            Poll::Answer(Answer::PumpRunning(pump_running)) => Self::end(
+            Poll::Answer(Answer::PumpRunning(pump_running)) => self.end(
                 page,
                 Status::Heard {
                     tank_millimetres: self.tank_millimetres,
                     pump_running,
                 },
             ),
-            Poll::Refused(_) => Self::end(page, Status::Silent),
+            Poll::Refused(_) => self.end(page, Status::Silent),
+        };
+        if self.line.was_busy() || now < quiet_since {
+            self.quiet_since = None;
         }
+        turn
     }
 
-    fn ask(&mut self, read: Read, now: u64, page: &mut impl Words) -> Turn {
-        match self.line.ask(read) {
-            Ok(()) => {
-                self.asked_at = now;
-                Turn::Asked(read)
-            }
-            Err(Noisy) => Self::end(page, Status::Silent),
-        }
-    }
-
-    fn end(page: &mut impl Words, status: Status) -> Turn {
+    fn end(&mut self, page: &mut impl Words, status: Status) -> Turn {
+        self.due = Read::TankLevel;
         publish(page, status);
         Turn::Published(status)
     }
@@ -533,12 +586,13 @@ mod proofs {
     use super::*;
     use core::cell::Cell;
 
-    /// A port that gives any bytes, or none, or a report, and keeps what is sent to it and
-    /// whether it made a report.
+    /// A port that gives any bytes, or none, or a report, and keeps what is sent to it, whether
+    /// it made a report, and whether it gave anything.
     struct AnyPort {
         sent: [u8; 8],
         count: usize,
         reported: bool,
+        gave: bool,
     }
 
     impl Port for AnyPort {
@@ -550,9 +604,12 @@ mod proofs {
         fn get(&mut self) -> Result<Option<u8>, Damaged> {
             if kani::any() {
                 self.reported = true;
+                self.gave = true;
                 Err(Damaged)
             } else {
-                Ok(kani::any())
+                let byte: Option<u8> = kani::any();
+                self.gave |= byte.is_some();
+                Ok(byte)
             }
         }
     }
@@ -564,10 +621,12 @@ mod proofs {
                 sent: [0; 8],
                 count: 0,
                 reported: false,
+                gave: false,
             },
             asked: if kani::any() { Some(kani::any()) } else { None },
             got: kani::any(),
             len: kani::any(),
+            busy: kani::any(),
         };
         kani::assume(line.len <= LONGEST);
         line
@@ -575,13 +634,16 @@ mod proofs {
 
     /// One call on a line in any state, with any bytes coming in, sends nothing or one frame on
     /// the list, whole, and leaves the reply so far fitting. So every sequence of calls sends only
-    /// those frames. A poll in which the port made a report ends refused for that, with nothing
-    /// asked and nothing kept, and no other poll ends so. The longest loop is `ask`'s, which
-    /// drops up to 16 bytes and then finds one more.
+    /// those frames. An `ask` sends its frame when the port gave it nothing, and only then. A
+    /// poll in which the port made a report ends refused for that, with nothing asked and
+    /// nothing kept, and no other poll ends so. A call in which the port gave anything or took a
+    /// frame leaves the line saying it was busy, and no call makes a line that says so stop. The
+    /// longest loop is `ask`'s, which drops up to 16 bytes.
     #[kani::proof]
     #[kani::unwind(19)]
     fn only_a_listed_read_goes_out() {
         let mut line = any_line();
+        let busy = line.busy;
         let call: u8 = kani::any();
         match call {
             0 => {
@@ -589,6 +651,7 @@ mod proofs {
                 let asked = line.ask(read);
                 kani::cover!(asked.is_ok());
                 kani::cover!(asked.is_err());
+                assert!(asked.is_ok() == !line.port.gave);
                 if asked.is_ok() {
                     assert!(line.port.count == 8);
                     assert!(line.port.sent == LISTED[read as usize]);
@@ -615,33 +678,52 @@ mod proofs {
             }
         }
         assert!(line.len <= LONGEST);
+        assert!(line.busy == (busy || line.port.gave || line.port.count != 0));
     }
 
-    /// A clock that says anything.
-    struct AnyClock;
+    /// A clock that says anything, and keeps what it last said.
+    struct AnyClock {
+        said: u64,
+    }
 
     impl Clock for AnyClock {
         fn now(&mut self) -> u64 {
-            kani::any()
+            self.said = kani::any();
+            self.said
         }
     }
 
-    /// One turn of a watch in any state, reachable or not, with any clock, any bytes coming in and
-    /// anything on the page. It sends nothing or one frame on the list. If it says it asked, that
-    /// frame went out and the page is as it was; the pump is asked only on the tank's answer, and
-    /// the watch then holds the level in that answer. If it says it waited, nothing went out, the
-    /// page is as it was, and the read it waits for is still asked. If it says it published, the
-    /// page reads whole as that status with a new count, and a `Heard` came of the pump's read,
-    /// with what that reply says of the pump and the tank's level the watch held, in a turn in
-    /// which the port made no report.
+    /// One turn of a watch in any state, reachable or not, with any clock, any gap, any bytes
+    /// coming in and anything on the page. It sends nothing or one frame on the list.
+    ///
+    /// If it says it asked, that frame went out, for the read that was due, and the page is as it
+    /// was; nothing was being waited for; the port gave nothing in the turn; and the clock read
+    /// the gap or more past the reading the watch held as the start of the line's quiet, or, if
+    /// it held none, the gap is nothing. If it says it rested, nothing went out and the page is
+    /// as it was: either the tank's answer came, the watch holds the level in it and the pump's
+    /// read is due; or nothing was asked, the clock reads less than the gap past the start of the
+    /// quiet, and what is due and the level held are as they were. If it says it waited, nothing
+    /// went out, the page is as it was, and the read it waits for is still asked. If it says it
+    /// published, the page reads whole as that status with a new count, and the tank's read is
+    /// due; a `Heard` came of the pump's read, with what that reply says of the pump and the
+    /// tank's level the watch held, in a turn in which the port made no report.
+    ///
+    /// The level the watch holds changes only on the tank's answer, and the pump's read becomes
+    /// due only then. After a turn in which the port gave anything or took a frame, or the line
+    /// already said it was busy, the watch holds no start of the quiet. After any other turn it
+    /// holds the clock's reading in this turn if it held none, and the one it held otherwise,
+    /// unless the clock has gone back past it, and then none.
     #[kani::proof]
     #[kani::unwind(19)]
-    fn a_turn_asks_waits_or_ends_the_round() {
+    fn a_turn_asks_rests_waits_or_ends_the_round() {
         let mut watch = Watch {
             line: any_line(),
-            clock: AnyClock,
+            clock: AnyClock { said: 0 },
             patience: kani::any(),
+            gap: kani::any(),
             asked_at: kani::any(),
+            quiet_since: kani::any(),
+            due: kani::any(),
             tank_millimetres: kani::any(),
         };
         let before: [u32; WORDS] = kani::any();
@@ -651,11 +733,18 @@ mod proofs {
         };
         let asked = watch.line.asked;
         let tank = watch.tank_millimetres;
+        let due = watch.due;
+        let quiet_since = watch.quiet_since;
+        let gap = watch.gap;
+        let was_busy = watch.line.busy;
 
         let turn = watch.turn(&mut page);
+        let now = watch.clock.said;
         kani::cover!(turn == Turn::Asked(Read::TankLevel));
         kani::cover!(turn == Turn::Asked(Read::PumpRunning));
         kani::cover!(turn == Turn::Waiting);
+        kani::cover!(turn == Turn::Resting && asked.is_none());
+        kani::cover!(turn == Turn::Resting && asked.is_some());
         kani::cover!(turn == Turn::Published(Status::Silent));
         kani::cover!(matches!(turn, Turn::Published(Status::Heard { .. })));
         match turn {
@@ -663,23 +752,46 @@ mod proofs {
                 assert!(watch.line.port.count == 8);
                 assert!(watch.line.port.sent == LISTED[read as usize]);
                 assert!(page.words == before);
-                if read == Read::PumpRunning {
+                assert!(read == due && watch.due == due);
+                assert!(asked.is_none());
+                assert!(!watch.line.port.gave);
+                match quiet_since {
+                    Some(since) => assert!(now >= since && now - since >= gap),
+                    None => assert!(gap == 0),
+                }
+                assert!(watch.asked_at == now);
+                assert!(watch.tank_millimetres == tank);
+            }
+            Turn::Resting => {
+                assert!(watch.line.port.count == 0);
+                assert!(page.words == before);
+                if asked.is_some() {
                     // The reply's bytes are still where the line took them.
                     let [.., high, low, _, _] = watch.line.got;
                     assert!(asked == Some(Read::TankLevel));
                     assert!(watch.tank_millimetres == u16::from_be_bytes([high, low]));
+                    assert!(watch.due == Read::PumpRunning);
+                } else {
+                    let since = quiet_since.unwrap_or(now);
+                    assert!(now >= since && now - since < gap);
+                    assert!(watch.due == due);
+                    assert!(watch.tank_millimetres == tank);
                 }
             }
             Turn::Waiting => {
                 assert!(watch.line.port.count == 0);
                 assert!(page.words == before);
                 assert!(asked.is_some() && watch.line.asked == asked);
+                assert!(watch.due == due);
+                assert!(watch.tank_millimetres == tank);
             }
             Turn::Published(status) => {
                 assert!(watch.line.port.count == 0);
                 let now = seen(&page);
                 assert!(matches!(now, Ok(Seen { status: s, .. }) if s == status));
                 assert!(page.words[COUNT] != before[COUNT]);
+                assert!(watch.due == Read::TankLevel);
+                assert!(watch.tank_millimetres == tank);
                 if let Status::Heard {
                     tank_millimetres,
                     pump_running,
@@ -694,6 +806,16 @@ mod proofs {
             }
         }
         assert!(watch.line.len <= LONGEST);
+        assert!(!watch.line.busy);
+        if was_busy || watch.line.port.gave || watch.line.port.count != 0 {
+            assert!(watch.quiet_since.is_none());
+        } else {
+            match quiet_since {
+                None => assert!(watch.quiet_since == Some(now)),
+                Some(since) if now < since => assert!(watch.quiet_since.is_none()),
+                Some(since) => assert!(watch.quiet_since == Some(since)),
+            }
+        }
     }
 
     /// A reader for whom the writer moves on, by any number of its writes, before each word the
@@ -956,7 +1078,8 @@ mod tests {
 
     /// An exception ends at its own length, and anything else at the read's: a register's reply
     /// to a read of the pump is cut at the pump's six bytes, where its CRC is not. What comes after
-    /// either is left on the line, and `ask` drops it before it sends.
+    /// either is left on the line: the next `ask` drops it and sends nothing, and the one after
+    /// that sends.
     #[test]
     fn a_reply_ends_at_its_length_and_what_is_left_is_dropped() {
         let mut line = Line::new(Tape::default());
@@ -966,8 +1089,12 @@ mod tests {
         assert_eq!(line.poll(), Poll::Refused(Refused::Exception(2)));
         assert_eq!(line.port.coming.len(), 2);
 
-        line.ask(Read::PumpRunning).unwrap();
+        assert_eq!(line.ask(Read::PumpRunning), Err(NotQuiet));
         assert_eq!(line.port.coming.len(), 0);
+        assert_eq!(line.port.sent, LISTED[0]);
+        assert_eq!(line.poll(), Poll::Idle);
+        line.ask(Read::PumpRunning).unwrap();
+        assert_eq!(line.port.sent[8..], LISTED[1]);
         line.port.coming.extend(framed(&[1, 4, 2, 0x04, 0xD2]));
         assert_eq!(line.poll(), Poll::Refused(Refused::Crc));
         assert_eq!(line.port.coming.len(), 1);
@@ -976,7 +1103,7 @@ mod tests {
     }
 
     /// A read given up takes nothing more, and a reply to it that comes late is dropped by the
-    /// next `ask` when it is already waiting.
+    /// next `ask` when it is already waiting, which sends nothing.
     #[test]
     fn a_read_given_up_is_forgotten() {
         let mut line = Line::new(Tape::default());
@@ -989,8 +1116,10 @@ mod tests {
         assert_eq!(line.poll(), Poll::Idle);
         assert_eq!(line.port.coming.len(), 4);
 
-        line.ask(Read::PumpRunning).unwrap();
+        assert_eq!(line.ask(Read::PumpRunning), Err(NotQuiet));
         assert_eq!(line.port.coming.len(), 0);
+        assert_eq!(line.port.sent.len(), 8);
+        line.ask(Read::PumpRunning).unwrap();
         line.port
             .coming
             .extend([0x01, 0x02, 0x01, 0x00, 0xA1, 0x88]);
@@ -1000,7 +1129,8 @@ mod tests {
     /// A whole, good reply is waiting, and the port makes its report before the reply's first
     /// byte, or after any of its first six: the reply is refused for that, nothing is asked any
     /// more, and the bytes not yet taken are left for the next `ask` to drop. A report that comes
-    /// only after the reply's last byte is not looked for, and the next `ask` drops it.
+    /// only after the reply's last byte is not looked for, and the next `ask` drops it, as it
+    /// drops a byte, and sends nothing.
     #[test]
     fn a_reply_the_port_reports_on_is_refused_wherever_the_report_falls() {
         let reply = framed(&[1, 4, 2, 0x04, 0xD2]);
@@ -1014,8 +1144,9 @@ mod tests {
             assert_eq!(line.poll(), Poll::Idle);
             assert_eq!(line.port.coming.len(), reply.len() - taken);
 
-            assert_eq!(line.ask(Read::PumpRunning), Ok(()));
+            assert_eq!(line.ask(Read::PumpRunning), Err(NotQuiet));
             assert!(line.port.coming.is_empty());
+            assert_eq!(line.ask(Read::PumpRunning), Ok(()));
             line.port.coming.extend(framed(&[1, 2, 1, 1]));
             assert_eq!(line.poll(), Poll::Answer(Answer::PumpRunning(true)));
         }
@@ -1029,48 +1160,102 @@ mod tests {
             Poll::Answer(Answer::TankLevel { millimetres: 1234 })
         );
         assert_eq!(line.port.report_after, Some(0));
-        assert_eq!(line.ask(Read::PumpRunning), Ok(()));
+        assert_eq!(line.ask(Read::PumpRunning), Err(NotQuiet));
         assert_eq!(line.port.report_after, None);
+        assert_eq!(line.port.sent.len(), 8);
+        assert_eq!(line.ask(Read::PumpRunning), Ok(()));
         assert_eq!(line.poll(), Poll::Waiting);
     }
 
     /// A report among what `ask` drops counts as one byte dropped: with fifteen bytes it is the
-    /// sixteenth and the read goes out, and with sixteen it is one too many.
+    /// sixteenth, and the next `ask` finds nothing waiting and sends; with sixteen it is one too
+    /// many for one `ask`, and the next drops what is left and sends nothing either.
     #[test]
     fn a_report_is_dropped_as_a_byte_is() {
         for after in [0, 7, DROPPED_AT_MOST - 1] {
             let mut line = Line::new(Tape::default());
             line.port.coming.extend([0xEE; DROPPED_AT_MOST - 1]);
             line.port.report_after = Some(after);
-            assert_eq!(line.ask(Read::TankLevel), Ok(()), "{after}");
-            assert_eq!(line.port.sent, LISTED[0]);
+            assert_eq!(line.ask(Read::TankLevel), Err(NotQuiet), "{after}");
             assert_eq!(line.port.report_after, None);
             assert!(line.port.coming.is_empty());
+            assert!(line.port.sent.is_empty());
+            assert_eq!(line.ask(Read::TankLevel), Ok(()));
+            assert_eq!(line.port.sent, LISTED[0]);
         }
         for after in [0, 7, DROPPED_AT_MOST] {
             let mut line = Line::new(Tape::default());
             line.port.coming.extend([0xEE; DROPPED_AT_MOST]);
             line.port.report_after = Some(after);
-            assert_eq!(line.ask(Read::TankLevel), Err(Noisy), "{after}");
+            assert_eq!(line.ask(Read::TankLevel), Err(NotQuiet), "{after}");
+            let left = line.port.coming.len() + usize::from(line.port.report_after.is_some());
+            assert_eq!(left, 1, "{after}");
+            assert_eq!(line.ask(Read::TankLevel), Err(NotQuiet), "{after}");
+            assert!(line.port.coming.is_empty() && line.port.report_after.is_none());
             assert!(line.port.sent.is_empty());
+            assert_eq!(line.ask(Read::TankLevel), Ok(()));
         }
     }
 
-    /// `ask` drops as many as `DROPPED_AT_MOST` waiting bytes and sends; with one more waiting it
-    /// sends nothing, and asks nothing.
+    /// With one byte waiting `ask` drops it, sends nothing and asks nothing, and the next `ask`
+    /// sends. One `ask` drops as many as `DROPPED_AT_MOST` bytes and no more.
     #[test]
-    fn a_line_that_stays_noisy_is_not_asked() {
+    fn a_line_with_anything_waiting_is_not_asked() {
         let mut line = Line::new(Tape::default());
-        line.port.coming.extend([0xEE; DROPPED_AT_MOST]);
+        line.port.coming.push_back(0xEE);
+        assert_eq!(line.ask(Read::TankLevel), Err(NotQuiet));
+        assert!(line.port.sent.is_empty() && line.port.coming.is_empty());
+        assert_eq!(line.poll(), Poll::Idle);
         assert_eq!(line.ask(Read::TankLevel), Ok(()));
         assert_eq!(line.port.sent, LISTED[0]);
 
         let mut line = Line::new(Tape::default());
         line.ask(Read::PumpRunning).unwrap();
         line.port.coming.extend([0xEE; DROPPED_AT_MOST + 1]);
-        assert_eq!(line.ask(Read::TankLevel), Err(Noisy));
+        assert_eq!(line.ask(Read::TankLevel), Err(NotQuiet));
+        assert_eq!(line.port.coming.len(), 1);
         assert_eq!(line.port.sent, LISTED[1]);
         assert_eq!(line.poll(), Poll::Idle);
+        assert_eq!(line.ask(Read::TankLevel), Err(NotQuiet));
+        assert_eq!(line.ask(Read::TankLevel), Ok(()));
+        assert_eq!(line.port.sent[8..], LISTED[0]);
+    }
+
+    /// The line says it was busy once after each call in which the port gave a byte or a report,
+    /// or took a frame, and not after one in which it did neither: a poll with nothing asked, a
+    /// poll that finds nothing waiting, and a read given up.
+    #[test]
+    fn the_line_says_when_the_port_gave_or_took_anything() {
+        let mut line = Line::new(Tape::default());
+        assert!(!line.was_busy());
+        assert_eq!(line.poll(), Poll::Idle);
+        assert!(!line.was_busy());
+
+        line.ask(Read::TankLevel).unwrap();
+        assert!(line.was_busy());
+        assert!(!line.was_busy());
+        assert_eq!(line.poll(), Poll::Waiting);
+        assert!(!line.was_busy());
+        line.port.coming.push_back(0x01);
+        assert_eq!(line.poll(), Poll::Waiting);
+        assert!(line.was_busy());
+        assert!(!line.was_busy());
+        line.give_up();
+        assert!(!line.was_busy());
+
+        line.port.coming.push_back(0xEE);
+        assert_eq!(line.ask(Read::TankLevel), Err(NotQuiet));
+        assert!(line.was_busy());
+        line.port.report_after = Some(0);
+        assert_eq!(line.ask(Read::TankLevel), Err(NotQuiet));
+        assert!(line.was_busy());
+
+        line.ask(Read::TankLevel).unwrap();
+        assert!(line.was_busy());
+        line.port.report_after = Some(0);
+        assert_eq!(line.poll(), Poll::Refused(Refused::Damaged));
+        assert!(line.was_busy());
+        assert!(!line.was_busy());
     }
 
     const HIGH: Status = Status::Heard {
@@ -1243,14 +1428,17 @@ mod tests {
         }
     }
 
-    /// A watch at tick 100 with a patience of ten ticks, and an empty page that takes every
-    /// write.
+    /// The gap the tests' watch keeps, in ticks.
+    const GAP: u64 = 3;
+
+    /// A watch at tick 100 with a patience of ten ticks and a gap of three, and an empty page
+    /// that takes every write.
     fn watch() -> (Watch<Tape, Hand>, Cut) {
         let page = Cut {
             words: [0; WORDS],
             left: usize::MAX,
         };
-        (Watch::new(Tape::default(), Hand(100), 10), page)
+        (Watch::new(Tape::default(), Hand(100), 10, GAP), page)
     }
 
     fn feed(watch: &mut Watch<Tape, Hand>, body: &[u8]) {
@@ -1262,16 +1450,33 @@ mod tests {
         (seen.count, seen.status)
     }
 
-    /// Two rounds: the tank is asked, then the pump in the turn the tank's answer comes, and the
-    /// page gets the two answers once the pump's has come. Until then the page is as it was.
+    /// Turns until the watch does something other than rest, the clock a tick on after each
+    /// rest; what it did then. It rests no more than once past the gap: once for the turn that
+    /// starts the quiet, and once for each tick of the gap. How many rests each case takes is
+    /// `a_read_goes_out_only_once_the_line_has_been_quiet_for_the_gap`'s to say.
+    fn next(watch: &mut Watch<Tape, Hand>, page: &mut Cut) -> Turn {
+        for _ in 0..=GAP + 1 {
+            let turn = watch.turn(page);
+            if turn != Turn::Resting {
+                return turn;
+            }
+            watch.clock.0 += 1;
+        }
+        panic!("the watch rested through more turns than its gap has ticks");
+    }
+
+    /// Two rounds: the tank is asked, then, once its answer has come, the pump, and the page gets
+    /// the two answers once the pump's has come. Until then the page is as it was.
     #[test]
     fn a_round_puts_what_it_heard_on_the_page() {
         let (mut watch, mut page) = watch();
-        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
         assert_eq!(watch.line.port.sent, LISTED[0]);
         assert_eq!(watch.turn(&mut page), Turn::Waiting);
         feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
-        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        assert_eq!(watch.line.port.sent.len(), 8);
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::PumpRunning));
         assert_eq!(watch.line.port.sent[8..], LISTED[1]);
         assert_eq!(watch.turn(&mut page), Turn::Waiting);
         assert_eq!(says(&page), (0, Status::Silent));
@@ -1283,9 +1488,10 @@ mod tests {
         assert_eq!(watch.turn(&mut page), Turn::Published(heard));
         assert_eq!(says(&page), (2, heard));
 
-        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
         feed(&mut watch, &[1, 4, 2, 0x03, 0x84]);
-        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::PumpRunning));
         feed(&mut watch, &[1, 2, 1, 0]);
         let heard = Status::Heard {
             tank_millimetres: 900,
@@ -1296,51 +1502,180 @@ mod tests {
         assert_eq!(watch.line.port.sent.len(), 4 * 8);
     }
 
+    /// A read goes out only once the clock reads the gap, three ticks, past its reading in the
+    /// first turn after the port last gave or took anything, and not a tick sooner: from the
+    /// watch's first turn; from the first turn after the tank's answer was taken, however late
+    /// that turn comes; and from the first turn after a round's end. Turns in between send
+    /// nothing and leave the page as it was. With a gap of nothing the watch asks in its first
+    /// turn, and the pump in the turn after the tank's answer.
+    #[test]
+    fn a_read_goes_out_only_once_the_line_has_been_quiet_for_the_gap() {
+        let (mut watch, mut page) = watch();
+        for tick in [100, 100, 101, 102] {
+            watch.clock.0 = tick;
+            assert_eq!(watch.turn(&mut page), Turn::Resting, "{tick}");
+        }
+        assert!(watch.line.port.sent.is_empty());
+        watch.clock.0 = 103;
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+
+        // The answer is taken at tick 104, and the next turn comes at 110: the quiet counts from
+        // 110.
+        watch.clock.0 = 104;
+        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        for tick in [110, 111, 112] {
+            watch.clock.0 = tick;
+            assert_eq!(watch.turn(&mut page), Turn::Resting, "{tick}");
+        }
+        assert_eq!(watch.line.port.sent.len(), 8);
+        assert_eq!(says(&page), (0, Status::Silent));
+        watch.clock.0 = 113;
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+
+        // The pump's answer ends the round at 114; the quiet counts from the turn after, at 114.
+        watch.clock.0 = 114;
+        feed(&mut watch, &[1, 2, 1, 1]);
+        assert!(matches!(watch.turn(&mut page), Turn::Published(_)));
+        for tick in [114, 116] {
+            watch.clock.0 = tick;
+            assert_eq!(watch.turn(&mut page), Turn::Resting, "{tick}");
+        }
+        watch.clock.0 = 117;
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(watch.line.port.sent.len(), 3 * 8);
+
+        let mut watch = Watch::new(Tape::default(), Hand(100), 10, 0);
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+    }
+
+    /// A byte nobody asked for, waiting when a read is due, ends the round silent, and nothing is
+    /// sent: before the tank's read, and between the tank's answer and the pump's read, after
+    /// which the tank is asked again and not the pump. The quiet then counts again from the next
+    /// turn. Bytes taken while the watch waits for a reply set the quiet's start too: after a
+    /// reply that came in part and ran out of patience, the next read waits the gap from the turn
+    /// after the last byte was taken.
+    #[test]
+    fn bytes_nobody_asked_for_end_the_round_and_the_quiet_starts_again() {
+        let (mut watch, mut page) = watch();
+        watch.line.port.coming.push_back(0xEE);
+        watch.clock.0 = 103;
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        watch.clock.0 = 106;
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert!(watch.line.port.sent.is_empty());
+        for tick in [106, 108] {
+            watch.clock.0 = tick;
+            assert_eq!(watch.turn(&mut page), Turn::Resting, "{tick}");
+        }
+        watch.clock.0 = 109;
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+
+        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        watch.line.port.coming.push_back(0xEE);
+        watch.clock.0 = 112;
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert_eq!(says(&page), (4, Status::Silent));
+        assert_eq!(watch.line.port.sent.len(), 8);
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(watch.clock.0, 115);
+
+        // Two bytes of a reply come at 120, and patience runs out at 125.
+        watch.clock.0 = 120;
+        watch.line.port.coming.extend([0x01, 0x04]);
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+        watch.clock.0 = 125;
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        watch.clock.0 = 127;
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        watch.clock.0 = 128;
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+    }
+
     /// The watch waits ten ticks for each read, counted from when that read was asked: at the
-    /// ninth it still waits, and at the tenth the round ends silent. A reply that comes after is
-    /// dropped when the next round asks.
+    /// ninth it still waits, and at the tenth the round ends silent. A reply that comes after
+    /// that is waiting when the next read is due, so that round ends silent too, and the reply
+    /// is dropped.
     #[test]
     fn patience_runs_out_at_its_last_tick_and_not_before() {
         let (mut watch, mut page) = watch();
-        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
-        watch.clock.0 = 109;
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
+        let asked = watch.clock.0;
+        watch.clock.0 = asked + 9;
         assert_eq!(watch.turn(&mut page), Turn::Waiting);
-        watch.clock.0 = 110;
+        watch.clock.0 = asked + 10;
         assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
         assert_eq!(says(&page), (2, Status::Silent));
 
         feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
         watch.clock.0 = 200;
-        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
-        assert_eq!(watch.turn(&mut page), Turn::Waiting);
-
-        // The pump's read has ten ticks of its own, from the tick the tank's answer came.
-        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
-        watch.clock.0 = 209;
-        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
-        watch.clock.0 = 218;
-        assert_eq!(watch.turn(&mut page), Turn::Waiting);
-        watch.clock.0 = 219;
         assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
         assert_eq!(says(&page), (4, Status::Silent));
+        assert!(watch.line.port.coming.is_empty());
+        assert_eq!(watch.line.port.sent.len(), 8);
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+
+        // The pump's read has ten ticks of its own, from the tick it was asked.
+        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+        watch.clock.0 += 9;
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::PumpRunning));
+        let asked = watch.clock.0;
+        watch.clock.0 = asked + 9;
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+        watch.clock.0 = asked + 10;
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert_eq!(says(&page), (6, Status::Silent));
     }
 
     /// A clock that reads earlier than when the read was asked is not believed, and the round
-    /// ends silent. One that stands still is waited on.
+    /// ends silent; so does one that reads earlier than the start of the line's quiet, while a
+    /// read is due. The quiet then counts from the next turn's reading. A clock that stands
+    /// still is waited on, with a read asked and with one due.
     #[test]
     fn a_clock_that_goes_back_ends_the_round() {
         let (mut watch, mut page) = watch();
-        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(watch.clock.0, 103);
         assert_eq!(watch.turn(&mut page), Turn::Waiting);
-        watch.clock.0 = 99;
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+        watch.clock.0 = 102;
         assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert_eq!(says(&page), (2, Status::Silent));
+        for _ in 0..5 {
+            assert_eq!(watch.turn(&mut page), Turn::Resting);
+        }
+        watch.clock.0 = 104;
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        watch.clock.0 = 105;
         assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
         assert_eq!(watch.line.port.sent.len(), 2 * 8);
+
+        // With the pump's read due, the quiet counting from 106.
+        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        watch.clock.0 = 106;
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        watch.clock.0 = 105;
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert_eq!(says(&page), (4, Status::Silent));
+        watch.clock.0 = 107;
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        watch.clock.0 = 110;
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(watch.line.port.sent.len(), 3 * 8);
     }
 
     /// Each way a round fails puts silent on the page, over a level heard before, and the next
-    /// turn asks for the tank again: a reply with a wrong CRC, an exception, a pump's reply that
-    /// is neither on nor off, and a line that stays noisy, on which nothing is sent.
+    /// read asked is the tank's: a reply with a wrong CRC, an exception, a pump's reply that is
+    /// neither on nor off, and a line with bytes waiting when the tank's read is due, on which
+    /// nothing is sent, one byte or more than one `ask` drops.
     #[test]
     fn a_round_that_fails_says_silent() {
         let good_tank = framed(&[1, 4, 2, 0x04, 0xD2]);
@@ -1355,38 +1690,46 @@ mod tests {
         for (tank, pump) in fails {
             let (mut watch, mut page) = watch();
             publish(&mut page, HIGH);
-            assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+            assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
             watch.line.port.coming.extend(tank);
             let mut turn = watch.turn(&mut page);
-            if turn == Turn::Asked(Read::PumpRunning) {
+            if turn == Turn::Resting {
+                assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::PumpRunning));
                 watch.line.port.coming.extend(pump);
                 turn = watch.turn(&mut page);
             }
             assert_eq!(turn, Turn::Published(Status::Silent), "{tank:02x?}");
             assert_eq!(says(&page), (4, Status::Silent));
-            assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+            assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
         }
 
-        let (mut watch, mut page) = watch();
-        publish(&mut page, HIGH);
-        watch.line.port.coming.extend([0xEE; DROPPED_AT_MOST + 1]);
-        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
-        assert_eq!(says(&page), (4, Status::Silent));
-        assert!(watch.line.port.sent.is_empty());
+        for (waiting, rounds) in [(1, 1), (DROPPED_AT_MOST + 1, 2)] {
+            let (mut watch, mut page) = watch();
+            publish(&mut page, HIGH);
+            watch.line.port.coming.extend(vec![0xEE; waiting]);
+            for round in 1..=rounds {
+                assert_eq!(next(&mut watch, &mut page), Turn::Published(Status::Silent));
+                assert_eq!(says(&page), (2 + 2 * round, Status::Silent));
+                assert!(watch.line.port.sent.is_empty());
+            }
+            assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
+        }
     }
 
     /// Good replies, and the port reports on one of them: the round says silent, whichever reply
-    /// it was and wherever in it, and the next round begins.
+    /// it was and wherever in it. What is left of the reply is waiting when the next read is
+    /// due, so that round says silent too, and the one after begins with the tank's read.
     #[test]
     fn a_round_the_port_reports_on_says_silent() {
         for at_the_pump in [false, true] {
             for taken in 0..6 {
                 let (mut watch, mut page) = watch();
                 publish(&mut page, HIGH);
-                assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+                assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
                 feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
                 if at_the_pump {
-                    assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+                    assert_eq!(watch.turn(&mut page), Turn::Resting);
+                    assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::PumpRunning));
                     feed(&mut watch, &[1, 2, 1, 1]);
                 }
                 watch.line.port.report_after = Some(taken);
@@ -1396,7 +1739,9 @@ mod tests {
                     "{at_the_pump} {taken}"
                 );
                 assert_eq!(says(&page), (4, Status::Silent));
-                assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+                assert_eq!(next(&mut watch, &mut page), Turn::Published(Status::Silent));
+                assert_eq!(says(&page), (6, Status::Silent));
+                assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::TankLevel));
             }
         }
     }
@@ -1405,15 +1750,17 @@ mod tests {
     #[test]
     fn a_level_from_a_failed_round_is_not_carried() {
         let (mut watch, mut page) = watch();
-        watch.turn(&mut page);
+        next(&mut watch, &mut page);
         feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
-        watch.turn(&mut page);
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::PumpRunning));
         feed(&mut watch, &[1, 0x82, 2]);
         assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
 
-        watch.turn(&mut page);
+        next(&mut watch, &mut page);
         feed(&mut watch, &[1, 4, 2, 0x03, 0x84]);
-        watch.turn(&mut page);
+        assert_eq!(watch.turn(&mut page), Turn::Resting);
+        assert_eq!(next(&mut watch, &mut page), Turn::Asked(Read::PumpRunning));
         feed(&mut watch, &[1, 2, 1, 1]);
         assert_eq!(watch.turn(&mut page), Turn::Published(LOW));
     }
@@ -1441,7 +1788,7 @@ mod tests {
             harnesses,
             [
                 "only_a_listed_read_goes_out",
-                "a_turn_asks_waits_or_ends_the_round",
+                "a_turn_asks_rests_waits_or_ends_the_round",
                 "a_reader_gets_a_whole_status_or_none",
                 "a_write_cut_anywhere_reads_as_half_written"
             ]
