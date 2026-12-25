@@ -21,6 +21,9 @@ use fdt::Fdt;
 use fdt::node::FdtNode;
 use serde::Deserialize;
 
+/// Ranges of physical addresses.
+pub type Ranges = Vec<Range<u64>>;
+
 /// A platform's physical memory, as seL4's build lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Platform {
@@ -65,6 +68,17 @@ fn ranges(regions: Vec<Region>, what: &str) -> Result<Vec<Range<u64>>, String> {
         .collect()
 }
 
+/// The RAM and the device memory seL4's build's `platform_gen.json` lists, in that order
+/// ([`Platform::memory`], [`Platform::devices`]).
+pub fn regions(platform_gen: &str) -> Result<(Ranges, Ranges), String> {
+    let regions: Regions =
+        serde_json::from_str(platform_gen).map_err(|e| format!("platform_gen.json: {e}"))?;
+    Ok((
+        ranges(regions.memory, "memory")?,
+        ranges(regions.devices, "devices")?,
+    ))
+}
+
 /// One cell count, `#address-cells` or `#size-cells`: one big-endian `u32`.
 fn cells(node: FdtNode, name: &str, default: usize) -> Result<usize, String> {
     match node.property(name) {
@@ -92,15 +106,14 @@ impl Platform {
     /// a size, or not a whole number of entries, or none, or an entry that is empty or runs past
     /// the top of the address space; and two nodes with one path.
     pub fn read(platform_gen: &str, dtb: &[u8]) -> Result<Platform, String> {
-        let regions: Regions =
-            serde_json::from_str(platform_gen).map_err(|e| format!("platform_gen.json: {e}"))?;
+        let (memory, devices) = regions(platform_gen)?;
         let fdt = Fdt::new(dtb).map_err(|e| format!("device tree: {e}"))?;
         let root = fdt.find_node("/").ok_or("device tree: no root")?;
         let mut nodes = BTreeMap::new();
         walk(root, "", &mut nodes)?;
         Ok(Platform {
-            memory: ranges(regions.memory, "memory")?,
-            devices: ranges(regions.devices, "devices")?,
+            memory,
+            devices,
             nodes,
         })
     }

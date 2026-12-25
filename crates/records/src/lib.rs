@@ -1250,6 +1250,16 @@ mod tests {
         ] {
             copy(&repo.join(path), &root.join(path));
         }
+        // The repo's log and measurement records aren't copied, since this test writes its own, so
+        // the steps' claims that cite one are left without it.
+        let steps_copy = root.join(steps::STEPS);
+        let text: String = fs::read_to_string(&steps_copy)
+            .unwrap()
+            .lines()
+            .filter(|l| !l.starts_with("record = "))
+            .flat_map(|l| [l, "\n"])
+            .collect();
+        fs::write(&steps_copy, text).unwrap();
         let rp2350 = root.join("parts/rp2350.toml");
         let text = fs::read_to_string(&rp2350).unwrap();
         let claim = "\n[[claim]]\nid = \"draw\"\nsays = \"x\"\nrecord = \"2026-09-21-draw\"\n";

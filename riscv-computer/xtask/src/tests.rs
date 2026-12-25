@@ -95,14 +95,61 @@ fn each_kernel_s_whole_configuration_differs_from_the_verified_one_only_where_th
             .cloned()
             .collect();
         let expected: BTreeSet<String> = Kernel::Verified
-            .expected()
+            .expected(Machine::Virt)
             .into_iter()
-            .zip(kernel.expected())
+            .zip(kernel.expected(Machine::Virt))
             .filter(|(a, b)| a != b)
             .map(|(a, _)| a.0.to_string())
             .collect();
         assert_eq!(differ, expected, "{}", kernel.name());
     }
+}
+
+/// The board's kernel against seL4's own build for the Star64, from its own configuration file:
+/// their whole generated configurations differ in the fast path alone, and the RAM and
+/// device memory they list are the same. That RAM is the first 4 GB of the board's, past the 2 MiB seL4 leaves
+/// the firmware, but for 960 KiB the Star64's device tree reserves. With seL4's overlay for the
+/// 8 GB Star64, the RAM check refuses the RAM seL4's build lists. And the policy check's reader
+/// refuses the board's device tree, which step 1's system on the board waits on.
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path() {
+    let (env, _) = Env::new().unwrap();
+    let ours = build_board_kernel(&env).unwrap();
+    let config = ours.join("kernel/libsel4/include/kernel/gen_config.json");
+    let config: Value = serde_json::from_str(&read_text(&config).unwrap()).unwrap();
+    let theirs = env.out.join("star64/sel4-s-own");
+    let (_, own) = install_sel4(&env, STAR64_CONFIG, &[], &theirs).unwrap();
+    let (config, own) = (config.as_object().unwrap(), own.as_object().unwrap());
+    let differ: BTreeSet<&str> = config
+        .keys()
+        .chain(own.keys())
+        .filter(|k| config.get(*k) != own.get(*k))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(differ, BTreeSet::from(["FASTPATH"]));
+    assert_eq!(own["FASTPATH"], Value::Bool(true));
+
+    let listed = regions(&ours).unwrap();
+    assert_eq!(listed, regions(&theirs).unwrap());
+    assert_eq!(
+        listed.0,
+        [0x4020_0000..0xc011_0000, 0xc020_0000..0x1_4000_0000]
+    );
+
+    let overlay = sel4_src(&env).join("src/plat/star64/overlay-star64-8gb.dts");
+    let big = env.out.join("star64/8gb");
+    let mut options = Kernel::Verified.cmake_options(Machine::Star64);
+    options.push(format!("-DKernelCustomDTSOverlay={}", overlay.display()));
+    install_sel4(&env, VERIFIED_INCLUDE, &options, &big).unwrap();
+    let (memory, _) = regions(&big).unwrap();
+    assert_eq!(memory.last().unwrap().end, 0x2_4000_0000);
+    let e = check_board_ram(&memory).unwrap_err();
+    assert!(e.contains("0x240000000"), "{e}");
+
+    // The policy check's reader has no case yet for the board's device tree.
+    let e = platform(&ours).unwrap_err();
+    assert!(e.starts_with("/soc/e24@0: translates"), "{e}");
 }
 
 /// A list of the one range `r`.
@@ -122,7 +169,7 @@ fn the_check_reads_qemu_s_platform_from_sel4_s_build() {
     let (env, _) = Env::new().unwrap();
     for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
         build(&env, kernel, System::Step0).unwrap();
-        let p = platform(&env.kernel_dir(kernel)).unwrap();
+        let p = platform(&env.kernel_dir(kernel, Machine::Virt)).unwrap();
         assert_eq!(p.memory, one(0x8020_0000..0x1_4000_0000));
         assert_eq!(
             p.devices,
@@ -416,23 +463,23 @@ fn the_entry_is_read_from_a_risc_v_elf_and_others_are_refused() {
 fn the_config_check_refuses_each_option_set_otherwise() {
     for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
         let good: serde_json::Map<String, Value> = kernel
-            .expected()
+            .expected(Machine::Virt)
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
-        assert!(check_config(&Value::Object(good.clone()), kernel).is_ok());
-        for (key, value) in kernel.expected() {
+        assert!(check_config(&Value::Object(good.clone()), kernel, Machine::Virt).is_ok());
+        for (key, value) in kernel.expected(Machine::Virt) {
             let mut bad = good.clone();
             let other = match value {
                 Value::Bool(b) => Value::Bool(!b),
                 _ => Value::String("other".into()),
             };
             bad.insert(key.to_string(), other);
-            let e = check_config(&Value::Object(bad.clone()), kernel).unwrap_err();
+            let e = check_config(&Value::Object(bad.clone()), kernel, Machine::Virt).unwrap_err();
             assert!(e.contains(key), "{e}");
             bad.remove(key);
             assert!(
-                check_config(&Value::Object(bad), kernel).is_err(),
+                check_config(&Value::Object(bad), kernel, Machine::Virt).is_err(),
                 "{key} missing"
             );
         }
@@ -530,7 +577,7 @@ fn include() -> String {
     );
     for (name, key) in INCLUDE_KEYS {
         let value = match Kernel::Verified
-            .expected()
+            .expected(Machine::Virt)
             .into_iter()
             .find(|(k, _)| *k == key)
         {
@@ -642,12 +689,102 @@ fn the_options_checked_are_the_ones_the_verified_include_sets() {
     assert!(check_include(&printing_on, Kernel::Debug).is_err());
 }
 
+/// The board's kernel's options are the verified kernel's, but for the platform, and nothing of
+/// QEMU's is given to its build; and the check takes neither machine's kernel for the other's.
+#[test]
+fn the_board_s_kernel_has_the_verified_kernel_s_options_on_another_platform() {
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+        let differ: Vec<_> = kernel
+            .expected(Machine::Virt)
+            .into_iter()
+            .zip(kernel.expected(Machine::Star64))
+            .filter(|(a, b)| a != b)
+            .collect();
+        let plat = |name: &str| ("PLAT", Value::from(name));
+        assert_eq!(differ, [(plat("qemu-riscv-virt"), plat("star64"))]);
+        for (machine, other) in [
+            (Machine::Virt, Machine::Star64),
+            (Machine::Star64, Machine::Virt),
+        ] {
+            let config: serde_json::Map<String, Value> = kernel
+                .expected(machine)
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect();
+            let config = Value::Object(config);
+            assert_eq!(check_config(&config, kernel, machine), Ok(()));
+            let e = check_config(&config, kernel, other).unwrap_err();
+            assert!(e.contains("PLAT is"), "{e}");
+        }
+    }
+    let options = Kernel::Verified.cmake_options(Machine::Star64);
+    assert_eq!(options, ["-DKernelPlatform=star64", "-DKernelFastpath=OFF"]);
+}
+
+/// seL4's configuration for the Star64 as it is at the pinned commit is taken, and one that sets
+/// anything more, sets another platform, or includes another file is refused, a bracket comment
+/// that could hide a line too.
+#[test]
+fn sel4_s_star64_configuration_is_the_verified_include_and_the_platform() {
+    let include = "include(${CMAKE_CURRENT_LIST_DIR}/include/RISCV64_verified_include.cmake)";
+    let plat = "set(KernelPlatform \"star64\" CACHE STRING \"\")";
+    let good = format!("#!/usr/bin/env -S cmake -P\n#\n# A comment\n#\n\n{include}\n\n{plat}\n");
+    assert_eq!(check_star64_config(&good), Ok(()));
+    for bad in [
+        String::new(),
+        good.replace(plat, ""),
+        good.replace(include, ""),
+        good.replace("star64", "ariane"),
+        good.replace("RISCV64_verified", "RISCV64_MCS_verified"),
+        good.clone() + "set(KernelIsMCS ON CACHE BOOL \"\")\n",
+        good.clone() + "#[[\n",
+        good.clone() + plat + "\n",
+    ] {
+        assert_ne!(bad, good);
+        assert!(check_star64_config(&bad).is_err(), "{bad}");
+    }
+}
+
+/// The board's RAM check takes RAM inside the board's first 4 GB, up to either end, and refuses
+/// none at all, and any that starts before it or ends past it, wherever it is in the list.
+#[test]
+fn the_board_s_kernel_may_name_no_ram_past_the_first_4_gb() {
+    assert_eq!(BOARD_RAM.end - BOARD_RAM.start, 4 << 30);
+    let inside = 0x4020_0000..0xc011_0000;
+    for good in [
+        vec![BOARD_RAM],
+        vec![inside.clone(), 0xc020_0000..BOARD_RAM.end],
+    ] {
+        assert_eq!(check_board_ram(&good), Ok(()));
+    }
+    assert!(check_board_ram(&[]).is_err());
+    for bad in [
+        BOARD_RAM.start - 1..BOARD_RAM.end,
+        BOARD_RAM.start..BOARD_RAM.end + 1,
+        0x1_4000_0000..0x2_4000_0000,
+        0x8000_0000..0x1_8000_0000,
+        0..0x1000,
+    ] {
+        for list in [
+            vec![bad.clone()],
+            vec![inside.clone(), bad.clone()],
+            vec![bad.clone(), inside.clone()],
+        ] {
+            let e = check_board_ram(&list).unwrap_err();
+            assert!(
+                e.contains(&format!("{:#x}..{:#x}, outside", bad.start, bad.end)),
+                "{e}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_control_differs_from_the_verified_kernel_only_in_the_fpu() {
     let differ: Vec<&str> = Kernel::Verified
-        .expected()
+        .expected(Machine::Virt)
         .into_iter()
-        .zip(Kernel::WithFpu.expected())
+        .zip(Kernel::WithFpu.expected(Machine::Virt))
         .filter(|(a, b)| a != b)
         .map(|(a, _)| a.0)
         .collect();
@@ -657,9 +794,9 @@ fn the_control_differs_from_the_verified_kernel_only_in_the_fpu() {
 #[test]
 fn the_debug_kernel_differs_from_the_verified_kernel_only_in_verification_debugging_and_printing() {
     let differ: Vec<&str> = Kernel::Verified
-        .expected()
+        .expected(Machine::Virt)
         .into_iter()
-        .zip(Kernel::Debug.expected())
+        .zip(Kernel::Debug.expected(Machine::Virt))
         .filter(|(a, b)| a != b)
         .map(|(a, _)| a.0)
         .collect();
@@ -1006,7 +1143,7 @@ fn a_counter_read_is_csrrs_from_x0_of_that_csr() {
 
 #[test]
 fn the_kernel_and_the_run_get_the_same_cpu_and_memory() {
-    let options = Kernel::Verified.cmake_options();
+    let options = Kernel::Verified.cmake_options(Machine::Virt);
     assert!(options.contains(&format!("-DQEMU_CPU={QEMU_CPU}")));
     assert!(options.contains(&format!("-DQEMU_MEMORY={QEMU_MEMORY_MIB}")));
     let built = Built {
@@ -1361,7 +1498,7 @@ fn the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else() {
 fn the_check_s_domains_are_the_kernel_s() {
     for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
         let domains = kernel
-            .expected()
+            .expected(Machine::Virt)
             .into_iter()
             .find(|(key, _)| *key == "NUM_DOMAINS")
             .map(|(_, value)| value);

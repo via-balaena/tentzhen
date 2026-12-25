@@ -186,8 +186,10 @@ a nightly, <code>nightly-2026-10-28</code> (its <code>rust-toolchain.toml</code>
 project's code stays outside Tentzhen's Cargo workspace, with a toolchain file of its own. The
 kernel is seL4's, in C; every part of ours is Rust.</p>
 <h2 id="the-board">The board</h2>
-<p>The StarFive VisionFive 2, one ordered 2026-11-30 (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "One board first"). Its
-JH-7110 has four SiFive U74 cores (<code>sifive,u74-mc</code>), each <code>rv64imafdc_zba_zbb</code> with an Sv39 MMU,
+<p>The StarFive VisionFive 2, one ordered 2026-11-30 (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "One board first") and here
+since 2026-12-24: a v1.3B, whose start is a record
+(<code>lab/records/2026-12-25-vf2-arrival-firmware.toml</code>). Its JH-7110 has four SiFive U74 cores
+(<code>sifive,u74-mc</code>), each <code>rv64imafdc_zba_zbb</code> with an Sv39 MMU,
 and one S7 core, <code>cpu@0</code>, <code>rv64imac_zba_zbb</code>, with no MMU listed, disabled in Linux's device tree
 (<code>arch/riscv/boot/dts/starfive/jh7110.dtsi</code>, torvalds/linux at 0810bd27). The U74s'
 <code>riscv,isa-extensions</code> list has no <code>h</code>, <code>v</code>, <code>sstc</code>, <code>svade</code>, <code>svadu</code> or <code>zkr</code>, and the file has no
@@ -233,9 +235,11 @@ in step 2.</li>
 (<code>src/plat/star64/overlay-star64-8gb.dts</code>), added with <code>KernelCustomDTSOverlay</code> (seL4's top-level
 <code>config.cmake</code>), which the verified configuration's file (<code>configs/RISCV64_star64_verified.cmake</code>)
 doesn't set. seL4 hands out the memory that description names, built in (<code>avail_p_regs</code>,
-<code>src/arch/riscv/kernel/boot.c</code>), not what the board reports. The board ordered has 8 GB (Jon,
-2026-12-02). Step 2 boots the 4 GB build first, then the overlay's; the RAM is read off the board
-when it arrives, and no build naming more RAM than the board has is loaded. Whether seL4's proofs
+<code>src/arch/riscv/kernel/boot.c</code>), not what the board reports. The board says it has 8 GB, as ordered
+(Jon, 2026-12-02): its U-Boot prints the size its EEPROM gives, and nothing has tested the RAM (the
+record above). Step 2 boots the 4 GB build first, then the overlay's; no build naming more RAM than
+the board has is loaded, and the build tool refuses a kernel for the board that names any past its
+first 4 GB (<code>check_board_ram</code>, <code>riscv-computer/xtask</code>). Whether seL4's proofs
 assume anything of the 8 GB map is <code>unknown</code>. For the Star64, Microkit's manual gives the boot order
 as "OpenSBI", "U-Boot", "Operating System", and loads the system image with U-Boot's <code>bootm</code>
 (<code>docs/manual.md</code>, "Pine64 Star64"). Here the board's own U-Boot is to load the system image into
@@ -774,6 +778,25 @@ and <code>rustc</code> with the nightly and the libraries it links in). Beyond t
 which rust-sel4's build loads to read seL4's C headers (<code>libclang</code>), the crates it builds with
 that are neither ours nor rust-sel4's (<code>riscv-computer-crates</code>), and the computers it is built and
 tested on, with what fetches and installs its tools and sources (<code>riscv-computer-host</code>).</p>
+<p><strong>Step 2 has begun.</strong> Two things are done, and nothing of ours has been loaded onto the board:</p>
+<ul>
+<li><strong>The board starts, on the firmware it arrived with</strong> (<code>measured</code>,
+<code>lab/records/2026-12-25-vf2-arrival-firmware.toml</code>): U-Boot 2021.10, built 2023-02-12,
+and OpenSBI v1.2, from its QSPI flash. OpenSBI's boot hart is 1, the hart seL4's port starts at, its timer runs at 4
+MHz, as seL4's platform has it, and it lists 0x40000000 to 0x4007ffff with no access, inside the 2
+MiB seL4's Star64 platform leaves the firmware (0x40000000 to 0x401fffff,
+<code>src/plat/star64/overlay-star64.dts</code>).</li>
+<li><strong>The kernel for the board builds</strong> (<code>tested</code>,
+<code>the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path</code>): <code>cargo xtask board</code> builds seL4
+with step 0's options for the <code>star64</code> platform. This is the list of how it differs from seL4's own
+build for the Star64 (<code>configs/RISCV64_star64_verified.cmake</code>), over their whole generated
+configurations: the fast path, off here and on there. The RAM it names is 0x40200000 to 0xc010ffff
+and 0xc0200000 to 0x13fffffff; the 960 KiB between is <code>e24@c0000000</code>'s in the Star64's device tree.
+Whether that tree fits the VisionFive 2 in all seL4 reads from it is <code>unknown</code>.</li>
+</ul>
+<p>Still to do before it can be loaded: an image that U-Boot can start, a serial driver for registers 4
+bytes apart, and a case in the policy check's reader for the board's device tree, which it refuses at
+<code>/soc/e24@0</code>, a node that translates its children's addresses. QEMU's has none with children.</p>
 <h2 id="how-it-is-reviewed">How it is reviewed</h2>
 <p>Each layer is finished before the next is built on it (Jon, 2026-12-03: "I like to build via
 diamonding the foundational most layer, and build up by doing that"), and "the lower the level the

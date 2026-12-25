@@ -339,3 +339,49 @@ test = "tentzhen-repo the_gate_runs_project_7_s_qemu_tests_on_a_pull_request_onl
 [[step.claim]]
 id = "inventory"
 says = "What the build compiles, loads and runs is listed by measurement, and CI refuses an origin that no trusted-base entry names."
+
+[[step]]
+step = 2
+closed = false
+shows = "seL4 and step 1's system on the VisionFive 2, loaded into RAM by the board's own U-Boot"
+
+[[step.claim]]
+id = "board-starts"
+says = "The board is a VisionFive 2 v1.3B. On the firmware it arrived with, U-Boot 2021.10 of 2023-02-12 and OpenSBI v1.2, it started twice from its QSPI flash and stopped at U-Boot's prompt, with a blank SD card and an unidentified M.2 card fitted. It says it has 8 GB of RAM and no eMMC, from its EEPROM; the RAM is not tested. The firmware's hash was not read."
+record = "2026-12-25-vf2-arrival-firmware"
+
+[[step.claim]]
+id = "board-kernel-differs"
+says = "seL4 built for the board, with step 0's options for seL4's star64 platform, differs from seL4's own build for the Star64 (configs/RISCV64_star64_verified.cmake) in the fast path alone, over their whole generated configurations, and lists the same RAM and device memory: RAM from 0x40200000 to 0x13fffffff, but for 960 KiB at 0xc0110000. It is built, not run."
+test = "xtask the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path"
+
+[[step.claim]]
+id = "board-kernel-options"
+says = "In each of the build tool's kernels, the options the config check holds are the same for the board's platform as for QEMU's but for the platform's name, and the check refuses either machine's kernel as the other's."
+test = "xtask the_board_s_kernel_has_the_verified_kernel_s_options_on_another_platform"
+
+[[step.claim]]
+id = "board-config-is-sel4s"
+says = "The build tool refuses seL4's own configuration for the Star64 if it holds anything but the verified include and the platform."
+test = "xtask sel4_s_star64_configuration_is_the_verified_include_and_the_platform"
+
+[[step.claim]]
+id = "board-ram"
+says = "The RAM check refuses a kernel for the board that names no RAM, or any outside the board's first 4 GB, 0x40000000 to 0x13fffffff; the platform seL4's build lists with its overlay for the 8 GB Star64 is refused too (board-kernel-differs's test)."
+test = "xtask the_board_s_kernel_may_name_no_ram_past_the_first_4_gb"
+
+[[step.claim]]
+id = "board-boots"
+says = "seL4, built for the board, boots on it, loaded into RAM by its U-Boot, with nothing written to its flash."
+
+[[step.claim]]
+id = "board-policy"
+says = "The policy check holds step 1's description to the board's platform. Its reader refuses the Star64's device tree today (/soc/e24@0)."
+
+[[step.claim]]
+id = "board-partitions"
+says = "Step 1's system runs on the board, and its probes are stopped there: b's reads of a's pages, and each counter read."
+
+[[step.claim]]
+id = "board-cpu"
+says = "The board's cores have everything the CPU of steps 0 and 1's QEMU runs lists."

@@ -157,8 +157,10 @@ kernel is seL4's, in C; every part of ours is Rust.
 
 ## The board
 
-The StarFive VisionFive 2, one ordered 2026-11-30 (`fab-security.md`, "One board first"). Its
-JH-7110 has four SiFive U74 cores (`sifive,u74-mc`), each `rv64imafdc_zba_zbb` with an Sv39 MMU,
+The StarFive VisionFive 2, one ordered 2026-11-30 (`fab-security.md`, "One board first") and here
+since 2026-12-24: a v1.3B, whose start is a record
+(`lab/records/2026-12-25-vf2-arrival-firmware.toml`). Its JH-7110 has four SiFive U74 cores
+(`sifive,u74-mc`), each `rv64imafdc_zba_zbb` with an Sv39 MMU,
 and one S7 core, `cpu@0`, `rv64imac_zba_zbb`, with no MMU listed, disabled in Linux's device tree
 (`arch/riscv/boot/dts/starfive/jh7110.dtsi`, torvalds/linux at 0810bd27). The U74s'
 `riscv,isa-extensions` list has no `h`, `v`, `sstc`, `svade`, `svadu` or `zkr`, and the file has no
@@ -205,9 +207,11 @@ seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (`tools/dts/star64.dt
 (`src/plat/star64/overlay-star64-8gb.dts`), added with `KernelCustomDTSOverlay` (seL4's top-level
 `config.cmake`), which the verified configuration's file (`configs/RISCV64_star64_verified.cmake`)
 doesn't set. seL4 hands out the memory that description names, built in (`avail_p_regs`,
-`src/arch/riscv/kernel/boot.c`), not what the board reports. The board ordered has 8 GB (Jon,
-2026-12-02). Step 2 boots the 4 GB build first, then the overlay's; the RAM is read off the board
-when it arrives, and no build naming more RAM than the board has is loaded. Whether seL4's proofs
+`src/arch/riscv/kernel/boot.c`), not what the board reports. The board says it has 8 GB, as ordered
+(Jon, 2026-12-02): its U-Boot prints the size its EEPROM gives, and nothing has tested the RAM (the
+record above). Step 2 boots the 4 GB build first, then the overlay's; no build naming more RAM than
+the board has is loaded, and the build tool refuses a kernel for the board that names any past its
+first 4 GB (`check_board_ram`, `riscv-computer/xtask`). Whether seL4's proofs
 assume anything of the 8 GB map is `unknown`. For the Star64, Microkit's manual gives the boot order
 as "OpenSBI", "U-Boot", "Operating System", and loads the system image with U-Boot's `bootm`
 (`docs/manual.md`, "Pine64 Star64"). Here the board's own U-Boot is to load the system image into
@@ -771,6 +775,26 @@ and `rustc` with the nightly and the libraries it links in). Beyond that list, s
 which rust-sel4's build loads to read seL4's C headers (`libclang`), the crates it builds with
 that are neither ours nor rust-sel4's (`riscv-computer-crates`), and the computers it is built and
 tested on, with what fetches and installs its tools and sources (`riscv-computer-host`).
+
+**Step 2 has begun.** Two things are done, and nothing of ours has been loaded onto the board:
+
+- **The board starts, on the firmware it arrived with** (`measured`,
+  `lab/records/2026-12-25-vf2-arrival-firmware.toml`): U-Boot 2021.10, built 2023-02-12,
+  and OpenSBI v1.2, from its QSPI flash. OpenSBI's boot hart is 1, the hart seL4's port starts at, its timer runs at 4
+  MHz, as seL4's platform has it, and it lists 0x40000000 to 0x4007ffff with no access, inside the 2
+  MiB seL4's Star64 platform leaves the firmware (0x40000000 to 0x401fffff,
+  `src/plat/star64/overlay-star64.dts`).
+- **The kernel for the board builds** (`tested`,
+  `the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path`): `cargo xtask board` builds seL4
+  with step 0's options for the `star64` platform. This is the list of how it differs from seL4's own
+  build for the Star64 (`configs/RISCV64_star64_verified.cmake`), over their whole generated
+  configurations: the fast path, off here and on there. The RAM it names is 0x40200000 to 0xc010ffff
+  and 0xc0200000 to 0x13fffffff; the 960 KiB between is `e24@c0000000`'s in the Star64's device tree.
+  Whether that tree fits the VisionFive 2 in all seL4 reads from it is `unknown`.
+
+Still to do before it can be loaded: an image that U-Boot can start, a serial driver for registers 4
+bytes apart, and a case in the policy check's reader for the board's device tree, which it refuses at
+`/soc/e24@0`, a node that translates its children's addresses. QEMU's has none with children.
 
 ## How it is reviewed
 

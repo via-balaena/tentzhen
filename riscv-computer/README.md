@@ -13,7 +13,7 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
 | `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps") | the loader, before seL4, which the build tool puts it in |
-| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU | the host |
+| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; and builds seL4 alone for the board | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
 
@@ -29,7 +29,8 @@ cargo xtask debug                   # the same on a debug kernel, where the init
                                     # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
 cargo test -p xtask -- --ignored    # the QEMU runs, step 0's three and step 1's two, as
-                                    # tests, and the three kernels' whole configurations compared
+                                    # tests, the three kernels' whole configurations compared, and
+                                    # the board's kernel against seL4's own for the Star64
 ```
 
 `cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, makes our changes to
@@ -194,6 +195,17 @@ debug kernel, and nothing on the verified kernel, whose test passed (2026-12-05)
 ```
 tentzhen-step1: partition b reached a page of a's at 0x15000: its byte 7 holds 0xa5
 ```
+
+## Step 2, begun: the board's kernel
+
+```
+cargo xtask board                   # seL4 alone, for the board: target/xtask/star64/verified/
+```
+
+It builds seL4 for its `star64` platform, which has the VisionFive 2's chip, with step 0's options,
+and refuses it if it names RAM past the board's first 4 GB. On the Mac, with seL4 fetched, it took
+about 3 s (2026-12-25). It makes no image, and loads nothing: that waits on what
+`../docs/riscv-computer.md` lists ("The steps", "Step 2 has begun").
 
 ## Tools
 

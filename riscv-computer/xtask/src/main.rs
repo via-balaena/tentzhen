@@ -14,7 +14,9 @@ const USAGE: &str = "usage: cargo xtask <command> [step0 | step1], step 0's syst
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
            to report each of b's five reads of a's pages stopped, and each of its counter
-           reads refused";
+           reads refused
+  board    build seL4 alone for the board, as seL4's Star64 platform with 4 GB of RAM
+           (target/xtask/star64/verified/kernel/bin/kernel.elf); it loads nothing";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -48,6 +50,10 @@ fn main() -> ExitCode {
         "test" => xtask::build_and_boot(Kernel::Verified, system).map(|lines| print(&lines)),
         "control" => xtask::build_and_boot(Kernel::WithFpu, system).map(|lines| print(&lines)),
         "debug" => xtask::build_and_boot(Kernel::Debug, system).map(|lines| print(&lines)),
+        "board" => Env::new().and_then(|(env, _)| {
+            xtask::build_board_kernel(&env)
+                .map(|dir| println!("{}", dir.join("kernel/bin/kernel.elf").display()))
+        }),
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;

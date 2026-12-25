@@ -176,7 +176,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 1550
+lines = 1558
 
 [[entry]]
 id = "riscv-computer-build"
@@ -186,11 +186,12 @@ rust-sel4 at the commits it pins, makes our changes to rust-sel4's initializer a
 its checks of \
 the kernel's options and of the description's policy, on the platform seL4's build lists, on what \
 it builds, and stops on a refusal, \
+builds seL4 for the board and holds it to its checks of the options and the RAM, \
 and checks each QEMU run's output and where each counter thread stopped, with System::check_run \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 1176
+lines = 1262
 
 [[entry]]
 id = "riscv-computer-loader"
