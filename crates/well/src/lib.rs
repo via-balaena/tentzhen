@@ -14,9 +14,16 @@
 //! `levels` asks which settings give the fewest pump starts, through CortenForge's co-design
 //! seam. It is the crate's `codesign` feature, on unless it is turned off (`Cargo.toml`).
 
+//!
+//! [`Controller`] is the well with its serial line a byte at a time, for the guard's Guard off
+//! check: the bench's program, and two made to depend on the guard ([`Program`]).
+
+mod controller;
 #[cfg(feature = "codesign")]
 pub mod levels;
 mod modbus;
+
+pub use controller::{Controller, Program};
 
 const DAY_S: f64 = 86_400.0;
 
@@ -176,9 +183,24 @@ impl Well {
     /// One step of `dt_s` seconds: the controller decides, and then the tank fills or drains at
     /// the flows of the step's start.
     pub fn step(&mut self, dt_s: f64) {
-        if self.running && self.level_m >= self.levels.off_above_m {
+        self.decide();
+        self.coast(dt_s);
+    }
+
+    /// Stops the pump if it runs, as the controller does at its upper setting: the motor's rest
+    /// begins.
+    pub fn switch_off(&mut self) {
+        if self.running {
             self.running = false;
             self.since_stop_s = 0.0;
+        }
+    }
+
+    /// The controller's decision: stop at or above the upper setting; start at or below the
+    /// lower one, once the motor has rested.
+    fn decide(&mut self) {
+        if self.running && self.level_m >= self.levels.off_above_m {
+            self.switch_off();
         } else if !self.running
             && self.level_m <= self.levels.on_below_m
             && self.since_stop_s >= self.site.rest_s
@@ -190,7 +212,11 @@ impl Well {
                 self.tally.shortest_rest_s = Some(shortest.min(self.since_stop_s));
             }
         }
+    }
 
+    /// `dt_s` seconds in which the controller decides nothing: the tank fills or drains with the
+    /// pump as it is.
+    pub fn coast(&mut self, dt_s: f64) {
         let pumped = if self.running {
             self.site.pump_flow_m3_per_s * dt_s
         } else {

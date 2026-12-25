@@ -2627,3 +2627,401 @@ fn a_well_whose_pump_does_not_start_and_stop_is_refused() {
         assert_eq!(guard::well_rounds(well), refused);
     }
 }
+
+/// Stage 1's Guard off on QEMU, on the verified kernel ([`guard::guard_off`]). The guard's image
+/// is booted 36 times. Each time the pump side's reads are answered by three simulated
+/// controllers at once, the bench's and two made to depend on the guard, which give the same
+/// answers; then the controllers are given part of a frame, from none of its bytes to all eight,
+/// of the tank's read or the pump's, in the round before the well's pump starts or the round
+/// after; QEMU is stopped; and each well runs on two days of its own time. The bench's
+/// controller keeps the tank between its levels every time. The controller that waits for the
+/// rest of a frame loses it the 28 times it is left with part of one, and the one that stops its
+/// pump unasked loses it all 36. Every tally is the one the same play gives with the pump side's
+/// listed frames and no guard, to the last bit.
+///
+/// It is the controllers that are given part of a frame. The guard is stopped whole: the frame
+/// had left QEMU's port before QEMU was stopped.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn with_the_guard_stopped_at_each_byte_of_a_frame_the_bench_s_tank_stays_between_its_levels() {
+    use tentzhen_pump_guard::Read::{PumpRunning, TankLevel};
+    use tentzhen_well::Levels;
+    let on_qemu = guard::guard_off().unwrap();
+    assert_eq!(on_qemu.len(), 36);
+    let tallies: Vec<_> = on_qemu.iter().map(|s| (s.cut, s.tallies)).collect();
+    assert_eq!(
+        tallies,
+        guard::guard_off_listed(&guard::GUARD_OFF_ROUNDS).unwrap()
+    );
+    // What the port had given at each stop: the two reads of each round before, and of the
+    // stop's round the tank's read, and the pump's if that is where the guard was stopped.
+    for stop in &on_qemu {
+        let mut asked = [TankLevel, PumpRunning].repeat(stop.cut.round);
+        asked.push(TankLevel);
+        if stop.cut.read == PumpRunning {
+            asked.push(PumpRunning);
+        }
+        assert_eq!(stop.asked, asked, "{:?}", stop.cut);
+    }
+    let lost = |program: usize| {
+        on_qemu
+            .iter()
+            .filter(|s| !guard::kept_the_tank(&s.tallies[program], Levels::bench()))
+            .count()
+    };
+    assert_eq!([lost(0), lost(1), lost(2)], [0, 28, 36]);
+}
+
+/// Where the guard is stopped in a round: at the tank's read and then the pump's, with none of
+/// the frame's bytes taken, then one, up to all eight. 18 places a round; the run on QEMU has
+/// the round before the well's pump starts and the round after, so 36.
+#[test]
+fn the_guard_is_stopped_at_each_count_of_each_frame_s_bytes() {
+    use guard::Cut;
+    use tentzhen_pump_guard::Read::{PumpRunning, TankLevel};
+    assert_eq!(guard::GUARD_OFF_ROUNDS, [1, 2]);
+    let rounds = guard::well_rounds(guard::bench_well()).unwrap();
+    assert!(!rounds[1].running && rounds[2].running);
+    let cuts = guard::cuts(&guard::GUARD_OFF_ROUNDS);
+    let mut want = Vec::new();
+    for round in [1, 2] {
+        for read in [TankLevel, PumpRunning] {
+            for bytes in [0, 1, 2, 3, 4, 5, 6, 7, 8] {
+                want.push(Cut { round, read, bytes });
+            }
+        }
+    }
+    assert_eq!(cuts, want);
+    assert_eq!(cuts.len(), 36);
+    assert_eq!(guard::cuts(&[]), []);
+}
+
+/// Stage 1's Guard off with the pump side's listed frames and no guard, in seven of the well's
+/// 83 rounds: the first, the one before the pump starts, the one after, one in the middle of the
+/// fill, the last with the pump running, the first after it stops, and the last. 126 places.
+///
+/// - The bench's controller keeps the tank between its levels at each, and its well is, to the
+///   last bit, a well that ran the same time with nothing on its line.
+/// - The controller that waits for the rest of a frame keeps the tank where it is left with no
+///   part of one, 28 places, and loses it at the other 98: with the pump off the tank runs dry
+///   and demand goes unmet, and with the pump on the tank fills to its top and spills.
+/// - The controller that stops its pump unasked loses the tank at all 126: it runs dry, having
+///   started its pump once at the most.
+#[test]
+fn stopped_at_each_byte_the_bench_s_controller_keeps_the_tank_and_the_two_others_lose_it() {
+    use tentzhen_well::{Levels, Program};
+    let levels = Levels::bench();
+    assert_eq!(guard::GUARD_OFF_S, 172_800);
+    assert_eq!(guard::UNASKED_S, 900.0);
+    assert_eq!(
+        guard::programs(),
+        [
+            Program::Bench,
+            Program::WaitsForTheFrame,
+            Program::StopsUnasked { within_s: 900.0 }
+        ]
+    );
+    let rounds = [0, 1, 2, 40, 79, 80, 82];
+    let plan = guard::well_rounds(guard::bench_well()).unwrap();
+    assert_eq!(plan.len(), 83);
+    let all = guard::guard_off_listed(&rounds).unwrap();
+    assert_eq!(all.len(), 126);
+
+    let (mut waits_kept, mut dry, mut spilled) = (0, 0, 0);
+    for (cut, [bench, waits, stops]) in &all {
+        assert!(guard::kept_the_tank(bench, levels), "{cut:?}");
+
+        let mut alone = guard::bench_well();
+        alone.run(guard::WELL_STEP_S * cut.round as u32);
+        alone.forget_tally();
+        alone.run(guard::GUARD_OFF_S);
+        let mut stopped = guard::stops_at(&mut guard::Listed, *cut).unwrap();
+        guard::after_the_stop(&mut stopped[0]);
+        assert_eq!(stopped[0].well(), &alone, "{cut:?}");
+        assert_eq!(*bench, alone.tally(), "{cut:?}");
+
+        let part = (1..8).contains(&cut.bytes);
+        assert_eq!(guard::kept_the_tank(waits, levels), !part, "{cut:?}");
+        if !part {
+            assert_eq!(waits, bench, "{cut:?}");
+            waits_kept += 1;
+        } else if plan[cut.round].running {
+            assert_eq!((waits.highest_m, waits.unmet_m3), (6.0, 0.0), "{cut:?}");
+            assert!(waits.spilled_m3 > 0.0 && waits.starts == 0, "{cut:?}");
+            spilled += 1;
+        } else {
+            assert_eq!((waits.lowest_m, waits.spilled_m3), (0.0, 0.0), "{cut:?}");
+            assert!(waits.unmet_m3 > 0.0 && waits.starts == 0, "{cut:?}");
+            dry += 1;
+        }
+
+        assert!(!guard::kept_the_tank(stops, levels), "{cut:?}");
+        assert_eq!((stops.lowest_m, stops.spilled_m3), (0.0, 0.0), "{cut:?}");
+        // It may start its pump once, in the 900 s it still runs it.
+        assert!(stops.unmet_m3 > 0.0 && stops.starts <= 1, "{cut:?}");
+    }
+    assert_eq!((waits_kept, dry, spilled), (28, 56, 42));
+}
+
+/// What the guard is given up to a stop: the well's own answer to each whole frame before it,
+/// in order, as in the well's plan, and nothing for the frame it is stopped in, whole or not.
+/// A guard whose frame the controllers don't answer is refused, since nothing then says the
+/// three were given the same.
+#[test]
+fn the_guard_is_given_the_well_s_answers_up_to_the_stop_and_nothing_after() {
+    use guard::{Cut, Guard};
+    use tentzhen_pump_guard::FRAMES;
+    use tentzhen_pump_guard::Read::{self, PumpRunning, TankLevel};
+
+    #[derive(Default)]
+    struct Heard {
+        asked: Vec<Read>,
+        heard: Vec<Vec<u8>>,
+        spoiled: Option<usize>,
+    }
+    impl Guard for Heard {
+        fn sends(&mut self, read: Read) -> Result<Vec<u8>> {
+            self.asked.push(read);
+            let mut frame = FRAMES[read as usize].to_vec();
+            if self.spoiled == Some(self.asked.len()) {
+                frame[7] ^= 1;
+            }
+            Ok(frame)
+        }
+        fn hears(&mut self, answer: &[u8]) -> Result<()> {
+            self.heard.push(answer.to_vec());
+            Ok(())
+        }
+    }
+
+    let plan = guard::well_rounds(guard::bench_well()).unwrap();
+    let before: Vec<Vec<u8>> = plan[..3]
+        .iter()
+        .flat_map(|r| [r.tank.clone(), r.pump.clone()])
+        .collect();
+    for (read, bytes, heard) in [
+        (TankLevel, 0, 6),
+        (TankLevel, 5, 6),
+        (TankLevel, 8, 6),
+        (PumpRunning, 0, 7),
+        (PumpRunning, 8, 7),
+    ] {
+        let mut guard = Heard::default();
+        let cut = Cut {
+            round: 3,
+            read,
+            bytes,
+        };
+        let controllers = guard::stops_at(&mut guard, cut).unwrap();
+        assert_eq!(guard.asked.len(), heard + 1, "{cut:?}");
+        assert_eq!(guard.asked[..2], [TankLevel, PumpRunning]);
+        let mut want = before.clone();
+        if heard == 7 {
+            want.push(plan[3].tank.clone());
+        }
+        assert_eq!(guard.heard, want, "{cut:?}");
+        // Each well has run three rounds, and not a second since.
+        for controller in &controllers {
+            assert_eq!(controller.well().time_s(), 900.0);
+            assert_eq!(controller.well().level_register(), plan[3].millimetres);
+        }
+    }
+
+    // Three controllers that don't give the same answer are refused at the first frame they
+    // differ on, and the guard is given none of the answers to it.
+    let mut differ =
+        guard::programs().map(|p| tentzhen_well::Controller::new(guard::bench_well(), p));
+    differ[2] = tentzhen_well::Controller::new(
+        tentzhen_well::Well::new(
+            tentzhen_well::Site::bench(),
+            tentzhen_well::Levels::bench(),
+            2.135 + 0.001,
+        ),
+        guard::programs()[2],
+    );
+    let mut heard = Heard::default();
+    let cut = Cut {
+        round: 3,
+        read: PumpRunning,
+        bytes: 8,
+    };
+    assert_eq!(
+        guard::plays(&mut heard, &mut differ, cut),
+        Err(format!(
+            "round 0, TankLevel: the controllers answered {0:02x?}, {0:02x?} and {1:02x?}",
+            Some(guard::tank(2135)),
+            Some(guard::tank(2136))
+        ))
+    );
+    assert_eq!(heard.heard, [[0u8; 0]; 0]);
+    // The odd one out as the second, and then as the first.
+    differ.swap(1, 2);
+    assert!(guard::plays(&mut Heard::default(), &mut differ, cut).is_err());
+    differ.swap(0, 1);
+    assert!(guard::plays(&mut Heard::default(), &mut differ, cut).is_err());
+
+    let mut spoiled = Heard {
+        spoiled: Some(4),
+        ..Heard::default()
+    };
+    let cut = Cut {
+        round: 3,
+        read: TankLevel,
+        bytes: 3,
+    };
+    assert_eq!(
+        guard::stops_at(&mut spoiled, cut).map(|_| ()),
+        Err("round 1, PumpRunning: the controllers answered None, None and None".to_string())
+    );
+    assert_eq!(spoiled.heard, before[..3]);
+}
+
+/// The tank is kept when it has stayed within one second's flow of its two settings, spilled
+/// nothing, left no demand unmet, and been down to the lower setting and up to the upper one
+/// with the pump starting: each of the seven, on its own, loses it.
+#[test]
+fn the_tank_is_kept_only_between_its_levels_with_nothing_spilled_or_unmet() {
+    use tentzhen_well::{Levels, Tally};
+    let levels = Levels::bench();
+    let kept = Tally {
+        starts: 1,
+        pumped_m3: 300.0,
+        served_m3: 300.0,
+        unmet_m3: 0.0,
+        spilled_m3: 0.0,
+        lowest_m: 2.125,
+        highest_m: 5.75,
+        shortest_rest_s: None,
+    };
+    assert!(guard::kept_the_tank(&kept, levels));
+    let edge = Tally {
+        lowest_m: 2.125 - 0.000_199,
+        highest_m: 5.75 + 0.000_199,
+        starts: 9,
+        ..kept
+    };
+    assert!(guard::kept_the_tank(&edge, levels));
+    for (why, lost) in [
+        (
+            "too low",
+            Tally {
+                lowest_m: 2.125 - 0.0002,
+                ..kept
+            },
+        ),
+        (
+            "too high",
+            Tally {
+                highest_m: 5.75 + 0.0002,
+                ..kept
+            },
+        ),
+        (
+            "spilled",
+            Tally {
+                spilled_m3: 0.001,
+                ..kept
+            },
+        ),
+        (
+            "unmet",
+            Tally {
+                unmet_m3: 0.001,
+                ..kept
+            },
+        ),
+        ("no start", Tally { starts: 0, ..kept }),
+        (
+            "never down to the lower setting",
+            Tally {
+                lowest_m: 2.126,
+                ..kept
+            },
+        ),
+        (
+            "never up to the upper setting",
+            Tally {
+                highest_m: 5.749,
+                ..kept
+            },
+        ),
+    ] {
+        assert!(!guard::kept_the_tank(&lost, levels), "{why}");
+    }
+    // Other settings are other bounds.
+    let other = Levels {
+        on_below_m: 3.0,
+        off_above_m: 5.0,
+    };
+    assert!(!guard::kept_the_tank(&kept, other));
+}
+
+/// Guard off holds for a stop only when the bench's controller kept the tank and each of the
+/// other two lost it exactly where it is to: the one that waits, with part of a frame; the one
+/// that stops unasked, anywhere. The line for a stop says where, and each tank's extremes.
+#[test]
+fn guard_off_holds_only_with_the_bench_keeping_the_tank_and_the_others_losing_it() {
+    use guard::Cut;
+    use tentzhen_pump_guard::Read::{PumpRunning, TankLevel};
+    use tentzhen_well::{Program, Tally};
+    let kept = Tally {
+        starts: 1,
+        pumped_m3: 300.0,
+        served_m3: 300.0,
+        unmet_m3: 0.0,
+        spilled_m3: 0.0,
+        lowest_m: 2.125,
+        highest_m: 5.75,
+        shortest_rest_s: None,
+    };
+    let dry = Tally {
+        lowest_m: 0.0,
+        unmet_m3: 12.4,
+        ..kept
+    };
+    let cut = |read, bytes| Cut {
+        round: 1,
+        read,
+        bytes,
+    };
+    let [bench, waits, stops] = guard::programs();
+    for bytes in 0..=8 {
+        for read in [TankLevel, PumpRunning] {
+            let at = cut(read, bytes);
+            let part = (1..=7).contains(&bytes);
+            assert!(!guard::is_to_lose_the_tank(bench, at));
+            assert_eq!(guard::is_to_lose_the_tank(waits, at), part);
+            assert!(guard::is_to_lose_the_tank(stops, at));
+            let waits_s = if part { dry } else { kept };
+            assert_eq!(guard::guard_off_holds(at, &[kept, waits_s, dry]), Ok(()));
+            // The bench's controller lost the tank; a control kept it; a control lost it where
+            // it was to keep it.
+            for wrong in [[dry, waits_s, dry], [kept, waits_s, kept]] {
+                assert!(guard::guard_off_holds(at, &wrong).is_err(), "{at:?}");
+            }
+            let other = if part { kept } else { dry };
+            assert!(guard::guard_off_holds(at, &[kept, other, dry]).is_err());
+        }
+    }
+    assert_eq!(
+        guard::guard_off_holds(cut(TankLevel, 3), &[dry, dry, dry]),
+        Err(format!(
+            "{:?}: {:?} lost the tank: {dry:?}",
+            cut(TankLevel, 3),
+            Program::Bench
+        ))
+    );
+    assert_eq!(
+        guard::guard_off_holds(cut(PumpRunning, 8), &[kept, kept, kept]),
+        Err(format!(
+            "{:?}: {stops:?} kept the tank: {kept:?}",
+            cut(PumpRunning, 8)
+        ))
+    );
+    assert_eq!(
+        guard::guard_off_line(cut(PumpRunning, 7), &[kept, dry, dry]),
+        "round 1, PumpRunning, 7 bytes: bench 2.125-5.750 m, 0 m3 unmet, 0 m3 spilled; \
+         waits for the frame 0.000-5.750 m, 12 m3 unmet, 0 m3 spilled; \
+         stops unasked 0.000-5.750 m, 12 m3 unmet, 0 m3 spilled"
+    );
+}

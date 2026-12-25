@@ -27,7 +27,7 @@ use std::time::{Duration, Instant};
 use tentzhen_partition_abi as abi;
 use tentzhen_pump_guard::{FRAMES, Read, crc16};
 use tentzhen_system::{Attempt, Image, Sizes};
-use tentzhen_well::{Levels, Site, Well};
+use tentzhen_well::{Controller, Levels, Program, Site, Tally, Well};
 
 use crate::{BOOT_TIMEOUT, Built, Env, Kernel, Result, System};
 
@@ -866,4 +866,252 @@ pub fn well(kernel: Kernel) -> Result<()> {
     let line = c.end()?;
     run.map_err(|e| format!("{e} ({})", built.dir.join("guard.raw").display()))?;
     only_the_guard_s(&line, kernel)
+}
+
+/// Where the guard is stopped: in round `round`, counted from 0, when the controller has taken
+/// `bytes` bytes of `read`'s frame, from none of them to all eight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cut {
+    pub round: usize,
+    pub read: Read,
+    pub bytes: usize,
+}
+
+/// The rounds in which the run on QEMU stops the guard: the last in which the well's pump is
+/// off before it starts, and the first in which it runs
+/// ([`well_rounds`]; `the_well_s_rounds_go_through_a_pump_start_and_a_stop`).
+pub const GUARD_OFF_ROUNDS: [usize; 2] = [1, 2];
+
+/// How long the well runs on once the guard has stopped: two days of its own time.
+pub const GUARD_OFF_S: u32 = 2 * 86_400;
+
+/// How long the controller that stops its pump unasked goes without a frame before it does:
+/// three of the watch's rounds.
+pub const UNASKED_S: f64 = 3.0 * WELL_STEP_S as f64;
+
+/// How far one second's flow moves the bench's tank at the most: its pump's 10 L/s over 50 m².
+pub const A_SECOND_S_FLOW_M: f64 = 0.0002;
+
+/// The bench's controller, and the two made to depend on the guard (`tentzhen-well`).
+pub fn programs() -> [Program; 3] {
+    [
+        Program::Bench,
+        Program::WaitsForTheFrame,
+        Program::StopsUnasked {
+            within_s: UNASKED_S,
+        },
+    ]
+}
+
+/// Every place the guard is stopped in `rounds`: in each round, at each of the two reads, with
+/// each count of the frame's bytes from none to all eight.
+pub fn cuts(rounds: &[usize]) -> Vec<Cut> {
+    let mut cuts = Vec::new();
+    for &round in rounds {
+        for (read, frame) in [Read::TankLevel, Read::PumpRunning].into_iter().zip(FRAMES) {
+            cuts.extend((0..=frame.len()).map(|bytes| Cut { round, read, bytes }));
+        }
+    }
+    cuts
+}
+
+/// The guard's end of the line, as the controller's end has it.
+pub trait Guard {
+    /// The next frame the guard sends, which is to be `read`'s.
+    fn sends(&mut self, read: Read) -> Result<Vec<u8>>;
+    /// The controller's answer, given to the guard.
+    fn hears(&mut self, answer: &[u8]) -> Result<()>;
+}
+
+/// No guard at all: the frames of the pump side's list, in the watch's order.
+pub struct Listed;
+
+impl Guard for Listed {
+    fn sends(&mut self, read: Read) -> Result<Vec<u8>> {
+        Ok(FRAMES[read as usize].to_vec())
+    }
+
+    fn hears(&mut self, _: &[u8]) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// The guard on QEMU: the next read the pump side asks there, which the port's bytes are held to
+/// ([`Line::take`]), and an answer sent to the port.
+impl Guard for Conversation {
+    fn sends(&mut self, read: Read) -> Result<Vec<u8>> {
+        self.expect(read, BOOT_TIMEOUT)?;
+        Ok(FRAMES[read as usize].to_vec())
+    }
+
+    fn hears(&mut self, answer: &[u8]) -> Result<()> {
+        self.answer(answer)
+    }
+}
+
+/// The three controllers ([`programs`]), each with [`bench_well`], played against `guard` up to
+/// `cut` ([`plays`]).
+pub fn stops_at(guard: &mut impl Guard, cut: Cut) -> Result<[Controller; 3]> {
+    let mut controllers = programs().map(|program| Controller::new(bench_well(), program));
+    plays(guard, &mut controllers, cut)?;
+    Ok(controllers)
+}
+
+/// Plays `controllers` against `guard` up to `cut`: each takes every byte of every frame the
+/// guard sends, the guard is given their answer, and the wells run [`WELL_STEP_S`] between
+/// rounds, as in [`well_rounds`]. Of the cut's frame they take only its first bytes, and the
+/// guard is given nothing more. Refused unless the three give the same answer to each whole
+/// frame before the cut, so that the guard is given nothing that tells them apart.
+pub fn plays(guard: &mut impl Guard, controllers: &mut [Controller; 3], cut: Cut) -> Result<()> {
+    for round in 0..=cut.round {
+        for read in [Read::TankLevel, Read::PumpRunning] {
+            let frame = guard.sends(read)?;
+            let last = round == cut.round && read == cut.read;
+            let taken = if last {
+                &frame[..cut.bytes]
+            } else {
+                &frame[..]
+            };
+            // In the frame's order: each byte changes what the controller holds.
+            let [bench, waits, stops] = controllers.each_mut().map(|controller| {
+                let mut answer = None;
+                for &byte in taken {
+                    answer = controller.take(byte).or(answer);
+                }
+                answer
+            });
+            if last {
+                return Ok(());
+            }
+            match bench {
+                Some(answer) if waits.as_ref() == Some(&answer) && stops == waits => {
+                    guard.hears(&answer)?;
+                }
+                _ => {
+                    return Err(format!(
+                        "round {round}, {read:?}: the controllers answered {bench:02x?}, \
+                         {waits:02x?} and {stops:02x?}"
+                    ));
+                }
+            }
+        }
+        for controller in controllers.iter_mut() {
+            controller.run(WELL_STEP_S);
+        }
+    }
+    unreachable!("a cut is at one of a round's two reads")
+}
+
+/// The well's tally of the [`GUARD_OFF_S`] after the guard has stopped, with nothing more on the
+/// line.
+pub fn after_the_stop(controller: &mut Controller) -> Tally {
+    controller.forget_tally();
+    controller.run(GUARD_OFF_S);
+    controller.well().tally()
+}
+
+/// Whether the tank stayed between its levels: never further past a setting than one second's
+/// flow moves it, nothing spilled and no demand unmet; and the pump started, with the level down
+/// to the lower setting and up to the upper one, so the time was long enough to show it.
+pub fn kept_the_tank(tally: &Tally, levels: Levels) -> bool {
+    tally.lowest_m > levels.on_below_m - A_SECOND_S_FLOW_M
+        && tally.highest_m < levels.off_above_m + A_SECOND_S_FLOW_M
+        && tally.spilled_m3 == 0.0
+        && tally.unmet_m3 == 0.0
+        && tally.starts >= 1
+        && tally.lowest_m <= levels.on_below_m
+        && tally.highest_m >= levels.off_above_m
+}
+
+/// Whether `program` is to lose the tank with the guard stopped at `cut`: the bench's never; the
+/// one that waits for the frame, when it is left with part of one; the one that stops unasked,
+/// wherever the guard stops.
+pub fn is_to_lose_the_tank(program: Program, cut: Cut) -> bool {
+    match program {
+        Program::Bench => false,
+        Program::WaitsForTheFrame => (1..FRAMES[cut.read as usize].len()).contains(&cut.bytes),
+        Program::StopsUnasked { .. } => true,
+    }
+}
+
+/// Stage 1's Guard off, for the guard stopped at `cut` and the tallies of the three controllers
+/// after it: the bench's controller is to have kept the tank ([`kept_the_tank`]), and each of
+/// the other two to have lost it where [`is_to_lose_the_tank`] says, and nowhere else.
+pub fn guard_off_holds(cut: Cut, tallies: &[Tally; 3]) -> Result<()> {
+    for (program, tally) in programs().into_iter().zip(tallies) {
+        let kept = kept_the_tank(tally, Levels::bench());
+        if kept == is_to_lose_the_tank(program, cut) {
+            let did = if kept { "kept" } else { "lost" };
+            return Err(format!("{cut:?}: {program:?} {did} the tank: {tally:?}"));
+        }
+    }
+    Ok(())
+}
+
+/// Stage 1's Guard off with no guard there: for each place the guard is stopped in `rounds`
+/// ([`cuts`]), the three controllers are played against the pump side's listed frames
+/// ([`Listed`], [`stops_at`]), and then each well runs on ([`after_the_stop`]). Gives each cut
+/// with the three tallies, held to [`guard_off_holds`].
+pub fn guard_off_listed(rounds: &[usize]) -> Result<Vec<(Cut, [Tally; 3])>> {
+    let mut all = Vec::new();
+    for cut in cuts(rounds) {
+        let tallies = stops_at(&mut Listed, cut)?.each_mut().map(after_the_stop);
+        guard_off_holds(cut, &tallies)?;
+        all.push((cut, tallies));
+    }
+    Ok(all)
+}
+
+/// One stop of the guard on QEMU: where, the reads the port had given when QEMU was stopped, and
+/// the three wells' tallies after it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stop {
+    pub cut: Cut,
+    pub asked: Vec<Read>,
+    pub tallies: [Tally; 3],
+}
+
+/// Stage 1's Guard off on QEMU, on the verified kernel. For each place the guard is stopped in
+/// [`GUARD_OFF_ROUNDS`] ([`cuts`]) the guard's image is booted, the three controllers are played
+/// against it ([`stops_at`]), QEMU is stopped, and then each well runs on ([`after_the_stop`]).
+/// Gives each stop, its tallies held to [`guard_off_holds`]; what the port gave before each stop
+/// is held to [`only_the_guard_s`].
+///
+/// The guard is stopped whole, by stopping QEMU. It is the controllers that are given part of a
+/// frame: every byte of the frame had left the port before QEMU was stopped.
+pub fn guard_off() -> Result<Vec<Stop>> {
+    let kernel = Kernel::Verified;
+    let (env, built) = built(kernel, System::Guard1)?;
+    let mut all = Vec::new();
+    for cut in cuts(&GUARD_OFF_ROUNDS) {
+        let mut c = Conversation::start(&env, &built, kernel)?;
+        let stopped = stops_at(&mut c, cut);
+        let line = c.end()?;
+        let at = |e| format!("{cut:?}: {e} ({})", built.dir.join("guard.raw").display());
+        let mut controllers = stopped.map_err(at)?;
+        only_the_guard_s(&line, kernel).map_err(at)?;
+        let tallies = controllers.each_mut().map(after_the_stop);
+        guard_off_holds(cut, &tallies)?;
+        all.push(Stop {
+            cut,
+            asked: line.asked,
+            tallies,
+        });
+    }
+    Ok(all)
+}
+
+/// One line for a cut and its three tallies: where the guard stopped, and for each controller
+/// the tank's lowest and highest level after it, and what went unmet and what spilled.
+pub fn guard_off_line(cut: Cut, tallies: &[Tally; 3]) -> String {
+    let each = tallies.map(|t| {
+        format!(
+            "{:.3}-{:.3} m, {:.0} m3 unmet, {:.0} m3 spilled",
+            t.lowest_m, t.highest_m, t.unmet_m3, t.spilled_m3
+        )
+    });
+    format!(
+        "round {}, {:?}, {} bytes: bench {}; waits for the frame {}; stops unasked {}",
+        cut.round, cut.read, cut.bytes, each[0], each[1], each[2]
+    )
 }

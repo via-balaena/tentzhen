@@ -202,12 +202,14 @@ and writes each as an image for U-Boot, once its check of where U-Boot is to put
 and checks each QEMU run's output, or a recording of the board's, and where each counter thread stopped, with System::check_run, \
 and for the pump guard plays its controller on QEMU's serial port and checks what the port gives, \
 and for its Takeover what the debug kernel reports of each thread (guard.rs), \
-and plays the simulated well as that controller (crates/well: its tank, its controller and its \
-Modbus answers; levels.rs, its search for settings through CortenForge, is in the crate and is \
+and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
+with the controller part of the way through a frame (crates/well: its tank, its controller, its \
+Modbus answers and its serial line a byte at a time; levels.rs, its search for settings through CortenForge, is in the crate and is \
 counted here, and is not built into the build tool) \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = [
+    "crates/well/src/controller.rs",
     "crates/well/src/levels.rs",
     "crates/well/src/lib.rs",
     "crates/well/src/modbus.rs",
@@ -216,7 +218,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 2585
+lines = 2844
 
 [[entry]]
 id = "riscv-computer-loader"

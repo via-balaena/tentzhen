@@ -31,7 +31,7 @@ cargo xtask debug                   # the same on a debug kernel, where the init
                                     # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
 cargo test -p xtask -- --ignored    # the QEMU runs, step 0's four, step 1's two and the pump
-                                    # guard's seven, as tests, the three kernels' whole
+                                    # guard's eight, as tests, the three kernels' whole
                                     # configurations compared, the
                                     # board's kernel against seL4's own for the Star64, and step
                                     # 0's image for the board
@@ -240,6 +240,15 @@ in the build tool; nothing is connected to a controller.
 cargo xtask well                    # on the verified kernel: the reads, and no other byte
 cargo xtask well-debug              # on the debug kernel: the outside program says the well's
                                     # level and pump each round
+```
+
+Stage 1's Guard off: the guard is stopped, by stopping QEMU, with the simulated controller
+holding each count of a frame's bytes, 36 boots, and each well then runs two days of its own time.
+The bench's controller is to keep the tank between its levels, and two controllers made to
+depend on the guard are to lose it (`../docs/pump-guard.md`, "Stage 1's Guard off").
+
+```
+cargo xtask guard-off               # a line for each stop: each tank's lowest and highest level
 ```
 
 ## Step 2, begun: the systems for the board

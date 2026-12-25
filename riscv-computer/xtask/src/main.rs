@@ -31,6 +31,10 @@ const USAGE: &str =
            reads, and no other byte on the port; whatever system is named
   well-debug  the same on the debug kernel, where the outside program is to say the well's
            level and pump each round
+  guard-off  the pump guard's stage 1 Guard off on QEMU: the guard is stopped with the simulated
+           well's controller holding each count of a frame's bytes, and the well runs on two
+           days; the bench's controller is to keep the tank between its levels, and two made to
+           depend on the guard are to lose it; whatever system is named
   board    build the system for the board, on seL4's Star64 platform with 4 GB of RAM, as an
            image its U-Boot is to start (step 0's: target/xtask/star64/verified/image.uimage;
            step 1's: target/xtask/star64/verified/step1/image.uimage); it loads nothing
@@ -69,6 +73,11 @@ fn main() -> ExitCode {
                 Ok(())
             } else {
                 Err(format!("QEMU: {status}"))
+            }
+        }),
+        "guard-off" => xtask::guard::guard_off().map(|all| {
+            for stop in all {
+                println!("{}", xtask::guard::guard_off_line(stop.cut, &stop.tallies));
             }
         }),
         "well" => xtask::guard::well(Kernel::Verified),

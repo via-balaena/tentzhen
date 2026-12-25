@@ -340,8 +340,8 @@ the guard's controller on the machine's serial port (`well`, in
 `riscv-computer/xtask/src/guard.rs`; `cargo xtask well`, `cargo xtask well-debug`). The well
 starts at midnight with its tank 10 mm above the level at which the pump starts, and runs five
 minutes of its own time between the watch's rounds: 83 rounds, in which the tank drains, the pump
-starts, fills it for about six and a half hours and stops. Each read gets the well's own answer. Then
-the controller stops answering. The build tool takes the well's tank, controller and Modbus
+starts, fills it for about six and a half hours and stops. Each read gets the well's own answer.
+Then the controller stops answering. The build tool takes the well's tank, controller and Modbus
 answers and not its search for settings, which is now a feature of the crate, on unless turned
 off; so CortenForge is not built into the build tool.
 
@@ -369,9 +369,54 @@ What this leaves `unknown`:
   dry, a level above 65535 mm, and a controller that answers late, in pieces or with exceptions
   are not in it; the fixed answers of "Stage 1 on QEMU" have a bad CRC, an exception and another
   unit's reply.
-- **Guard off.** Stage 1's check that the tank stays between its levels with the guard stopped
-  at each byte is not this run.
+- **Guard off** is not this run: "Stage 1's Guard off", below.
 - **On the gate's runner** the two tests have not run.
+
+**Stage 1's Guard off** (2026-12-25): the simulated controller now has its serial line a byte at
+a time (`Controller`, in `crates/well/src/controller.rs`), with three programs. The bench's
+decides about the pump from the tank's level alone, and drops part of a frame at the next second.
+The other two are controls, made to depend on the guard: one waits for the rest of a frame it
+has begun and decides nothing until it is whole; the other stops its pump once 900 s have passed
+with no frame answered. The check (`guard_off`, in `riscv-computer/xtask/src/guard.rs`;
+`cargo xtask guard-off`) plays all three against the guard, stops the guard with the controllers
+holding from none to all eight bytes of the tank's read or the pump's, runs each well on two days
+of its own time, and asks whether the tank stayed between its levels with nothing spilled and no
+demand unmet.
+
+| what | grade | shown by |
+|---|---|---|
+| On QEMU, on the verified kernel, the guard's image is booted 36 times: each count of each frame's bytes, in the round before the well's pump starts and the round after. Up to the stop the three controllers give the pump side's reads the same answers. After it the bench's controller keeps the tank every time; the one that waits for the frame loses it the 28 times it holds part of one; the one that stops unasked loses it all 36. Every tally is, to the last bit, what the same play gives with the pump side's listed frames and no guard | `tested`, on QEMU | `with_the_guard_stopped_at_each_byte_of_a_frame_the_bench_s_tank_stays_between_its_levels` |
+| With the listed frames and no guard, in seven of the well's 83 rounds, 126 stops: the bench's controller keeps the tank at each, and its well is a well that ran the same time with nothing on its line. The one that waits keeps it at 28 and loses it at 98: with the pump off the tank runs dry, with it on the tank spills. The one that stops unasked runs dry at all 126 | `tested`, on the Mac | `stopped_at_each_byte_the_bench_s_controller_keeps_the_tank_and_the_two_others_lose_it` |
+| Whole frames, each part of a frame, and 4096 bytes of noise every hour for two days leave the bench's well as one nothing spoke to | `tested`, on the Mac | `nothing_on_the_line_changes_the_bench_s_well` |
+| What "kept" asks: within one second's flow of each setting, nothing spilled, nothing unmet, and the level down to the lower setting and up to the upper one with the pump starting. The check holds only with the bench keeping the tank and each control losing it where it is to | `tested`, on the Mac | `the_tank_is_kept_only_between_its_levels_with_nothing_spilled_or_unmet`, `guard_off_holds_only_with_the_bench_keeping_the_tank_and_the_others_losing_it` |
+| The guard is given the well's answer to each whole frame before the stop and nothing for the frame it is stopped in; controllers that answer differently are refused | `tested`, on the Mac | `the_guard_is_given_the_well_s_answers_up_to_the_stop_and_nothing_after`, `the_guard_is_stopped_at_each_count_of_each_frame_s_bytes` |
+| The three programs, a frame at its eighth byte, switching off, and coasting | `tested`, on the Mac | `a_whole_frame_is_answered_on_its_eighth_byte`, `the_program_that_waits_for_the_frame_decides_nothing_until_it_is_whole`, `the_program_that_stops_unasked_runs_its_pump_only_while_it_is_asked`, `switching_off_begins_the_rest_and_coasting_decides_nothing` |
+
+Broken on purpose: the controller, its programs and the well's step 21 ways, and a test on the
+Mac failed for each; the check 35 ways, and a test on the Mac failed for 34; the run on QEMU 7
+ways, and its test failed for 4. The four that passed: the tallies not held inside the two runs,
+which the tests hold themselves; the pump side's next read not held to the tank's or the pump's as
+it is taken, which the test holds afterwards; and the port's bytes not held to the guard's alone,
+which nothing in this run can show, since nothing in it puts text on the line.
+
+What this leaves `unknown`:
+
+- **A real controller.** The bench's controller was written to take nothing from the line
+  (`nothing_on_the_line_changes_the_bench_s_well`), so it keeping the tank is no surprise. What
+  the check adds is that it can tell: two controllers that depend on the guard fail it. No real
+  controller's program has been put through it.
+- **The guard is stopped whole.** QEMU is stopped, and the whole frame had left its port by then:
+  the test holds what the port had given at each stop. It is the controllers that are given part
+  of a frame. A guard halted with a frame half sent is not tried.
+- **A dead guard that holds the line,** as a break or a stuck driver would, is not in the
+  simulation, which has bytes and no line. Noise is, on the Mac alone.
+- **Two days, two rounds.** On QEMU the guard is stopped in two of the well's rounds, on the Mac
+  in seven, and each well runs two days after. Other times of day and longer runs are not tried.
+- **The line's timing.** A frame here is eight bytes with no second of the well's time among
+  them. The gap that ends a frame on a real line is not modelled.
+- **Commands.** Stage 3's controller takes commands, and is to go back to automatic by itself.
+  Nothing of that is here.
+- **On the gate's runner** the test has not run.
 
 ## What CortenForge lacks for this
 
