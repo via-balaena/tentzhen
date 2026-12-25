@@ -3030,10 +3030,20 @@ fn guard_off_holds_only_with_the_bench_keeping_the_tank_and_the_others_losing_it
 #[ignore = "builds the board's firmware from source (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_boards_firmware_builds_to_the_recorded_bytes() {
     let (env, _) = Env::new().unwrap();
-    let built = firmware::build(&env).unwrap();
-    for file in [&built.first_stage, &built.second_stage, &built.opensbi] {
-        assert!(file.is_file(), "{}", file.display());
-    }
+    let (built, first, second) = firmware::build_unrecorded(&env).unwrap();
+    let file = |path: &Path| fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let second_stage = file(&built.second_stage);
+    // The hashes the build gave are the files', and the files are the recorded bytes.
+    assert_eq!(first, firmware::sha256(&file(&built.first_stage)));
+    assert_eq!(second, firmware::sha256(&second_stage));
+    let parts = firmware::tree_lines(&second_stage).unwrap().join("\n  ");
+    assert_eq!(first, firmware::FIRST_STAGE_SHA256, "the first stage");
+    assert_eq!(
+        second,
+        firmware::SECOND_STAGE_SHA256,
+        "the second stage, part by part:\n  {parts}"
+    );
+    assert!(firmware::holds(&second_stage, &file(&built.opensbi)));
 }
 
 /// A device tree's header, saying it is `size` bytes, and that many bytes in all.
@@ -3050,7 +3060,8 @@ fn the_first_stage_s_device_tree_is_to_start_at_its_end_symbol() {
     let mut image = vec![0x22; 0x400];
     image.extend(tree(0x80));
     assert_eq!(firmware::tree_at(&image, 0x400), Ok(()));
-    // As lld linked it (2026-12-25): a section after `_end`, and the tree 568 bytes further on.
+    // As lld linked it (2026-12-25): a section after the image's end, and the tree 568 bytes
+    // further on.
     let mut misplaced = vec![0x22; 0x400 + 568];
     misplaced.extend(tree(0x80));
     assert_eq!(
@@ -3075,9 +3086,153 @@ fn the_first_stage_s_device_tree_is_to_start_at_its_end_symbol() {
     for offset in [0x47f, 0x478, 0x480, u64::MAX] {
         assert!(firmware::tree_at(&image, offset).is_err(), "{offset:#x}");
     }
-    // The header alone is no tree, and a size smaller than the header is taken as it is said.
+    // Only the header is read: one that says it is the header alone is taken as it is said.
     assert!(firmware::tree_at(&tree(8), 0).is_ok());
     assert!(firmware::tree_at(&[0xd0, 0x0d, 0xfe, 0xed, 0, 0, 0], 0).is_err());
+}
+
+/// A flattened device tree of the tokens given, with `strings` as its property names.
+fn flat_tree(tokens: &[u8], strings: &[u8]) -> Vec<u8> {
+    let mut tree = vec![0xd0, 0x0d, 0xfe, 0xed];
+    let total = 40 + tokens.len() + strings.len();
+    // Its size, where its tokens and its strings start, and seven words the listing does not read.
+    for word in [total, 40, 40 + tokens.len(), 0, 17, 16, 0, 0, 0] {
+        tree.extend((word as u32).to_be_bytes());
+    }
+    tree.extend(tokens);
+    tree.extend(strings);
+    tree
+}
+
+/// A device tree's tokens: a node's start, its end, a property and the tree's end.
+fn node(name: &str) -> Vec<u8> {
+    let mut token = 1u32.to_be_bytes().to_vec();
+    token.extend(name.as_bytes());
+    token.push(0);
+    token.resize(token.len().next_multiple_of(4), 0);
+    token
+}
+fn property(name_at: u32, value: &[u8]) -> Vec<u8> {
+    let mut token = 3u32.to_be_bytes().to_vec();
+    token.extend((value.len() as u32).to_be_bytes());
+    token.extend(name_at.to_be_bytes());
+    token.extend(value);
+    token.resize(token.len().next_multiple_of(4), 0);
+    token
+}
+const NODE_END: [u8; 4] = [0, 0, 0, 2];
+const TREE_END: [u8; 4] = [0, 0, 0, 9];
+
+#[test]
+fn the_second_stage_s_parts_are_listed_each_with_its_hash() {
+    // As U-Boot's build writes the second stage: a time, and under `images` a node for each
+    // part, with what it is and its bytes.
+    let strings = b"timestamp\0description\0data\0";
+    let (timestamp, description, data) = (0, 10, 22);
+    let u_boot = [0x5a; 33];
+    let tokens = [
+        node(""),
+        property(timestamp, &[0x6a, 0xc4, 0x18, 0x25]),
+        node("images"),
+        node("uboot"),
+        property(description, b"U-Boot\0"),
+        property(data, &u_boot),
+        NODE_END.to_vec(),
+        // A token that says nothing.
+        vec![0, 0, 0, 4],
+        node("opensbi"),
+        property(data, &[0x5a; 32]),
+        property(data, &[]),
+        NODE_END.to_vec(),
+        NODE_END.to_vec(),
+        NODE_END.to_vec(),
+        TREE_END.to_vec(),
+    ]
+    .concat();
+    let tree = flat_tree(&tokens, strings);
+    assert_eq!(
+        firmware::tree_lines(&tree).unwrap(),
+        [
+            "/ timestamp: 6ac41825".to_string(),
+            "/images/uboot description: 552d426f6f7400".to_string(),
+            // More than 32 bytes: the length and the hash.
+            format!(
+                "/images/uboot data: 33 bytes, sha256 {}",
+                firmware::sha256(&u_boot)
+            ),
+            // 32 bytes, and none: the bytes.
+            format!("/images/opensbi data: {}", "5a".repeat(32)),
+            "/images/opensbi data: ".to_string(),
+        ]
+    );
+    // One byte of a part changed changes that part's line, and no other.
+    let mut other = tree.clone();
+    let at = tree.windows(33).position(|w| w == u_boot).unwrap();
+    other[at + 7] ^= 1;
+    let (lines, others) = (
+        firmware::tree_lines(&tree).unwrap(),
+        firmware::tree_lines(&other).unwrap(),
+    );
+    let differ: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i] != others[i])
+        .collect();
+    assert_eq!(differ, [2]);
+
+    // What is no tree, or stops short, is refused, not listed in part.
+    assert_eq!(
+        firmware::tree_lines(b"not a tree"),
+        Err("the file does not start as a device tree".to_string())
+    );
+    assert!(firmware::tree_lines(&[0xd0, 0x0d, 0xfe]).is_err());
+    for len in [
+        4,
+        16,
+        40,
+        44,
+        tree.len() - strings.len() - 4,
+        tree.len() - strings.len(),
+    ] {
+        // Cut before its end token, the strings gone too.
+        assert!(firmware::tree_lines(&tree[..len]).is_err(), "{len}");
+    }
+    // A value said to be longer than the tree.
+    let long = flat_tree(
+        &[
+            node(""),
+            3u32.to_be_bytes().to_vec(),
+            0x100u32.to_be_bytes().to_vec(),
+            vec![0; 8],
+        ]
+        .concat(),
+        strings,
+    );
+    assert!(
+        firmware::tree_lines(&long)
+            .unwrap_err()
+            .contains("has no 0x100 bytes")
+    );
+    // A name that is not among the strings, and one with no end.
+    let nameless = flat_tree(
+        &[node(""), property(0x1000, &[1]), TREE_END.to_vec()].concat(),
+        strings,
+    );
+    assert!(firmware::tree_lines(&nameless).is_err());
+    let endless = flat_tree(
+        &[node(""), property(0, &[1]), TREE_END.to_vec()].concat(),
+        b"data",
+    );
+    assert!(firmware::tree_lines(&endless).is_err());
+    // A node ended that was never begun, and a token that starts nothing.
+    let unopened = flat_tree(&[NODE_END.to_vec(), TREE_END.to_vec()].concat(), strings);
+    assert_eq!(
+        firmware::tree_lines(&unopened),
+        Err("the device tree ends a node at 0x2c with none open".to_string())
+    );
+    let unknown = flat_tree(&[node(""), vec![0, 0, 0, 7]].concat(), strings);
+    assert_eq!(
+        firmware::tree_lines(&unknown),
+        Err("the device tree has 0x7 at 0x30, which starts nothing".to_string())
+    );
 }
 
 #[test]
@@ -3231,8 +3386,9 @@ fn the_linker_wrapper_runs_our_linker_in_place_of_gcc_s_and_nothing_else() {
         ]),
         "linker: -pie\nlinker: -T\nlinker: fw dynamic.ld\nlinker: a.o\nlinker: -o\nlinker: out.elf\n"
     );
-    // Any other subprogram runs as it is, with its arguments as they are: a compiler pass named
-    // collect2-something, and one given `-plugin`.
+    // Any other subprogram runs as it is, with its arguments as they are: one given `-plugin`,
+    // and one given `collect2` as an argument. A subprogram whose own name only starts with
+    // collect2 is not tried here.
     assert_eq!(
         ld_wrapper(&["/bin/echo", "-plugin", "-fuse-ld=bfd", "a.o"]),
         "-plugin -fuse-ld=bfd a.o\n"

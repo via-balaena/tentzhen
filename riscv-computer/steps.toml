@@ -328,7 +328,7 @@ trusted = "riscv-computer-loader"
 
 [[step.claim]]
 id = "qemu-in-ci"
-says = "The Quality Gate runs every ignored test of the build tool, five of them on QEMU 11.1.3, with every tool README.md names but git at its version there: binutils, GCC, dtc, QEMU, CMake, Ninja and uv built or unpacked from an archive checked against its sha256, and the pinned rustc; the step fails unless each version the tests record but git's is README.md's."
+says = "The Quality Gate runs every ignored test of the build tool, those that boot on QEMU 11.1.3, with every tool README.md names but git at its version there: binutils, GCC, dtc, QEMU, CMake, Ninja and uv built or unpacked from an archive checked against its sha256, and the pinned rustc; the step fails unless each version the tests record but git's is README.md's."
 test = "tentzhen-repo the_gate_builds_project_7_s_tools_at_the_versions_its_readme_names"
 
 [[step.claim]]
@@ -456,12 +456,26 @@ record = "2026-12-25-vf2-newer-firmware"
 
 [[step.claim]]
 id = "board-firmware-build"
-says = "The build tool builds that firmware from OpenSBI at 74434f25 and U-Boot at 55084065, with GCC and one linker, GNU ld built from an archive it checks, and at a fixed time; it refuses a build whose two files are not the bytes recorded in it."
+says = "On the Mac, the build tool builds firmware from OpenSBI at 74434f25 and U-Boot at 55084065, with GCC and one linker, GNU ld built from an archive it checks, and at a fixed time, and its two files are the bytes recorded in it."
 test = "xtask the_boards_firmware_builds_to_the_recorded_bytes"
 
 [[step.claim]]
+id = "board-firmware-build-linux"
+says = "On Linux, the build tool's two firmware files are the bytes recorded in it. On the Quality Gate's runner the first was and the second was not (run 51817535248)."
+
+[[step.claim]]
+id = "board-firmware-recorded"
+says = "The build tool's check of the firmware's two files refuses any but the bytes recorded in it."
+test = "xtask the_firmware_s_files_are_held_to_the_recorded_bytes"
+
+[[step.claim]]
+id = "board-firmware-parts"
+says = "The build tool lists the second stage's parts, each with its hash, so that two builds' lists show which part differs; a file that is no device tree, or is cut short, it refuses."
+test = "xtask the_second_stage_s_parts_are_listed_each_with_its_hash"
+
+[[step.claim]]
 id = "board-firmware-tree"
-says = "The build tool's check of U-Boot's first stage refuses one whose device tree does not start at its `_end`, as in the first stage that printed nothing on the board, where it was 568 bytes further on."
+says = "The build tool's check of U-Boot's first stage refuses one whose device tree does not start at the offset it is given, as in the first stage that printed nothing on the board, where the tree was 568 bytes further on. The build gives it the image's end, `_image_binary_end`, where the first stage looks."
 test = "xtask the_first_stage_s_device_tree_is_to_start_at_its_end_symbol"
 
 [[step.claim]]

@@ -15,7 +15,7 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`); and the pump guard's stage 1 system for QEMU, held to `system/guard1-policy.toml` the same way (`../docs/pump-guard.md`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
 | `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps"), which on the board, under the firmware it arrived with, `time`'s read does not ("Step 2, begun"); the build tool also adds the Star64 to the loader's list of platforms, and sets the accessed and dirty bits in the page tables it enters seL4 with | the loader, before seL4, which the build tool puts it in |
-| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images its U-Boot is to start; and checks a recording of the board's serial port as it checks a QEMU run; for the pump guard it plays the controller on QEMU's serial port (`xtask/src/guard.rs`) | the host |
+| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images U-Boot starts; builds the board's firmware from source (`xtask/src/firmware.rs`); and checks a recording of the board's serial port as it checks a QEMU run; for the pump guard it plays the controller on QEMU's serial port (`xtask/src/guard.rs`) | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `board-firmware/` | for the build of the board's firmware (`cargo xtask firmware`): the Python packages U-Boot's build runs, pinned with uv, and the script that has GCC run our linker | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
@@ -282,7 +282,7 @@ tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's a
 ```
 
 The image loaded before it, without the change to the loader's page tables, printed nothing after the
-loader's `Entering kernel` (`../docs/riscv-computer.md`, "The first load").
+loader's `Entering kernel` (`../docs/riscv-computer.md`, "Step 0's first load").
 
 Step 1's was loaded on 2026-12-25, on the debug kernel and then on the verified one
 (`../lab/records/2026-12-25-vf2-step1-on-the-board.toml`). On the debug kernel both partitions say
@@ -296,26 +296,30 @@ Under newer firmware that read is stopped (`../lab/records/2026-12-25-vf2-newer-
 With both boot switches (RGPIO_0 and RGPIO_1) at H, the chip's boot ROM waits on the serial line.
 It takes U-Boot's first stage, `spl/u-boot-spl.bin.normal.out`, by XMODEM, and that takes
 `u-boot.itb`, OpenSBI and U-Boot, by YMODEM (U-Boot's `doc/board/starfive/jh7110_common.rst`, at
-55084065). Nothing is written, and with the switches back at L the board starts from its flash as
-before. U-Boot's commands above then load an image as they did. The firmware was OpenSBI v1.8.1
-and U-Boot v2026.10 (`starfive_visionfive2_defconfig`), built by hand on the Mac, before the build
-tool built it:
+55084065). Nothing is written. With the switches back at L the board is to start from its flash
+as before, which has not been done since. U-Boot's commands below then load an image as they did.
+The firmware was OpenSBI v1.8.1 and U-Boot v2026.10 (`starfive_visionfive2_defconfig`), built by
+hand on the Mac, before the build tool built its own:
 
 - OpenSBI by clang and lld, since Homebrew's `riscv64-elf-ld` makes no position-independent
   executable, which OpenSBI's build asks for.
 - U-Boot by `riscv64-elf-gcc`, its main part linked by lld for the same reason.
-- U-Boot's first stage linked by GNU ld. lld puts `.got` after `_end`, where the first stage
-  looks for its device tree, and a first stage linked that way printed nothing on the board.
+- U-Boot's first stage linked by GNU ld. lld puts `.got` after the end of the first stage's
+  image (`_image_binary_end`, at `_end`), where the first stage looks for its device tree, and a
+  first stage linked that way printed nothing on the board.
 
-`cargo xtask firmware` builds the same two sources (`xtask/src/firmware.rs`), with one compiler
-and one linker and no LLVM. Its files are other bytes than the hand-built ones; they started the
-board from RAM once, and under them step 1's debug image, loaded once, ran with each of b's 32
-counter reads stopped (`../lab/records/2026-12-25-vf2-build-tool-firmware.toml`). It fetches
-OpenSBI (74434f25) and U-Boot (55084065), and builds:
+`cargo xtask firmware` builds the same two sources (`xtask/src/firmware.rs`). One compiler and
+one linker, neither LLVM's, make the firmware's own code; the linker itself and U-Boot's build
+programs are compiled by the computer's own `cc`, on the Mac Apple's clang. Its files are other
+bytes than the hand-built ones. Built on the Mac, they started the board from RAM once, and under
+them step 1's debug image, loaded once, ran with each of b's 32 counter reads stopped
+(`../lab/records/2026-12-25-vf2-build-tool-firmware.toml`). It fetches OpenSBI (74434f25) and
+U-Boot (55084065), and builds:
 
-- A linker, GNU ld for `riscv64-linux-gnu`, from binutils 2.47's source archive, checked against
-  its sha256, under `target/xtask/tools/`. It makes position-independent executables, and puts
-  nothing after `_end`.
+- A linker, GNU ld for `riscv64-linux-gnu`, from binutils 2.47's source archive, fetched with
+  `curl`, checked against its sha256 and unpacked with `tar`, under `target/xtask/tools/`. It
+  makes position-independent executables, and in the first stage it linked nothing is after
+  `_image_binary_end`.
 - OpenSBI with `riscv64-elf-gcc`. Its build links through GCC, which runs the linker it was built
   with whatever it is told, so GCC is given `board-firmware/ld-wrapper.sh` as its `-wrapper`,
   which runs that linker in its place. The build is told its version, v1.8.1, the tag that names
@@ -325,7 +329,11 @@ OpenSBI (74434f25) and U-Boot (55084065), and builds:
   options changed (`U_BOOT_OPTIONS`), and with the Python packages `board-firmware/` pins.
 
 The builds stamp one fixed time, U-Boot's commit's, and the build tool refuses files that are not
-the bytes it records (`FIRST_STAGE_SHA256`, `SECOND_STAGE_SHA256`). It needs, beyond the tools
+the bytes it records (`FIRST_STAGE_SHA256`, `SECOND_STAGE_SHA256`), which are the Mac's: on the
+Quality Gate's Linux runner the first stage came out as those bytes and the second did not (run
+51817535248), and a refusal lists the second stage's parts, each with its hash. U-Boot writes the
+compiler's and the linker's own version lines into the second stage, so a GCC by another prefix
+makes other bytes too. It needs, beyond the tools
 below: GNU make 4 or later, as `gmake` or `make` (the Mac's own `make` is 3.81; Homebrew's is
 `make`), at whatever version that is; on the Mac, Homebrew's `coreutils` and `openssl@3`; on
 Ubuntu, `bc`, `bison`, `flex` and `libssl-dev`. On the Mac, from an empty `target/xtask/firmware/`,

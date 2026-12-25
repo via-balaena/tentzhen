@@ -19,9 +19,10 @@ That layer is this project's, in Rust.
 Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board. On the firmware the
 board arrived with, one probe is not stopped there: a partition can read a clock, seen in one load
 on the debug kernel. Under newer firmware, built from source and loaded into RAM, it is stopped, in
-one load too ("Step 2 has begun"). What the board is for first is a guard for a small town's pump,
-on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim here about the computer itself is
-`unknown` until a step below earns it a grade (`verification.md`).
+one load under each of two builds of it ("Step 2 has begun"). What the board is for first is a
+guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim
+here about the computer itself is `unknown` until a step below earns it a grade
+(`verification.md`).
 
 ## The goal, layer by layer
 
@@ -225,17 +226,20 @@ the board has is loaded, and the build tool refuses a kernel for the board that 
 first 4 GB (`check_board_ram`, `riscv-computer/xtask`). Whether seL4's proofs
 assume anything of the 8 GB map is `unknown`. For the Star64, Microkit's manual gives the boot order
 as "OpenSBI", "U-Boot", "Operating System", and loads the system image with U-Boot's `bootm`
-(`docs/manual.md`, "Pine64 Star64"). Here the board's own U-Boot is to load the system image into
-RAM over the serial line, or from an SD card or the network, writing nothing to the board's flash.
+(`docs/manual.md`, "Pine64 Star64"). Here U-Boot loads the system image into RAM over the serial
+line, writing nothing to the board's flash ("Step 2 has begun"); an SD card and the network are
+not tried.
 The image is rust-sel4's kernel loader with seL4 and the initializer inside it, with the header
 `bootm` reads (`riscv-computer/xtask/src/uimage.rs`); the loader starts hart 1 through
 OpenSBI and stops the hart U-Boot ran on, if it was another (`crates/sel4-kernel-loader`,
-`src/main.rs`). The firmware itself, U-Boot's first stage, OpenSBI and U-Boot, stays in the board's
-flash: U-Boot's guide marks the boot ROM's SD-card mode "deprecated", and its first stage supports
+`src/main.rs`). The firmware in the board's flash, U-Boot's first stage, OpenSBI and U-Boot, is
+what it arrived with, and nothing here writes it: U-Boot's guide marks the boot ROM's SD-card mode
+"deprecated", and its first stage supports
 "QSPI Flash and UART Serial XMODEM loader" (`doc/board/starfive/jh7110_common.rst`, u-boot/u-boot at
 55e5c6c3). The debug UART is read through the Raspberry Pi Debug Probe's "U" port
 (`builds/debug-probe/v2.toml`). If the board's flash were ever damaged, its boot ROM has a "UART
 Serial XMODEM loader" (`fab-security.md`, "Toward firmware with no binary after the boot ROM").
+Step 2 has started newer firmware through it, from RAM ("Step 2 has begun").
 
 ## Newer boards
 
@@ -666,7 +670,8 @@ Outside any proof here, each to be an entry in `trusted-base.toml`, or measured:
 
 - the hardware and StarFive's boot ROM;
 - the firmware: U-Boot, before the kernel, and OpenSBI, under it for as long as it runs ("The
-  board");
+  board"). What the build tool builds from source has an entry (`board-firmware`); what is in
+  the board's flash has none;
 - the S7 core, and whatever runs on it ("The board");
 - seL4's build for this board, where it differs from the Star64's verified configuration;
 - seL4's boot code, its assembly, and its cache and TLB management, which its proofs assume
@@ -870,31 +875,42 @@ loaded into RAM. Seven things are done:
   verified kernel was not loaded under this firmware.
 
   The first try went quiet once the boot ROM had the first stage. LLVM's linker had put a section
-  after `_end`, where the first stage looks for its device tree, so the tree was 568 bytes further
-  on. Linked by GNU ld from the same objects, with the tree at `_end`, it ran (the same record).
-  That firmware was built by hand on the Mac (`riscv-computer/README.md`, "Step 2, begun"), and
-  the build stamped its time, so no later build makes the same files. Every stage after the boot
-  ROM came from those two source trees; whether either tree holds a binary that its build links
-  in was not checked.
-- **The build tool builds that firmware** (`tested`,
-  `the_boards_firmware_builds_to_the_recorded_bytes`): `cargo xtask firmware` fetches the two
-  trees at those commits and builds them with the GCC that builds seL4 and one linker, GNU ld of
-  binutils 2.47 for `riscv64-linux-gnu`. It builds that linker from the archive the Quality Gate
-  builds its own from, checked against its sha256. No part is LLVM's. The time the builds stamp
-  is fixed, at U-Boot's commit's. The build tool then checks three things, and stops on a
-  refusal: that the first stage's device tree starts at `_end`
+  after the end of the first stage's image, where it looks for its device tree
+  (`_image_binary_end`, which its linker script puts at `_end`; `lib/fdtdec.c`, at 55084065), so
+  the tree was 568 bytes further on. Linked by GNU ld from the same objects, with the tree there,
+  it ran (the same record). That the tree's place is why the first was quiet was not isolated:
+  the whole link differed. That firmware was built by hand on the Mac
+  (`riscv-computer/README.md`, "Step 2, begun"), and its files carry the time it was built.
+  Every stage after the boot ROM came from those two source trees; whether either tree holds a
+  binary that its build links in was not checked.
+- **The build tool builds firmware from those two trees, to recorded bytes on the Mac and not on
+  Linux** (`tested`, `the_boards_firmware_builds_to_the_recorded_bytes`): `cargo xtask firmware`
+  fetches the two trees at those commits and builds them with the GCC that builds seL4 and one
+  linker, GNU ld of binutils 2.47 for `riscv64-linux-gnu`. It builds that linker from the archive
+  the Quality Gate builds its own from, checked against its sha256. So nothing of LLVM's compiles or
+  links the firmware's own code. The linker itself, and the programs U-Boot's build makes to put its
+  files together, are compiled by the C compiler of the computer that builds, which on the Mac is
+  Apple's clang (`trusted-base.toml`, `board-firmware`). The time the builds stamp is fixed, at
+  U-Boot's commit's. The build has three checks, each a tested function: that the first stage's
+  device tree starts where the first stage looks for it
   (`the_first_stage_s_device_tree_is_to_start_at_its_end_symbol`, which refuses the 568 bytes
   above), that U-Boot's configuration kept the two options the build changes, and that the second
-  stage holds the OpenSBI it built. Last, it refuses two files that are not the bytes it records
-  (`xtask/src/firmware.rs`). The test passed on the Mac from an empty output folder (2026-12-25).
-  Those two files then started the board from RAM, in one load (`measured`,
-  `lab/records/2026-12-25-vf2-build-tool-firmware.toml`): the first stage, OpenSBI v1.8.1 on hart
-  1, and U-Boot to its prompt, with Jon's approval and the flash not written. Step 1's debug image,
+  stage holds the OpenSBI it built. Last, the command refuses two files that are not the bytes it
+  records (`the_firmware_s_files_are_held_to_the_recorded_bytes`, `xtask/src/firmware.rs`). That the
+  build calls those four is `trusted` (`riscv-computer-build`); the test that builds compares the
+  two files with the recorded bytes itself. It passes on the Mac, from an empty output folder too
+  (2026-12-25). On the Quality Gate's Linux runner it failed: the first stage was the recorded
+  bytes, and the second was not (run 51817535248). Which part of the second stage differs, and why,
+  is `unknown`; a failing run now lists each part with its hash
+  (`the_second_stage_s_parts_are_listed_each_with_its_hash`).
+
+  The two files built on the Mac then started the board from RAM, in one load (`measured`,
+  `lab/records/2026-12-25-vf2-build-tool-firmware.toml`): the first stage, OpenSBI v1.8.1 on hart 1,
+  and U-Boot to its prompt, with Jon's approval and the flash not written. Step 1's debug image,
   loaded under them once, ran as it did under the hand-built firmware: the kernel reported each of
-  b's 32 counter reads as an illegal instruction, `time`'s among them, and `board-check` accepts
-  the recording, each thread stopped at its own counter's read. The verified kernel was not
-  loaded under them. `unknown`: whether the Quality Gate's build, on Linux, makes those bytes,
-  which its first run of the test shows.
+  b's 32 counter reads as an illegal instruction, `time`'s among them, and `board-check` accepts the
+  recording, each thread stopped at its own counter's read. The verified kernel was not loaded under
+  them.
 
 **Step 0's first load**, before the one that booted, went quiet: the loader ran and printed
 `Entering kernel`, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
@@ -955,13 +971,15 @@ Quality Gate; and that the build runs its checks at all is read, not tested (`bu
 - **No irreversible settings** (OTP, eFuses, secure-boot keys) without Jon's approval (CLAUDE.md).
 - **The lab network only** (CLAUDE.md).
 - **One board, two uses.** `fab-security.md`'s three checks run Fedora on it, and this project runs
-  its own system, each from its own SD card. Both run on the firmware in the board's flash ("The
-  board"), so a change to it for one is a change for the other, and each result records the
-  firmware it ran on.
-- **The board's own firmware first.** Step 2 runs on the firmware the board arrives with, before
-  `fab-security.md`'s TPM check, which may change it: U-Boot can't reach a SPI TPM on this board
-  without a change, and which bus works for U-Boot and Linux both is `unknown` (`fab-security.md`,
-  "Its TPM"). So step 2's first result is on firmware nothing of ours has changed.
+  its own system, each from its own SD card. Both start from the firmware in the board's flash
+  ("The board"), so a change to it for one is a change for the other, and each result records the
+  firmware it ran on. Step 2 has also run under newer firmware loaded into RAM, the flash not
+  written ("Step 2 has begun").
+- **The board's own firmware first.** Step 2 ran first on the firmware the board arrived with,
+  before `fab-security.md`'s TPM check, which may change it: U-Boot can't reach a SPI TPM on this
+  board without a change, and which bus works for U-Boot and Linux both is `unknown`
+  (`fab-security.md`, "Its TPM"). So step 2's first results are on firmware nothing of ours has
+  changed.
 
 ## Working with others
 

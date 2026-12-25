@@ -463,9 +463,10 @@ driver, `optimize_scalar_with`, ran its own optimizer and one of ours.
 - **It is not what the UK's guidance calls cross domain,** which expects untrusted content "to be
   structurally verified in hardware" (NCSC, CISA and others, "Secure connectivity principles for
   operational technology"). The later gateware check is a step toward that.
-- **It rests on what project #7 rests on,** the board's closed boot ROM and its firmware among them,
-  which have no entry in `trusted-base.toml` yet (`riscv-computer.md`, "The proof bar": each is to
-  be one, or measured).
+- **It rests on what project #7 rests on,** the board's closed boot ROM and the firmware in its
+  flash among them, which have no entry in `trusted-base.toml` yet (`riscv-computer.md`, "The
+  proof bar": each is to be one, or measured). The firmware built from source has one
+  (`board-firmware`).
 
 ## Open
 
@@ -499,10 +500,12 @@ To find out, before the stage that needs it:
     whether step 1 with that read returning is the "step 1 running on the board" that stage 1
     needs.
   - Under OpenSBI v1.8.1, built from source and loaded into the board's RAM, step 1's read is
-    refused, in one load on the debug kernel (`lab/records/2026-12-25-vf2-newer-firmware.toml`).
-    The board's flash still holds the firmware it arrived with. So that clock is kept from step
-    1's partition only when the board is started that way, or once such firmware is in its flash,
-    which is not done; the guard's outside program is expected to fare as step 1's did.
+    refused, in one load on the debug kernel under each of two builds
+    (`lab/records/2026-12-25-vf2-newer-firmware.toml`,
+    `lab/records/2026-12-25-vf2-build-tool-firmware.toml`). The board's flash still holds the
+    firmware it arrived with, under which the read returns. Whether such firmware, written to
+    the flash, stops it there is not tried (`board-counters-stopped`, `riscv-computer/steps.toml`).
+    The guard's outside program is expected to fare as step 1's did.
   - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
     tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
     (`riscv-computer/goldfish-rtc`), and the pump side timed its silences by it on QEMU ("Stage 1

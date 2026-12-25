@@ -9,7 +9,9 @@
 //! so for an image that says it holds a Linux kernel, as Microkit's image for the Star64 does too
 //! (`uimage.rs`, seL4/microkit at eb16d479). U-Boot's files here are StarFive's, starfive-tech/u-boot
 //! at c4c67bb6 of 2025-09-15, read 2026-12-25: the firmware on the board was built on 2023-02-12,
-//! from a commit it doesn't name. That the board's U-Boot starts this image is `unknown`.
+//! from a commit it doesn't name. The board's U-Boot started such an image on 2026-12-25
+//! (`lab/records/2026-12-25-vf2-step0-boots.toml`), and so did U-Boot v2026.10
+//! (`lab/records/2026-12-25-vf2-newer-firmware.toml`).
 
 use std::ops::Range;
 

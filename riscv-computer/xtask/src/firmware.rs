@@ -7,16 +7,22 @@
 //! Why newer firmware: under the OpenSBI the board arrived with, a partition's read of `time`
 //! returns, and under v1.8.1 it is stopped (`docs/riscv-computer.md`, "Step 2 has begun").
 //!
-//! One compiler and one linker make all of it: the RISC-V GCC the kernel is built with, and GNU
-//! ld of [`BINUTILS`] for `riscv64-linux-gnu`, which this builds from its source archive
-//! ([`linker`]). The linker that comes with that GCC, `riscv64-elf-ld`, makes no
-//! position-independent executable, which OpenSBI and U-Boot each are; LLVM's lld makes them,
-//! and put a section after `_end` in U-Boot's first stage, where it looks for its device tree,
-//! so that a first stage linked by it printed nothing on the board
-//! (`lab/records/2026-12-25-vf2-newer-firmware.toml`). [`tree_at`] holds every build to that.
+//! One compiler and one linker make the firmware's own code: the RISC-V GCC the kernel is built
+//! with, and GNU ld of [`BINUTILS`] for `riscv64-linux-gnu`, which this builds from its source
+//! archive ([`linker`]). That linker, and the programs U-Boot's build makes and runs to put its
+//! files together, are compiled by the C compiler of the computer that builds (on the Mac,
+//! Apple's clang). The linker that comes with that GCC, `riscv64-elf-ld`, makes no
+//! position-independent executable, which OpenSBI and U-Boot each are. LLVM's lld makes them,
+//! and put a section after the end of U-Boot's first stage's image, where the first stage looks
+//! for its device tree (`_image_binary_end`: `lib/fdtdec.c`, with `SPL_SEPARATE_BSS`). A first
+//! stage linked so printed nothing on the board, and one linked by GNU ld from the same objects,
+//! with the tree there, ran (`lab/records/2026-12-25-vf2-newer-firmware.toml`); that the tree's
+//! place is why was not isolated. [`tree_at`] holds every build to the tree's place.
 //!
 //! The build's time is fixed ([`SOURCE_DATE_EPOCH`]), and the files it makes are held to the
-//! bytes recorded here ([`FIRST_STAGE_SHA256`], [`SECOND_STAGE_SHA256`]).
+//! bytes recorded here ([`FIRST_STAGE_SHA256`], [`SECOND_STAGE_SHA256`]). On the Quality Gate's
+//! Linux runner the first stage is those bytes and the second is not (run 51817535248,
+//! 2026-12-25); [`tree_lines`] is there to say which part of it differs.
 
 use std::ffi::OsString;
 use std::fs;
@@ -66,7 +72,8 @@ pub const BINUTILS_SHA256: &str =
 /// The time both builds stamp into what they make: U-Boot's commit's, 2026-10-05T21:35:33Z.
 pub const SOURCE_DATE_EPOCH: u64 = 1_791_236_133;
 
-/// What the build is to make, as it did on the Mac on 2026-12-25.
+/// What the build is to make, as it did on the Mac on 2026-12-25. On Linux the second stage came
+/// out as other bytes (the module's note).
 pub const FIRST_STAGE_SHA256: &str =
     "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f";
 pub const SECOND_STAGE_SHA256: &str =
@@ -134,9 +141,9 @@ pub fn symbol(nm: &str, name: &str) -> Result<u64> {
 const TREE_MAGIC: [u8; 4] = [0xd0, 0x0d, 0xfe, 0xed];
 
 /// Whether a device tree starts at `offset` of `image` and ends within it. U-Boot's first stage
-/// looks for its tree at its `_end`, and its build appends the tree to whatever the linker laid
-/// out: a linker that puts a section after `_end` leaves the tree further on, and the first stage
-/// then starts with no tree.
+/// looks for its tree at its `_image_binary_end`, and its build appends the tree to whatever the
+/// linker laid out: a linker that puts a section after that symbol leaves the tree further on,
+/// where the first stage does not look.
 pub fn tree_at(image: &[u8], offset: u64) -> Result<()> {
     let at = usize::try_from(offset).map_err(|_| format!("offset {offset:#x} is too large"))?;
     let header = at
@@ -178,6 +185,79 @@ pub fn option_is(config: &str, name: &str, value: Option<&str>) -> bool {
 /// Whether `whole` holds `part`, every byte of it in one piece.
 pub fn holds(whole: &[u8], part: &[u8]) -> bool {
     !part.is_empty() && whole.windows(part.len()).any(|w| w == part)
+}
+
+/// One line for each property of a flattened device tree, which the second stage is: its node,
+/// its name, and its value, or for a value of more than 32 bytes its length and hash. Held
+/// beside another build's lines, they say which part of the second stage that build made
+/// otherwise: U-Boot, OpenSBI, one of the boards' device trees, or what is written about them.
+pub fn tree_lines(tree: &[u8]) -> Result<Vec<String>> {
+    let bytes = |at: usize, len: usize| {
+        at.checked_add(len)
+            .and_then(|end| tree.get(at..end))
+            .ok_or(format!(
+                "the device tree, {:#x} bytes, has no {len:#x} bytes at {at:#x}",
+                tree.len()
+            ))
+    };
+    let word = |at: usize| bytes(at, 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()) as usize);
+    let text = |at: usize| {
+        let rest = tree.get(at..).unwrap_or_default();
+        let end = rest
+            .iter()
+            .position(|&b| b == 0)
+            .ok_or(format!("the device tree has no text that ends at {at:#x}"))?;
+        Ok::<_, String>(String::from_utf8_lossy(&rest[..end]).into_owned())
+    };
+    if bytes(0, 4)? != TREE_MAGIC {
+        return Err("the file does not start as a device tree".to_string());
+    }
+    let (mut at, strings) = (word(8)?, word(12)?);
+    let mut path: Vec<String> = Vec::new();
+    let mut lines = Vec::new();
+    loop {
+        let token = word(at)?;
+        at += 4;
+        match token {
+            // A node begins: its name, ended by a zero and padded to four bytes.
+            1 => {
+                let name = text(at)?;
+                at = (at + name.len() + 4) & !3;
+                path.push(name);
+            }
+            // A node ends.
+            2 => {
+                path.pop().ok_or(format!(
+                    "the device tree ends a node at {at:#x} with none open"
+                ))?;
+            }
+            // A property: its length, where its name is among the strings, and its value.
+            3 => {
+                let len = word(at)?;
+                let name = text(strings + word(at + 4)?)?;
+                let value = bytes(at + 8, len)?;
+                at = (at + 8 + len + 3) & !3;
+                let node = match path.join("/") {
+                    root if root.is_empty() => "/".to_string(),
+                    node => node,
+                };
+                lines.push(if len > 32 {
+                    format!("{node} {name}: {len} bytes, sha256 {}", sha256(value))
+                } else {
+                    let hex: String = value.iter().map(|b| format!("{b:02x}")).collect();
+                    format!("{node} {name}: {hex}")
+                });
+            }
+            4 => {}
+            9 => return Ok(lines),
+            other => {
+                return Err(format!(
+                    "the device tree has {other:#x} at {:#x}, which starts nothing",
+                    at - 4
+                ));
+            }
+        }
+    }
 }
 
 /// Whether the two files' hashes are the recorded ones.
@@ -352,10 +432,16 @@ fn host(env: &Env) -> Result<Host> {
     })
 }
 
-/// Builds the firmware and holds it to this module's checks, the recorded bytes last.
+/// Builds the firmware and holds it to this module's checks, the recorded bytes last. A build of
+/// other bytes is refused with the second stage's parts, each with its hash.
 pub fn build(env: &Env) -> Result<Firmware> {
     let (firmware, first, second) = build_unrecorded(env)?;
-    recorded(&first, &second)?;
+    recorded(&first, &second).map_err(|other| {
+        let parts = read(&firmware.second_stage)
+            .and_then(|file| tree_lines(&file))
+            .map_or_else(|e| e, |lines| lines.join("\n  "));
+        format!("{other}\nthe second stage built, part by part:\n  {parts}")
+    })?;
     Ok(firmware)
 }
 
@@ -471,11 +557,11 @@ pub fn build_unrecorded(env: &Env) -> Result<(Firmware, String, String)> {
         .output()
         .map_err(|e| format!("{gcc}nm: {e}"))?;
     let nm = String::from_utf8_lossy(&nm.stdout);
-    let end = symbol(&nm, "_end")?
+    let end = symbol(&nm, "_image_binary_end")?
         .checked_sub(symbol(&nm, "_start")?)
-        .ok_or("the first stage's _end is before its _start")?;
+        .ok_or("the first stage's _image_binary_end is before its _start")?;
     tree_at(&read(&spl.join("u-boot-spl.bin"))?, end)
-        .map_err(|e| format!("U-Boot's first stage, at its _end: {e}"))?;
+        .map_err(|e| format!("U-Boot's first stage, at its _image_binary_end: {e}"))?;
     let second_stage = read(&firmware.second_stage)?;
     if !holds(&second_stage, &read(&firmware.opensbi)?) {
         return Err(format!(

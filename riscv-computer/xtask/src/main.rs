@@ -85,10 +85,14 @@ fn main() -> ExitCode {
             }
         }),
         "firmware" => Env::new().and_then(|(env, _)| {
-            let (firmware, first, second) = xtask::firmware::build_unrecorded(&env)?;
-            println!("{}  sha256 {first}", firmware.first_stage.display());
-            println!("{}  sha256 {second}", firmware.second_stage.display());
-            xtask::firmware::recorded(&first, &second)
+            let firmware = xtask::firmware::build(&env)?;
+            for (file, hash) in [
+                (&firmware.first_stage, xtask::firmware::FIRST_STAGE_SHA256),
+                (&firmware.second_stage, xtask::firmware::SECOND_STAGE_SHA256),
+            ] {
+                println!("{}  sha256 {hash}", file.display());
+            }
+            Ok(())
         }),
         "well" => xtask::guard::well(Kernel::Verified),
         "well-debug" => xtask::guard::well(Kernel::Debug),
