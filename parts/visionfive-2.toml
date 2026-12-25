@@ -1,0 +1,6 @@
+part = "VISIONFIVE-2"
+kind = "product"
+is = "single-board RISC-V computer, StarFive JH-7110"
+
+# Project #7's first computer (docs/riscv-computer.md, "The board"). It carries a serial number and
+# two network addresses, on its sticker and in its EEPROM; neither is written in this repo.
