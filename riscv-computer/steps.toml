@@ -437,7 +437,13 @@ test = "xtask each_system_is_built_for_the_board_as_an_image_u_boot_can_place"
 
 [[step.claim]]
 id = "board-partitions"
-says = "Step 1's system runs on the board, and its probes are stopped there: b's reads of a's pages, and each counter read."
+says = "Step 1's system runs on the board, loaded into RAM by its U-Boot: both partitions say they are up, each of b's five reads of a's pages is stopped, and 31 of its 32 counter reads are stopped. That is one load, on the debug kernel. On the verified kernel, loaded once, a says it is up, and nothing shows what b's reads did."
+record = "2026-12-25-vf2-step1-on-the-board"
+
+[[step.claim]]
+id = "board-time-read"
+says = "On the board, on the firmware it arrived with, b's read of `time` is not stopped: it returned a count, and a higher one when read again. So a partition can read a clock there, which the same system on QEMU can not."
+record = "2026-12-25-vf2-step1-on-the-board"
 
 [[step.claim]]
 id = "board-cpu"

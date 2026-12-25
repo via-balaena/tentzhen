@@ -42,8 +42,9 @@ internet -- network box --serial-- [ outside ] <--page-- [ pump side ] --serial-
 - **The network box and the outside program are assumed hacked.** In one reported case, attackers
   used SSH software on victims' modems to get remote access (FBI, CISA and others, AA26-097A). seL4
   is to keep the outside program from the rest, under a policy file as step 1's is
-  (`riscv-computer.md`, "The system"). That step 1's two partitions are kept apart on the board is
-  `unknown` until it is loaded there ("The steps").
+  (`riscv-computer.md`, "The system"). On the board, step 1's partition b was stopped at each of
+  its reads of a's pages, in one load (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`), and
+  it read a clock there, which it can't on QEMU ("Open", "Time").
 - **The internet is not plugged into this board.** On this board a driver for a device that writes
   memory directly has to be trusted, and Ethernet's would be one (`riscv-computer.md`, "The board"
   and "The system").
@@ -485,6 +486,12 @@ To find out, before the stage that needs it:
   counters can't serve: one register turns them on for every user-mode program on a core at once
   (`scounteren`, in the RISC-V manual), the loader clears it (step 1's `no-user-counters`), and
   seL4 at 3338f802 never writes it. Step 3 is every domain getting its turn, not a clock.
+  - That holds on QEMU. On the board, on the firmware it arrived with, step 1's partition b read
+    `time` all the same (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`;
+    `riscv-computer.md`, "Step 2 has begun"). Takeover's `time` try is the same read. So there the
+    outside program can read a clock, whichever timer the pump side is given, until the board's
+    firmware refuses that read. What follows for stages 2 and 3, which were to keep time from the
+    outside program, is not worked out.
   - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
     tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
     (`riscv-computer/goldfish-rtc`), and the pump side timed its silences by it on QEMU ("Stage 1

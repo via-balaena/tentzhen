@@ -16,7 +16,8 @@ it: a proved kernel, with a verified configuration for a board that has this boa
 on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
 That layer is this project's, in Rust.
 
-Step 0 runs, on QEMU and on the board, and step 1 on QEMU ("The steps"). What the board is for first
+Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board with one probe not
+stopped: a partition can read a clock there ("Step 2 has begun"). What the board is for first
 is a guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every
 claim here about the computer itself is `unknown` until a step below earns it a grade
 (`verification.md`).
@@ -206,8 +207,8 @@ IOMMU node. So, on this board, with what seL4 does about each (paths at seL4/seL
   1's claim `counters`, 2026-12-05). So our change to rust-sel4's loader clears `scounteren` just
   before seL4 starts, and on QEMU none of b's counter reads returns, on the debug kernel
   (`no-user-counters`); a's would be refused too, as `scounteren` governs all of user mode (read,
-  not tested). What it holds on this board while seL4 runs is `unknown` until the probe runs there,
-  in step 2.
+  not tested). On this board the probe has run: `time` is read all the same, and the other 31
+  reads are stopped ("Step 2 has begun"). What the register holds there is `unknown`.
 - **No vector registers** (`v`).
 
 seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (`tools/dts/star64.dts`), "by default"
@@ -538,10 +539,10 @@ On seL4, each becomes a partition, and the parts meet:
   This takes the clock away, not the timing channel. Each domain's turn still ends on the kernel's
   tick (`timerTick`, read); whether a partition could count how far its own loop gets in a turn, and
   see in that count what a does, through a cache they share, say, is `unknown`, and a probe that
-  measures it is for a later claim. What the board's firmware leaves in `scounteren`, whether our
-  change holds there, and which counters the board's cores have, are `unknown` until this probe runs
-  there, in step 2. On the verified kernel b prints nothing, and nothing shows what its counter
-  reads did.
+  measures it is for a later claim. On the board this probe has run ("Step 2 has begun"): `time` is
+  read there all the same, and the other 31 reads are stopped. What the board's firmware leaves in
+  `scounteren` is `unknown`. On the verified kernel b prints nothing, and nothing shows what its
+  counter reads did.
 
   Where an object is, the check reads too, since memory at a device's address is the device. It
   reads the platform the kernel is built for from two files seL4's build writes under the kernel's
@@ -793,7 +794,8 @@ which rust-sel4's build loads to read seL4's C headers (`libclang`), the crates 
 that are neither ours nor rust-sel4's (`riscv-computer-crates`), and the computers it is built and
 tested on, with what fetches and installs its tools and sources (`riscv-computer-host`).
 
-**Step 2 has begun.** seL4 and step 0's system boot on the board. Four things are done:
+**Step 2 has begun.** seL4 and step 0's system boot on the board, and step 1's runs there with one
+probe not stopped. Five things are done:
 
 - **The board starts, on the firmware it arrived with** (`measured`,
   `lab/records/2026-12-25-vf2-arrival-firmware.toml`): U-Boot 2021.10, built 2023-02-12,
@@ -829,6 +831,25 @@ tested on, with what fetches and installs its tools and sources (`riscv-computer
   its flash, it printed the three lines it prints on QEMU, through the board's serial port, the last
   saying that the floating-point probe was stopped by an illegal instruction at its address. It was
   loaded once.
+- **Step 1 runs on the board, and one of its probes is not stopped there** (`measured`,
+  `lab/records/2026-12-25-vf2-step1-on-the-board.toml`): loaded as step 0 was, once on the debug
+  kernel and once on the verified one. On the debug kernel both partitions said they were up, and
+  the kernel reported each of b's five reads of a's pages as a fault and 31 of its 32 counter reads
+  as illegal instructions. The thirty-second, `time`, returned: b printed a count, and a higher one
+  when it read again, as it did on QEMU before the loader cleared `scounteren` ("The steps").
+  `cargo xtask board-check` refuses that recording. On the verified kernel a said it was up and
+  nothing else came, which is all that kernel's run shows. Before it started the initializer, the
+  debug kernel printed `Kernel init: Too many untyped regions for boot info` 28 times; what it
+  left out, and whether a later step needs it, is `unknown`.
+
+  So on this board, on the firmware it arrived with, a partition can read a clock. OpenSBI answers
+  a read of `time` that traps to it. At v1.2, the version the board's firmware says it is, it does
+  so with the comment "we don't check CSR permissions" (`lib/sbi/sbi_emulate_csr.c`,
+  riscv-software-src/opensbi at 6b5188ca). At v1.8.1, the version QEMU 11.1.3 says it runs, the
+  same case first asks whether the caller is allowed the counter (the same file at 74434f25). The
+  source the board's firmware was built from was not read, so that this is why is `unknown`.
+  Firmware that refuses the read would be a change to the board's firmware, which is Jon's to
+  decide ("The board's own firmware first").
 
 **The first load**, before that one, went quiet: the loader ran and printed
 `Entering kernel`, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
@@ -838,8 +859,9 @@ of 1,022 entries, and in its header's checksums, and in nothing else (the same r
 quiet too, `cargo xtask board-debug` makes the same system on the kernel that prints.
 
 The commands, and where each part goes in memory, are in `riscv-computer/README.md` ("Step 2,
-begun"). What is `unknown`: whether step 0 boots every time, and whether step 1's system boots on the
-board and its probes are stopped there. It has been built for the board, and not loaded.
+begun"). What is `unknown`: whether either system boots every time; what b's reads do on the
+verified kernel on the board, where nothing prints them; and whether the board's cores have all
+that QEMU's CPU lists (`board-cpu`).
 
 ## How it is reviewed
 

@@ -1,0 +1,26 @@
+measures = "Whether step 1's system of project #7, built for the board, runs on the VisionFive 2, and whether its probes are stopped there"
+setup = "The board of 2026-12-25-vf2-arrival-firmware, on the firmware it arrived with, wired as there, as it was for 2026-12-25-vf2-step0-boots. Two images were loaded, each once and with Jon's approval, both by the commands in riscv-computer/README.md, typed by a Python script that also recorded the port for 20 s after bootm: loady, iminfo, fdt move, bootm. None of them writes the board's flash. The first image (lab log seq 40) is cargo xtask board-debug step1's at 39f9d42, on the debug kernel, loaded at U-Boot's prompt; the second (seq 41) is cargo xtask board step1's at 39f9d42, on the verified kernel, loaded after Jon pressed the reset button. Each recording was then given to cargo xtask board-check step1. The recordings are kept off the repo with the board's others."
+log = { first = "9dc46572a8484b6325c68ede585d8b0f73e3463855b06b95a97f0d6890b20ef1", last = "eaf7f1e3e5b7088ecbbf959182436b202e91d163ca27d5c5d9651d1251b3a2bf" }
+toolchain = { tentzhen = "39f9d42", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+debug_image_sha256 = "d0b9f2546267eb3fc1c52ece8005cc2404664e02bd834b29451dc872b69b90b1"
+debug_load = "U-Boot found its checksums good and started it; rust-sel4's loader ran on hart 1; the debug kernel booted and started the initializer; both partitions said they were up"
+debug_line_1 = "tentzhen-step1: partition a up"
+debug_line_2 = "tentzhen-step1: partition b up"
+reads_of_a = "five of five stopped: the kernel reported a vm fault for each of b's five reads of a's pages, by thread: b_tcb_main, b_tcb_port_window, b_tcb_ram_window, b_tcb_ram_image_window, b_tcb_stack_window"
+counter_reads = "31 of 32 stopped: the kernel reported user exception 0x2, an illegal instruction, for each of 31 threads, cycle, instret and hpmcounter3 to hpmcounter31; the one not stopped is time"
+time_read_stopped = false
+time_read_first = "0x15a2d504f8"
+time_read_again = "0x15a2d558df"
+time_read = "b's thread for time (CSR 0xc01) printed what it read, read it again and printed that, 21479 higher, and stopped itself at its ebreak (user exception 0x3), as it is written to when its read returns"
+debug_check = "cargo xtask board-check step1 debug refused the recording at the line that says counter 0xc01 was read"
+kernel_untyped = "before it started the initializer the debug kernel printed 'Kernel init: Too many untyped regions for boot info' 28 times"
+verified_image_sha256 = "23c19c1b19d89ded4c8d5853c0f57f5d80230745444ace80d4cc30476443b362"
+verified_load = "the same up to the loader's 'Entering kernel', then one line, and no other byte in the 20 s after"
+verified_line_1 = "tentzhen-step1: partition a up"
+verified_check = "cargo xtask board-check step1 verified accepted the recording; on that kernel nothing prints what b's reads did"

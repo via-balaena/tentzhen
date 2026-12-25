@@ -280,8 +280,12 @@ tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's a
 The image loaded before it, without the change to the loader's page tables, printed nothing after the
 loader's `Entering kernel` (`../docs/riscv-computer.md`, "The first load").
 
-Step 1's has not been loaded. Its description differs from QEMU's in where a's two marked pages are,
-0x60000000 and 0x80000000 (`Places`, `system/src/lib.rs`).
+Step 1's was loaded on 2026-12-25, on the debug kernel and then on the verified one
+(`../lab/records/2026-12-25-vf2-step1-on-the-board.toml`). Both partitions start, each of b's reads
+of a's pages is stopped, and 31 of its 32 counter reads are. Its read of `time` returns, so
+`board-check` refuses the debug kernel's recording (`../docs/riscv-computer.md`, "Step 2 has
+begun"). Its description differs from QEMU's in where a's two marked pages are, 0x60000000 and
+0x80000000 (`Places`, `system/src/lib.rs`).
 
 `image.elf`, beside each, is the same image as an ELF. In step 0's build of 2026-12-25, addresses
 physical:
