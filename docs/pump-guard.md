@@ -245,8 +245,9 @@ What this leaves `unknown`:
 - **Lost bytes.** QEMU holds a sender back when the port is full (`hw/char/serial.c`,
   `serial_can_receive`), so the port's report of a lost byte never came in these runs.
 - **The time.** A silence is timed by the Mac's clock as the build tool reads the port, to within
-  50 ms, and QEMU's clock is the Mac's. On the gate's runner these two tests have not run; whether
-  50 ms is enough there is `unknown`.
+  50 ms, and QEMU's clock is the Mac's. On the gate's runner these two tests have passed once, in
+  pull request #100's Quality Gate run at 2c1decd (Actions run 51779783036). Whether 50 ms is
+  enough there every time is `unknown`.
 - **The well and the board.** The controller in these runs is the build tool's fixed answers. With
   the simulated well: "The well as the controller on QEMU", below. Nothing of this has run on the
   board, and the system is described for QEMU alone.
@@ -287,7 +288,8 @@ counter's number. One is caught by nothing: a thread whose try returned says so 
 stop. No run has a try that returns with a thread below it that shows. The description, the
 control's policy, the build tool's systems and the checks were broken 55 ways, and a test on the
 Mac failed for each. The Quality Gate's QEMU step runs the three QEMU tests as it runs every
-ignored test of the build tool; they have not run on the gate's runner.
+ignored test of the build tool; on the gate's runner they have passed once, in the run named
+under "Stage 1 on QEMU".
 
 What this leaves `unknown`:
 
@@ -371,7 +373,8 @@ What this leaves `unknown`:
   are not in it; the fixed answers of "Stage 1 on QEMU" have a bad CRC, an exception and another
   unit's reply.
 - **Guard off** is not this run: "Stage 1's Guard off", below.
-- **On the gate's runner** the two tests have not run.
+- **On the gate's runner** the two tests have passed once, in the run named under "Stage 1 on
+  QEMU".
 
 **Stage 1's Guard off** (2026-12-25): the simulated controller now has its serial line a byte at
 a time (`Controller`, in `crates/well/src/controller.rs`), with three programs. The bench's
@@ -417,7 +420,7 @@ What this leaves `unknown`:
   them. The gap that ends a frame on a real line is not modelled.
 - **Commands.** Stage 3's controller takes commands, and is to go back to automatic by itself.
   Nothing of that is here.
-- **On the gate's runner** the test has not run.
+- **On the gate's runner** the test has passed once, in the run named under "Stage 1 on QEMU".
 
 ## What CortenForge lacks for this
 

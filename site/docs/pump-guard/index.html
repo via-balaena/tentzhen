@@ -258,8 +258,9 @@ watch alone; no tool checks that. One run's bytes were only the two reads.</li>
 <li><strong>Lost bytes.</strong> QEMU holds a sender back when the port is full (<code>hw/char/serial.c</code>,
 <code>serial_can_receive</code>), so the port's report of a lost byte never came in these runs.</li>
 <li><strong>The time.</strong> A silence is timed by the Mac's clock as the build tool reads the port, to within
-50 ms, and QEMU's clock is the Mac's. On the gate's runner these two tests have not run; whether
-50 ms is enough there is <code>unknown</code>.</li>
+50 ms, and QEMU's clock is the Mac's. On the gate's runner these two tests have passed once, in
+pull request #100's Quality Gate run at 2c1decd (Actions run 51779783036). Whether 50 ms is
+enough there every time is <code>unknown</code>.</li>
 <li><strong>The well and the board.</strong> The controller in these runs is the build tool's fixed answers. With
 the simulated well: "The well as the controller on QEMU", below. Nothing of this has run on the
 board, and the system is described for QEMU alone.</li>
@@ -295,7 +296,8 @@ counter's number. One is caught by nothing: a thread whose try returned says so 
 stop. No run has a try that returns with a thread below it that shows. The description, the
 control's policy, the build tool's systems and the checks were broken 55 ways, and a test on the
 Mac failed for each. The Quality Gate's QEMU step runs the three QEMU tests as it runs every
-ignored test of the build tool; they have not run on the gate's runner.</p>
+ignored test of the build tool; on the gate's runner they have passed once, in the run named
+under "Stage 1 on QEMU".</p>
 <p>What this leaves <code>unknown</code>:</p>
 <ul>
 <li><strong>Everything else.</strong> What the eleven threads don't try: the pump side's memory through the
@@ -372,7 +374,8 @@ dry, a level above 65535 mm, and a controller that answers late, in pieces or wi
 are not in it; the fixed answers of "Stage 1 on QEMU" have a bad CRC, an exception and another
 unit's reply.</li>
 <li><strong>Guard off</strong> is not this run: "Stage 1's Guard off", below.</li>
-<li><strong>On the gate's runner</strong> the two tests have not run.</li>
+<li><strong>On the gate's runner</strong> the two tests have passed once, in the run named under "Stage 1 on
+QEMU".</li>
 </ul>
 <p><strong>Stage 1's Guard off</strong> (2026-12-25): the simulated controller now has its serial line a byte at
 a time (<code>Controller</code>, in <code>crates/well/src/controller.rs</code>), with three programs. The bench's
@@ -415,7 +418,7 @@ in seven, and each well runs two days after. Other times of day and longer runs 
 them. The gap that ends a frame on a real line is not modelled.</li>
 <li><strong>Commands.</strong> Stage 3's controller takes commands, and is to go back to automatic by itself.
 Nothing of that is here.</li>
-<li><strong>On the gate's runner</strong> the test has not run.</li>
+<li><strong>On the gate's runner</strong> the test has passed once, in the run named under "Stage 1 on QEMU".</li>
 </ul>
 <h2 id="what-cortenforge-lacks-for-this">What CortenForge lacks for this</h2>
 <p>Jon, 2026-12-25, on simulating the well: "i'd also like to use this as a way to develop the
