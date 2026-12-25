@@ -308,8 +308,10 @@ tool built it:
   looks for its device tree, and a first stage linked that way printed nothing on the board.
 
 `cargo xtask firmware` builds the same two sources (`xtask/src/firmware.rs`), with one compiler
-and one linker and no LLVM, and its files are other bytes than the ones that ran: they have not
-run on the board. It fetches OpenSBI (74434f25) and U-Boot (55084065), and builds:
+and one linker and no LLVM. Its files are other bytes than the hand-built ones; they started the
+board from RAM once, and under them step 1's debug image, loaded once, ran with each of b's 32
+counter reads stopped (`../lab/records/2026-12-25-vf2-build-tool-firmware.toml`). It fetches
+OpenSBI (74434f25) and U-Boot (55084065), and builds:
 
 - A linker, GNU ld for `riscv64-linux-gnu`, from binutils 2.47's source archive, checked against
   its sha256, under `target/xtask/tools/`. It makes position-independent executables, and puts

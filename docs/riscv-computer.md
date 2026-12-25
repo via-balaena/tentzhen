@@ -887,9 +887,14 @@ loaded into RAM. Six things are done:
   above), that U-Boot's configuration kept the two options the build changes, and that the second
   stage holds the OpenSBI it built. Last, it refuses two files that are not the bytes it records
   (`xtask/src/firmware.rs`). The test passed on the Mac from an empty output folder (2026-12-25).
-  `unknown`: whether the Quality Gate's build, on Linux, makes those bytes, which its first run
-  of the test shows; and whether these files start the board (`board-firmware-build-runs`). They
-  are not the files that ran there, and have run on nothing.
+  Those two files then started the board from RAM, in one load (`measured`,
+  `lab/records/2026-12-25-vf2-build-tool-firmware.toml`): the first stage, OpenSBI v1.8.1 on hart
+  1, and U-Boot to its prompt, with Jon's approval and the flash not written. Step 1's debug image,
+  loaded under them once, ran as it did under the hand-built firmware: the kernel reported each of
+  b's 32 counter reads as an illegal instruction, `time`'s among them, and `board-check` accepts
+  the recording, each thread stopped at its own counter's read. The verified kernel was not
+  loaded under them. `unknown`: whether the Quality Gate's build, on Linux, makes those bytes,
+  which its first run of the test shows.
 
 **Step 0's first load**, before the one that booted, went quiet: the loader ran and printed
 `Entering kernel`, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
@@ -901,11 +906,11 @@ quiet too, `cargo xtask board-debug` makes the same system on the kernel that pr
 
 The commands, and where each part goes in memory, are in `riscv-computer/README.md` ("Step 2,
 begun"). What is `unknown`: whether either system, or the firmware from source, starts every time;
-whether the firmware the build tool builds starts the board at all;
-what step 1 does on the verified kernel under that firmware; what b's reads do on the verified
-kernel on the board, where nothing prints them; why `time`'s read returns on the firmware the board
-arrived with, and what that firmware leaves in `scounteren`; what the debug kernel's 28 lines left
-out; and whether the board's cores have all that QEMU's CPU lists (`board-cpu`).
+what step 1 does on the verified kernel under firmware from source, the hand-built or the build
+tool's; what b's reads do on the verified kernel on the board, where nothing prints them; why
+`time`'s read returns on the firmware the board arrived with, and what that firmware leaves in
+`scounteren`; what the debug kernel's 28 lines left out; and whether the board's cores have all
+that QEMU's CPU lists (`board-cpu`).
 
 ## How it is reviewed
 

@@ -899,9 +899,14 @@ refusal: that the first stage's device tree starts at <code>_end</code>
 above), that U-Boot's configuration kept the two options the build changes, and that the second
 stage holds the OpenSBI it built. Last, it refuses two files that are not the bytes it records
 (<code>xtask/src/firmware.rs</code>). The test passed on the Mac from an empty output folder (2026-12-25).
-<code>unknown</code>: whether the Quality Gate's build, on Linux, makes those bytes, which its first run
-of the test shows; and whether these files start the board (<code>board-firmware-build-runs</code>). They
-are not the files that ran there, and have run on nothing.</p>
+Those two files then started the board from RAM, in one load (<code>measured</code>,
+<code>lab/records/2026-12-25-vf2-build-tool-firmware.toml</code>): the first stage, OpenSBI v1.8.1 on hart
+1, and U-Boot to its prompt, with Jon's approval and the flash not written. Step 1's debug image,
+loaded under them once, ran as it did under the hand-built firmware: the kernel reported each of
+b's 32 counter reads as an illegal instruction, <code>time</code>'s among them, and <code>board-check</code> accepts
+the recording, each thread stopped at its own counter's read. The verified kernel was not
+loaded under them. <code>unknown</code>: whether the Quality Gate's build, on Linux, makes those bytes,
+which its first run of the test shows.</p>
 </li>
 </ul>
 <p><strong>Step 0's first load</strong>, before the one that booted, went quiet: the loader ran and printed
@@ -913,11 +918,11 @@ of 1,022 entries, and in its header's checksums, and in nothing else
 quiet too, <code>cargo xtask board-debug</code> makes the same system on the kernel that prints.</p>
 <p>The commands, and where each part goes in memory, are in <code>riscv-computer/README.md</code> ("Step 2,
 begun"). What is <code>unknown</code>: whether either system, or the firmware from source, starts every time;
-whether the firmware the build tool builds starts the board at all;
-what step 1 does on the verified kernel under that firmware; what b's reads do on the verified
-kernel on the board, where nothing prints them; why <code>time</code>'s read returns on the firmware the board
-arrived with, and what that firmware leaves in <code>scounteren</code>; what the debug kernel's 28 lines left
-out; and whether the board's cores have all that QEMU's CPU lists (<code>board-cpu</code>).</p>
+what step 1 does on the verified kernel under firmware from source, the hand-built or the build
+tool's; what b's reads do on the verified kernel on the board, where nothing prints them; why
+<code>time</code>'s read returns on the firmware the board arrived with, and what that firmware leaves in
+<code>scounteren</code>; what the debug kernel's 28 lines left out; and whether the board's cores have all
+that QEMU's CPU lists (<code>board-cpu</code>).</p>
 <h2 id="how-it-is-reviewed">How it is reviewed</h2>
 <p>Each layer is finished before the next is built on it (Jon, 2026-12-03: "I like to build via
 diamonding the foundational most layer, and build up by doing that"), and "the lower the level the

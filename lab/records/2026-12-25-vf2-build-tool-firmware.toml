@@ -1,0 +1,21 @@
+measures = "Whether the firmware project #7's build tool builds, loaded into the VisionFive 2's RAM through its boot ROM's serial loader, starts the board, and whether step 1's read of time is stopped under it"
+setup = "The board of 2026-12-25-vf2-arrival-firmware, wired as there, with both boot switches (RGPIO_0 and RGPIO_1) at H, as for 2026-12-25-vf2-newer-firmware, and its boot ROM asking on the serial line. Its flash was not written and still holds the firmware it arrived with. The firmware is the two files cargo xtask firmware builds at 305d8d2, the bytes xtask/src/firmware.rs records: U-Boot v2026.10 (u-boot/u-boot at 55084065) and OpenSBI v1.8.1 (riscv-software-src/opensbi at 74434f25), by riscv64-elf-gcc and GNU ld for riscv64-linux-gnu. They are not the files of 2026-12-25-vf2-newer-firmware, which were built by hand. Two loads, each once and with Jon's approval, typed by the Python scripts of that record, which recorded the port. The first (lab log seq 45) is the firmware: the first stage by XMODEM-1K, the second by YMODEM, then U-Boot's version and bdinfo commands. The second (seq 46), 42 minutes later at that U-Boot's prompt, is step 1's system on the debug kernel, cargo xtask board-debug step1's image at 39f9d42, the file of 2026-12-25-vf2-step1-on-the-board, by the commands in riscv-computer/README.md, recorded for 20 s after bootm and then given to cargo xtask board-check step1 debug. The verified kernel was not loaded under this firmware. The recordings are kept off the repo with the board's others."
+log = { first = "e3e16e17cc177bcb887d0e35cfee75ce296ebf6314e6c833def38d0a8c348b60", last = "9012b44cfeaf099519c46995fdd4d5762e4026a3ff83dae4fd144f47bc68264e" }
+toolchain = { tentzhen = "305d8d2", riscv64-elf-gcc = "16.2.0", riscv64-linux-gnu-ld = "2.47", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+first_stage = "the boot ROM took its 147193 bytes with no block sent twice, and it printed U-Boot SPL 2026.10-g5508406582f6, DDR version dc2e84f0, Trying to boot from UART"
+second_stage_sha256 = "b8a2a501c67c4d0757bdcc42fd607d66096e616d36a18a9b03e7ddbd5b345bf7"
+second_stage = "the first stage took its 1629173 bytes with no block sent twice"
+opensbi = "OpenSBI v1.8.1, platform StarFive VisionFive 2 v1.3B, boot hart 1, timer aclint-mtimer at 4000000 Hz, firmware base 0x40000000"
+u_boot = "U-Boot 2026.10-g5508406582f6 reached its prompt. It printed DRAM: 8 GiB, read the environment in the flash, found its CRC bad and used its defaults; relocaddr 0xfff15000; its version command names riscv64-elf-gcc 16.2.0 and GNU ld 2.47.20260726"
+step1_image_sha256 = "d0b9f2546267eb3fc1c52ece8005cc2404664e02bd834b29451dc872b69b90b1"
+step1 = "U-Boot found its checksums good and started it; both partitions said they were up. The kernel reported a vm fault for each of b's five reads of a's pages, and user exception 0x2 for each of its 32 counter reads, time's among them. No line says a counter was read. Before it started the initializer the kernel printed 'Kernel init: Too many untyped regions for boot info' 28 times"
+time_read_stopped = true
+step1_check = "cargo xtask board-check step1 debug accepted the recording, which includes its check that each counter thread stopped at its own counter's read"
