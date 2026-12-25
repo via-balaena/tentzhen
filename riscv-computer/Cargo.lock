@@ -635,6 +635,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "serde_json",
+ "tentzhen-partition-abi",
  "tentzhen-pump-guard",
  "tentzhen-system",
 ]

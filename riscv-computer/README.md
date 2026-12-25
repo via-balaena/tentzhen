@@ -31,7 +31,7 @@ cargo xtask debug                   # the same on a debug kernel, where the init
                                     # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
 cargo test -p xtask -- --ignored    # the QEMU runs, step 0's four, step 1's two and the pump
-                                    # guard's two, as tests, the three kernels' whole
+                                    # guard's five, as tests, the three kernels' whole
                                     # configurations compared, the
                                     # board's kernel against seL4's own for the Star64, and step
                                     # 0's image for the board
@@ -215,6 +215,21 @@ cargo xtask debug guard1            # the same on the debug kernel, and then wha
 ```
 
 Each run's bytes, as the port gave them, are kept as `target/xtask/<kernel>/guard1/guard.raw`.
+
+The stage's Takeover is the same system with the outside program's thread swapped for eleven that
+each try one thing it is not allowed, under the same policy; and a control, whose outside partition
+holds the port (`system/guard1-breached-policy.toml`):
+
+```
+cargo xtask test guard1-takeover    # on the verified kernel: the same conversation, and no other
+                                    # byte on the port
+cargo xtask debug guard1-takeover   # on the debug kernel: the kernel reports each try stopped
+cargo xtask test guard1-breached    # the control: passes when the byte its thread stores at the
+                                    # port comes down the line, which the check above refuses
+```
+
+They are eleven tries, not every one there is (`../docs/pump-guard.md`, "Stage 1's Takeover on
+QEMU").
 
 ## Step 2, begun: the systems for the board
 

@@ -154,6 +154,7 @@ assumes = """
 Project #7's code in its partitions, ours, which nothing proves: step 0's partition \
 (riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), for \
 QEMU's port and the board's, the pump guard's stage 1 partitions for QEMU (riscv-computer/guard1), \
+with the threads its Takeover swaps in, \
 the reader of QEMU's clock that its pump side uses (goldfish-rtc), the pump side's own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
@@ -168,7 +169,7 @@ code = [
     "riscv-computer/partition-abi/src/lib.rs",
     "firmware/pump-guard/src/lib.rs",
 ]
-lines = 1117
+lines = 1230
 
 [[entry]]
 id = "riscv-computer-description"
@@ -185,7 +186,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 1756
+lines = 1905
 
 [[entry]]
 id = "riscv-computer-build"
@@ -199,7 +200,8 @@ it builds, and stops on a refusal, \
 builds the systems for the board, holds their kernel to its checks of the options and the RAM, \
 and writes each as an image for U-Boot, once its check of where U-Boot is to put it passes, \
 and checks each QEMU run's output, or a recording of the board's, and where each counter thread stopped, with System::check_run, \
-and for the pump guard plays its controller on QEMU's serial port and checks what the port gives (guard.rs) \
+and for the pump guard plays its controller on QEMU's serial port and checks what the port gives, \
+and for its Takeover what the debug kernel reports of each thread (guard.rs) \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = [
@@ -208,7 +210,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 1867
+lines = 2072
 
 [[entry]]
 id = "riscv-computer-loader"

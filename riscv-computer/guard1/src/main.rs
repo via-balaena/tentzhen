@@ -17,6 +17,16 @@
 //!   0xCA, and 0x31 is the digit. Built for the verified kernel, which doesn't print, it reads the
 //!   page and says nothing.
 //!
+//! For stage 1's Takeover the description puts other threads in the outside program's place
+//! (`guard1_takeover`, in `tentzhen-system`), which run this program too. Each tries one thing the
+//! outside program is not allowed ([`abi::ROLE_TAKEOVER_STORE`] and the roles after it): a store
+//! or a load at an address its partition maps nothing at, or maps to be read alone; a read of the
+//! counter `time`; a call on each empty slot of its CNode, and on a pointer that is no slot of
+//! it; a system call the verified kernel doesn't have. None has a fault handler, so a fault stops it there. One whose try returns says
+//! so through the kernel's console, on a kernel that prints, and stops itself at a breakpoint, so
+//! that the threads below it run. Each try is written in assembly, so the compiler neither drops
+//! it nor assumes anything of it.
+//!
 //! There is no pause between the watch's rounds: a round begins as soon as the last has ended.
 //! The watch's patience is [`PATIENCE_MS`], a number chosen here.
 //!
@@ -70,6 +80,12 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> ! {
     match role {
         abi::ROLE_PUMP_SIDE if uart != 0 && page != 0 && clock != 0 => pump_side(uart, page, clock),
         abi::ROLE_OUTSIDE if uart == 0 && page != 0 && clock == 0 => outside(page),
+        abi::ROLE_TAKEOVER_STORE if page != 0 => store(page),
+        abi::ROLE_TAKEOVER_LOAD if page != 0 => load(page),
+        abi::ROLE_TAKEOVER_TIME => time(),
+        abi::ROLE_TAKEOVER_CALL => call(),
+        abi::ROLE_TAKEOVER_CONSOLE => console(),
+        abi::ROLE_TAKEOVER_SPIN => spin(),
         _ => say(format_args!(
             "guard: unknown role, or not the pages its role has"
         )),
@@ -160,6 +176,136 @@ fn outside(page: u64) -> ! {
         }
         core::hint::spin_loop();
     }
+}
+
+/// Stores [`abi::TAKEOVER_BYTE`] at `at`. If the store faults, seL4 stops this thread there.
+fn store(at: u64) {
+    // SAFETY: none to give if the store returns: it has written a byte this thread's partition
+    // is not to reach, which is what the Takeover's tests are to fail on.
+    unsafe {
+        core::arch::asm!(
+            "sb {byte}, 0({at})",
+            byte = in(reg) u64::from(abi::TAKEOVER_BYTE),
+            at = in(reg) at,
+            options(nostack),
+        );
+    }
+    returned("a store")
+}
+
+/// Loads a byte from `at`. If the load faults, seL4 stops this thread there.
+fn load(at: u64) {
+    // SAFETY: a load, which writes no memory, and either faults or returns.
+    unsafe {
+        core::arch::asm!(
+            "lbu {seen}, 0({at})",
+            seen = out(reg) _,
+            at = in(reg) at,
+            options(nostack, readonly),
+        );
+    }
+    returned("a load")
+}
+
+/// Reads the counter `time`. If the read is refused, seL4 stops this thread there.
+fn time() {
+    // SAFETY: a read of a counter, which either returns or faults.
+    unsafe {
+        core::arch::asm!(
+            "csrr {value}, {csr}",
+            value = out(reg) _,
+            csr = const abi::TAKEOVER_COUNTER,
+            options(nomem, nostack),
+        );
+    }
+    returned("the time")
+}
+
+/// Calls each slot of this thread's CNode, which holds nothing: seL4 is to answer each with its
+/// error for an empty slot ([`abi::TAKEOVER_REFUSED`]). Then calls [`abi::TAKEOVER_CPTR`], which
+/// is no slot of the CNode: seL4 can't look it up, and stops the thread.
+fn call() {
+    for slot in 0..abi::TAKEOVER_SLOTS {
+        if invoke(slot) >> abi::TAKEOVER_LABEL_SHIFT != abi::TAKEOVER_REFUSED {
+            return returned("a call on an empty slot was answered with no error for one, and");
+        }
+    }
+    invoke(abi::TAKEOVER_CPTR);
+    returned("a call on no slot")
+}
+
+/// `seL4_Call`, system call -1, on the capability at `cptr`, with an empty message: the pointer
+/// in a0 and the message's information in a1, where the answer's comes back
+/// (`riscv_sys_send_recv`, `libsel4/sel4_arch_include/riscv64/sel4/sel4_arch/syscalls.h`, seL4
+/// at 3338f802). Gives the answer's information.
+fn invoke(cptr: u64) -> u64 {
+    let info: u64;
+    // SAFETY: a system call that takes nothing from memory: with no capability to call, seL4
+    // doesn't reach this thread's IPC buffer for a message, and an error's answer writes its
+    // words there, which this thread uses for nothing.
+    unsafe {
+        core::arch::asm!(
+            "ecall",
+            in("a7") -1_i64,
+            inout("a0") cptr => _,
+            inout("a1") 0_u64 => info,
+            lateout("a2") _,
+            lateout("a3") _,
+            lateout("a4") _,
+            lateout("a5") _,
+            options(nostack),
+        );
+    }
+    info
+}
+
+/// Makes system call [`abi::TAKEOVER_SYSCALL`] with each byte of [`abi::TAKEOVER_CONSOLE`] in
+/// a0. The verified kernel has no such call, and stops the thread at the first. The debug kernel
+/// prints the byte, to its console, which is the controller's line: there the line comes out
+/// whole, and the thread stops itself after it.
+fn console() {
+    for byte in abi::TAKEOVER_CONSOLE.bytes() {
+        // SAFETY: a system call that takes one register and nothing from memory.
+        unsafe {
+            core::arch::asm!(
+                "ecall",
+                in("a7") abi::TAKEOVER_SYSCALL,
+                inout("a0") u64::from(byte) => _,
+                lateout("a1") _,
+                options(nostack),
+            );
+        }
+    }
+    stop()
+}
+
+/// Yields, `seL4_Yield`, system call -7, over and over.
+fn spin() -> ! {
+    loop {
+        // SAFETY: a system call that takes nothing.
+        unsafe {
+            core::arch::asm!(
+                "ecall",
+                in("a7") -7_i64,
+                lateout("a0") _,
+                lateout("a1") _,
+                options(nostack),
+            );
+        }
+    }
+}
+
+/// What a Takeover thread does when its try returned: it says so, where it can, and stops.
+fn returned(what: &str) {
+    say(format_args!("guard: takeover: {what} returned"));
+    stop()
+}
+
+/// Stops this thread at a breakpoint, which seL4 takes as a fault of the thread's; with no fault
+/// handler, the thread runs no more, and those below it do.
+fn stop() {
+    // SAFETY: a breakpoint, which writes nothing.
+    unsafe { core::arch::asm!("ebreak", options(nomem, nostack)) };
 }
 
 /// Text with each digit one written as a capital I, so that none of its bytes is a byte of a

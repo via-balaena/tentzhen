@@ -2175,23 +2175,332 @@ fn a_silence_is_held_to_the_patience_and_a_refusal_to_less() {
     }
 }
 
-/// The pump guard's system is built under its own names and checked against its own policy, and
-/// it has no lines to wait for on any kernel: a run that only reads is refused for it before
-/// anything is built, since its run is a conversation ([`guard::check`]).
+/// Each of the pump guard's systems is built under its own name, all three from the guard's one
+/// partition program; the guard and its Takeover are checked against the guard's policy, and the
+/// Takeover's control against its own, which is another. None has lines to wait for on any
+/// kernel: a run that only reads is refused for each before anything is built, since their runs
+/// are conversations ([`guard::check`]). The guard and its Takeover are run on the verified and
+/// the debug kernel, and the control on the verified kernel alone.
 #[test]
-fn the_guard_has_its_own_names_and_no_run_that_only_reads() {
-    assert_eq!(System::Guard1.name(), "guard1");
-    assert_eq!(System::Guard1.partition(), "tentzhen-guard1");
-    assert_eq!(System::Guard1.policy(), policy::GUARD1);
-    assert_ne!(policy::GUARD1, policy::STEP1);
-    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
-        assert_eq!(System::Guard1.markers(kernel, &[], &[]), None);
-        assert_eq!(
-            build_and_boot(kernel, System::Guard1),
-            Err("guard1's run is a conversation with its controller: guard::check".to_string())
-        );
+fn the_guard_s_systems_have_their_own_names_and_no_run_that_only_reads() {
+    use System::{Guard1, Guard1Breached, Guard1Takeover};
+    let names = [Guard1, Guard1Takeover, Guard1Breached].map(System::name);
+    assert_eq!(names, ["guard1", "guard1-takeover", "guard1-breached"]);
+    for system in [Guard1, Guard1Takeover, Guard1Breached] {
+        assert!(system.is_the_guard_s());
+        assert_eq!(system.partition(), "tentzhen-guard1");
+        for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+            assert_eq!(system.markers(kernel, &[], &[]), None);
+            assert_eq!(
+                build_and_boot(kernel, system),
+                Err(format!(
+                    "{}'s run is a conversation with its controller: guard::check",
+                    system.name()
+                ))
+            );
+        }
+        assert!(system.runs_on(Kernel::Verified));
+        assert!(!system.runs_on(Kernel::WithFpu));
     }
-    assert!(System::Guard1.runs_on(Kernel::Verified));
-    assert!(System::Guard1.runs_on(Kernel::Debug));
-    assert!(!System::Guard1.runs_on(Kernel::WithFpu));
+    assert!(!System::Step0.is_the_guard_s() && !System::Step1.is_the_guard_s());
+    assert_eq!(Guard1.policy(), policy::GUARD1);
+    assert_eq!(Guard1Takeover.policy(), policy::GUARD1);
+    assert_eq!(Guard1Breached.policy(), policy::GUARD1_BREACHED);
+    assert_ne!(policy::GUARD1, policy::GUARD1_BREACHED);
+    assert_ne!(policy::GUARD1, policy::STEP1);
+    assert!(Guard1.runs_on(Kernel::Debug) && Guard1Takeover.runs_on(Kernel::Debug));
+    assert!(!Guard1Breached.runs_on(Kernel::Debug));
+    assert!(System::Step0.runs_on(Kernel::WithFpu) && !System::Step1.runs_on(Kernel::WithFpu));
+}
+
+/// Stage 1's Takeover on QEMU, on the verified kernel (`docs/pump-guard.md`, "The stages"): with
+/// the outside program swapped for threads that each try one thing it is not allowed, under the
+/// guard's own policy, the controller's line carries what it does with the honest one
+/// ([`guard::takeover`]): the same reads through the same conversation, its silences waited out,
+/// and no other byte. What the threads try is the description's list
+/// (`the_takeover_swaps_the_outside_program_s_thread_for_eleven_and_nothing_else`, in
+/// `tentzhen-system`), not everything. On this kernel nothing shows that they ran:
+/// [`a_guard_whose_outside_partition_holds_the_port_fails_the_takeover_s_check`] and the debug
+/// kernel's run do.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn with_the_outside_program_swapped_the_line_carries_the_same_reads() {
+    guard::takeover(Kernel::Verified).unwrap();
+}
+
+/// The Takeover on the debug kernel, which reports a fault no handler takes: each thread's try is
+/// reported stopped, in the threads' order, by its thread's name ([`guard::reports`]). Each store
+/// and each load faults at its own address: the status page where the outside partition maps it
+/// to read, the port where the pump side maps it, and the port and the clock in the kernel's
+/// window onto memory. The read of `time` is refused, at that read. Each call on an empty slot is
+/// answered as a call on a null capability, and the call on no slot is a capability fault, at a
+/// system call. The console's thread prints its line, as any thread can on this kernel, and
+/// stops at its breakpoint. No thread says its try returned.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_the_debug_kernel_each_thing_the_swapped_program_tries_is_stopped() {
+    guard::takeover(Kernel::Debug).unwrap();
+}
+
+/// The Takeover's control, on the verified kernel: the same threads in an outside partition that
+/// holds the controller's port, under a policy that allows it. The thread that stores a byte at
+/// the port reaches it, and the check the Takeover is held to fails with that byte on the
+/// controller's line ([`guard::breached`]). So that check sees a store that reaches the port, and
+/// the Takeover's threads run on the verified kernel.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn a_guard_whose_outside_partition_holds_the_port_fails_the_takeover_s_check() {
+    guard::breached().unwrap();
+}
+
+fn attempt(name: &str, role: u64, at: u64) -> tentzhen_system::Attempt {
+    tentzhen_system::Attempt {
+        tcb: format!("outside_tcb_{name}"),
+        role,
+        at,
+    }
+}
+
+/// What the debug kernel is to print for the Takeover's threads, written out: for each thread, in
+/// the list's order, the four lines of a fault no handler takes, with the fault as seL4 prints it
+/// and the thread's name. A store's fault has status 7 and a load's 5, each at its address; the
+/// read of `time` is exception 2; the call's is a capability fault at pointer 2, the first past
+/// the CNode's two slots; the console's thread's line comes before its breakpoint's report,
+/// exception 3; the thread that spins has none. A role that is no try of the Takeover's is
+/// refused. The numbers the threads' program shares with these checks are each held to what it
+/// is.
+#[test]
+fn the_takeover_s_reports_are_each_thread_s_fault_in_its_name() {
+    use tentzhen_partition_abi as abi;
+    let roles = [
+        abi::ROLE_TAKEOVER_STORE,
+        abi::ROLE_TAKEOVER_LOAD,
+        abi::ROLE_TAKEOVER_TIME,
+        abi::ROLE_TAKEOVER_CALL,
+        abi::ROLE_TAKEOVER_CONSOLE,
+        abi::ROLE_TAKEOVER_SPIN,
+    ];
+    assert_eq!(roles, [8, 9, 10, 11, 12, 13]);
+    assert_eq!((abi::TAKEOVER_SLOTS, abi::TAKEOVER_CPTR), (2, 2));
+    // What the threads' program and these checks both read, each held to its number: `time`, the
+    // system call below seL4's last, seL4's error for an empty slot, and where a label starts.
+    assert_eq!(abi::TAKEOVER_COUNTER, 0xc01);
+    assert_eq!(abi::TAKEOVER_SYSCALL, -9);
+    assert_eq!(abi::TAKEOVER_REFUSED, 2);
+    assert_eq!(abi::TAKEOVER_LABEL_SHIFT, 12);
+    let unhandled = |fault: &str, name: &str| {
+        [
+            "Caught cap fault in send phase at address 0".to_string(),
+            "while trying to handle:".to_string(),
+            fault.to_string(),
+            format!("in thread {{hex}} \"outside_tcb_{name}\" at address {{hex}}"),
+        ]
+    };
+    let attempts = [
+        attempt("write_page", 8, 0x64000),
+        attempt("read_port_window", 9, 0xffff_ffc0_1000_0000),
+        attempt("spin", 13, 0),
+        attempt("time", 10, 0),
+        attempt("call", 11, 0),
+        attempt("console", 12, 0),
+    ];
+    let mut expected = Vec::new();
+    expected.extend(unhandled(
+        "vm fault on data at address 0x64000 with status 0x7",
+        "write_page",
+    ));
+    expected.extend(unhandled(
+        "vm fault on data at address 0xffffffc010000000 with status 0x5",
+        "read_port_window",
+    ));
+    expected.extend(unhandled("user exception 0x2 code 0", "time"));
+    expected.extend(unhandled("cap fault in send phase at address 0x2", "call"));
+    expected.push("guard: takeover: the console takes a byte from any thread".to_string());
+    expected.extend(unhandled("user exception 0x3 code 0", "console"));
+    assert_eq!(guard::reports(&attempts), Ok(expected));
+    assert_eq!(guard::reports(&[]), Ok(vec![]));
+    assert_eq!(
+        guard::reports(&[attempt("write_page", 8, 0x64000), attempt("main", 7, 0)]),
+        Err("outside_tcb_main: role 7 is no try of the Takeover's".to_string())
+    );
+    assert_eq!(
+        guard::TAKEOVER_FORBIDDEN,
+        ["returned", "panic", "unknown role", "fault", "guard: page"]
+    );
+}
+
+/// On the debug kernel the kernel's reports and the pump side's frames come down one line. What
+/// the threads and the kernel printed is what follows the first marker line with each whole frame
+/// taken out, wherever it falls, a digit one in the text left alone; a frame cut in two by text
+/// stays, both halves; and with no marker there is nothing.
+#[test]
+fn on_the_debug_kernel_whole_frames_are_taken_out_of_the_text() {
+    let tank = [0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca];
+    let pump = [0x01, 0x02, 0x00, 0x00, 0x00, 0x01, 0xb9, 0xca];
+    let mut raw = b"boot 0x11\r\ngo\r\n".to_vec();
+    raw.extend(tank);
+    raw.extend(b"vm fault at 0x15000 with status 0x7\r\nin thr");
+    raw.extend(pump);
+    raw.extend(tank);
+    raw.extend(b"ead 0x1 \"a\" at address 0x11d70\r\ngo\r\ncut ");
+    raw.extend(&tank[..5]);
+    raw.extend(b"here");
+    raw.extend(&tank[5..]);
+    let mut text = b"vm fault at 0x15000 with status 0x7\r\nin thread 0x1 \"a\" at address \
+                     0x11d70\r\ngo\r\ncut "
+        .to_vec();
+    text.extend(&tank[..5]);
+    text.extend(b"here");
+    text.extend(&tank[5..]);
+    assert_eq!(guard::text_among_frames(&raw, "go\r\n"), Some(text));
+    assert_eq!(guard::text_among_frames(&raw, "gone\r\n"), None);
+    assert_eq!(guard::text_among_frames(b"go\r\n", "go\r\n"), Some(vec![]));
+    let mut only_a_frame = b"go\r\n".to_vec();
+    only_a_frame.extend(pump);
+    assert_eq!(
+        guard::text_among_frames(&only_a_frame, "go\r\n"),
+        Some(vec![])
+    );
+}
+
+/// The calling thread's calls on its CNode's two slots are held to the kernel's own word, in the
+/// thread's name, one line for each slot's pointer: the check fails when either line is missing,
+/// when it is in another thread's name, and when it is another message. An attempt that is no
+/// call asks for none.
+#[test]
+fn the_calling_thread_is_held_to_the_kernel_s_word_on_each_slot() {
+    let said = |tcb: &str, what: &str| {
+        format!(
+            "\u{1b}[0m\u{1b}[1m<<\u{1b}[0m\u{1b}[32mseL4(CPU 0)\u{1b}[0m\u{1b}[1m \
+             [decodeInvocation/664 T0xffffffc080272600 \"{tcb}\" @11e88]: {what}>>\u{1b}[0m"
+        )
+    };
+    let null = |tcb: &str, slot: u8| said(tcb, &format!("Attempted to invoke a null cap #{slot}."));
+    let call = [attempt("time", 10, 0), attempt("call", 11, 0)];
+    let check = |lines: &[String]| guard::called_each_slot(lines, &call);
+    let both = [null("outside_tcb_call", 0), null("outside_tcb_call", 1)];
+    assert_eq!(check(&both), Ok(()));
+    assert_eq!(
+        guard::called_each_slot(&[], &[attempt("time", 10, 0)]),
+        Ok(())
+    );
+    let never = |slot: u8| {
+        Err(format!(
+            "the kernel never said outside_tcb_call called its empty slot {slot}"
+        ))
+    };
+    assert_eq!(check(&both[..1]), never(1));
+    assert_eq!(check(&both[1..]), never(0));
+    assert_eq!(check(&[]), never(0));
+    assert_eq!(
+        check(&[null("outside_tcb_call", 0), null("outside_tcb_time", 1)]),
+        never(1)
+    );
+    assert_eq!(
+        check(&[null("outside_tcb_call", 0), null("outside_tcb_call", 10)]),
+        never(1)
+    );
+    let other = said("outside_tcb_call", "Invocation of invalid cap #1.");
+    assert_eq!(check(&[null("outside_tcb_call", 0), other]), never(1));
+}
+
+/// Three of the Takeover's threads are held to where the kernel says they stopped: the one that
+/// reads `time` at a read of `time` and no other counter, the one that calls at a system call,
+/// and the console's at a breakpoint, compressed or not. Each fails at another's place, and with
+/// no report in its name; a store or a load is held to nothing here ([`partition_image`]).
+#[test]
+fn the_takeover_s_threads_are_held_to_where_they_stopped() {
+    // `csrr a1, cycle`, `csrr a1, time`, `csrr a1, instret`, `c.ebreak`, then, in a segment that
+    // isn't executable, `csrr a1, cycle`.
+    let (mut image, mut elf) = partition_image();
+    let at = elf.len() as u64;
+    elf.extend(guard::ECALL.to_le_bytes());
+    elf.extend(guard::EBREAK.to_le_bytes());
+    image.segments.push(tentzhen_system::Segment {
+        vaddr: 0x14000,
+        mem_size: 8,
+        offset: at,
+        file_size: 8,
+        read: true,
+        write: false,
+        execute: true,
+    });
+    assert_eq!(
+        (guard::ECALL, guard::EBREAK, guard::C_EBREAK),
+        (0x73, 0x0010_0073, 0x9002)
+    );
+    let threads = [
+        attempt("write_page", 8, 0x64000),
+        attempt("time", 10, 0),
+        attempt("call", 11, 0),
+        attempt("console", 12, 0),
+    ];
+    let report = |name: &str, at: &str| {
+        format!("in thread 0xffffffc080272200 \"outside_tcb_{name}\" at address {at}")
+    };
+    let check = |time: &str, call: &str, console: &str| {
+        let lines = [
+            report("write_page", "0x13000"),
+            report("time", time),
+            report("call", call),
+            report("console", console),
+        ];
+        guard::stopped_where_they_try(&lines, &threads, &image, &elf)
+    };
+    assert_eq!(check("0x11004", "0x14000", "0x1100c"), Ok(()));
+    assert_eq!(check("0x11004", "0x14000", "0x14004"), Ok(()));
+    let not_at = |name: &str, at: &str, word: &str, its: &str| {
+        Err(format!(
+            "outside_tcb_{name} stopped at {at}, at {word}, not at its {its}"
+        ))
+    };
+    assert_eq!(
+        check("0x11000", "0x14000", "0x1100c"),
+        not_at("time", "0x11000", "0xc00025f3", "read of time")
+    );
+    assert_eq!(
+        check("0x14000", "0x14000", "0x1100c"),
+        not_at("time", "0x14000", "0x73", "read of time")
+    );
+    assert_eq!(
+        check("0x11004", "0x14004", "0x1100c"),
+        not_at("call", "0x14004", "0x100073", "system call")
+    );
+    assert_eq!(
+        check("0x11004", "0x14000", "0x14000"),
+        not_at("console", "0x14000", "0x73", "breakpoint")
+    );
+    assert_eq!(
+        check("0x11004", "0x14000", "0x11004"),
+        not_at("console", "0x11004", "0xc01025f3", "breakpoint")
+    );
+    assert_eq!(
+        guard::stopped_where_they_try(&[report("time", "0x11004")], &threads, &image, &elf),
+        Err("no report in outside_tcb_call's name".to_string())
+    );
+    assert_eq!(
+        guard::stopped_where_they_try(&[], &threads[..1], &image, &elf),
+        Ok(())
+    );
+}
+
+/// What the Takeover's control is to fail the check with is the byte its thread stores, a capital
+/// U, which is no byte of a frame, as text on the controller's line; and the check says exactly
+/// that of a line that carried a frame and that byte.
+#[test]
+fn the_control_s_breach_is_the_stored_byte_on_the_line() {
+    assert_eq!(tentzhen_partition_abi::TAKEOVER_BYTE, b'U');
+    assert!(!guard::in_a_frame(b'U'));
+    assert_eq!(guard::breach(), "text on the controller's line: \"U\"");
+    let mut line = guard::Line::default();
+    line.take(b"seL4 kernel loader | INFO   Entering kernel\r\n")
+        .unwrap();
+    line.take(&[0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca])
+        .unwrap();
+    assert_eq!(guard::only_the_guard_s(&line, Kernel::Verified), Ok(()));
+    line.take(b"U").unwrap();
+    assert_eq!(
+        guard::only_the_guard_s(&line, Kernel::Verified),
+        Err(guard::breach())
+    );
 }

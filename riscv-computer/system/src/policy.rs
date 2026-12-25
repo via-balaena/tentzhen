@@ -165,6 +165,9 @@ pub const STEP1: &str = include_str!("../step1-policy.toml");
 
 /// The pump guard's stage 1 policy.
 pub const GUARD1: &str = include_str!("../guard1-policy.toml");
+/// The policy of the control for the pump guard's Takeover: [`GUARD1`]'s, and the outside program
+/// allowed to read and write the controller's port. Nothing is to be built to it but that control.
+pub const GUARD1_BREACHED: &str = include_str!("../guard1-breached-policy.toml");
 
 /// The label [`check`] gives rust-sel4's initializer, which a policy may not name.
 pub const INITIALIZER: &str = "initializer";

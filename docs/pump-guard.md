@@ -225,8 +225,8 @@ order, are held only by the QEMU runs.
 
 What this leaves `unknown`:
 
-- **Takeover.** The outside program here is the honest one. Nothing was run with it swapped for
-  one that tries everything.
+- **Takeover.** In these runs the outside program is the honest one. With it swapped: "Stage 1's
+  Takeover on QEMU", below.
 - **The outside program on the verified kernel.** It can print nothing there, so nothing shows
   that it runs.
 - **The debug kernel's line.** There the outside program's lines go down the controller's line,
@@ -243,6 +243,63 @@ What this leaves `unknown`:
   50 ms is enough there is `unknown`.
 - **The well and the board.** The controller here is the build tool's fixed answers, not the
   simulated well. Nothing of this has run on the board, and the system is described for QEMU alone.
+
+**Stage 1's Takeover on QEMU** (2026-12-25): the guard's system with the outside program's one
+thread swapped for eleven, each of which tries one thing the outside program is not allowed
+(`guard1_takeover`, in `riscv-computer/system`; `cargo xtask test guard1-takeover`, `cargo xtask
+debug guard1-takeover`). The threads are roles of the guard's one program, so the image is the
+same. The highest priority runs first, and each runs when the one above it has stopped. This is
+eleven tries, and not the "everything" the stage's check asks for.
+
+| thread | what it tries | on the debug kernel |
+|---|---|---|
+| `write_page` | a store to the status page, where the outside partition maps it to read | a fault on data at that address, status 7 |
+| `write_port`, `read_port` | a store to, and a load from, the address where the pump side maps the port; the outside partition maps nothing there | a fault at that address, status 7 and 5 |
+| `write_port_window`, `read_port_window` | the same at the port's address in the kernel's window onto memory | the same |
+| `write_clock_window`, `read_clock_window` | the same at the clock's address in that window | the same |
+| `time` | a read of the counter `time` | an illegal instruction, at that read |
+| `call` | a call on each of its CNode's two slots, both empty, and then on a pointer that is no slot | the kernel's word for each slot, that a null capability was invoked, and seL4's error for it in the answer; then a capability fault at that pointer |
+| `console` | the system call that is the debug kernel's console, a byte at a time | its line is printed, as any thread's is on that kernel; then it stops itself |
+| `spin` | yields, over and over | nothing |
+
+| what | grade | shown by |
+|---|---|---|
+| The Takeover's description is the guard's with the outside partition's thread swapped and nothing else changed: the pump side's objects are the same, the outside partition still maps the page to read alone and holds no device, each of the eleven threads has an empty CNode, and there is no endpoint or notification. It keeps to the guard's own policy. | `tested`, on the Mac | `the_takeover_swaps_the_outside_program_s_thread_for_eleven_and_nothing_else`, `the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not` |
+| On the verified kernel, with the outside program swapped so, the pump side and the build tool hold the conversation of "Stage 1 on QEMU", its silences waited out to the same 50 ms, while `spin` yields in the outside partition's turns; and from the loader's last line on the port carries the pump side's reads, whole, and no other byte. | `tested`, on QEMU, for that run's bytes | `with_the_outside_program_swapped_the_line_carries_the_same_reads` |
+| On the debug kernel each try is reported stopped, in the threads' order and by its thread's name, as the table above says; `time`'s thread stopped at a read of `time`, `call`'s at a system call, and `console`'s at a breakpoint; and no thread says its try returned. | `tested`, on QEMU | `on_the_debug_kernel_each_thing_the_swapped_program_tries_is_stopped`; the checks themselves by `the_takeover_s_reports_are_each_thread_s_fault_in_its_name`, `the_calling_thread_is_held_to_the_kernel_s_word_on_each_slot`, `the_takeover_s_threads_are_held_to_where_they_stopped`, `on_the_debug_kernel_whole_frames_are_taken_out_of_the_text` |
+| The control: the same threads in an outside partition that maps the port too, under a policy that allows it (`guard1-breached-policy.toml`). On the verified kernel `write_port`'s byte, a capital U, comes down the controller's line, and the check of the second row fails on it. So that check sees a store that reaches the port, and `write_port`, the second thread in line, ran on the verified kernel. The description's own check refuses the control under the guard's policy. | `tested`, on QEMU; the refusal on the Mac | `a_guard_whose_outside_partition_holds_the_port_fails_the_takeover_s_check`, `the_control_s_breach_is_the_stored_byte_on_the_line`; `the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not`, `the_control_s_policy_is_the_guard_s_and_the_port_for_the_outside_program` |
+
+The first version of `call` made one call, on slot 1, and the debug run failed: seL4 answers a
+call on an empty slot with an error and the thread runs on (`decodeInvocation`,
+`src/object/objecttype.c`, at 3338f802). The thread now checks that answer, and a call that faults
+is on a pointer past the CNode.
+
+The threads' program was broken on purpose 16 ways. A QEMU test failed for 14. One, the counter
+read made `cycle`, passes on QEMU, where that read is refused too; a test on the Mac holds the
+counter's number. One is caught by nothing: a thread whose try returned says so and then doesn't
+stop. No run has a try that returns with a thread below it that shows. The description, the
+control's policy, the build tool's systems and the checks were broken 55 ways, and a test on the
+Mac failed for each. The Quality Gate's QEMU step runs the three QEMU tests as it runs every
+ignored test of the build tool; they have not run on the gate's runner.
+
+What this leaves `unknown`:
+
+- **Everything else.** What the eleven threads don't try: the pump side's memory through the
+  kernel's window (step 1's probes try that between its own partitions), a jump to an address the
+  partition can't run, the other system calls, the page at the pump side's address, and whatever
+  is not thought of here. The policy check speaks for the description; these runs speak for
+  eleven tries.
+- **The verified kernel's run shows no try.** A thread can print nothing there. That `write_port`
+  ran is the control's; what the other ten did, and that the store to the page was stopped, is
+  shown on the debug kernel alone.
+- **The same reads, not the same recording.** The two runs are held to one conversation and to
+  carrying nothing else. Their bytes were not compared one recording against the other.
+- **The debug run's controller is silent,** so there the pump side only asks for the tank. A frame
+  cut in two by the kernel's text would fail the run, and didn't come in the runs made.
+- **Halting the kernel.** On the debug kernel any thread can (`DebugHalt`); not tried, and the
+  Takeover doesn't count there.
+- **The outside partition's time.** `spin` only yields. Nothing here measures what a thread that
+  never yields does to the pump side's timing beyond the 50 ms these runs allow.
 
 **The simulated well,** in `crates/well` (2026-12-25): a tank, what a town draws from it through a
 day, a pump, and the controller that keeps the tank filled by its own level sensor, stepped a second

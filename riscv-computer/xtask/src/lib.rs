@@ -230,6 +230,12 @@ pub enum System {
     /// The pump guard's stage 1 (`docs/pump-guard.md`): the pump side, which holds the
     /// controller's serial port and a clock, and the outside program, which reads the status page.
     Guard1,
+    /// The same with the outside program swapped for threads that each try one thing it is not
+    /// allowed, under the same policy: stage 1's Takeover (`tentzhen_system::guard1_takeover`).
+    Guard1Takeover,
+    /// The Takeover's control: its threads, in an outside partition that holds the controller's
+    /// port too, under a policy that allows it that. It is built to be seen failing the check.
+    Guard1Breached,
 }
 
 impl System {
@@ -238,6 +244,8 @@ impl System {
             System::Step0 => "step0",
             System::Step1 => "step1",
             System::Guard1 => "guard1",
+            System::Guard1Takeover => "guard1-takeover",
+            System::Guard1Breached => "guard1-breached",
         }
     }
 
@@ -245,7 +253,7 @@ impl System {
         match self {
             System::Step0 => "tentzhen-step0",
             System::Step1 => "tentzhen-step1",
-            System::Guard1 => "tentzhen-guard1",
+            System::Guard1 | System::Guard1Takeover | System::Guard1Breached => "tentzhen-guard1",
         }
     }
 
@@ -253,7 +261,8 @@ impl System {
         match self {
             System::Step0 => policy::STEP0,
             System::Step1 => policy::STEP1,
-            System::Guard1 => policy::GUARD1,
+            System::Guard1 | System::Guard1Takeover => policy::GUARD1,
+            System::Guard1Breached => policy::GUARD1_BREACHED,
         }
     }
 
@@ -271,10 +280,16 @@ impl System {
             }
             System::Step1 => tentzhen_system::step1(image, sizes, machine.places())
                 .map(|(spec, layout)| (spec, layout.probes.to_vec(), layout.counters.to_vec())),
-            System::Guard1 if machine == Machine::Virt => {
+            _ if machine != Machine::Virt => {
+                Err("the pump guard's stage 1 is described for QEMU alone".into())
+            }
+            System::Guard1 => {
                 tentzhen_system::guard1(image, sizes).map(|(spec, _)| (spec, vec![], vec![]))
             }
-            System::Guard1 => Err("the pump guard's stage 1 is described for QEMU alone".into()),
+            System::Guard1Takeover | System::Guard1Breached => {
+                tentzhen_system::guard1_takeover(image, sizes, self == System::Guard1Breached)
+                    .map(|(spec, _)| (spec, vec![], vec![]))
+            }
         }
     }
 
@@ -285,14 +300,27 @@ impl System {
     fn dir(self, env: &Env, kernel: Kernel, machine: Machine) -> PathBuf {
         match self {
             System::Step0 => env.kernel_dir(kernel, machine),
-            System::Step1 | System::Guard1 => env.kernel_dir(kernel, machine).join(self.name()),
+            _ => env.kernel_dir(kernel, machine).join(self.name()),
         }
     }
 
     /// Whether it is run on `kernel`: step 1's and the pump guard's aren't on the control, which
-    /// only step 0's probe needs.
+    /// only step 0's probe needs, and the Takeover's own control is run on the verified kernel
+    /// alone, where a thread has no console to print through.
     pub fn runs_on(self, kernel: Kernel) -> bool {
-        self == System::Step0 || kernel != Kernel::WithFpu
+        match self {
+            System::Step0 => true,
+            System::Guard1Breached => kernel == Kernel::Verified,
+            System::Step1 | System::Guard1 | System::Guard1Takeover => kernel != Kernel::WithFpu,
+        }
+    }
+
+    /// Whether it is one of the pump guard's, whose runs are [`guard`]'s.
+    pub fn is_the_guard_s(self) -> bool {
+        match self {
+            System::Step0 | System::Step1 => false,
+            System::Guard1 | System::Guard1Takeover | System::Guard1Breached => true,
+        }
     }
 
     /// The lines the system is to print on `kernel`, in order, each whole but for its [`HEX`]s,
@@ -361,7 +389,7 @@ impl System {
                     Kernel::WithFpu => None,
                 }
             }
-            System::Guard1 => None,
+            System::Guard1 | System::Guard1Takeover | System::Guard1Breached => None,
         }
     }
 }
@@ -1652,8 +1680,11 @@ pub fn check_recording(env: &Env, kernel: Kernel, system: System, recording: &[u
 
 /// Builds `system`'s image for `kernel`, boots it and checks what it prints.
 pub fn build_and_boot(kernel: Kernel, system: System) -> Result<Vec<String>> {
-    if system == System::Guard1 {
-        return Err("guard1's run is a conversation with its controller: guard::check".into());
+    if system.is_the_guard_s() {
+        return Err(format!(
+            "{}'s run is a conversation with its controller: guard::check",
+            system.name()
+        ));
     }
     if !system.runs_on(kernel) {
         return Err(format!(

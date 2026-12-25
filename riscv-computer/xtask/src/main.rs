@@ -5,7 +5,8 @@ use std::process::{Command, ExitCode};
 use xtask::{Env, Kernel, System};
 
 const USAGE: &str =
-    "usage: cargo xtask <command> [step0 | step1 | guard1], step 0's system if none is named
+    "usage: cargo xtask <command> [step0 | step1 | guard1 | guard1-takeover | guard1-breached],
+       step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
   run      build it and boot it on QEMU, in this terminal (Ctrl-A then X quits)
@@ -15,6 +16,11 @@ const USAGE: &str =
            pump side is to send only its two reads, wait out a silent controller, and ask
            again at once after a reply it refuses; on debug, the outside program is also to
            say what the pump side heard
+           guard1-takeover, the same with the outside program swapped for threads that each
+           try one thing it is not allowed: the port is to carry what it does with the honest
+           one; on debug, the kernel is to report each try stopped
+           guard1-breached, test alone: the Takeover's control, whose outside partition holds
+           the port; it passes when the port carries the byte its thread stores
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
@@ -35,6 +41,8 @@ fn main() -> ExitCode {
         None | Some("step0") => System::Step0,
         Some("step1") => System::Step1,
         Some("guard1") => System::Guard1,
+        Some("guard1-takeover") => System::Guard1Takeover,
+        Some("guard1-breached") => System::Guard1Breached,
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
@@ -60,6 +68,9 @@ fn main() -> ExitCode {
         }),
         "test" if system == System::Guard1 => xtask::guard::check(Kernel::Verified),
         "debug" if system == System::Guard1 => xtask::guard::check(Kernel::Debug),
+        "test" if system == System::Guard1Takeover => xtask::guard::takeover(Kernel::Verified),
+        "debug" if system == System::Guard1Takeover => xtask::guard::takeover(Kernel::Debug),
+        "test" if system == System::Guard1Breached => xtask::guard::breached(),
         "test" => xtask::build_and_boot(Kernel::Verified, system).map(|lines| print(&lines)),
         "control" => xtask::build_and_boot(Kernel::WithFpu, system).map(|lines| print(&lines)),
         "debug" => xtask::build_and_boot(Kernel::Debug, system).map(|lines| print(&lines)),

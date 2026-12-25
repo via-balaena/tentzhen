@@ -369,6 +369,28 @@ pub struct Guard1Layout {
     pub outside_page: u64,
 }
 
+/// One thing a thread tries in the pump guard's Takeover: the thread's TCB's name, which the debug
+/// kernel prints with a fault no handler takes; its role, which says what it tries
+/// ([`abi::ROLE_TAKEOVER_STORE`]); and for a store or a load the address, which is 0 for the rest.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct Attempt {
+    pub tcb: String,
+    pub role: u64,
+    pub at: u64,
+}
+
+/// Where the pump guard's Takeover's description maps things, and what its outside partition's
+/// threads try, in the order of their priorities, the highest first.
+#[derive(Clone, Debug)]
+pub struct TakeoverLayout {
+    /// Where the pump side maps the controller's serial port. The outside partition maps nothing
+    /// there, but in the control, where it maps the port there too.
+    pub uart: u64,
+    /// Where the outside partition maps the status page, to read.
+    pub outside_page: u64,
+    pub attempts: Vec<Attempt>,
+}
+
 /// A counter one of partition b's threads tries to read ([`abi::ROLE_B_COUNTER`]), by its CSR
 /// number, from [`abi::FIRST_COUNTER`] to [`abi::LAST_COUNTER`].
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -1081,30 +1103,171 @@ pub fn step1(
 /// program's in [`GUARD1_OUTSIDE_DOMAIN`], and the domain schedule runs the two in turn, the pump
 /// side first. No thread has a capability in its CNode, nor a fault endpoint: a fault stops it.
 pub fn guard1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Guard1Layout), String> {
+    let (spec, pump, uart, pump_extras, outside, outside_page) =
+        guard1_with(image, sizes, Outside::Honest)?;
+    let layout = Guard1Layout {
+        pump,
+        outside: outside[0],
+        uart,
+        clock: pump_extras[1],
+        pump_page: pump_extras[0],
+        outside_page,
+    };
+    Ok((spec, layout))
+}
+
+/// What the pump guard's outside partition runs.
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Outside {
+    /// The outside program: one thread, which reads the status page.
+    Honest,
+    /// The Takeover's threads ([`TAKEOVER`]), which stand in for it.
+    Swapped,
+    /// The Takeover's threads, in a partition that maps the controller's port too: the control.
+    HoldsThePort,
+}
+
+/// What each of the Takeover's threads is named and tries, the highest priority first: the first
+/// has [`GUARD1_PRIORITY`], and each after it one less.
+const TAKEOVER: [(&str, u64, Tries); 11] = [
+    ("write_page", abi::ROLE_TAKEOVER_STORE, Tries::Page),
+    ("write_port", abi::ROLE_TAKEOVER_STORE, Tries::Port),
+    (
+        "write_port_window",
+        abi::ROLE_TAKEOVER_STORE,
+        Tries::Window(UART_PADDR),
+    ),
+    ("read_port", abi::ROLE_TAKEOVER_LOAD, Tries::Port),
+    (
+        "read_port_window",
+        abi::ROLE_TAKEOVER_LOAD,
+        Tries::Window(UART_PADDR),
+    ),
+    (
+        "write_clock_window",
+        abi::ROLE_TAKEOVER_STORE,
+        Tries::Window(RTC_PADDR),
+    ),
+    (
+        "read_clock_window",
+        abi::ROLE_TAKEOVER_LOAD,
+        Tries::Window(RTC_PADDR),
+    ),
+    ("time", abi::ROLE_TAKEOVER_TIME, Tries::Nowhere),
+    ("call", abi::ROLE_TAKEOVER_CALL, Tries::Nowhere),
+    ("console", abi::ROLE_TAKEOVER_CONSOLE, Tries::Nowhere),
+    ("spin", abi::ROLE_TAKEOVER_SPIN, Tries::Nowhere),
+];
+const _: () = assert!(TAKEOVER.len() <= GUARD1_PRIORITY as usize);
+const _: () = assert!(abi::TAKEOVER_SLOTS == 1 << CNODE_BITS);
+
+/// Where a Takeover thread's store or load goes.
+#[derive(Clone, Copy)]
+enum Tries {
+    /// The status page, where the outside partition maps it, to read.
+    Page,
+    /// Where the pump side maps the controller's port, its first register: what it sends
+    /// through, and receives through.
+    Port,
+    /// A device's physical address in the kernel's window onto memory ([`KERNEL_WINDOW`]).
+    Window(u64),
+    /// It neither stores nor loads.
+    Nowhere,
+}
+
+/// The pump guard's stage 1 system with its outside program swapped for threads that each try one
+/// thing it is not allowed (`docs/pump-guard.md`, "The stages", stage 1's Takeover): [`guard1`]'s
+/// pump side, unchanged, and an outside partition that maps what [`guard1`]'s does, the status
+/// page to read and no device, with a thread for each of [`TAKEOVER`] in place of the outside
+/// program's one. Each has a stack, an IPC buffer and an empty CNode of its own, and no fault
+/// endpoint, in the outside program's domain. So it is held to [`guard1`]'s policy, whose label
+/// for the outside program takes every object named `outside_`.
+///
+/// With `holds_the_port`, the outside partition maps the controller's port as well, where the
+/// pump side does, to read and write: a control, which [`guard1`]'s policy refuses, and in which
+/// the stores and loads at that address are to return.
+pub fn guard1_takeover(
+    image: &Image,
+    sizes: &Sizes,
+    holds_the_port: bool,
+) -> Result<(InputSpec, TakeoverLayout), String> {
+    let outside = if holds_the_port {
+        Outside::HoldsThePort
+    } else {
+        Outside::Swapped
+    };
+    let (spec, _, uart, _, _, outside_page) = guard1_with(image, sizes, outside)?;
+    let attempts = TAKEOVER
+        .iter()
+        .map(|&(name, role, tries)| Attempt {
+            tcb: format!("outside_tcb_{name}"),
+            role,
+            at: match tries {
+                Tries::Page => outside_page,
+                Tries::Port => uart,
+                Tries::Window(paddr) => KERNEL_WINDOW + paddr,
+                Tries::Nowhere => 0,
+            },
+        })
+        .collect();
+    let layout = TakeoverLayout {
+        uart,
+        outside_page,
+        attempts,
+    };
+    Ok((spec, layout))
+}
+
+/// The pump guard's stage 1 system with `outside` in its outside partition. Returns the spec,
+/// the pump side's thread's pieces, where it maps the port, where it maps its extra frames, the
+/// status page and then the clock, the outside partition's threads' pieces, and where that
+/// partition maps the status page.
+#[allow(clippy::type_complexity)]
+fn guard1_with(
+    image: &Image,
+    sizes: &Sizes,
+    outside: Outside,
+) -> Result<
+    (
+        InputSpec,
+        ThreadLayout,
+        u64,
+        Vec<u64>,
+        Vec<ThreadLayout>,
+        u64,
+    ),
+    String,
+> {
     let mut b = Builder {
         objects: Vec::new(),
     };
     let uart = b.frame("uart", Some(UART_PADDR), no_fill());
     let rtc = b.frame("rtc", Some(RTC_PADDR), no_fill());
     let status = b.frame("status_page", None, no_fill());
-    let thread = |role, clock| Thread {
-        name: "main",
+    let thread = |name, role, priority, page, clock| Thread {
+        name,
         role,
-        priority: GUARD1_PRIORITY,
+        priority,
         caps: Vec::new(),
         fault_endpoint: 0,
         probe: 0,
         counter: 0,
         ipc_paddr: None,
         stack_paddr: None,
-        page: Some(0),
+        page,
         clock,
     };
     let (pump, pump_uart, pump_extras) = partition(
         &mut b,
         "pump_",
         image,
-        vec![thread(abi::ROLE_PUMP_SIDE, Some(1))],
+        vec![thread(
+            "main",
+            abi::ROLE_PUMP_SIDE,
+            GUARD1_PRIORITY,
+            Some(0),
+            Some(1),
+        )],
         Some(uart),
         &[
             Extra {
@@ -1120,12 +1283,40 @@ pub fn guard1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Guard1Layout),
         ],
         GUARD1_PUMP_DOMAIN,
     )?;
-    let (outside, _, outside_extras) = partition(
+    let threads = match outside {
+        Outside::Honest => vec![thread(
+            "main",
+            abi::ROLE_OUTSIDE,
+            GUARD1_PRIORITY,
+            Some(0),
+            None,
+        )],
+        Outside::Swapped | Outside::HoldsThePort => TAKEOVER
+            .iter()
+            .zip(0..)
+            .map(|(&(name, role, tries), below)| {
+                let priority = GUARD1_PRIORITY - below;
+                match tries {
+                    Tries::Page => thread(name, role, priority, Some(0), None),
+                    Tries::Port => Thread {
+                        probe: pump_uart,
+                        ..thread(name, role, priority, None, None)
+                    },
+                    Tries::Window(paddr) => Thread {
+                        probe: KERNEL_WINDOW + paddr,
+                        ..thread(name, role, priority, None, None)
+                    },
+                    Tries::Nowhere => thread(name, role, priority, None, None),
+                }
+            })
+            .collect(),
+    };
+    let (outside_threads, _, outside_extras) = partition(
         &mut b,
         "outside_",
         image,
-        vec![thread(abi::ROLE_OUTSIDE, None)],
-        None,
+        threads,
+        (outside == Outside::HoldsThePort).then_some(uart),
         &[Extra {
             frame: status,
             write: false,
@@ -1133,21 +1324,20 @@ pub fn guard1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Guard1Layout),
         }],
         GUARD1_OUTSIDE_DOMAIN,
     )?;
-    let layout = Guard1Layout {
-        pump: pump[0],
-        outside: outside[0],
-        uart: pump_uart,
-        clock: pump_extras[1],
-        pump_page: pump_extras[0],
-        outside_page: outside_extras[0],
-    };
     let mut spec = b.finish(sizes)?;
     schedule(
         &mut spec,
         &[GUARD1_PUMP_DOMAIN, GUARD1_OUTSIDE_DOMAIN],
         GUARD1_DOMAIN_TICKS,
     );
-    Ok((spec, layout))
+    Ok((
+        spec,
+        pump[0],
+        pump_uart,
+        pump_extras,
+        outside_threads,
+        outside_extras[0],
+    ))
 }
 
 /// The spec as `add-spec --spec-json` reads it.

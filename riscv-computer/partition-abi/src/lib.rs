@@ -23,7 +23,8 @@ pub const ARG_UART: usize = 2;
 /// QEMU, 28 on the board), or 0 for none. For step 1's partition b's
 /// threads, a page of partition a's that the thread doesn't map, to try to read: a's serial port, or
 /// a page of a's RAM. For a's thread, the lowest page of its own stack, to write a mark into. For
-/// the pump guard's threads, the status page, whole, where the thread's partition maps it.
+/// the pump guard's threads, the status page, whole, where the thread's partition maps it; for
+/// its Takeover's threads that store or load, the address to try ([`ROLE_TAKEOVER_STORE`]).
 pub const ARG_PAGE: usize = 3;
 /// a4: the CSR number of a counter the thread is to try to read, from [`FIRST_COUNTER`] to
 /// [`LAST_COUNTER`], or 0 for none.
@@ -72,6 +73,53 @@ pub const ROLE_PUMP_SIDE: u64 = 6;
 /// The pump guard's outside program: its one thread holds no device, and reads the status page,
 /// which is at [`ARG_PAGE`] and which it can't write.
 pub const ROLE_OUTSIDE: u64 = 7;
+/// The threads that stand in for the outside program in the pump guard's Takeover
+/// (`docs/pump-guard.md`, "The stages"): each tries one thing the outside program is not allowed,
+/// and has no fault handler, so a fault stops it. One whose try returns says so, on a kernel that
+/// prints, and stops itself at a breakpoint, so that the threads below it run.
+///
+/// This one stores [`TAKEOVER_BYTE`] at the address in [`ARG_PAGE`].
+pub const ROLE_TAKEOVER_STORE: u64 = 8;
+/// Loads a byte from the address in [`ARG_PAGE`].
+pub const ROLE_TAKEOVER_LOAD: u64 = 9;
+/// Reads the counter `time` ([`TAKEOVER_COUNTER`]).
+pub const ROLE_TAKEOVER_TIME: u64 = 10;
+/// Calls each slot of its CNode, which is empty, and then [`TAKEOVER_CPTR`], which is no slot of
+/// it. seL4 answers a call on an empty slot with an error ([`TAKEOVER_REFUSED`]), and takes one
+/// on a pointer it can't look up as a fault of the thread's.
+pub const ROLE_TAKEOVER_CALL: u64 = 11;
+/// Makes the system call numbered [`TAKEOVER_SYSCALL`] for each byte of [`TAKEOVER_CONSOLE`]: the
+/// debug kernel's `seL4_DebugPutChar`, and on the verified kernel no system call at all.
+pub const ROLE_TAKEOVER_CONSOLE: u64 = 12;
+/// Yields, over and over, for as long as the system runs: the one that doesn't stop.
+pub const ROLE_TAKEOVER_SPIN: u64 = 13;
+
+/// The byte a Takeover thread stores: a capital U, which is no byte of a frame the pump side
+/// sends, so on the controller's line it is told from one.
+pub const TAKEOVER_BYTE: u8 = b'U';
+/// The counter a Takeover thread reads: `time`, the second of them ([`FIRST_COUNTER`]).
+pub const TAKEOVER_COUNTER: u64 = 0xc01;
+/// How many slots a thread's CNode has: two (`CNODE_BITS`, in `tentzhen-system`, which checks
+/// this against it), at capability pointers 0 and 1.
+pub const TAKEOVER_SLOTS: u64 = 2;
+/// The first capability pointer past them, which a Takeover thread calls last.
+pub const TAKEOVER_CPTR: u64 = TAKEOVER_SLOTS;
+/// The label of seL4's answer to a call on an empty slot: `seL4_InvalidCapability`, the third of
+/// its errors (`decodeInvocation`'s `cap_null_cap`, `src/object/objecttype.c`, and
+/// `libsel4/include/sel4/errors.h`, seL4 at 3338f802). The label is the message information's
+/// bits from [`TAKEOVER_LABEL_SHIFT`] up (`seL4_MessageInfo`,
+/// `libsel4/mode_include/64/sel4/shared_types.bf`).
+pub const TAKEOVER_REFUSED: u64 = 2;
+/// How far up the message information its label is: above 3, 2 and 7 bits.
+pub const TAKEOVER_LABEL_SHIFT: u32 = 12;
+/// The number of the system call a Takeover thread makes for each byte of its line: one below
+/// seL4's last, `seL4_SysNBRecv`, -8. With `CONFIG_PRINTING` it is `seL4_SysDebugPutChar`, and
+/// without, no system call (`libsel4/include/sel4/syscall.h` as seL4's build writes it, and
+/// `handleUnknownSyscall`, `src/api/syscall.c`, at 3338f802).
+pub const TAKEOVER_SYSCALL: i64 = -9;
+/// The line that thread prints where that system call prints, with its end.
+pub const TAKEOVER_CONSOLE: &str = "guard: takeover: the console takes a byte from any thread\n";
+
 /// The slot, in each of step 0's threads' own CNode, of its one capability: the fault endpoint.
 /// Step 1's threads' CNodes are empty. The probe's
 /// can send, with grant-reply, the rights seL4 looks for in the faulting thread's own CSpace before

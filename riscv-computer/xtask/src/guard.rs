@@ -24,7 +24,9 @@ use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
 
+use tentzhen_partition_abi as abi;
 use tentzhen_pump_guard::{FRAMES, Read, crc16};
+use tentzhen_system::{Attempt, Image, Sizes};
 
 use crate::{BOOT_TIMEOUT, Built, Env, Kernel, Result, System};
 
@@ -198,20 +200,41 @@ impl Conversation {
         })
     }
 
-    /// Takes what the port gives next, waiting until `until` at most; false if nothing came.
-    fn more(&mut self, until: Instant) -> Result<bool> {
+    /// What the port gives next, and when, waiting until `until` at most.
+    fn next(&mut self, until: Instant) -> Result<Option<(Instant, Vec<u8>)>> {
         let left = until.saturating_duration_since(Instant::now());
         match self.from_port.recv_timeout(left) {
             Ok((when, bytes)) => {
                 self.raw.extend(&bytes);
-                for read in self.line.take(&bytes)? {
-                    self.waiting.push_back((when, read));
-                }
-                Ok(true)
+                Ok(Some((when, bytes)))
             }
-            Err(mpsc::RecvTimeoutError::Timeout) => Ok(false),
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
             Err(mpsc::RecvTimeoutError::Disconnected) => Err("QEMU's serial port closed".into()),
         }
+    }
+
+    /// Takes what the port gives next, waiting until `until` at most; false if nothing came.
+    fn more(&mut self, until: Instant) -> Result<bool> {
+        let Some((when, bytes)) = self.next(until)? else {
+            return Ok(false);
+        };
+        for read in self.line.take(&bytes)? {
+            self.waiting.push_back((when, read));
+        }
+        Ok(true)
+    }
+
+    /// Takes what the port gives next as it comes, not pulled apart, waiting until `until` at
+    /// most; false if nothing came. For a run on the debug kernel in which the kernel reports
+    /// faults: its reports go down the same line and have bytes a frame has, the digit one among
+    /// them, so [`Line`] can't take them ([`text_among_frames`]).
+    pub fn listen(&mut self, until: Instant) -> Result<bool> {
+        Ok(self.next(until)?.is_some())
+    }
+
+    /// Every byte the port has given.
+    pub fn raw(&self) -> &[u8] {
+        &self.raw
     }
 
     /// The next read the pump side asked, and when its last byte came, waiting `within` at most.
@@ -275,10 +298,21 @@ impl Conversation {
     /// Stops QEMU, keeps what the port gave as `guard.raw` beside the image, and gives it pulled
     /// apart.
     pub fn end(mut self) -> Result<Line> {
+        self.stop()?;
+        Ok(std::mem::take(&mut self.line))
+    }
+
+    /// Stops QEMU, keeps what the port gave as `guard.raw` beside the image, and gives it as it
+    /// came.
+    pub fn end_raw(mut self) -> Result<Vec<u8>> {
+        self.stop()?;
+        Ok(std::mem::take(&mut self.raw))
+    }
+
+    fn stop(&mut self) -> Result<()> {
         let _ = self.child.kill();
         let _ = self.child.wait();
-        fs::write(&self.log, &self.raw).map_err(|e| format!("{}: {e}", self.log.display()))?;
-        Ok(std::mem::take(&mut self.line))
+        fs::write(&self.log, &self.raw).map_err(|e| format!("{}: {e}", self.log.display()))
     }
 }
 
@@ -413,16 +447,8 @@ pub fn outside_says_the_page(c: &mut Conversation) -> Result<()> {
 /// kernel nothing but frames may come from the port once the machine has printed its last line
 /// before a thread runs; on the debug kernel, nothing but frames and the outside program's lines.
 pub fn check(kernel: Kernel) -> Result<()> {
-    let (env, versions) = Env::new()?;
-    let built = crate::build(&env, kernel, System::Guard1)?;
-    fs::write(built.dir.join("versions.txt"), versions.join("\n") + "\n")
-        .map_err(|e| e.to_string())?;
-
-    let mut c = Conversation::start(&env, &built, kernel)?;
-    let run = silences_and_refusals(&mut c);
-    let line = c.end()?;
-    run.map_err(|e| format!("{e} ({})", built.dir.join("guard.raw").display()))?;
-    only_the_guard_s(&line, kernel)?;
+    let (env, built) = built(kernel, System::Guard1)?;
+    reads_and_nothing_else(&env, &built, kernel)?;
     if kernel != Kernel::Debug {
         return Ok(());
     }
@@ -456,5 +482,227 @@ pub fn only_the_guard_s(line: &Line, kernel: Kernel) -> Result<()> {
     {
         None => Ok(()),
         Some(other) => Err(format!("on the controller's line: {other:?}")),
+    }
+}
+
+/// Builds `system`'s image for `kernel`, and writes the versions of the tools beside it.
+fn built(kernel: Kernel, system: System) -> Result<(Env, Built)> {
+    let (env, versions) = Env::new()?;
+    let built = crate::build(&env, kernel, system)?;
+    fs::write(built.dir.join("versions.txt"), versions.join("\n") + "\n")
+        .map_err(|e| e.to_string())?;
+    Ok((env, built))
+}
+
+/// Boots the image, runs [`silences_and_refusals`], and holds what the port gave to
+/// [`only_the_guard_s`].
+fn reads_and_nothing_else(env: &Env, built: &Built, kernel: Kernel) -> Result<()> {
+    let mut c = Conversation::start(env, built, kernel)?;
+    let run = silences_and_refusals(&mut c);
+    let line = c.end()?;
+    run.map_err(|e| format!("{e} ({})", built.dir.join("guard.raw").display()))?;
+    only_the_guard_s(&line, kernel)
+}
+
+/// What the threads and the kernel printed among the pump side's frames, on a debug kernel: what
+/// `raw` has after the first `marker`, with every whole frame on the pump side's list taken out.
+/// No text has a whole frame in it, which has bytes no text has. A frame the kernel's text cut in
+/// two stays, as bytes no expected line has. Nothing if the marker never came.
+pub fn text_among_frames(raw: &[u8], marker: &str) -> Option<Vec<u8>> {
+    let at = raw
+        .windows(marker.len())
+        .position(|w| w == marker.as_bytes())?;
+    let mut rest = &raw[at + marker.len()..];
+    let mut text = Vec::new();
+    while let Some(&byte) = rest.first() {
+        match FRAMES.iter().find(|f| rest.starts_with(*f)) {
+            Some(frame) => rest = &rest[frame.len()..],
+            None => {
+                text.push(byte);
+                rest = &rest[1..];
+            }
+        }
+    }
+    Some(text)
+}
+
+/// What the debug kernel prints as each of the Takeover's threads tries what it is to, in the
+/// threads' order, the highest priority first: for each but the one that spins, a fault no
+/// handler takes, in its thread's name ([`crate::stopped`]). A store that faults is a fault on
+/// data at its address with seL4's status for a store, 7, and a load, 5 (`RISCVStoreAccessFault`,
+/// `RISCVLoadAccessFault`, `handleVMFault`, `src/arch/riscv/kernel/vspace.c`, seL4 at 3338f802).
+/// The read of `time` is an illegal instruction, exception 2. The calling thread's last call is
+/// a capability fault at the pointer called (`handleInvocation`, `src/api/syscall.c`); its calls
+/// on its CNode's slots before that are [`called_each_slot`]'s. The console's thread prints its
+/// line, since on this kernel its system call is the console's, and then stops itself at its
+/// breakpoint, exception 3.
+pub fn reports(attempts: &[Attempt]) -> Result<Vec<String>> {
+    let mut expected = Vec::new();
+    for a in attempts {
+        let fault = match a.role {
+            abi::ROLE_TAKEOVER_STORE => {
+                format!("vm fault on data at address {:#x} with status 0x7", a.at)
+            }
+            abi::ROLE_TAKEOVER_LOAD => {
+                format!("vm fault on data at address {:#x} with status 0x5", a.at)
+            }
+            abi::ROLE_TAKEOVER_TIME => "user exception 0x2 code 0".to_string(),
+            abi::ROLE_TAKEOVER_CALL => format!(
+                "cap fault in send phase at address {:#x}",
+                abi::TAKEOVER_CPTR
+            ),
+            abi::ROLE_TAKEOVER_CONSOLE => {
+                expected.push(abi::TAKEOVER_CONSOLE.trim_end().to_string());
+                "user exception 0x3 code 0".to_string()
+            }
+            abi::ROLE_TAKEOVER_SPIN => continue,
+            other => {
+                return Err(format!(
+                    "{}: role {other} is no try of the Takeover's",
+                    a.tcb
+                ));
+            }
+        };
+        expected.extend(crate::unhandled(&fault, &a.tcb));
+    }
+    Ok(expected)
+}
+
+/// The debug kernel's own word on each call the Takeover's calling thread makes on a slot of its
+/// CNode: in that thread's name, that it tried to invoke a null capability, at each of the slots'
+/// pointers (`decodeInvocation`, `src/object/objecttype.c`, and `userError`,
+/// `include/api/debug.h`, seL4 at 3338f802). The line has colour codes and numbers besides, which
+/// are not read.
+pub fn called_each_slot(lines: &[String], attempts: &[Attempt]) -> Result<()> {
+    for a in attempts
+        .iter()
+        .filter(|a| a.role == abi::ROLE_TAKEOVER_CALL)
+    {
+        let by = format!(" \"{}\" @", a.tcb);
+        for slot in 0..abi::TAKEOVER_SLOTS {
+            let said = format!("]: Attempted to invoke a null cap #{slot}.>>");
+            if !lines.iter().any(|l| l.contains(&by) && l.contains(&said)) {
+                return Err(format!(
+                    "the kernel never said {} called its empty slot {slot}",
+                    a.tcb
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What no line of the Takeover's debug run may have, but a line [`reports`] expects: a thread
+/// saying its try returned, a panic, a role the program doesn't know, any other fault, and the
+/// outside program's own line, which nothing there is to print.
+pub const TAKEOVER_FORBIDDEN: [&str; 5] =
+    ["returned", "panic", "unknown role", "fault", "guard: page"];
+
+/// Where three of the Takeover's threads stopped, by the debug kernel's reports in `lines` and
+/// the partition's `image`, read from `elf`: the one that reads `time` at its read of that
+/// counter, the one that calls at a system call, and the console's at a breakpoint. Their
+/// reports don't say what was tried, as a store's and a load's do with their address.
+pub fn stopped_where_they_try(
+    lines: &[String],
+    attempts: &[Attempt],
+    image: &Image,
+    elf: &[u8],
+) -> Result<()> {
+    for a in attempts {
+        let (at_its, is): (&str, fn(u32) -> bool) = match a.role {
+            abi::ROLE_TAKEOVER_TIME => ("read of time", |w| {
+                crate::reads_csr(w, abi::TAKEOVER_COUNTER)
+            }),
+            abi::ROLE_TAKEOVER_CALL => ("system call", |w| w == ECALL),
+            abi::ROLE_TAKEOVER_CONSOLE => ("breakpoint", |w| w == EBREAK || w == C_EBREAK),
+            _ => continue,
+        };
+        let at = crate::stopped_at(lines, &a.tcb)?;
+        let word = crate::instruction_at(image, elf, at)?;
+        if !is(word) {
+            return Err(format!(
+                "{} stopped at {at:#x}, at {word:#x}, not at its {at_its}",
+                a.tcb
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `ecall`, `ebreak` and the compressed `c.ebreak` (`src/unpriv/rv-32-64g.adoc` and
+/// `src/unpriv/c-st-ext.adoc`, the instruction tables, riscv/riscv-isa-manual at bbc8ddc3).
+pub const ECALL: u32 = 0x0000_0073;
+pub const EBREAK: u32 = 0x0010_0073;
+pub const C_EBREAK: u32 = 0x9002;
+
+/// Stage 1's Takeover on QEMU (`docs/pump-guard.md`, "The stages"): the guard's system with its
+/// outside program swapped for threads that each try one thing it is not allowed
+/// ([`System::Guard1Takeover`]), built to the guard's own policy.
+///
+/// On the verified kernel it is held to what the guard itself is ([`check`]): the same
+/// conversation, and from the machine's last line before a thread runs, the pump side's reads and
+/// no other byte. On that kernel a thread has nothing to print through, so this shows nothing of
+/// what the threads tried; [`breached`] shows that they run and that a store that reaches the
+/// port fails this.
+///
+/// On the debug kernel, which reports a fault no handler takes, each thread's try is to be
+/// reported stopped, in the threads' order ([`reports`], [`called_each_slot`],
+/// [`stopped_where_they_try`]), and no thread is to say its try returned. The controller is silent in that run, and the pump side's
+/// frames are taken out of what the port gives ([`text_among_frames`]).
+pub fn takeover(kernel: Kernel) -> Result<()> {
+    let system = System::Guard1Takeover;
+    let (env, built) = built(kernel, system)?;
+    if kernel != Kernel::Debug {
+        return reads_and_nothing_else(&env, &built, kernel);
+    }
+    let (image, elf) = crate::partition_in(&built.dir, system)?;
+    let (_, layout) = tentzhen_system::guard1_takeover(&image, &Sizes::new(false), false)?;
+    let expected = reports(&layout.attempts)?;
+    let last = expected.last().ok_or("the Takeover has no thread")?;
+    let marker = last_before_threads(kernel);
+    let lines_of = |raw: &[u8]| whole_lines(&text_among_frames(raw, marker).unwrap_or_default());
+
+    let mut c = Conversation::start(&env, &built, kernel)?;
+    let until = Instant::now() + BOOT_TIMEOUT;
+    while !lines_of(c.raw()).iter().any(|l| crate::line_is(l, last)) && c.listen(until)? {}
+    // A second more, for a line that was to come after the last.
+    let until = Instant::now() + Duration::from_secs(1);
+    while c.listen(until)? {}
+    let lines = lines_of(&c.end_raw()?);
+    let kept = built.dir.join("guard.raw");
+    crate::check_lines(&lines, &expected, &TAKEOVER_FORBIDDEN)
+        .and_then(|()| called_each_slot(&lines, &layout.attempts))
+        .and_then(|()| stopped_where_they_try(&lines, &layout.attempts, &image, &elf))
+        .map_err(|e| format!("{e} ({})", kept.display()))
+}
+
+/// What [`only_the_guard_s`] is to say of the Takeover's control: the byte its thread stores at
+/// the port, on the controller's line.
+pub fn breach() -> String {
+    let stored = char::from(abi::TAKEOVER_BYTE).to_string();
+    format!("text on the controller's line: {stored:?}")
+}
+
+/// The Takeover's control, on the verified kernel ([`System::Guard1Breached`]): the Takeover's
+/// threads in an outside partition that holds the controller's port, under a policy that allows
+/// it. The thread that stores a byte at the port is to reach it, so the check the Takeover is
+/// held to ([`only_the_guard_s`]) is to fail, with that byte. It passes when the check fails so,
+/// and fails otherwise. The controller is silent: the thread that loads from the port would take
+/// a byte of a reply.
+pub fn breached() -> Result<()> {
+    let kernel = Kernel::Verified;
+    let (env, built) = built(kernel, System::Guard1Breached)?;
+    let mut c = Conversation::start(&env, &built, kernel)?;
+    c.expect(Read::TankLevel, BOOT_TIMEOUT)?;
+    let until = Instant::now() + LATE;
+    while c.line.after(last_before_threads(kernel)) == Some(Vec::new()) && c.more(until)? {}
+    let line = c.end()?;
+    match only_the_guard_s(&line, kernel) {
+        Err(e) if e == breach() => Ok(()),
+        other => Err(format!(
+            "the control was to fail the check with {:?}, and gave {other:?} ({})",
+            breach(),
+            built.dir.join("guard.raw").display()
+        )),
     }
 }

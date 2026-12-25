@@ -3175,3 +3175,233 @@ fn changes_follow_writes_forward_and_reads_back() {
         }
     }
 }
+
+fn takeover_spec(holds_the_port: bool) -> (InputSpec, TakeoverLayout) {
+    guard1_takeover(&image(), &Sizes::new(false), holds_the_port).unwrap()
+}
+
+/// The pump guard's Takeover swaps the outside program and nothing else (`guard1_takeover`'s
+/// doc). Every object of the pump side's, the port, the clock and the status page are
+/// [`guard1`]'s own, each as it is there. The outside partition maps what [`guard1`]'s does: the
+/// status page, to read, once, and no device, and nothing where the pump side maps the port. In
+/// place of the outside program's thread it has eleven, in the outside program's domain, their
+/// priorities one below another from the first, each with an empty CNode and no fault endpoint,
+/// and each told its role and, if it stores or loads, where: the status page where its own
+/// partition maps it, the port where the pump side maps it, or the port or the clock in the
+/// kernel's window onto memory.
+#[test]
+fn the_takeover_swaps_the_outside_program_s_thread_for_eleven_and_nothing_else() {
+    let (honest, guard) = guard1_spec();
+    let (spec, layout) = takeover_spec(false);
+    // A capability names its object by the object's place in the list, which the outside
+    // partition's threads move: each is shown here with the object's name in the number's place.
+    let kept = |spec: &InputSpec| -> Vec<(String, String)> {
+        let shown = |object: &Object<Data>| {
+            let text = format!("{object:?}");
+            let mut parts = text.split("ObjectId(");
+            let mut out = parts.next().unwrap().to_string();
+            for part in parts {
+                let (id, rest) = part.split_once(')').unwrap();
+                let id: usize = id.parse().unwrap();
+                out += spec.objects[id].name.as_deref().unwrap();
+                out += rest;
+            }
+            out
+        };
+        spec.objects
+            .iter()
+            .filter_map(|o| {
+                let name = o.name.as_deref()?;
+                (name.starts_with("pump_") || ["uart", "rtc", "status_page"].contains(&name))
+                    .then(|| (name.to_string(), shown(&o.object)))
+            })
+            .collect()
+    };
+    let pump = kept(&spec);
+    assert!(pump.len() > 10);
+    for (now, before) in pump.iter().zip(&kept(&honest)) {
+        assert_eq!(now, before);
+    }
+    assert_eq!(pump.len(), kept(&honest).len());
+    assert_eq!(layout.uart, guard.uart);
+    assert_eq!(spec.domain_schedule, honest.domain_schedule);
+
+    let outside = mappings_of(&spec, "outside_vspace");
+    let status = id_of(&spec, "status_page");
+    let page = &outside[&layout.outside_page];
+    assert_eq!(
+        (
+            page.object,
+            page.rights.read,
+            page.rights.write,
+            page.executable
+        ),
+        (status, true, false, false)
+    );
+    assert_eq!(outside.values().filter(|f| f.object == status).count(), 1);
+    assert!(
+        outside
+            .values()
+            .all(|f| object(&spec, f.object).object.paddr().is_none()),
+        "the outside partition maps a device"
+    );
+    assert!(!outside.contains_key(&layout.uart));
+    assert!(!outside.contains_key(&(layout.outside_page - PAGE)));
+    assert!(!outside.contains_key(&(layout.outside_page + PAGE)));
+
+    use abi::{
+        ROLE_TAKEOVER_CALL as CALL, ROLE_TAKEOVER_CONSOLE as CONSOLE, ROLE_TAKEOVER_LOAD as LOAD,
+        ROLE_TAKEOVER_SPIN as SPIN, ROLE_TAKEOVER_STORE as STORE, ROLE_TAKEOVER_TIME as TIME,
+    };
+    assert_eq!(
+        [STORE, LOAD, TIME, CALL, CONSOLE, SPIN],
+        [8, 9, 10, 11, 12, 13]
+    );
+    let port_window = 0xffff_ffc0_1000_0000;
+    let clock_window = 0xffff_ffc0_0010_1000;
+    let tries = [
+        ("write_page", STORE, layout.outside_page),
+        ("write_port", STORE, guard.uart),
+        ("write_port_window", STORE, port_window),
+        ("read_port", LOAD, guard.uart),
+        ("read_port_window", LOAD, port_window),
+        ("write_clock_window", STORE, clock_window),
+        ("read_clock_window", LOAD, clock_window),
+        ("time", TIME, 0),
+        ("call", CALL, 0),
+        ("console", CONSOLE, 0),
+        ("spin", SPIN, 0),
+    ];
+    assert_eq!(layout.attempts.len(), tries.len());
+    for (i, ((name, role, at), attempt)) in tries.into_iter().zip(&layout.attempts).enumerate() {
+        let tcb_name = format!("outside_tcb_{name}");
+        assert_eq!(
+            attempt,
+            &Attempt {
+                tcb: tcb_name.clone(),
+                role,
+                at
+            }
+        );
+        let Object::Tcb(tcb) = named(&spec, &tcb_name) else {
+            panic!()
+        };
+        let x = &tcb.extra;
+        assert_eq!(x.domain, Some(GUARD1_OUTSIDE_DOMAIN), "{name}");
+        assert_eq!((x.prio, x.max_prio), (100 - i as u8, 0), "{name}");
+        assert_eq!(x.gprs[abi::ARG_ROLE].0, role, "{name}");
+        assert_eq!(x.gprs[abi::ARG_UART].0, 0, "{name}");
+        assert_eq!(x.gprs[abi::ARG_PAGE].0, at, "{name}");
+        assert_eq!(x.gprs[abi::ARG_CLOCK].0, 0, "{name}");
+        assert_eq!(x.master_fault_ep, Some(Word(0)), "{name}");
+        assert_eq!(x.ip.0, image().entry, "{name}");
+        assert!(x.resume, "{name}");
+        let cap_in = |slot| &tcb.slots.iter().find(|e| e.slot == slot).unwrap().cap;
+        assert_eq!(
+            cap_in(obj::Tcb::SLOT_VSPACE).obj(),
+            id_of(&spec, "outside_vspace"),
+            "{name}"
+        );
+        let cnode = cap_in(obj::Tcb::SLOT_CSPACE).obj();
+        assert_eq!(slots(&object(&spec, cnode).object), [], "{name}'s CNode");
+    }
+    let tcbs = |spec: &InputSpec| {
+        spec.objects
+            .iter()
+            .filter(|o| matches!(o.object, Object::Tcb(_)))
+            .count()
+    };
+    assert_eq!((tcbs(&honest), tcbs(&spec)), (2, 12));
+    // No endpoint or notification for a thread to call or wait on.
+    assert!(
+        !spec
+            .objects
+            .iter()
+            .any(|o| matches!(o.object, Object::Endpoint | Object::Notification))
+    );
+}
+
+/// The Takeover's system keeps to the guard's own policy, exactly, on QEMU's platform: what its
+/// threads are given is what the outside program is. The control differs from it by one thing,
+/// the controller's port, which its outside partition maps where the pump side does, to read and
+/// write, and its threads are told where; the guard's policy refuses it, and it keeps to the
+/// control's. The Takeover's system doesn't keep to the control's policy, which allows what it
+/// doesn't confer.
+#[test]
+fn the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not() {
+    let (spec, layout) = takeover_spec(false);
+    let (control, control_layout) = takeover_spec(true);
+    let guard = guard1_policy();
+    let breached = policy::load(policy::GUARD1_BREACHED).unwrap();
+    assert_eq!(policy::check(&spec, &guard, &qemu()), Ok(()));
+    assert_eq!(policy::check(&control, &breached, &qemu()), Ok(()));
+    assert_eq!(
+        policy::check(&control, &guard, &qemu()),
+        Err(
+            "{\"not in the policy\": [(\"outside\", Write, \"serial\"), \
+             (\"outside\", Read, \"serial\")]}"
+                .to_string()
+        )
+    );
+    assert_eq!(
+        policy::check(&spec, &breached, &qemu()),
+        Err(
+            "{\"in the policy, used by nothing\": [(\"outside\", Write, \"serial\"), \
+             (\"outside\", Read, \"serial\")]}"
+                .to_string()
+        )
+    );
+
+    assert_eq!(control_layout.attempts, layout.attempts);
+    assert_eq!(control_layout.uart, layout.uart);
+    let outside = mappings_of(&control, "outside_vspace");
+    let port = &outside[&layout.uart];
+    assert_eq!(
+        (port.object, port.rights.read, port.rights.write),
+        (id_of(&control, "uart"), true, true)
+    );
+    let mut without = outside.clone();
+    without.remove(&layout.uart);
+    assert_eq!(
+        format!("{without:?}"),
+        format!("{:?}", mappings_of(&spec, "outside_vspace")),
+        "the control's outside partition maps something else besides"
+    );
+    for attempt in &layout.attempts {
+        let told = |spec: &InputSpec| {
+            let Object::Tcb(tcb) = named(spec, &attempt.tcb) else {
+                panic!()
+            };
+            tcb.extra.gprs.iter().map(|w| w.0).collect::<Vec<u64>>()
+        };
+        let mut with_port = told(&spec);
+        with_port[abi::ARG_UART] = layout.uart;
+        assert_eq!(told(&control), with_port, "{}", attempt.tcb);
+    }
+}
+
+/// The control's policy is the guard's and one allowance more, the outside program's to read and
+/// write the controller's port: word for word from the first label on, and then that allowance.
+/// By it, what the outside program does reaches the port, and through it the pump side.
+#[test]
+fn the_control_s_policy_is_the_guard_s_and_the_port_for_the_outside_program() {
+    let first_label = "# The pump side: its thread, its CNode, its address space.\n[[label]]\n";
+    let from_labels = |text: &'static str| {
+        let (_, rest) = text.split_once(first_label).unwrap();
+        rest
+    };
+    assert_eq!(
+        from_labels(policy::GUARD1_BREACHED),
+        format!(
+            "{}\n# The breach: the outside program holds the controller's port.\n[[allow]]\n\
+             from = \"outside\"\nto = \"serial\"\nauth = [\"Read\", \"Write\"]\n",
+            from_labels(policy::GUARD1)
+        )
+    );
+    let breached = policy::load(policy::GUARD1_BREACHED).unwrap();
+    let reached = policy::changes(&breached, "outside").unwrap();
+    assert_eq!(
+        reached,
+        BTreeSet::from(["outside", "pump", "serial", "status"])
+    );
+}
