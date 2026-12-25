@@ -28,8 +28,8 @@
 //!   asks for the tank's level, then for the pump, and puts a [`Status::Heard`] on the page only
 //!   when each was answered whole within its patience, counted on a [`Clock`]. A refusal, a noisy
 //!   line, patience run out, or a clock that has gone back puts [`Status::Silent`] there, and the
-//!   round begins again. The clock is the partition's to give, and which timer that is has not
-//!   been chosen.
+//!   round begins again. The clock is the partition's to give: a timer of its own
+//!   (`docs/pump-guard.md`, "Open"), whose driver is not written.
 //!
 //! Kani checks the first, third and fourth rules (the `proofs` module): one call on a [`Line`] in
 //! any state, one reader against two writes cut or passed at any point, and one turn of a

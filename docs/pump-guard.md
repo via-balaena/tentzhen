@@ -143,9 +143,9 @@ What this leaves `unknown`:
   waiting bytes are dropped before each read, 16 at most. A frame carries nothing that ties a reply
   to its request, so a late reply to a read given up can be taken as the answer to the same read
   asked again.
-- **The watch's clock.** The watch counts its patience on a clock the partition is to give. Which
-  timer that is has not been chosen ("Open"), and how many ticks the patience should be is not
-  either.
+- **The watch's clock.** The watch counts its patience on a clock the partition is to give: a timer
+  of its own ("Open"), whose driver is not written. How many ticks the patience should be is not
+  chosen.
 - **The controller's side.** The unit, the two addresses and millimetres are choices made here. The
   simulated controller matches them, and a real one's are its own.
 
@@ -228,12 +228,28 @@ To find out, before the stage that needs it:
   ready is `unknown`. If it doesn't, something has to set the chip's pin, clock and reset
   controllers first, and what holds those could move a port's pins. Whether U-Boot listens on any
   port but the debug port is `unknown` too.
-- **Reading and time (stage 1).** Our serial driver only writes (`riscv-computer/ns16550`). The pump
-  side would read by polling, in its domain's turns, and how many bytes the board's port keeps
-  between turns is `unknown`. No partition can read a clock: the loader turns the user-mode counters
-  off for all of them (step 1's `no-user-counters`), and step 3 is every domain getting its turn,
-  not a clock. A reply's time-out in stage 1, and the expiry and the rest time in stage 3, need a
-  time source the outside program can't read. None is chosen.
+- **Reading (stage 1).** Our serial driver only writes (`riscv-computer/ns16550`). The pump side
+  would read by polling, in its domain's turns, and how many bytes the board's port keeps between
+  turns is `unknown`.
+- **Time (stage 1).** A reply's time-out in stage 1, and the expiry and the rest time in stage 3,
+  need a time source the outside program can't read. Chosen (Jon, 2026-12-25): a timer of the pump
+  side's own, a device no other partition is given, read by polling with no interrupt. The chip's
+  counters can't serve: one register turns them on for every user-mode program on a core at once
+  (`scounteren`, in the RISC-V manual), the loader clears it (step 1's `no-user-counters`), and
+  seL4 at 3338f802 never writes it. Step 3 is every domain getting its turn, not a clock.
+  - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
+    tree QEMU 11.1.3 gives seL4's build on the Mac).
+  - On the board it is the chip's timer (`starfive,jh7110-timers` at 0x13050000, 24 MHz,
+    `tools/dts/star64.dts` at 3338f802). Its counters are 32 bits, so one comes round every 179 s,
+    and the pump side reads it every turn.
+  - sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, `drivers/timer/jh7110` and
+    `drivers/timer/goldfish`, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.
+
+  Still `unknown`: whether the board's firmware leaves that timer's clock running and its reset
+  released. sDDF's driver sets neither, and the guard holds neither controller, by stage 1's Policy.
+  That check is also to show that only the pump side holds the timer. How long the watch's patience
+  should be is not chosen. And the outside program can still tell time as coarsely as the page's
+  count changes.
 - **The outside program on QEMU (stage 1).** A line of its own there, out and in.
 - **What real towns run (stage 1).** The attack notice names two controllers, the MicroLogix 1100
   and 1400. The simulated one speaks Modbus over serial, because it is simple and open; how well
