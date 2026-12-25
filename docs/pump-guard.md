@@ -245,11 +245,15 @@ To find out, before the stage that needs it:
   - sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, `drivers/timer/jh7110` and
     `drivers/timer/goldfish`, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.
 
-  Still `unknown`: whether the board's firmware leaves that timer's clock running and its reset
-  released. sDDF's driver sets neither, and the guard holds neither controller, by stage 1's Policy.
-  That check is also to show that only the pump side holds the timer. How long the watch's patience
-  should be is not chosen. And the outside program can still tell time as coarsely as the page's
-  count changes.
+  The board's firmware leaves that timer's five clocks on and its five resets released, with its
+  channels stopped; and channel 0, once its enable is written, counts down at about 24 MHz by the
+  Mac's clock, and stops when the enable is cleared (`measured`,
+  `lab/records/2026-12-25-vf2-timer-clocked.toml`, at U-Boot's prompt). So the guard needs neither
+  the clock controller nor the reset controller, which stage 1's Policy keeps from it, and which
+  sDDF's driver doesn't touch either. Still `unknown`: whether the clocks are still on once seL4
+  has started. The Policy check is also to show that only the pump side holds the timer. How long
+  the watch's patience should be is not chosen. And the outside program can still tell time as
+  coarsely as the page's count changes.
 - **The outside program on QEMU (stage 1).** A line of its own there, out and in.
 - **What real towns run (stage 1).** The attack notice names two controllers, the MicroLogix 1100
   and 1400. The simulated one speaks Modbus over serial, because it is simple and open; how well

@@ -1,0 +1,28 @@
+measures = "Whether the VisionFive 2's own firmware leaves the JH7110's timer, at 0x13050000, with its clocks on and out of reset, and whether a channel of it then counts, at U-Boot's prompt"
+setup = "The board of 2026-12-25-vf2-arrival-firmware, on the firmware it arrived with, its M.2 card out and its SD card blank, wired as there. Jon reset it, and it stopped at U-Boot's prompt. A Python script typed five md.l commands there and recorded the port: reads only (lab log seq 38). Seven minutes later, with Jon's approval, a second script wrote channel 0's enable, at 0x13050010, to 1, read the channel's value three times two seconds apart, wrote the enable back to 0, and read the value twice more a second apart (seq 39). Those two writes are the only ones; nothing was loaded and no flash was written. The times between reads are the Mac's, from when each command was sent, so the rate is rough. Where each register is and what its bits mean are from Linux v6.12, not from the chip's manual: a clock's register is at 0x13020000 plus four times its id and its bit 31 enables it (drivers/clk/starfive/clk-starfive-jh71x0.h); the resets' assert words are at 0x130202f8 and their status words at 0x13020308, a status bit set meaning released (drivers/reset/starfive/reset-starfive-jh7110.c and reset-starfive-jh71x0.c); the ids are include/dt-bindings/clock/starfive,jh7110-crg.h's and include/dt-bindings/reset/starfive,jh7110-crg.h's. The timer's own registers are named as sDDF's driver names them (au-ts/sddf at 94cdb7e3e, drivers/timer/jh7110/timer.c). UART0's two clocks were read as a control: the port the commands went over uses them. The recording is kept off the repo with the board's others."
+log = { first = "b0cecab912879d77358abc511dabaa4f36f96380757982c90b67a4b6ff7d4051", last = "9edb67c8311b5340c64f6361fdade734c38eb7324c6ef50f835e51e8e6bf3e9a" }
+toolchain = { tentzhen = "e4f1083", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+uart0_clocks = "0x80000000 and 0x80000000 at 0x13020244: ids 145 and 146, both enabled"
+timer_clocks = "0x80000000 five times at 0x130201f0: ids 124 to 128, the timer's bus clock and its four channels', all enabled"
+reset_assert_words = "00600000 07e7fe00 ffe5efcc 1c1fffff"
+reset_status_words = "ff9fffff f80001ff 001a1033 23e00000"
+timer_resets = "ids 117 to 121 are bits 21 to 25 of the fourth word: none asserted, and all five reported released"
+timer_channel_0 = "ctrl 0, load 0xffffffff, enable 0, value 0xffffffff, interrupt mask 1, the same on two reads"
+timer_channel_1 = "as channel 0"
+counting_as_found = false
+value_after_enable = "0xfffe845a"
+value_2_s_later = "0xfd1de6da"
+value_4_s_later = "0xfa3ccabf"
+first_span = "the value fell by 48274816 in 2.012 s by the Mac's clock: 23992335 a second, worked out by the script from the times before rounding"
+second_span = "it fell by 48307227 in 2.012 s: 24004429 a second"
+counts_when_enabled = true
+direction = "down"
+value_after_stop = "0xfa3954dc, and the same 1.013 s later"
+left_as = "enable 0, and channel 0's value at 0xfa3954dc where it read 0xffffffff before"
+not_tried = "whether the clocks and resets are still so after seL4 has started, and channels 1 to 3 counting"
