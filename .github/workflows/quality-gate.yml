@@ -72,11 +72,15 @@ jobs:
                   conftest.py | pytest.ini | pyproject.toml | setup.cfg | tox.ini)
                   cocotb=true ;;
               esac
-              # Project #7's QEMU tests build riscv-computer/ and what its build tool fetches; Cargo
-              # reads a .cargo folder in each folder above it, and .gitattributes changes the bytes
-              # git checks out. That they read nothing else in the repo is `unknown`.
+              # Project #7's QEMU tests build riscv-computer/, what its build tool fetches, the
+              # pump guard's pump side (firmware/pump-guard), which the guard's partition runs, and
+              # the simulated well (crates/well), which the build tool plays as the guard's
+              # controller; both manifests take their edition from the root Cargo.toml; Cargo
+              # reads a .cargo folder in each folder above it, and .gitattributes changes the
+              # bytes git checks out. That they read nothing else in the repo is `unknown`.
               case "$f" in
-                riscv-computer/* | .github/* | .cargo/* | .gitattributes) qemu=true ;;
+                riscv-computer/* | firmware/pump-guard/* | crates/well/* | Cargo.toml | \
+                  .github/* | .cargo/* | .gitattributes) qemu=true ;;
               esac
               # The repo root is on the tests' import path (gateware/conftest.py), so a module or
               # a package at the root could stand in for one they import.
@@ -148,6 +152,11 @@ jobs:
         run: cargo build -p tentzhen-enforcer --target thumbv8m.main-none-eabi --locked
       - name: The fab verifier's judge builds for the RP2350, with no standard library
         run: cargo build -p tentzhen-verifier --target thumbv8m.main-none-eabi --locked
+      # The pump guard's pump side is for a partition on seL4, which project #7's own workspace is
+      # to build. Until one uses it, this shows only that it needs no standard library, on the
+      # bare-metal target the toolchain already has.
+      - name: The pump guard's pump side builds with no standard library
+        run: cargo build -p tentzhen-pump-guard --target thumbv8m.main-none-eabi --locked
       # Project #7's workspace (riscv-computer/), on rust-sel4's nightly compiler, which its own
       # rust-toolchain.toml pins: the serial driver, the system's description and the build tool,
       # on the host. Our changes to rust-sel4's initializer and loader are in no workspace: here
@@ -295,6 +304,16 @@ jobs:
           cargo kani -p tentzhen-verifier | tee "$RUNNER_TEMP/kani.txt"
           awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
                END { if (bad || n == 0) exit 1 }' "$RUNNER_TEMP/kani.txt"
+      - name: Kani checks the pump guard's line and its status page
+        # As the step above: it fails on a cover that is never satisfied, and each of the four
+        # harnesses has some. The four took 15 s on an arm64 Mac (2026-12-25); how long they
+        # take on the runner is not measured.
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          cargo kani -p tentzhen-pump-guard | tee "$RUNNER_TEMP/kani-pump-guard.txt"
+          awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
+               END { if (bad || n != 4) exit 1 }' "$RUNNER_TEMP/kani-pump-guard.txt"
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.14.7'

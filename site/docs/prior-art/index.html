@@ -778,6 +778,35 @@ platform. Atmosphere shows a kernel proved in Rust, on x86-64; TickTock, isolati
 proved a whole small stack on an ECP5 (<a href="../verification/index.html"><code>verification.md</code></a>), and Tillitis TKey does DICE-like measured
 boot on an FPGA (above). Plan 9's file trees and namespaces, built as parts kept apart on seL4, are
 in nothing we found.</p>
+<h2 id="guards-for-pump-controls">Guards for pump controls</h2>
+<p>Searched 2026-12-24, for the guard project #7's board is for (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>): 16 web searches, in
+English, and four searches of GitHub's repositories. A source marked <strong>re-read</strong> was read in its
+own text; the others are as a search summarised them. Not looked at closely: commercial products
+(Tofino, Stormshield, Owl, Fend), patents, and sources not in English. What it can show is what
+these found, not that nothing closer exists.</p>
+<table><thead><tr><th>work</th><th>closest part</th><th>different</th><th>source</th></tr></thead><tbody>
+<tr><td>Laot, from UNSW's Trustworthy Systems and Breakaway Consulting</td><td>a device between the internet and a utility's controller, on seL4 with Microkit, which passes valid commands and filters the rest; it names a "drinking-water supply" among its examples</td><td>its latest news is from 2021-10-27; no code or test results found</td><td>trustworthy.systems/projects/OLD/laot, <strong>re-read</strong></td></tr>
+<tr><td>spanwich's gateway demo</td><td>an seL4 gateway that ends the outside connection, checks each Modbus message's structure, and opens its own connection to the controller</td><td>the controller is a simulated heating system, all on QEMU in Docker; no licence, and the gateway is there only as built images</td><td>spanwich/sel4-ics-gateway-demo at 75a355f, <code>README.md</code>, <strong>re-read</strong></td></tr>
+<tr><td>Sabraoui's dissertation, University of Louisville (2019)</td><td>a device that adds security to an existing control network's messages, designed in TLA+, model checked, then built as a native seL4 application</td><td>the abstract is all that was read</td><td>ir.library.louisville.edu/etd/3271, abstract <strong>re-read</strong></td></tr>
+<tr><td>LionsOS's firewall, from UNSW</td><td>a firewall split into isolated Microkit parts</td><td>filters network packets, not a pump's commands; "primarily a showcase for LionsOS's features"</td><td>trustworthy.systems/projects/LionsOS/firewall, <strong>re-read</strong></td></tr>
+<tr><td>MODLOCK (Apache-2.0)</td><td>a filter for Modbus over serial in FPGA logic: a fixed list of what may pass, in 130 LUTs</td><td>simulated, and synthesized for a Xilinx chip; its status lists no run on a board</td><td>Kanchan396/modlock-modbus-firewall at 80361b2, <code>README.md</code>, <strong>re-read</strong></td></tr>
+<tr><td>DYODE (GPL-3.0)</td><td>a low-cost, one-way link for control systems, its "light" version through an optocoupler</td><td>one way only, so no commands</td><td>wavestone-cdt/dyode at fb3209c, <code>README.md</code>, <strong>re-read</strong></td></tr>
+<tr><td>DNP3 Secure Authentication, in IEEE 1815-2012</td><td>signed commands in a protocol utilities use; analysed formally at Oxford</td><td>described as slow to be adopted</td><td>as summarised; neither the standard nor the analysis was read</td></tr>
+</tbody></table>
+<p>What the authorities ask of such a guard, each <strong>re-read</strong>:</p>
+<ul>
+<li><strong>The FBI and EPA</strong> (I-073026-PSA, 2026-07-30): take controllers off the internet, behind "secure
+gateway and firewalls"; "allow only authorized communication between expected control system
+devices"; and "maintain the ability to operate OT systems manually".</li>
+<li><strong>The UK's NCSC, with CISA, the FBI and others</strong> ("Secure connectivity principles for operational
+technology"): "All connections with the OT environment should be initiated as outbound connections
+from within the OT environment", and messages checked against a "'known good' model".</li>
+<li><strong>The Recommended Standards for Water Works</strong> (2022): "All automated control systems shall be
+equipped with manual overrides". No limit on how often a well pump may start was found in it, by
+searching its text.</li>
+</ul>
+<p>Laot is nearly this idea, five years earlier. In nothing we found are the guard's code open, its
+limits on the pump proved, and its claims graded.</p>
 <h2 id="a-language-model-in-rust">A language model in Rust</h2>
 <p>Searched 2026-12-06, for project #8 (<a href="../olmo/index.html"><code>olmo.md</code></a>, "What was searched", which lists the commits read),
 by five research agents, and 2026-12-07 for Burn and the two porting methods: allenai's

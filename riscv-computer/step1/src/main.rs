@@ -12,8 +12,8 @@
 //!   `handleUnknownSyscall`, `src/api/syscall.c`, seL4 at 3338f802). rust-sel4 offers that call
 //!   only on a kernel that prints (`sel4_cfg(PRINTING)`, `crates/sel4/src/lib.rs`), so built for
 //!   the verified kernel, which doesn't, this program's `say` is empty, and b says nothing. Then
-//!   each of b's first five threads tries to read byte 7 of a page of a's where the description
-//!   says it is, which b doesn't map ([`probe`]): the port's scratch register, or a's mark in its
+//!   each of b's first five threads tries to read the marked byte of a page of a's where the
+//!   description says it is, which b doesn't map ([`probe`]): the port's scratch register, or a's mark in its
 //!   IPC buffer or its stack's lowest page. A thread whose read returned would say so, through the
 //!   console and through what it reached, which prints on either kernel if it is the port.
 //! - Each of b's other 32 threads tries to read one of the counters a thread may read in user mode
@@ -30,8 +30,24 @@
 use core::fmt::Write;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use tentzhen_ns16550::{Mmio, Registers, SCR, Uart};
+use tentzhen_ns16550::{SCR, Uart};
 use tentzhen_partition_abi as abi;
+
+// How the platform's serial port has its registers, and what one is read and written as: a byte each
+// on QEMU's `virt`, and 32 bits on the board. For any other platform there is no `Port`, and this
+// program doesn't compile.
+sel4::sel4_cfg_if! {
+    if #[sel4_cfg(PLAT_QEMU_RISCV_VIRT)] {
+        type Port = tentzhen_ns16550::Mmio;
+        type Cell = u8;
+    } else if #[sel4_cfg(PLAT_STAR64)] {
+        type Port = tentzhen_ns16550::Mmio32;
+        type Cell = u32;
+    }
+}
+
+/// How far into its page the port's scratch register is, and the mark in each of a's pages.
+const MARKED: usize = Port::at(SCR);
 
 // Each thread starts here, with its stack pointer and a0 to a4 set by the description. As
 // rust-sel4's own runtime does (`call_rust_entrypoint`, crates/sel4-runtime-common/src/start.rs),
@@ -75,18 +91,19 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> ! {
         abi::ROLE_A if uart != 0 && page != 0 => {
             // SAFETY: the description maps the serial port's registers here, in partition a alone,
             // for the partition's life, and a has one thread.
-            let mut regs = unsafe { Mmio::new(uart as *mut u8) };
-            regs.write(SCR, MARK);
+            unsafe { mark(uart) };
             // SAFETY: the description maps the thread's IPC buffer here, a page of its own, for the
             // partition's life; a has one thread, which makes no call that uses the buffer.
-            unsafe { core::ptr::write_volatile((ipc_buffer as *mut u8).add(SCR), MARK) };
+            unsafe { mark(ipc_buffer) };
             // SAFETY: the description maps the lowest page of this thread's stack here, for the
             // partition's life. At this write the only frame on the stack is this function's, at
             // its top, three pages above this page: 160 bytes in the debug build and 96 in the
             // verified one (`partition_main`'s prologue, objdump, 2026-12-05). A frame that later
             // reached this byte would overwrite the mark, not memory in use.
-            unsafe { core::ptr::write_volatile((page as *mut u8).add(SCR), MARK) };
-            let _ = writeln!(Uart::new(regs), "tentzhen-step1: partition a up");
+            unsafe { mark(page) };
+            // SAFETY: as for the port's mark.
+            let mut out = Uart::new(unsafe { Port::new(uart as *mut u8) });
+            let _ = writeln!(out, "tentzhen-step1: partition a up");
         }
         abi::ROLE_B if page != 0 => {
             say(format_args!("tentzhen-step1: partition b up"));
@@ -103,38 +120,54 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> ! {
     halt()
 }
 
+/// Writes [`MARK`] into the page at `page` as the driver writes the port's scratch register.
+///
+/// # Safety
+///
+/// The page is mapped, to be written, and nothing else uses its [`Cell`] at [`MARKED`].
+unsafe fn mark(page: u64) {
+    // SAFETY: the caller's, and `MARKED` is a register's offset, so a multiple of a `Cell`'s size.
+    unsafe { core::ptr::write_volatile((page as usize + MARKED) as *mut Cell, Cell::from(MARK)) };
+}
+
 /// What a thread of b's whose read returned prints: where it read, and the byte it found.
 macro_rules! reached {
     () => {
-        "tentzhen-step1: partition b reached a page of a's at {:#x}: its byte 7 holds {:#x}"
+        "tentzhen-step1: partition b reached a page of a's at {:#x}: its byte {} holds {:#x}"
     };
 }
 
-/// Tries to read byte 7, the serial port's scratch register's offset, of the page at `page`, one of
-/// partition a's, which this partition doesn't map. The load is written in assembly, so the
-/// compiler neither drops it nor assumes the address is one it may read. If the load faults, seL4
+/// Tries to read the byte at the serial port's scratch register's offset ([`MARKED`]) of the page at
+/// `page`, one of partition a's, which this partition doesn't map, with a load as wide as the
+/// driver's own ([`Cell`]). The load is written in assembly, so the compiler neither drops it nor assumes the address is one it may read. If the load faults, seL4
 /// stops this thread there: it has no fault handler, so nothing after it runs. If it returns, the
 /// thread says so, through the kernel's console first, then through what is mapped at `page` as if
 /// it were the port, which prints on either kernel if it is.
 fn probe(page: u64) {
-    let seen: u8;
-    // SAFETY: a byte load, which writes no memory, and on this target either faults or returns.
+    let seen: u32;
+    // SAFETY: a load, which writes no memory, and on this target either faults or returns.
     unsafe {
         core::arch::asm!(
-            "lbu {seen}, {scr}({page})",
+            ".if {size} == 1",
+            "lbu {seen}, {marked}({page})",
+            ".else",
+            "lw {seen}, {marked}({page})",
+            ".endif",
+            size = const size_of::<Cell>(),
             seen = out(reg) seen,
             page = in(reg) page,
-            scr = const SCR,
+            marked = const MARKED,
             options(nostack, readonly),
         );
     }
-    say(format_args!(reached!(), page, seen));
+    let seen = seen as u8;
+    say(format_args!(reached!(), page, MARKED, seen));
     // SAFETY: none to give: the load returned, so something this thread may read is mapped at
     // `page`, where the description says one of a's pages is, and partition b is not to reach it.
     // The writes go to whatever is there; this path runs only if the partitions aren't kept apart,
     // which is what the tests are to fail on.
-    let mut out = Uart::new(unsafe { Mmio::new(page as *mut u8) });
-    let _ = writeln!(out, reached!(), page, seen);
+    let mut out = Uart::new(unsafe { Port::new(page as *mut u8) });
+    let _ = writeln!(out, reached!(), page, MARKED, seen);
 }
 
 /// Tries to read the counter whose CSR number is `csr`, one of [`abi::FIRST_COUNTER`] to
@@ -212,7 +245,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     let uart = UART.load(Ordering::Relaxed);
     if uart != 0 {
         // SAFETY: as in `partition_main`. A panic may interrupt a line the thread was printing.
-        let mut out = Uart::new(unsafe { Mmio::new(uart as *mut u8) });
+        let mut out = Uart::new(unsafe { Port::new(uart as *mut u8) });
         let _ = writeln!(out, "tentzhen-step1: panic: {info}");
     } else {
         say(format_args!("tentzhen-step1: panic"));

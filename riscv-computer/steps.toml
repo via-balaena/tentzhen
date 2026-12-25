@@ -154,7 +154,7 @@ test = "xtask both_of_step1_s_partitions_run_and_b_s_reads_of_a_s_pages_are_stop
 
 [[step.claim]]
 id = "probes-placed"
-says = "In step 1's description, b's first five threads are told, in the order of their priorities, highest first, to read: the port where a maps it; the port's physical address in the kernel's window onto memory; a's IPC buffer's physical address, 0xa0000000, which the description fixes, in that window and in the window onto the gigabyte the kernel's image is in; and the physical address of a's stack's lowest page, 0xc0000000, which the description fixes too, outside that gigabyte, in the window onto memory; the last four above every address a user may map. b maps nothing at any of the five, and each read is of byte 7 of its page, the offset of the port's scratch register. The windows' addresses, that the first maps physical 0, and the gigabyte the second maps are checked against the kernel's sources and the build's generated headers at each build (xtask's the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere)."
+says = "In step 1's description for QEMU, b's first five threads are told, in the order of their priorities, highest first, to read: the port where a maps it; the port's physical address in the kernel's window onto memory; a's IPC buffer's physical address, 0xa0000000, which the description fixes, in that window and in the window onto the gigabyte the kernel's image is in; and the physical address of a's stack's lowest page, 0xc0000000, which the description fixes too, outside that gigabyte, in the window onto memory; the last four above every address a user may map. b maps nothing at any of the five, and each read is of byte 7 of its page, the offset of the port's scratch register. The windows' addresses, that the first maps physical 0, and the gigabyte the second maps are checked against the kernel's sources and the build's generated headers at each build (xtask's the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere)."
 test = "tentzhen-system b_s_threads_are_told_to_read_a_s_pages_where_b_maps_nothing"
 
 [[step.claim]]
@@ -253,7 +253,7 @@ test = "tentzhen-system an_object_the_initializer_would_make_elsewhere_is_refuse
 
 [[step.claim]]
 id = "platform-read"
-says = "The check's platform is read from the two files seL4's build writes: its RAM and its device memory (platform_gen.json), and each node of its device tree (kernel.dtb) whose registers are at physical addresses, below nodes whose ranges are empty. A node below one with no ranges is left out, as a hart's number under /cpus is; a node that translates its children's addresses and has children is refused, as are registers in other than one or two cells, not a whole number of entries, empty or past the address space, two nodes with one path, and an empty region."
+says = "The check's platform is read from the two files seL4's build writes: its RAM and its device memory (platform_gen.json), and each node of its device tree (kernel.dtb) whose registers are at physical addresses, below nodes whose ranges are empty. A node below one with no ranges is left out, as a hart's number under /cpus is; a node that translates its children's addresses is refused if a node below it has registers, and adds nothing if none does; refused too are registers in other than one or two cells, not a whole number of entries, empty or past the address space, two nodes with one path, and an empty region."
 test = "tentzhen-system the_platform_is_read_where_the_device_tree_s_addresses_are_physical"
 
 [[step.claim]]
@@ -318,7 +318,7 @@ test = "xtask the_loader_change_refuses_a_file_without_each_place_once"
 
 [[step.claim]]
 id = "rust-sel4-changes"
-says = "The build tool's changes to rust-sel4 are four files, the initializer's two and the loader's two, each holding what its change makes of the file at the commit."
+says = "The build tool's changes to rust-sel4 are six files, the initializer's two and the loader's four, each holding what its change makes of the file at the commit."
 test = "xtask the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else"
 
 [[step.claim]]
@@ -339,3 +339,106 @@ test = "tentzhen-repo the_gate_runs_project_7_s_qemu_tests_on_a_pull_request_onl
 [[step.claim]]
 id = "inventory"
 says = "What the build compiles, loads and runs is listed by measurement, and CI refuses an origin that no trusted-base entry names."
+
+[[step]]
+step = 2
+closed = false
+shows = "seL4 and step 1's system on the VisionFive 2, loaded into RAM by the board's own U-Boot"
+
+[[step.claim]]
+id = "board-starts"
+says = "The board is a VisionFive 2 v1.3B. On the firmware it arrived with, U-Boot 2021.10 of 2023-02-12 and OpenSBI v1.2, it started twice from its QSPI flash and stopped at U-Boot's prompt, with a blank SD card and an unidentified M.2 card fitted. It says it has 8 GB of RAM and no eMMC, from its EEPROM; the RAM is not tested. The firmware's hash was not read."
+record = "2026-12-25-vf2-arrival-firmware"
+
+[[step.claim]]
+id = "board-kernel-differs"
+says = "seL4 built for the board, with step 0's options for seL4's star64 platform, differs from seL4's own build for the Star64 (configs/RISCV64_star64_verified.cmake) in the fast path alone, over their whole generated configurations, and lists the same RAM and device memory: RAM from 0x40200000 to 0x13fffffff, but for 960 KiB at 0xc0110000. This is of the build; that it runs is board-boots."
+test = "xtask the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path"
+
+[[step.claim]]
+id = "board-kernel-options"
+says = "In each of the build tool's kernels, the options the config check holds are the same for the board's platform as for QEMU's but for the platform's name, and the check refuses either machine's kernel as the other's."
+test = "xtask the_board_s_kernel_has_the_verified_kernel_s_options_on_another_platform"
+
+[[step.claim]]
+id = "board-config-is-sel4s"
+says = "The build tool refuses seL4's own configuration for the Star64 if it holds anything but the verified include and the platform."
+test = "xtask sel4_s_star64_configuration_is_the_verified_include_and_the_platform"
+
+[[step.claim]]
+id = "board-ram"
+says = "The RAM check refuses a kernel for the board that names no RAM, or any outside the board's first 4 GB, 0x40000000 to 0x13fffffff; the platform seL4's build lists with its overlay for the 8 GB Star64 is refused too (board-kernel-differs's test)."
+test = "xtask the_board_s_kernel_may_name_no_ram_past_the_first_4_gb"
+
+[[step.claim]]
+id = "board-system-builds"
+says = "Step 0's and step 1's systems are each built for the board's kernel. Each one's description keeps to its policy on the platform seL4's build lists for the Star64, whose serial port is at the address the description has, with no other device of the tree in its page. The image for U-Boot holds each segment of the loader's ELF at the address it is linked at, past the kernel's end. This is of the builds; that they run is board-boots and board-partitions."
+test = "xtask each_system_is_built_for_the_board_as_an_image_u_boot_can_place"
+
+[[step.claim]]
+id = "board-places"
+says = "Step 1's description for the board is QEMU's but for four numbers: a's IPC buffer at 0x60000000, in the gigabyte that kernel's image is in; the lowest page of a's stack at 0x80000000, outside it; and where b's third and fifth threads are told those pages are in the kernel's window onto memory. In the window onto the image's gigabyte, the IPC buffer comes out at the same address. b's reads are to be of byte 28 of each page, the offset of the board's port's scratch register, 32 bits wide. The gigabyte is checked against the board's kernel's generated header at each build (xtask's the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere)."
+test = "tentzhen-system for_the_board_step1_s_description_moves_a_s_marked_pages_and_b_s_reads_alone"
+
+[[step.claim]]
+id = "board-recording"
+says = "A recording of the board's serial port is held to what a QEMU run is held to, from where its U-Boot last started an image, and is refused if it started none. That the board ran the build it is held to is not checked."
+test = "xtask a_recording_is_read_from_when_u_boot_last_started_an_image"
+
+[[step.claim]]
+id = "board-loader"
+says = "The build tool adds the Star64 to the platforms rust-sel4's loader has its generic RISC-V code for, and changes nothing else in that file; it refuses the file if the list is not in it once."
+test = "xtask the_loader_s_risc_v_platforms_gain_the_star64_alone"
+
+[[step.claim]]
+id = "loader-tables"
+says = "The build tool sets the accessed and dirty bits in each RISC-V leaf of the page tables rust-sel4's loader enters seL4 with, and changes nothing else in that file; it refuses the file if the place is not in it once."
+test = "xtask the_loader_s_risc_v_leaves_are_marked_accessed_and_dirty"
+
+[[step.claim]]
+id = "loader-tables-boot"
+says = "Step 0's system boots on a QEMU CPU that faults on a page whose accessed bit is clear, or on a write to one whose dirty bit is (svade), as every QEMU test here now runs on. Built without loader-tables's change, it printed nothing there after the loader's `Entering kernel` (2026-12-25)."
+test = "xtask step0_boots_and_the_fp_probe_is_stopped"
+
+[[step.claim]]
+id = "board-serial-registers"
+says = "The serial driver reads and writes the board's registers as the low bytes of eight 32-bit words, four bytes apart, and a write to one reaches no other. This is on a model in memory, not the port."
+test = "tentzhen-ns16550 the_board_s_registers_are_the_low_bytes_of_eight_words"
+
+[[step.claim]]
+id = "image-flat"
+says = "An image is flattened to the bytes memory is to hold, each segment at its address and zeros elsewhere, and is refused if two segments overlap, a segment isn't in the file, it is longer than 64 MiB, or it is entered where it has no code."
+test = "xtask a_program_is_flattened_to_the_bytes_memory_is_to_hold"
+
+[[step.claim]]
+id = "image-flat-boots"
+says = "On QEMU, step 0's system boots from the bytes an image for U-Boot holds, put at its load address and entered at its entry point, as it does from the loader's ELF. It is the image built for QEMU, and no U-Boot starts it."
+test = "xtask step0_boots_on_qemu_from_the_bytes_an_image_for_u_boot_holds"
+
+[[step.claim]]
+id = "image-header"
+says = "The image's header is the 64 bytes Python's struct and zlib make for the same program, from the layout in U-Boot's include/image.h, both checksums included."
+test = "xtask the_image_has_the_header_u_boot_reads"
+
+[[step.claim]]
+id = "image-place"
+says = "The build tool's check of where U-Boot is to put an image refuses one outside the kernel's RAM, or over the place it is copied from, the device tree, or the 256 MiB below 4 GiB left to U-Boot while it runs."
+test = "xtask the_image_s_place_is_refused_over_anything_in_use"
+
+[[step.claim]]
+id = "board-boots"
+says = "seL4 and step 0's system, built for the board, boot on it, loaded into RAM by its U-Boot, with nothing written to its flash; the partition prints through the board's serial port, and its floating-point probe is stopped, as on QEMU. It did so in one load."
+record = "2026-12-25-vf2-step0-boots"
+
+[[step.claim]]
+id = "board-policy"
+says = "The policy check holds step 1's description to the board's platform, as it does step 0's, before the build tool builds either for the board."
+test = "xtask each_system_is_built_for_the_board_as_an_image_u_boot_can_place"
+
+[[step.claim]]
+id = "board-partitions"
+says = "Step 1's system runs on the board, and its probes are stopped there: b's reads of a's pages, and each counter read."
+
+[[step.claim]]
+id = "board-cpu"
+says = "The board's cores have everything the CPU of steps 0 and 1's QEMU runs lists, but for svade, which has that CPU fault where another may not."

@@ -7,6 +7,8 @@ It reads cocotb's results file itself. A test the name filter leaves out is in t
 marked skipped (`_record_test_excluded`, cocotb/regression.py at 41564633, the cocotb in OSS CAD
 Suite 2026-11-21), and `cocotb_tools.check_results.get_results` counts it among the tests."""
 
+import os
+import sys
 from xml.etree import ElementTree
 
 from amaranth.back import verilog
@@ -24,6 +26,21 @@ def ran_and_failed(results):
         if case.find("failure") is not None or case.find("error") is not None:
             failed.append(case.get("name"))
     return ran, failed
+
+
+def mac_libraries():
+    """On a Mac, the environment variable that lets a simulation load Python from OSS CAD Suite; on
+    any other system, nothing.
+
+    The suite's libpython3.11.dylib names libintl as `@executable_path/../lib/libintl.8.dylib`, a
+    path from the program that loads it (`otool -L`, the Mac build of 2026-11-21). That program is
+    the simulation, built in a temporary folder, so without this macOS doesn't find libintl, and
+    the simulation ends before any test runs. macOS then looks in the folders this names. It is set
+    here, not in the shell, because macOS drops it when a program of its own starts, and the
+    suite's `python3` starts through /usr/bin/env."""
+    if sys.platform != "darwin":
+        return {}
+    return {"DYLD_FALLBACK_LIBRARY_PATH": os.path.join(sys.prefix, "lib")}
 
 
 def run(top, ports, name, test_module, tests, build_dir, platform=None, env=None):
@@ -46,7 +63,7 @@ def run(top, ports, name, test_module, tests, build_dir, platform=None, env=None
         testcase=tests,
         hdl_toplevel=name,
         build_dir=build_dir,
-        extra_env=env or {},
+        extra_env={**mac_libraries(), **(env or {})},
     )
     ran, failed = ran_and_failed(results)
     assert (sorted(ran), failed) == (sorted(tests), []), (

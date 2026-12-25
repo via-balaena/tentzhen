@@ -8,7 +8,8 @@
 //!   seL4 sends the fault to the handler, which prints what faulted and where.
 //!
 //! The kernel has no printing in that configuration, so the partition prints through the serial
-//! port itself, with its own driver (`tentzhen-ns16550`). xtask's QEMU tests read what it prints:
+//! port itself, with its own driver (`tentzhen-ns16550`), built for the platform its kernel is
+//! ([`Port`]). xtask's QEMU tests read what it prints:
 //! `step0_boots_and_the_fp_probe_is_stopped`, and its control on a kernel with the FPU,
 //! `the_fp_probe_runs_on_a_kernel_with_an_fpu`.
 #![no_std]
@@ -17,8 +18,18 @@
 use core::fmt::Write;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use tentzhen_ns16550::{Mmio, Uart};
+use tentzhen_ns16550::Uart;
 use tentzhen_partition_abi as abi;
+
+// How the platform's serial port has its registers: one byte apart on QEMU's `virt`, and four on
+// the board. For any other platform there is no `Port`, and this program doesn't compile.
+sel4::sel4_cfg_if! {
+    if #[sel4_cfg(PLAT_QEMU_RISCV_VIRT)] {
+        type Port = tentzhen_ns16550::Mmio;
+    } else if #[sel4_cfg(PLAT_STAR64)] {
+        type Port = tentzhen_ns16550::Mmio32;
+    }
+}
 
 // Each thread starts here, with its stack pointer and a0 to a4 set by the description. As
 // rust-sel4's own runtime does (`call_rust_entrypoint`, crates/sel4-runtime-common/src/start.rs),
@@ -62,7 +73,7 @@ const ILLEGAL_INSTRUCTION: u64 = 2;
 /// Where the serial port is mapped, for the panic handler.
 static UART: AtomicUsize = AtomicUsize::new(0);
 
-type Out = Uart<Mmio>;
+type Out = Uart<Port>;
 
 /// Takes a0 to a4, the registers the description sets, and reads each by the constant the
 /// description sets it by, so the two can't disagree on which is which.
@@ -78,7 +89,7 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> ! {
     // That the CPU doesn't cache them is up to the chip, not the mapping (`tentzhen-system`): on
     // QEMU every write reached the port, and on the board it is `unknown`. Both threads print, but
     // never at once: the handler prints only before the probe runs and after it has stopped.
-    let mut out = Uart::new(unsafe { Mmio::new(uart as *mut u8) });
+    let mut out = Uart::new(unsafe { Port::new(uart as *mut u8) });
     match role {
         abi::ROLE_FAULT_HANDLER => fault_handler(ipc_buffer, out),
         abi::ROLE_PROBE => probe(out),
@@ -139,7 +150,7 @@ fn panic(info: &core::panic::PanicInfo) -> ! {
     let uart = UART.load(Ordering::Relaxed);
     if uart != 0 {
         // SAFETY: as in `partition_main`. A panic may interrupt a line the thread was printing.
-        let mut out = Uart::new(unsafe { Mmio::new(uart as *mut u8) });
+        let mut out = Uart::new(unsafe { Port::new(uart as *mut u8) });
         let _ = writeln!(out, "tentzhen-step0: panic: {info}");
     }
     halt()

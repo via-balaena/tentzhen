@@ -50,7 +50,9 @@ pub fn answer_len(outputs: usize) -> usize {
 pub fn parse_answer(answer: &[u8], outputs: usize) -> Result<Vec<(u8, i32)>, String> {
     check(answer, answer_len(outputs))?;
     Ok(answer[1..]
-        .chunks_exact(5)
+        .as_chunks::<5>()
+        .0
+        .iter()
         .map(|c| (c[0], i32::from_le_bytes([c[1], c[2], c[3], c[4]])))
         .collect())
 }

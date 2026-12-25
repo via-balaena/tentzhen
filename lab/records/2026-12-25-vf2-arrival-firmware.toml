@@ -1,0 +1,23 @@
+measures = "What the VisionFive 2 says of itself through its debug serial port as it starts, on the firmware it arrived with: its revision, its RAM and storage, its firmware's versions, and where it starts from"
+setup = "The board, on the firmware it arrived with, with a blank SD card and an M.2 card (a halo tpu, by Jon's account; not identified) fitted, powered by Jon. Which way its boot switches point was not read. It had been powered on before, unrecorded. A Raspberry Pi Debug Probe's U port, wired to the 40-pin header's pins 6 (ground), 8 (the board's transmit) and 10 (its receive), carried the serial port to Jon's MacBook, where a Python script recorded it at 115,200 baud, 8N1, and sent nothing. The probe reports version 2.3.1; its firmware's hash was not read, nor was the board's. The recording has two starts, 13 s apart (lab log seq 30 and 31), alike line for line until the second cut the first short. The recording is kept off the repo, since it holds the board's serial number and network addresses; received_blanked_sha256, in seq 31, is of a copy with those blanked."
+log = { first = "d5434a09a0279e2b40e9f2a6760f6e50c6661913cf4529c79116731b5c245d85", last = "d41cc284894600db1543f484bb8d952197084ec07094f781eb1642368d8e1a73" }
+toolchain = { tentzhen = "e38b82a", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+product_id = "VF7110B1-2253-D008E000, then the board's own number, left out here"
+pcb_revision = "0xb2, by its EEPROM"
+bom_revision = "A, by its EEPROM"
+ram = "8 GiB, printed by U-Boot. StarFive's U-Boot reads the size from the EEPROM (its spl.c: 'read memory size info from eeprom', branch JH7110_VisionFive2_devel, read 2026-12-25), whose product ID says D008, so this is what the board says, not a test of the RAM"
+emmc = "none, by its product ID (E000)"
+started_from = "its QSPI flash: 'Trying to boot from SPI'"
+spl = "U-Boot SPL 2021.10 (Feb 12 2023 - 18:15:33 +0800)"
+u_boot = "U-Boot 2021.10 (Feb 12 2023 - 18:15:33 +0800), Build: jenkins-VF2_515_Branch_SDK_Release-24"
+u_boot_environment = "its defaults: the saved one had a bad CRC"
+opensbi = "v1.2, SBI 1.0, at 0x40000000, 292 KB; it lists 0x40000000 to 0x4007ffff with no access"
+harts = "five; OpenSBI's boot hart is 1, and the address it goes on to is 0x40200000, in S-mode"
+timer = "aclint-mtimer at 4000000Hz"
+ended_at = "U-Boot's prompt, after it found no partition on the SD card and no link on either Ethernet port"

@@ -21,6 +21,9 @@ use fdt::Fdt;
 use fdt::node::FdtNode;
 use serde::Deserialize;
 
+/// Ranges of physical addresses.
+pub type Ranges = Vec<Range<u64>>;
+
 /// A platform's physical memory, as seL4's build lists it.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Platform {
@@ -65,6 +68,17 @@ fn ranges(regions: Vec<Region>, what: &str) -> Result<Vec<Range<u64>>, String> {
         .collect()
 }
 
+/// The RAM and the device memory seL4's build's `platform_gen.json` lists, in that order
+/// ([`Platform::memory`], [`Platform::devices`]).
+pub fn regions(platform_gen: &str) -> Result<(Ranges, Ranges), String> {
+    let regions: Regions =
+        serde_json::from_str(platform_gen).map_err(|e| format!("platform_gen.json: {e}"))?;
+    Ok((
+        ranges(regions.memory, "memory")?,
+        ranges(regions.devices, "devices")?,
+    ))
+}
+
 /// One cell count, `#address-cells` or `#size-cells`: one big-endian `u32`.
 fn cells(node: FdtNode, name: &str, default: usize) -> Result<usize, String> {
     match node.property(name) {
@@ -87,20 +101,21 @@ impl Platform {
     /// its own unchanged: it has an empty `ranges`, or is the root (Devicetree Specification v0.4,
     /// 2.3.8, read 2026-12-05). A node with no `ranges` doesn't map them, as `/cpus` doesn't, whose
     /// children's `reg` is a hart's number, so what is below it is left out. A node whose `ranges`
-    /// translates addresses is refused if it has children: the check has no case for them. So is a
+    /// translates addresses is refused if any node below it has a `reg`: the check has no case for
+    /// addresses it would have to translate. With no `reg` below it there are none, as with the
+    /// Star64's two (`/soc/e24@0` and `/soc/xrp@0`, each with one empty child). Refused too are a
     /// node of physical addresses with a `reg` of other than one or two cells to an address and to
     /// a size, or not a whole number of entries, or none, or an entry that is empty or runs past
     /// the top of the address space; and two nodes with one path.
     pub fn read(platform_gen: &str, dtb: &[u8]) -> Result<Platform, String> {
-        let regions: Regions =
-            serde_json::from_str(platform_gen).map_err(|e| format!("platform_gen.json: {e}"))?;
+        let (memory, devices) = regions(platform_gen)?;
         let fdt = Fdt::new(dtb).map_err(|e| format!("device tree: {e}"))?;
         let root = fdt.find_node("/").ok_or("device tree: no root")?;
         let mut nodes = BTreeMap::new();
         walk(root, "", &mut nodes)?;
         Ok(Platform {
-            memory: ranges(regions.memory, "memory")?,
-            devices: ranges(regions.devices, "devices")?,
+            memory,
+            devices,
             nodes,
         })
     }
@@ -147,13 +162,25 @@ fn walk(
         match child.property("ranges") {
             None => {}
             Some(r) if r.value.is_empty() => walk(child, &at, nodes)?,
-            Some(_) if child.children().next().is_some() => {
-                return Err(format!(
-                    "{at}: translates its children's addresses, which the check has no case for"
-                ));
+            Some(_) => {
+                if let Some(below) = with_registers(child, &at) {
+                    return Err(format!(
+                        "{at}: translates the addresses of {below}, which the check has no case for"
+                    ));
+                }
             }
-            Some(_) => {}
         }
     }
     Ok(())
+}
+
+/// The path of a node below `node` that has a `reg`, if one does.
+fn with_registers(node: FdtNode, path: &str) -> Option<String> {
+    node.children().find_map(|child| {
+        let at = format!("{path}/{}", child.name);
+        match child.property("reg") {
+            Some(_) => Some(at),
+            None => with_registers(child, &at),
+        }
+    })
 }

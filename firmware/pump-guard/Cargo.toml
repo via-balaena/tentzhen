@@ -1,0 +1,14 @@
+[package]
+name = "tentzhen-pump-guard"
+version = "0.0.0"
+description = "The pump guard's pump side for Tentzhen: the Modbus reads it may send, the replies it takes, and the status page"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Nothing: it goes into a partition on seL4, with no standard library.
+[dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

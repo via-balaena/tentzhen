@@ -4,17 +4,44 @@ use std::process::{Command, ExitCode};
 
 use xtask::{Env, Kernel, System};
 
-const USAGE: &str = "usage: cargo xtask <command> [step0 | step1], step 0's system if none is named
+const USAGE: &str =
+    "usage: cargo xtask <command> [step0 | step1 | guard1 | guard1-takeover | guard1-breached],
+       step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
   run      build it and boot it on QEMU, in this terminal (Ctrl-A then X quits)
   test     build it, boot it, and check what it prints: step 0's probe is to be stopped, and
            step 1's partition a is to say it is up, and b nothing
+           guard1, the pump guard's stage 1: the build tool plays its controller, and the
+           pump side is to send only its two reads, wait out a silent controller, and ask
+           again at once after a reply it refuses; on debug, the outside program is also to
+           say what the pump side heard
+           guard1-takeover, the same with the outside program swapped for threads that each
+           try one thing it is not allowed: the port is to carry what it does with the honest
+           one; on debug, the kernel is to report each try stopped
+           guard1-breached, test alone: the Takeover's control, whose outside partition holds
+           the port; it passes when the port carries the byte its thread stores
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
            to report each of b's five reads of a's pages stopped, and each of its counter
-           reads refused";
+           reads refused
+  well     the pump guard's stage 1 on QEMU with the simulated well as its controller
+           (crates/well), through a pump start and a stop, and then silent: the pump side's
+           reads, and no other byte on the port; whatever system is named
+  well-debug  the same on the debug kernel, where the outside program is to say the well's
+           level and pump each round
+  guard-off  the pump guard's stage 1 Guard off on QEMU: the guard is stopped with the simulated
+           well's controller holding each count of a frame's bytes, and the well runs on two
+           days; the bench's controller is to keep the tank between its levels, and two made to
+           depend on the guard are to lose it; whatever system is named
+  board    build the system for the board, on seL4's Star64 platform with 4 GB of RAM, as an
+           image its U-Boot is to start (step 0's: target/xtask/star64/verified/image.uimage;
+           step 1's: target/xtask/star64/verified/step1/image.uimage); it loads nothing
+  board-debug  the same on the debug kernel (under target/xtask/star64/debug)
+  board-check <system> <verified | debug> <file>
+           hold what a recording of the board's serial port has after U-Boot last started an
+           image to what test, or debug, holds a QEMU run to";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -22,6 +49,9 @@ fn main() -> ExitCode {
     let system = match args.next().as_deref() {
         None | Some("step0") => System::Step0,
         Some("step1") => System::Step1,
+        Some("guard1") => System::Guard1,
+        Some("guard1-takeover") => System::Guard1Takeover,
+        Some("guard1-breached") => System::Guard1Breached,
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
@@ -45,9 +75,47 @@ fn main() -> ExitCode {
                 Err(format!("QEMU: {status}"))
             }
         }),
+        "guard-off" => xtask::guard::guard_off().map(|all| {
+            for stop in all {
+                println!("{}", xtask::guard::guard_off_line(stop.cut, &stop.tallies));
+            }
+        }),
+        "well" => xtask::guard::well(Kernel::Verified),
+        "well-debug" => xtask::guard::well(Kernel::Debug),
+        "test" if system == System::Guard1 => xtask::guard::check(Kernel::Verified),
+        "debug" if system == System::Guard1 => xtask::guard::check(Kernel::Debug),
+        "test" if system == System::Guard1Takeover => xtask::guard::takeover(Kernel::Verified),
+        "debug" if system == System::Guard1Takeover => xtask::guard::takeover(Kernel::Debug),
+        "test" if system == System::Guard1Breached => xtask::guard::breached(),
         "test" => xtask::build_and_boot(Kernel::Verified, system).map(|lines| print(&lines)),
         "control" => xtask::build_and_boot(Kernel::WithFpu, system).map(|lines| print(&lines)),
         "debug" => xtask::build_and_boot(Kernel::Debug, system).map(|lines| print(&lines)),
+        "board" => Env::new().and_then(|(env, _)| {
+            xtask::build_board(&env, Kernel::Verified, system)
+                .map(|dir| println!("{}", dir.join("image.uimage").display()))
+        }),
+        "board-debug" => Env::new().and_then(|(env, _)| {
+            xtask::build_board(&env, Kernel::Debug, system)
+                .map(|dir| println!("{}", dir.join("image.uimage").display()))
+        }),
+        "board-check" => {
+            let kernel = match args.next().as_deref() {
+                Some("verified") => Kernel::Verified,
+                Some("debug") => Kernel::Debug,
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let Some(file) = args.next() else {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            };
+            Env::new().and_then(|(env, _)| {
+                let recording = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
+                xtask::check_recording(&env, kernel, system, &recording)
+            })
+        }
         _ => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;

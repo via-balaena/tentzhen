@@ -163,6 +163,12 @@ pub const STEP0: &str = include_str!("../step0-policy.toml");
 /// Step 1's policy.
 pub const STEP1: &str = include_str!("../step1-policy.toml");
 
+/// The pump guard's stage 1 policy.
+pub const GUARD1: &str = include_str!("../guard1-policy.toml");
+/// The policy of the control for the pump guard's Takeover: [`GUARD1`]'s, and the outside program
+/// allowed to read and write the controller's port. Nothing is to be built to it but that control.
+pub const GUARD1_BREACHED: &str = include_str!("../guard1-breached-policy.toml");
+
 /// The label [`check`] gives rust-sel4's initializer, which a policy may not name.
 pub const INITIALIZER: &str = "initializer";
 
@@ -861,6 +867,49 @@ pub fn reach<'p>(policy: &'p Policy, from: &str) -> BTreeSet<&'p str> {
             .collect();
         if more.is_empty() {
             return found;
+        }
+        found.extend(more);
+    }
+}
+
+/// The labels that what `from` does can change, `from` among them, by what `policy` allows: a
+/// label it may write, and then every label that may read one it changes, and whatever those may
+/// write, and so on. An allowance to write runs from its holder to what is written, and one to
+/// read from what is read to its reader. This is a rule of the check's own, not l4v's flow
+/// policy, and it has a case for those two authorities alone: a policy that allows any other is
+/// refused, so that its case is written before a policy uses it. Like [`reach`] it leaves out the
+/// initializer, and what a label may do to its own objects. It is about what the capabilities
+/// allow: how long a partition takes is not in it.
+pub fn changes<'p>(policy: &'p Policy, from: &str) -> Result<BTreeSet<&'p str>, String> {
+    let mut flows: Vec<(&str, &str)> = Vec::new();
+    for a in &policy.allow {
+        for auth in &a.auth {
+            match auth {
+                Auth::Write => flows.push((a.from.as_str(), a.to.as_str())),
+                Auth::Read => flows.push((a.to.as_str(), a.from.as_str())),
+                other => {
+                    return Err(format!(
+                        "{} to {}: {other:?}: no case written for what it changes",
+                        a.from, a.to
+                    ));
+                }
+            }
+        }
+    }
+    let mut found: BTreeSet<&str> = policy
+        .label
+        .iter()
+        .map(|l| l.name.as_str())
+        .filter(|&name| name == from)
+        .collect();
+    loop {
+        let more: Vec<&str> = flows
+            .iter()
+            .filter(|(changer, changed)| found.contains(changer) && !found.contains(changed))
+            .map(|&(_, changed)| changed)
+            .collect();
+        if more.is_empty() {
+            return Ok(found);
         }
         found.extend(more);
     }

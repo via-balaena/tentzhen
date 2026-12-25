@@ -56,8 +56,10 @@ solve this problem". Of what was searched ("What was searched"), seL4 already so
 it: a proved kernel, with a verified configuration for a board that has this board's chip ("Built
 on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
 That layer is this project's, in Rust.</p>
-<p>Step 0 runs, on QEMU ("The steps"); nothing runs on the board yet. Every claim here about the
-computer itself is <code>unknown</code> until a step below earns it a grade (<a href="../verification/index.html"><code>verification.md</code></a>).</p>
+<p>Step 0 runs, on QEMU and on the board, and step 1 on QEMU ("The steps"). What the board is for first
+is a guard for a small town's pump, on the bench only (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>; Jon, 2026-12-24). Every
+claim here about the computer itself is <code>unknown</code> until a step below earns it a grade
+(<a href="../verification/index.html"><code>verification.md</code></a>).</p>
 <h2 id="the-goal-layer-by-layer">The goal, layer by layer</h2>
 <table><thead><tr><th>layer</th><th>what makes it checkable</th><th>on the VisionFive 2</th><th>on the i9</th><th>later</th></tr></thead><tbody>
 <tr><td>CPU core</td><td>the core checked against the RISC-V specification</td><td>SiFive's U74 cores, closed: to be an entry in <code>trusted-base.toml</code></td><td>a soft core we build. VexRiscv is <code>trusted</code> (<a href="../verification/index.html"><code>verification.md</code></a>); Lightbulb's one theorem covers its core, compiler, drivers and program, and it ran on an ECP5-85k (<a href="../verification/index.html"><code>verification.md</code></a>, "What does apply: Lightbulb, on the same FPGA family")</td><td>our own silicon</td></tr>
@@ -182,12 +184,14 @@ in the initializer's own image (<code>embed_fill</code>, <code>can_embed</code>,
 initializer then maps instead of making them from untyped memory; it also notes where the
 initializer is to keep each original capability, sets its log level, and drops objects' names
 (<code>reserialize_spec.rs</code>). rust-sel4's compiler is
-a nightly, <code>nightly-2026-10-28</code> (its <code>rust-toolchain.toml</code>), and Tentzhen's is 1.96.0, so this
+a nightly, <code>nightly-2026-10-28</code> (its <code>rust-toolchain.toml</code>), and Tentzhen's is 1.98.1, so this
 project's code stays outside Tentzhen's Cargo workspace, with a toolchain file of its own. The
 kernel is seL4's, in C; every part of ours is Rust.</p>
 <h2 id="the-board">The board</h2>
-<p>The StarFive VisionFive 2, one ordered 2026-11-30 (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "One board first"). Its
-JH-7110 has four SiFive U74 cores (<code>sifive,u74-mc</code>), each <code>rv64imafdc_zba_zbb</code> with an Sv39 MMU,
+<p>The StarFive VisionFive 2, one ordered 2026-11-30 (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "One board first") and here
+since 2026-12-24: a v1.3B, whose start is a record
+(<code>lab/records/2026-12-25-vf2-arrival-firmware.toml</code>). Its JH-7110 has four SiFive U74 cores
+(<code>sifive,u74-mc</code>), each <code>rv64imafdc_zba_zbb</code> with an Sv39 MMU,
 and one S7 core, <code>cpu@0</code>, <code>rv64imac_zba_zbb</code>, with no MMU listed, disabled in Linux's device tree
 (<code>arch/riscv/boot/dts/starfive/jh7110.dtsi</code>, torvalds/linux at 0810bd27). The U74s'
 <code>riscv,isa-extensions</code> list has no <code>h</code>, <code>v</code>, <code>sstc</code>, <code>svade</code>, <code>svadu</code> or <code>zkr</code>, and the file has no
@@ -204,7 +208,13 @@ down to it. seL4 sets its timer only that way (<code>sbi_set_timer</code>, <code
 <li><strong>The page tables' A and D bits.</strong> The device tree lists neither <code>svade</code> nor <code>svadu</code>, and Linux's
 binding says that then "It is technically unknown whether the platform uses Svade or Svadu"
 (<code>Documentation/devicetree/bindings/riscv/extensions.yaml</code>, at 0810bd27). seL4 sets both bits in
-every leaf entry it writes (<code>src/arch/riscv/kernel/vspace.c</code>), so neither choice should fault.</li>
+every leaf entry it writes (<code>src/arch/riscv/kernel/vspace.c</code>), so neither choice faults on those.
+The page tables rust-sel4's loader enters seL4 with had both clear in every leaf
+(<code>crates/sel4-kernel-loader/add-payload/src/page_tables/scheme.rs</code>, at f631577e), and a CPU that
+leaves them to software faults on the first instruction it fetches through them. So the build tool
+sets both there too (step 2's <code>loader-tables</code>). The board went quiet at seL4's start with them clear
+and booted with them set, one load of each, from images alike but for those bits (<code>measured</code>,
+<code>lab/records/2026-12-25-vf2-step0-boots.toml</code>). What the U74's manual says of them has not been read.</li>
 <li><strong>No entropy instruction</strong> (<code>zkr</code>). The chip has a random number generator,
 <code>starfive,jh7110-trng</code> (<code>jh7110.dtsi</code>), which would need a driver of our own.</li>
 <li><strong>Drivers for devices that write memory directly are trusted</strong> ("Built on seL4"). Linux's device
@@ -233,14 +243,17 @@ in step 2.</li>
 (<code>src/plat/star64/overlay-star64-8gb.dts</code>), added with <code>KernelCustomDTSOverlay</code> (seL4's top-level
 <code>config.cmake</code>), which the verified configuration's file (<code>configs/RISCV64_star64_verified.cmake</code>)
 doesn't set. seL4 hands out the memory that description names, built in (<code>avail_p_regs</code>,
-<code>src/arch/riscv/kernel/boot.c</code>), not what the board reports. The board ordered has 8 GB (Jon,
-2026-12-02). Step 2 boots the 4 GB build first, then the overlay's; the RAM is read off the board
-when it arrives, and no build naming more RAM than the board has is loaded. Whether seL4's proofs
+<code>src/arch/riscv/kernel/boot.c</code>), not what the board reports. The board says it has 8 GB, as ordered
+(Jon, 2026-12-02): its U-Boot prints the size its EEPROM gives, and nothing has tested the RAM (the
+record above). Step 2 boots the 4 GB build first, then the overlay's; no build naming more RAM than
+the board has is loaded, and the build tool refuses a kernel for the board that names any past its
+first 4 GB (<code>check_board_ram</code>, <code>riscv-computer/xtask</code>). Whether seL4's proofs
 assume anything of the 8 GB map is <code>unknown</code>. For the Star64, Microkit's manual gives the boot order
 as "OpenSBI", "U-Boot", "Operating System", and loads the system image with U-Boot's <code>bootm</code>
 (<code>docs/manual.md</code>, "Pine64 Star64"). Here the board's own U-Boot is to load the system image into
-RAM from an SD card or the network, writing nothing to the board's flash. The image is to be
-rust-sel4's kernel loader with seL4 and the initializer inside it; the loader starts hart 1 through
+RAM over the serial line, or from an SD card or the network, writing nothing to the board's flash.
+The image is rust-sel4's kernel loader with seL4 and the initializer inside it, with the header
+<code>bootm</code> reads (<code>riscv-computer/xtask/src/uimage.rs</code>); the loader starts hart 1 through
 OpenSBI and stops the hart U-Boot ran on, if it was another (<code>crates/sel4-kernel-loader</code>,
 <code>src/main.rs</code>). The firmware itself, U-Boot's first stage, OpenSBI and U-Boot, stays in the board's
 flash: U-Boot's guide marks the boot ROM's SD-card mode "deprecated", and its first stage supports
@@ -571,8 +584,11 @@ where its walk through untyped memory has reached, without comparing that with t
 address (<code>create_objects</code>, read), so the check refuses an object it would make elsewhere: one that
 isn't a root object, one after a root object at no fixed address, below the end of the one before
 it, or at an address that isn't a multiple of its size, which seL4 aligns it to
-(<code>placed-where-made</code>). On the board the check is to read the board's tree; whether the reader has
-a case for each of its nodes is <code>unknown</code> until step 2.</p>
+(<code>placed-where-made</code>). For the board, the check reads the Star64's tree, which seL4 is built from:
+each step's description keeps to its policy there (<code>board-system-builds</code>). Two of that tree's nodes
+that translate their children's addresses have children, <code>/soc/e24@0</code> and <code>/soc/xrp@0</code>; neither has
+a register below it to translate, and the check refuses a tree in which such a node does
+(<code>platform-read</code>).</p>
 <p>Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's <code>pcs_refined</code> also
 covers (step 1's claim <code>policy-covers</code>); how long each domain of the schedule runs; and where an
 object with no fixed address is, which the initializer chooses, in RAM. The check reads the
@@ -720,7 +736,7 @@ its code; those its code meets carry their referents as it lands.</p>
 <p>The QEMU CPU for steps 0 and 1 is QEMU's bare <code>rv64i</code> with the U74's extensions turned on, and the
 supervisor and user modes and the MMU, which a bare <code>rv64i</code> leaves off:</p>
 <pre><code>-cpu rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,\
-zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,mmu=true,pmp=true
+zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,svade=true,mmu=true,pmp=true
 </code></pre>
 <p>The line first written here had no <code>s</code>, <code>u</code>, <code>mmu</code> or <code>pmp</code>. On it QEMU 11.1.3 printed nothing at
 all; with <code>s</code> and <code>u</code>, OpenSBI booted, but QEMU ignored seL4's page tables, and seL4's first
@@ -728,6 +744,9 @@ instruction fetch at one of its mapped addresses faulted; <code>pmp</code> gives
 protection, of which it reports 16 regions (2026-12-02). The step 0 test builds the kernel for this
 line and boots on it, and <code>the_riscv_computer_spec_names_the_cpu_its_qemu_test_runs</code> (<code>crates/repo</code>)
 holds the line here to the one it runs.</p>
+<p><code>svade</code> was added on 2026-12-25, after the board's first load ("Step 2 has begun", below). With it,
+the CPU faults on a page whose accessed bit is clear, or on a write to one whose dirty bit is.
+Without it, steps 0 and 1 had passed on loader page tables that left both clear.</p>
 <p>QEMU 11.1.3's device tree for it lists <code>rv64imafdc</code> with <code>zba</code> and <code>zbb</code>, Sv39, and no <code>h</code>, <code>v</code>,
 <code>sstc</code> or <code>zicbom</code>. Its default <code>rv64</code> CPU lists <code>h</code>, <code>sstc</code> and <code>zicbom</code> and offers Sv57, so a
 system tested on it could use what the board lacks (both dumped 2026-12-02). That the board's cores
@@ -765,7 +784,8 @@ is an entry in <code>trusted-base.toml</code>, its size counted in CI against th
 partition, its driver and what its threads start with (<code>riscv-computer-partition</code>), the system's
 description (<code>riscv-computer-description</code>), and the build tool (<code>riscv-computer-build</code>). Nothing of
 ours is proved for them to count against. <code>every_rust_file_of_project_7_is_in_the_trusted_base</code>
-(<code>crates/repo</code>) holds each Rust file in <code>riscv-computer/</code> but its tests to an entry. So step 0
+(<code>crates/repo</code>) holds each Rust file in <code>riscv-computer/</code> but its tests to an entry, and each of
+a crate its manifests name outside it. So step 0
 closes, and <code>riscv-computer/steps.toml</code> has it closed, with none of its claims <code>unknown</code>. Of what
 "The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
 built here (<code>sel4</code>), the tools its build runs (<code>sel4-build</code>), rust-sel4 (<code>rust-sel4</code>), QEMU and its
@@ -774,6 +794,52 @@ and <code>rustc</code> with the nightly and the libraries it links in). Beyond t
 which rust-sel4's build loads to read seL4's C headers (<code>libclang</code>), the crates it builds with
 that are neither ours nor rust-sel4's (<code>riscv-computer-crates</code>), and the computers it is built and
 tested on, with what fetches and installs its tools and sources (<code>riscv-computer-host</code>).</p>
+<p><strong>Step 2 has begun.</strong> seL4 and step 0's system boot on the board. Four things are done:</p>
+<ul>
+<li><strong>The board starts, on the firmware it arrived with</strong> (<code>measured</code>,
+<code>lab/records/2026-12-25-vf2-arrival-firmware.toml</code>): U-Boot 2021.10, built 2023-02-12,
+and OpenSBI v1.2, from its QSPI flash. OpenSBI's boot hart is 1, the hart seL4's port starts at, its timer runs at 4
+MHz, as seL4's platform has it, and it lists 0x40000000 to 0x4007ffff with no access, inside the 2
+MiB seL4's Star64 platform leaves the firmware (0x40000000 to 0x401fffff,
+<code>src/plat/star64/overlay-star64.dts</code>).</li>
+<li><strong>The kernel for the board builds</strong> (<code>tested</code>,
+<code>the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path</code>): the build tool builds seL4
+with step 0's options for the <code>star64</code> platform. This is the list of how it differs from seL4's own
+build for the Star64 (<code>configs/RISCV64_star64_verified.cmake</code>), over their whole generated
+configurations: the fast path, off here and on there. The RAM it names is 0x40200000 to 0xc010ffff
+and 0xc0200000 to 0x13fffffff; the 960 KiB between is <code>e24@c0000000</code>'s in the Star64's device tree.
+Whether that tree fits the VisionFive 2 in all seL4 reads from it is <code>unknown</code>. The board's U-Boot
+has a tree of its own, read out of its memory (<code>lab/log/2026-12-25.jsonl</code>, entry 33): the two put
+the serial port, the interrupt controller and the timer at the same addresses, and the serial
+port's registers 4 bytes apart.</li>
+<li><strong>Both steps' systems build for the board</strong> (<code>tested</code>,
+<code>each_system_is_built_for_the_board_as_an_image_u_boot_can_place</code>): <code>cargo xtask board</code> makes an
+image for <code>bootm</code>. It took a second way for the partition's driver to reach the port's registers,
+32 bits at a time and 4 bytes apart; a case in the policy check's reader ("The system"); and one
+more change to rust-sel4's loader, whose list of platforms had no Star64 (<code>board-loader</code>). U-Boot
+is linked at 0x40200000, where this kernel goes too, but has moved itself to 0xfff45000 by the time
+it prompts (<code>relocaddr</code>, the same log's entry 32), so <code>bootm</code> can put the image just past the
+kernel's place, and the loader can copy the kernel into it. On QEMU, which has no such board, the
+image built for QEMU boots from the bytes such an image holds (<code>image-flat-boots</code>). Step 1's
+description for the board has the two pages of a's that b reaches for elsewhere, in RAM the board
+has: the IPC buffer at 0x60000000, in the gigabyte the kernel's image is in there, and the lowest
+page of a's stack at 0x80000000, in the next. a's marks and b's reads are 32 bits wide, at byte 28
+of each page, where the board's port has its scratch register (<code>board-places</code>).</li>
+<li><strong>Step 0 runs on the board</strong> (<code>measured</code>, <code>lab/records/2026-12-25-vf2-step0-boots.toml</code>): loaded
+into RAM over the serial line by the board's own U-Boot, with Jon's approval and nothing written to
+its flash, it printed the three lines it prints on QEMU, through the board's serial port, the last
+saying that the floating-point probe was stopped by an illegal instruction at its address. It was
+loaded once.</li>
+</ul>
+<p><strong>The first load</strong>, before that one, went quiet: the loader ran and printed
+<code>Entering kernel</code>, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
+its CPU was made to fault on a clear accessed or dirty bit, and the build tool was changed to set both
+in the loader's page tables ("The board"). The image that booted differs from the first in those bits
+of 1,022 entries, and in its header's checksums, and in nothing else (the same record). Had it gone
+quiet too, <code>cargo xtask board-debug</code> makes the same system on the kernel that prints.</p>
+<p>The commands, and where each part goes in memory, are in <code>riscv-computer/README.md</code> ("Step 2,
+begun"). What is <code>unknown</code>: whether step 0 boots every time, and whether step 1's system boots on the
+board and its probes are stopped there. It has been built for the board, and not loaded.</p>
 <h2 id="how-it-is-reviewed">How it is reviewed</h2>
 <p>Each layer is finished before the next is built on it (Jon, 2026-12-03: "I like to build via
 diamonding the foundational most layer, and build up by doing that"), and "the lower the level the

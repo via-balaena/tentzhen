@@ -22,6 +22,11 @@
 //! 5. QEMU boots it ([`boot`]) on the CPU the spec names ([`QEMU_CPU`]), with the memory the kernel
 //!    was built for, and what the system prints is checked ([`check_lines`]).
 //!
+//! For the board, it builds either system ([`build_board`]): the kernel with the same options, for
+//! seL4's `star64` platform, whose model is the one with 4 GB of RAM ([`Machine::Star64`]), and the
+//! image as the board's U-Boot is to start it ([`uimage`]). It loads nothing, and checks what a
+//! recording of the board's serial port holds as it checks a QEMU run ([`check_recording`]).
+//!
 //! Everything goes under `target/xtask/`. The tools it runs, and the versions it was run with,
 //! are in README.md.
 
@@ -30,6 +35,7 @@ use std::env;
 use std::ffi::OsString;
 use std::fs;
 use std::io::{BufRead, BufReader};
+use std::ops::Range;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 use std::sync::{Mutex, mpsc};
@@ -37,8 +43,11 @@ use std::thread;
 use std::time::{Duration, Instant};
 
 use serde_json::Value;
-use tentzhen_system::platform::Platform;
-use tentzhen_system::{Counter, Image, InputSpec, Probe, Sizes, policy};
+use tentzhen_system::platform::{Platform, Ranges};
+use tentzhen_system::{Counter, Image, InputSpec, Places, Probe, Sizes, policy};
+
+pub mod guard;
+pub mod uimage;
 
 pub type Result<T> = std::result::Result<T, String>;
 
@@ -111,6 +120,53 @@ pub fn change_loader(source: &str) -> Result<String> {
         ))
 }
 
+/// Which of rust-sel4's loader's platforms each kernel's is, which [`change_loader_platforms`]
+/// changes.
+pub const LOADER_PLATFORMS_PATH: &str = "crates/sel4-kernel-loader/src/plat/mod.rs";
+
+/// rust-sel4's loader's list of platforms with the Star64 added to those its generic RISC-V code
+/// is for, which reaches the console and the other harts through OpenSBI alone
+/// (`src/plat/riscv_generic/mod.rs`, rust-sel4 at f631577e). As rust-sel4 has it, the list has no
+/// Star64, and the loader doesn't compile for one. Refuses a file in which the place is not found
+/// exactly once.
+pub fn change_loader_platforms(source: &str) -> Result<String> {
+    let at = "any(PLAT_SPIKE, PLAT_QEMU_RISCV_VIRT, PLAT_HIFIVE)";
+    let found = source.matches(at).count();
+    if found != 1 {
+        return Err(format!(
+            "{LOADER_PLATFORMS_PATH}: {at:?} found {found} times, not once"
+        ));
+    }
+    Ok(source.replacen(
+        at,
+        "any(PLAT_SPIKE, PLAT_QEMU_RISCV_VIRT, PLAT_HIFIVE, PLAT_STAR64)",
+        1,
+    ))
+}
+
+/// Where rust-sel4's `add-payload` makes the entries of the loader's page tables, which
+/// [`change_loader_tables`] changes.
+pub const LOADER_TABLES_PATH: &str =
+    "crates/sel4-kernel-loader/add-payload/src/page_tables/scheme.rs";
+
+/// rust-sel4's `scheme.rs` with the accessed and dirty bits, 6 and 7, set in each RISC-V leaf of the
+/// page tables the loader enters seL4 with. As rust-sel4 has it they are clear, and a CPU that
+/// leaves them to software (Svade, `src/priv/supervisor.adoc`, riscv/riscv-isa-manual at bbc8ddc3)
+/// faults at the first instruction it fetches through them: with `svade=true`, QEMU 11.1.3 printed
+/// nothing after the loader's `Entering kernel`, as the board didn't (`lab/log/2026-12-25.jsonl`,
+/// entry 35). seL4 sets both in its own (`src/arch/riscv/kernel/vspace.c`, at 3338f802). Refuses a
+/// file in which the place is not found exactly once.
+pub fn change_loader_tables(source: &str) -> Result<String> {
+    let at = "        let raw = paddr >> 2;\n";
+    let found = source.matches(at).count();
+    if found != 1 {
+        return Err(format!(
+            "{LOADER_TABLES_PATH}: {at:?} found {found} times, not once"
+        ));
+    }
+    Ok(source.replacen(at, "        let raw = paddr >> 2 | 1 << 6 | 1 << 7;\n", 1))
+}
+
 /// The files a build changes in a checkout, given what a file holds at the commit: each one's
 /// path, and what it is to hold.
 type Changes = fn(&dyn Fn(&str) -> Result<String>) -> Result<Vec<(&'static str, String)>>;
@@ -135,6 +191,14 @@ fn rust_sel4_changes(
             change_loader(&at_commit(LOADER_SOURCE_PATH)?)?,
         ),
         (LOADER_MODULE_PATH, LOADER_MODULE.to_string()),
+        (
+            LOADER_PLATFORMS_PATH,
+            change_loader_platforms(&at_commit(LOADER_PLATFORMS_PATH)?)?,
+        ),
+        (
+            LOADER_TABLES_PATH,
+            change_loader_tables(&at_commit(LOADER_TABLES_PATH)?)?,
+        ),
     ])
 }
 
@@ -142,8 +206,10 @@ fn rust_sel4_changes(
 /// steps", which a test in crates/repo holds to this line). Without `s` and `u` QEMU 11.1.3 printed
 /// nothing at all; without `mmu` it ignored seL4's page tables, and seL4's first instruction fetch
 /// at one of its mapped addresses faulted; `pmp` gives OpenSBI its physical memory protection
-/// (2026-12-02).
-pub const QEMU_CPU: &str = "rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,mmu=true,pmp=true";
+/// (2026-12-02). With `svade` it faults on a page whose accessed bit is clear, or a write to one
+/// whose dirty bit is; without, it sets them, which hid what [`change_loader_tables`] changes
+/// (2026-12-25).
+pub const QEMU_CPU: &str = "rv64i,m=true,a=true,f=true,d=true,c=true,s=true,u=true,zba=true,zbb=true,zicsr=true,zifencei=true,zicntr=true,zihpm=true,sv39=true,sv48=false,sv57=false,svade=true,mmu=true,pmp=true";
 
 /// seL4's default for 64-bit QEMU (`src/plat/qemu-riscv-virt/config.cmake`), given to both the
 /// kernel's build, which reads its memory map from the device tree QEMU dumps for it, and the run,
@@ -161,6 +227,15 @@ pub enum System {
     Step0,
     /// Step 1's: two partitions in two domains, one holding the serial port.
     Step1,
+    /// The pump guard's stage 1 (`docs/pump-guard.md`): the pump side, which holds the
+    /// controller's serial port and a clock, and the outside program, which reads the status page.
+    Guard1,
+    /// The same with the outside program swapped for threads that each try one thing it is not
+    /// allowed, under the same policy: stage 1's Takeover (`tentzhen_system::guard1_takeover`).
+    Guard1Takeover,
+    /// The Takeover's control: its threads, in an outside partition that holds the controller's
+    /// port too, under a policy that allows it that. It is built to be seen failing the check.
+    Guard1Breached,
 }
 
 impl System {
@@ -168,6 +243,9 @@ impl System {
         match self {
             System::Step0 => "step0",
             System::Step1 => "step1",
+            System::Guard1 => "guard1",
+            System::Guard1Takeover => "guard1-takeover",
+            System::Guard1Breached => "guard1-breached",
         }
     }
 
@@ -175,6 +253,7 @@ impl System {
         match self {
             System::Step0 => "tentzhen-step0",
             System::Step1 => "tentzhen-step1",
+            System::Guard1 | System::Guard1Takeover | System::Guard1Breached => "tentzhen-guard1",
         }
     }
 
@@ -182,6 +261,8 @@ impl System {
         match self {
             System::Step0 => policy::STEP0,
             System::Step1 => policy::STEP1,
+            System::Guard1 | System::Guard1Takeover => policy::GUARD1,
+            System::Guard1Breached => policy::GUARD1_BREACHED,
         }
     }
 
@@ -191,36 +272,62 @@ impl System {
         self,
         image: &Image,
         sizes: &Sizes,
+        machine: Machine,
     ) -> Result<(InputSpec, Vec<Probe>, Vec<Counter>)> {
         match self {
             System::Step0 => {
                 tentzhen_system::step0(image, sizes).map(|(spec, _)| (spec, vec![], vec![]))
             }
-            System::Step1 => tentzhen_system::step1(image, sizes)
+            System::Step1 => tentzhen_system::step1(image, sizes, machine.places())
                 .map(|(spec, layout)| (spec, layout.probes.to_vec(), layout.counters.to_vec())),
+            _ if machine != Machine::Virt => {
+                Err("the pump guard's stage 1 is described for QEMU alone".into())
+            }
+            System::Guard1 => {
+                tentzhen_system::guard1(image, sizes).map(|(spec, _)| (spec, vec![], vec![]))
+            }
+            System::Guard1Takeover | System::Guard1Breached => {
+                tentzhen_system::guard1_takeover(image, sizes, self == System::Guard1Breached)
+                    .map(|(spec, _)| (spec, vec![], vec![]))
+            }
         }
     }
 
-    /// Where what its build for `kernel` makes goes, its description, image and QEMU log among them:
-    /// step 0's in the kernel's folder, step 1's in a folder of its own there. The kernel,
-    /// rust-sel4's programs and the partition's Cargo build are the kernel folder's, for both.
-    fn dir(self, env: &Env, kernel: Kernel) -> PathBuf {
+    /// Where what its build for `machine`'s `kernel` makes goes, its description, image and QEMU log
+    /// among them: step 0's in the kernel's folder, step 1's in a folder of its own there. The
+    /// kernel, rust-sel4's programs and the partition's Cargo build are the kernel folder's, for
+    /// both.
+    fn dir(self, env: &Env, kernel: Kernel, machine: Machine) -> PathBuf {
         match self {
-            System::Step0 => env.kernel_dir(kernel),
-            System::Step1 => env.kernel_dir(kernel).join(self.name()),
+            System::Step0 => env.kernel_dir(kernel, machine),
+            _ => env.kernel_dir(kernel, machine).join(self.name()),
         }
     }
 
-    /// Whether it is run on `kernel`: step 1's isn't on the control, which only step 0's probe
-    /// needs.
+    /// Whether it is run on `kernel`: step 1's and the pump guard's aren't on the control, which
+    /// only step 0's probe needs, and the Takeover's own control is run on the verified kernel
+    /// alone, where a thread has no console to print through.
     pub fn runs_on(self, kernel: Kernel) -> bool {
-        self == System::Step0 || kernel != Kernel::WithFpu
+        match self {
+            System::Step0 => true,
+            System::Guard1Breached => kernel == Kernel::Verified,
+            System::Step1 | System::Guard1 | System::Guard1Takeover => kernel != Kernel::WithFpu,
+        }
+    }
+
+    /// Whether it is one of the pump guard's, whose runs are [`guard`]'s.
+    pub fn is_the_guard_s(self) -> bool {
+        match self {
+            System::Step0 | System::Step1 => false,
+            System::Guard1 | System::Guard1Takeover | System::Guard1Breached => true,
+        }
     }
 
     /// The lines the system is to print on `kernel`, in order, each whole but for its [`HEX`]s,
     /// and what must appear on no other line ([`check_lines`]); `probes` and `counters` are the
     /// reads the description has step 1's partition b's threads try ([`System::describe`]). `None`
-    /// for a kernel it isn't run on.
+    /// for a kernel it isn't run on, and for the pump guard, whose run is a conversation with its
+    /// controller and not lines to read ([`guard`]).
     pub fn markers(
         self,
         kernel: Kernel,
@@ -282,6 +389,7 @@ impl System {
                     Kernel::WithFpu => None,
                 }
             }
+            System::Guard1 | System::Guard1Takeover | System::Guard1Breached => None,
         }
     }
 }
@@ -430,6 +538,35 @@ pub fn refused(counter: &Counter) -> Vec<String> {
 /// `0x` and hex digits ([`line_is`]).
 pub const HEX: &str = "{hex}";
 
+/// The machine a kernel is built for.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Machine {
+    /// QEMU's `virt`, with [`QEMU_CPU`] and [`QEMU_MEMORY_MIB`].
+    Virt,
+    /// Pine64's Star64, which has the VisionFive 2's chip, as seL4's platform describes it by
+    /// default, with 4 GB of RAM: step 2's first build for the board (`docs/riscv-computer.md`,
+    /// "The board").
+    Star64,
+}
+
+impl Machine {
+    /// seL4's name for its platform.
+    pub fn platform(self) -> &'static str {
+        match self {
+            Machine::Virt => "qemu-riscv-virt",
+            Machine::Star64 => "star64",
+        }
+    }
+
+    /// Where step 1's description has what it puts at a fixed address on it.
+    pub fn places(self) -> &'static Places {
+        match self {
+            Machine::Virt => &tentzhen_system::VIRT,
+            Machine::Star64 => &tentzhen_system::STAR64,
+        }
+    }
+}
+
 /// Which kernel to build.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Kernel {
@@ -471,13 +608,15 @@ impl Kernel {
         if self.debug() { 4 } else { 3 }
     }
 
-    fn cmake_options(self) -> Vec<String> {
+    fn cmake_options(self, machine: Machine) -> Vec<String> {
         let mut o = vec![
-            "-DKernelPlatform=qemu-riscv-virt".to_string(),
+            format!("-DKernelPlatform={}", machine.platform()),
             "-DKernelFastpath=OFF".to_string(),
-            format!("-DQEMU_CPU={QEMU_CPU}"),
-            format!("-DQEMU_MEMORY={QEMU_MEMORY_MIB}"),
         ];
+        if machine == Machine::Virt {
+            o.push(format!("-DQEMU_CPU={QEMU_CPU}"));
+            o.push(format!("-DQEMU_MEMORY={QEMU_MEMORY_MIB}"));
+        }
         if self.fpu() {
             o.push("-DKernelRiscvExtF=ON".to_string());
             o.push("-DKernelRiscvExtD=ON".to_string());
@@ -492,10 +631,10 @@ impl Kernel {
 
     /// What the kernel's `gen_config.json` must say: every option the verified include sets, in
     /// its order, with the fast path off (the include turns it on), F and D on only for the
-    /// control, and verification off and printing on only for the debug kernel; then the platform,
-    /// no MCS, and a debug build only for the debug kernel, and the three options that follow
-    /// printing.
-    pub fn expected(self) -> Vec<(&'static str, Value)> {
+    /// control, and verification off and printing on only for the debug kernel; then `machine`'s
+    /// platform, no MCS, and a debug build only for the debug kernel, and the three options that
+    /// follow printing.
+    pub fn expected(self, machine: Machine) -> Vec<(&'static str, Value)> {
         let (fpu, debug) = (self.fpu(), self.debug());
         vec![
             ("SEL4_ARCH", "riscv64".into()),
@@ -518,7 +657,7 @@ impl Kernel {
             ("RISCV_EXT_F", fpu.into()),
             ("RISCV_EXT_D", fpu.into()),
             ("HAVE_FPU", fpu.into()),
-            ("PLAT", "qemu-riscv-virt".into()),
+            ("PLAT", machine.platform().into()),
             ("KERNEL_MCS", false.into()),
             ("DEBUG_BUILD", debug.into()),
             // Three that follow printing (seL4's `config.cmake`), so on only for the debug kernel.
@@ -575,9 +714,9 @@ impl Kernel {
 }
 
 /// Checks a kernel's generated configuration against [`Kernel::expected`].
-pub fn check_config(config: &Value, kernel: Kernel) -> Result<()> {
+pub fn check_config(config: &Value, kernel: Kernel, machine: Machine) -> Result<()> {
     let wrong: Vec<String> = kernel
-        .expected()
+        .expected(machine)
         .into_iter()
         .filter(|(key, value)| config.get(key) != Some(value))
         .map(|(key, value)| format!("{key} is {:?}, not {value}", config.get(key)))
@@ -642,7 +781,8 @@ const INCLUDE_OTHER_LINES: [&str; 2] = [
 /// verification, binary verification and printing, which the debug kernel turns the other way.
 /// Run on the include in seL4's tree before the kernel is configured.
 pub fn check_include(text: &str, kernel: Kernel) -> Result<()> {
-    let expected = kernel.expected();
+    // The include sets no platform, so any machine's options do.
+    let expected = kernel.expected(Machine::Virt);
     let departs = |key: &str| {
         key == "FASTPATH"
             || (kernel.fpu() && key.starts_with("RISCV_EXT_"))
@@ -692,6 +832,54 @@ pub fn check_include(text: &str, kernel: Kernel) -> Result<()> {
     match INCLUDE_KEYS.iter().find(|(n, _)| !seen.contains(n)) {
         Some((name, _)) => Err(format!("{VERIFIED_INCLUDE} no longer sets {name}")),
         None => Ok(()),
+    }
+}
+
+/// Where seL4's own verified configuration for the Star64 is, in seL4's tree.
+pub const STAR64_CONFIG: &str = "configs/RISCV64_star64_verified.cmake";
+
+/// Checks that seL4's own configuration for the Star64 is the verified include and the platform,
+/// and nothing else but comments and blank lines, so the board's kernel, built from that include
+/// with [`Machine::Star64`]'s options, is seL4's Star64 build but for what those options change: the
+/// fast path (`the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path`).
+pub fn check_star64_config(text: &str) -> Result<()> {
+    let lines: Vec<&str> = text
+        .lines()
+        .map(str::trim)
+        .filter(|l| !l.is_empty() && (!l.starts_with('#') || l.starts_with("#[")))
+        .collect();
+    let want = [
+        "include(${CMAKE_CURRENT_LIST_DIR}/include/RISCV64_verified_include.cmake)",
+        "set(KernelPlatform \"star64\" CACHE STRING \"\")",
+    ];
+    if lines == want {
+        Ok(())
+    } else {
+        Err(format!("{STAR64_CONFIG} holds {lines:?}, not {want:?}"))
+    }
+}
+
+/// The RAM the board's kernel may name: the first 4 GB of the board's, from where its chip has it.
+/// The VisionFive 2 here says it has 8 (`lab/records/2026-12-25-vf2-arrival-firmware.toml`), which
+/// nothing has tested, and seL4 hands out the RAM its build names, not what the board reports
+/// (`docs/riscv-computer.md`, "The board").
+pub const BOARD_RAM: Range<u64> = 0x4000_0000..0x1_4000_0000;
+
+/// Checks the RAM a kernel's build for the board names ([`regions`]) against
+/// [`BOARD_RAM`]: some, and none of it outside.
+pub fn check_board_ram(memory: &[Range<u64>]) -> Result<()> {
+    if memory.is_empty() {
+        return Err("the board's kernel names no RAM".into());
+    }
+    match memory
+        .iter()
+        .find(|r| r.start < BOARD_RAM.start || r.end > BOARD_RAM.end)
+    {
+        None => Ok(()),
+        Some(r) => Err(format!(
+            "the board's kernel names RAM at {:#x}..{:#x}, outside {:#x}..{:#x}",
+            r.start, r.end, BOARD_RAM.start, BOARD_RAM.end
+        )),
     }
 }
 
@@ -766,8 +954,12 @@ impl Env {
         c
     }
 
-    fn kernel_dir(&self, kernel: Kernel) -> PathBuf {
-        self.out.join(kernel.name())
+    /// QEMU's kernels' folders are in `target/xtask/`, and the board's in `target/xtask/star64/`.
+    fn kernel_dir(&self, kernel: Kernel, machine: Machine) -> PathBuf {
+        match machine {
+            Machine::Virt => self.out.join(kernel.name()),
+            Machine::Star64 => self.out.join(machine.platform()).join(kernel.name()),
+        }
     }
 }
 
@@ -911,15 +1103,19 @@ fn python(env: &Env) -> Result<()> {
         .env("UV_PROJECT_ENVIRONMENT", env.out.join("sel4-python")))
 }
 
-/// Builds and installs seL4; returns where (its `SEL4_PREFIX`).
-fn build_kernel(env: &Env, kernel: Kernel) -> Result<PathBuf> {
+fn read_text(path: &Path) -> Result<String> {
+    fs::read_to_string(path).map_err(|e| format!("{}: {e}", path.display()))
+}
+
+/// Builds seL4 from the settings file `settings`, a path in its tree, and `options`, in `dir`, and
+/// installs it there; returns where (its `SEL4_PREFIX`), and the configuration it generated.
+fn install_sel4(
+    env: &Env,
+    settings: &str,
+    options: &[String],
+    dir: &Path,
+) -> Result<(PathBuf, Value)> {
     let src = sel4_src(env);
-    let include = src.join(VERIFIED_INCLUDE);
-    check_include(
-        &fs::read_to_string(&include).map_err(|e| format!("{}: {e}", include.display()))?,
-        kernel,
-    )?;
-    let dir = env.kernel_dir(kernel);
     let build = dir.join("kernel-build");
     let install = dir.join("kernel");
     run(env
@@ -929,28 +1125,45 @@ fn build_kernel(env: &Env, kernel: Kernel) -> Result<PathBuf> {
         .arg("-B")
         .arg(&build)
         .arg("-C")
-        .arg(&include)
+        .arg(src.join(settings))
         .arg(format!(
             "-DCMAKE_TOOLCHAIN_FILE={}",
             src.join("gcc.cmake").display()
         ))
         .arg(format!("-DCROSS_COMPILER_PREFIX={}", env.gcc_prefix))
         .arg(format!("-DCMAKE_INSTALL_PREFIX={}", install.display()))
-        .args(kernel.cmake_options()))?;
+        .args(options))?;
     run(env.command("ninja").arg("-C").arg(&build).arg("install"))?;
     let config_file = install.join("libsel4/include/kernel/gen_config.json");
-    let config: Value = serde_json::from_str(
-        &fs::read_to_string(&config_file).map_err(|e| format!("{}: {e}", config_file.display()))?,
-    )
-    .map_err(|e| format!("{}: {e}", config_file.display()))?;
-    check_config(&config, kernel)?;
-    let read =
-        |path: PathBuf| fs::read_to_string(&path).map_err(|e| format!("{}: {e}", path.display()));
+    let config = serde_json::from_str(&read_text(&config_file)?)
+        .map_err(|e| format!("{}: {e}", config_file.display()))?;
+    Ok((install, config))
+}
+
+/// Builds `machine`'s `kernel` with the options checked, and installs it; returns where.
+fn build_kernel(env: &Env, kernel: Kernel, machine: Machine) -> Result<PathBuf> {
+    let src = sel4_src(env);
+    check_include(&read_text(&src.join(VERIFIED_INCLUDE))?, kernel)?;
+    let dir = env.kernel_dir(kernel, machine);
+    let options = kernel.cmake_options(machine);
+    let (install, config) = install_sel4(env, VERIFIED_INCLUDE, &options, &dir)?;
+    check_config(&config, kernel, machine)?;
+    // Where step 1's description aims partition b's reads.
     check_kernel_windows(
-        &read(src.join(KERNEL_LAYOUT_HEADER))?,
-        &read(build.join(KERNEL_DEVICES_HEADER))?,
+        &read_text(&src.join(KERNEL_LAYOUT_HEADER))?,
+        &read_text(&dir.join("kernel-build").join(KERNEL_DEVICES_HEADER))?,
+        machine.places(),
     )?;
+    if machine == Machine::Star64 {
+        check_star64_config(&read_text(&src.join(STAR64_CONFIG))?)?;
+        check_board_ram(&regions(&dir)?.0)?;
+    }
     Ok(install)
+}
+
+/// The RAM and the device memory the kernel built in `dir` names, as seL4's build lists them.
+fn regions(dir: &Path) -> Result<(Ranges, Ranges)> {
+    tentzhen_system::platform::regions(&read_text(&dir.join("kernel/support/platform_gen.json"))?)
 }
 
 /// The header, in seL4's sources, that sets where its windows onto memory are on 64-bit RISC-V.
@@ -962,11 +1175,11 @@ const KERNEL_DEVICES_HEADER: &str = "gen_headers/plat/machine/devices_gen.h";
 /// Checks the kernel windows step 1's description aims partition b's reads at against where the
 /// kernel puts them: [`tentzhen_system::KERNEL_WINDOW`] at `PPTR_BASE`, mapping physical
 /// `PADDR_BASE`, 0; [`tentzhen_system::KERNEL_IMAGE_WINDOW`] at `PPTR_TOP`; and
-/// [`tentzhen_system::KERNEL_IMAGE_GIB`], the gigabyte that window maps, at the kernel image's
+/// [`Places::kernel_image_gib`] of `places`, the gigabyte that window maps, at the kernel image's
 /// physical address, `PHYS_BASE_RAW`, rounded down to a gigabyte, as `map_kernel_window` rounds it
 /// (`src/arch/riscv/kernel/vspace.c`). `hardware_h` is [`KERNEL_LAYOUT_HEADER`], and
 /// `devices_gen_h` the build's [`KERNEL_DEVICES_HEADER`].
-pub fn check_kernel_windows(hardware_h: &str, devices_gen_h: &str) -> Result<()> {
+pub fn check_kernel_windows(hardware_h: &str, devices_gen_h: &str, places: &Places) -> Result<()> {
     let define = |text: &str, file: &str, name: &str| -> Result<u64> {
         let found: Vec<u64> = text
             .lines()
@@ -1009,8 +1222,8 @@ pub fn check_kernel_windows(hardware_h: &str, devices_gen_h: &str) -> Result<()>
             define(hardware_h, "hardware.h", "PPTR_TOP")?,
         ),
         (
-            "KERNEL_IMAGE_GIB",
-            tentzhen_system::KERNEL_IMAGE_GIB,
+            "the gigabyte of the kernel's image",
+            places.kernel_image_gib,
             "PHYS_BASE_RAW rounded down to a gigabyte",
             gib,
         ),
@@ -1056,9 +1269,9 @@ fn host_tools(env: &Env) -> Result<PathBuf> {
     Ok(root.join("bin"))
 }
 
-/// One of rust-sel4's programs that runs on seL4, built against `sel4` (its `SEL4_PREFIX`).
-fn on_sel4(env: &Env, kernel: Kernel, sel4: &Path, krate: &str, target: &str) -> Result<PathBuf> {
-    let dir = env.kernel_dir(kernel);
+/// One of rust-sel4's programs that runs on seL4, built in the kernel's folder `dir` against `sel4`
+/// (its `SEL4_PREFIX`).
+fn on_sel4(env: &Env, dir: &Path, sel4: &Path, krate: &str, target: &str) -> Result<PathBuf> {
     let root = dir.join("rust-sel4");
     let name = krate.rsplit('/').next().unwrap();
     run(env
@@ -1085,8 +1298,8 @@ fn on_sel4(env: &Env, kernel: Kernel, sel4: &Path, krate: &str, target: &str) ->
         .ok_or_else(|| format!("{name}: not installed under {}", root.display()))
 }
 
-fn partition(env: &Env, kernel: Kernel, sel4: &Path, name: &str) -> Result<PathBuf> {
-    let target_dir = env.kernel_dir(kernel).join("partition-build");
+fn partition(env: &Env, dir: &Path, sel4: &Path, name: &str) -> Result<PathBuf> {
+    let target_dir = dir.join("partition-build");
     run(env
         .command("cargo")
         .arg("build")
@@ -1113,6 +1326,9 @@ fn partition(env: &Env, kernel: Kernel, sel4: &Path, name: &str) -> Result<PathB
 /// What a build leaves for a boot.
 pub struct Built {
     pub image: PathBuf,
+    /// Where the image is to be put, if it is the bytes memory is to hold ([`uimage::Flat`]) and not
+    /// an ELF, which says so itself.
+    pub at: Option<u64>,
     pub stub: PathBuf,
     pub dir: PathBuf,
     /// The reads its description has step 1's partition b's threads try ([`System::describe`]).
@@ -1137,9 +1353,51 @@ pub fn platform(dir: &Path) -> Result<Platform> {
 /// Several builds at once would share the fetched sources and the host tools.
 static BUILDING: Mutex<()> = Mutex::new(());
 
-/// Builds `system`'s image for `kernel`.
+/// Builds `system`'s image for QEMU's `kernel`.
 pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    let (image, probes, counters) = assemble(env, kernel, Machine::Virt, system)?;
+    let dir = system.dir(env, kernel, Machine::Virt);
+    let entry = elf_entry(&fs::read(&image).map_err(|e| e.to_string())?)?;
+    let stub = dir.join("stub.bin");
+    fs::write(&stub, jump_stub(entry)).map_err(|e| e.to_string())?;
+    Ok(Built {
+        image,
+        at: None,
+        stub,
+        dir,
+        probes,
+        counters,
+    })
+}
+
+/// Builds `system`'s image for the board's `kernel`, seL4 for its Star64 platform, naming no RAM
+/// past the first 4 GB; returns the folder it is in, where `image.elf` is the loader's and
+/// `image.uimage` the same for U-Boot ([`uimage`]). It loads nothing.
+pub fn build_board(env: &Env, kernel: Kernel, system: System) -> Result<PathBuf> {
+    let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    let machine = Machine::Star64;
+    let (path, _, _) = assemble(env, kernel, machine, system)?;
+    let elf = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let flat = uimage::flatten(&Image::parse("image.elf", &elf)?, &elf)?;
+    uimage::check_place(&flat, &regions(&env.kernel_dir(kernel, machine))?.0)?;
+    let dir = system.dir(env, kernel, machine);
+    let name = format!("{} on seL4", system.partition());
+    let file = dir.join("image.uimage");
+    fs::write(&file, uimage::uimage(&flat, &name)?)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(dir)
+}
+
+/// Builds `system`'s image for `machine`'s `kernel`, an ELF; returns where it is, and the reads its
+/// description has step 1's partition b's threads try ([`Built`]).
+fn assemble(
+    env: &Env,
+    kernel: Kernel,
+    machine: Machine,
+    system: System,
+) -> Result<(PathBuf, Vec<Probe>, Vec<Counter>)> {
+    let kernel_dir = env.kernel_dir(kernel, machine);
     fetch(env, SEL4_REPO, SEL4_COMMIT, &sel4_src(env), no_changes)?;
     fetch(
         env,
@@ -1149,25 +1407,25 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
         rust_sel4_changes,
     )?;
     python(env)?;
-    let sel4 = build_kernel(env, kernel)?;
+    let sel4 = build_kernel(env, kernel, machine)?;
     let host = host_tools(env)?;
     let loader = on_sel4(
         env,
-        kernel,
+        &kernel_dir,
         &sel4,
         "crates/sel4-kernel-loader",
         "riscv64imac-unknown-none-elf",
     )?;
     let initializer = on_sel4(
         env,
-        kernel,
+        &kernel_dir,
         &sel4,
         "crates/sel4-capdl-initializer",
         "riscv64imac-sel4-minimal",
     )?;
-    let elf_path = partition(env, kernel, &sel4, system.partition())?;
+    let elf_path = partition(env, &kernel_dir, &sel4, system.partition())?;
 
-    let dir = system.dir(env, kernel);
+    let dir = system.dir(env, kernel, machine);
     let fill = dir.join("fill");
     fs::create_dir_all(&fill).map_err(|e| e.to_string())?;
     let file = format!("{}.elf", system.partition());
@@ -1175,12 +1433,11 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     fs::write(fill.join(&file), &elf).map_err(|e| e.to_string())?;
     let image = Image::parse(&file, &elf)?;
     let (spec, probes, counters) =
-        system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu))?;
+        system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu), machine)?;
     // The description the initializer gets keeps to its system's policy, on the platform the
     // kernel is built for, or nothing is built.
     let policy = policy::load(system.policy())?;
-    policy::check(&spec, &policy, &platform(&env.kernel_dir(kernel))?)
-        .map_err(|e| format!("policy: {e}"))?;
+    policy::check(&spec, &policy, &platform(&kernel_dir)?).map_err(|e| format!("policy: {e}"))?;
     let spec_path = dir.join("spec.json");
     fs::write(&spec_path, tentzhen_system::to_json(&spec)).map_err(|e| e.to_string())?;
 
@@ -1209,16 +1466,7 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
         .arg(&app)
         .arg("-o")
         .arg(&image_path))?;
-    let entry = elf_entry(&fs::read(&image_path).map_err(|e| e.to_string())?)?;
-    let stub = dir.join("stub.bin");
-    fs::write(&stub, jump_stub(entry)).map_err(|e| e.to_string())?;
-    Ok(Built {
-        image: image_path,
-        stub,
-        dir,
-        probes,
-        counters,
-    })
+    Ok((image_path, probes, counters))
 }
 
 /// A 64-bit little-endian RISC-V ELF's entry point.
@@ -1276,6 +1524,9 @@ pub fn qemu_args(built: &Built) -> Vec<OsString> {
     args.push("-device".into());
     let mut loader = OsString::from("loader,file=");
     loader.push(&built.image);
+    if let Some(at) = built.at {
+        loader.push(format!(",addr={at:#x},force-raw=on"));
+    }
     args.push(loader);
     args
 }
@@ -1381,10 +1632,7 @@ pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<
     let _ = child.wait();
     let log = built.dir.join("qemu.log");
     fs::write(&log, lines.join("\n") + "\n").map_err(|e| e.to_string())?;
-    let file = format!("{}.elf", system.partition());
-    let path = built.dir.join("fill").join(&file);
-    let elf = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
-    let image = Image::parse(&file, &elf)?;
+    let (image, elf) = partition_in(&built.dir, system)?;
     system
         .check_run(kernel, &built.probes, &built.counters, &lines, &image, &elf)
         .map_err(|e| {
@@ -1397,8 +1645,47 @@ pub fn boot(env: &Env, built: &Built, kernel: Kernel, system: System) -> Result<
     Ok(lines)
 }
 
+/// The partition's program `system`'s build in `dir` put in its image, and the file it was read from.
+fn partition_in(dir: &Path, system: System) -> Result<(Image, Vec<u8>)> {
+    let file = format!("{}.elf", system.partition());
+    let path = dir.join("fill").join(&file);
+    let elf = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    Ok((Image::parse(&file, &elf)?, elf))
+}
+
+/// What the board printed from the last time its U-Boot started an image, in `recording`, a
+/// recording of its serial port: its lines after U-Boot's `Starting kernel ...`. What the board
+/// printed before is its firmware's, some of whose lines hold words [`System::markers`] forbids
+/// ("default" holds "fault").
+pub fn since_started(recording: &[u8]) -> Result<Vec<String>> {
+    let text = String::from_utf8_lossy(recording);
+    let lines: Vec<String> = text.split('\n').map(|l| l.trim_end().to_string()).collect();
+    let started = lines
+        .iter()
+        .rposition(|l| l == "Starting kernel ...")
+        .ok_or("no image is started in the recording")?;
+    Ok(lines[started + 1..].to_vec())
+}
+
+/// Holds the run of `system` on the board's `kernel` that `recording` holds ([`since_started`]) to
+/// what a QEMU run is held to ([`System::check_run`]), by the build there is of it. That the board
+/// ran that build is for whoever loaded it to say.
+pub fn check_recording(env: &Env, kernel: Kernel, system: System, recording: &[u8]) -> Result<()> {
+    let (image, elf) = partition_in(&system.dir(env, kernel, Machine::Star64), system)?;
+    let sizes = Sizes::new(kernel == Kernel::WithFpu);
+    let (_, probes, counters) = system.describe(&image, &sizes, Machine::Star64)?;
+    let lines = since_started(recording)?;
+    system.check_run(kernel, &probes, &counters, &lines, &image, &elf)
+}
+
 /// Builds `system`'s image for `kernel`, boots it and checks what it prints.
 pub fn build_and_boot(kernel: Kernel, system: System) -> Result<Vec<String>> {
+    if system.is_the_guard_s() {
+        return Err(format!(
+            "{}'s run is a conversation with its controller: guard::check",
+            system.name()
+        ));
+    }
     if !system.runs_on(kernel) {
         return Err(format!(
             "{} isn't run on the {} kernel",

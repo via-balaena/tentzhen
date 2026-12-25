@@ -1,0 +1,1117 @@
+//! The pump guard's run on QEMU (`docs/pump-guard.md`, "The stages"): the build tool plays the
+//! controller on the machine's one serial port, reads what the pump side sends there, and answers
+//! it or stays silent.
+//!
+//! QEMU's serial port is on the process's own input and output, raw ([`qemu_args`]): not
+//! `-nographic`'s, which takes byte 0x01 from its input as its escape, and 0x01 is the unit every
+//! Modbus reply here begins with.
+//!
+//! What comes from the port is three things in one stream ([`Line`]): what the machine prints as
+//! it boots; the pump side's frames; and, on a debug kernel, the outside program's lines, which
+//! the kernel's console puts on the same port, anywhere among the frames' bytes. The outside
+//! program writes no byte a frame has (`tentzhen-guard1`), so the two come apart by their bytes.
+//! Where the boot's text ends and the guard's begins is the last line the machine prints before a
+//! thread runs ([`last_before_threads`]): the first frame alone doesn't say, since text a thread
+//! sent ahead of it would pass for the boot's.
+
+use std::collections::VecDeque;
+use std::ffi::OsString;
+use std::fs;
+use std::io::{Read as _, Write as _};
+use std::path::PathBuf;
+use std::process::{Child, ChildStdin, Stdio};
+use std::sync::mpsc;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use tentzhen_partition_abi as abi;
+use tentzhen_pump_guard::{FRAMES, Read, crc16};
+use tentzhen_system::{Attempt, Image, Sizes};
+use tentzhen_well::{Controller, Levels, Program, Site, Tally, Well};
+
+use crate::{BOOT_TIMEOUT, Built, Env, Kernel, Result, System};
+
+/// The watch's patience in `tentzhen-guard1`, which the runs below wait out.
+pub const PATIENCE: Duration = Duration::from_millis(500);
+
+/// The quiet the watch in `tentzhen-guard1` keeps before each frame, by its clock, which counts
+/// whole milliseconds.
+pub const GAP: Duration = Duration::from_millis(3);
+
+/// What passes, at the least, between two readings of that clock that are [`GAP`] apart: a
+/// millisecond less, since each reading may be up to a millisecond behind the time.
+pub const QUIET: Duration = Duration::from_millis(2);
+
+/// A Modbus frame: `body` and its CRC, low byte first.
+pub fn framed(body: &[u8]) -> Vec<u8> {
+    let mut frame = body.to_vec();
+    frame.extend(crc16(body).to_le_bytes());
+    frame
+}
+
+/// The controller's answer to the tank's read: the level in millimetres.
+pub fn tank(millimetres: u16) -> Vec<u8> {
+    let [high, low] = millimetres.to_be_bytes();
+    framed(&[1, 4, 2, high, low])
+}
+
+/// The controller's answer to the pump's read.
+pub fn pump(running: bool) -> Vec<u8> {
+    framed(&[1, 2, 1, running.into()])
+}
+
+/// Whether a frame on the pump side's list has `byte` in it.
+pub fn in_a_frame(byte: u8) -> bool {
+    FRAMES.iter().flatten().any(|&b| b == byte)
+}
+
+/// What the serial port gave, pulled apart as it comes.
+#[derive(Debug, Default, PartialEq, Eq)]
+pub struct Line {
+    /// Everything before the first byte 0x01, the unit a frame begins with: what the machine
+    /// printed as it booted, and whatever a thread sent before the first frame.
+    pub boot: Vec<u8>,
+    started: bool,
+    /// The reads asked, each a whole frame on the list, in order.
+    pub asked: Vec<Read>,
+    /// The bytes of a frame that is not whole yet.
+    partial: Vec<u8>,
+    /// Every byte since the first frame began that no frame has: text.
+    pub text: Vec<u8>,
+}
+
+impl Line {
+    /// Takes the next bytes from the port, and gives the reads that became whole with them.
+    /// Refuses, at its first wrong byte, a run of frame bytes that is no frame on the list.
+    pub fn take(&mut self, bytes: &[u8]) -> Result<Vec<Read>> {
+        let mut whole = Vec::new();
+        for &byte in bytes {
+            if !self.started && byte != FRAMES[0][0] {
+                self.boot.push(byte);
+                continue;
+            }
+            self.started = true;
+            if !in_a_frame(byte) {
+                self.text.push(byte);
+                continue;
+            }
+            self.partial.push(byte);
+            let Some(at) = FRAMES.iter().position(|f| f.starts_with(&self.partial)) else {
+                return Err(format!(
+                    "after {} reads the pump side sent {:02x?}, which begins no read on its list",
+                    self.asked.len(),
+                    self.partial
+                ));
+            };
+            if self.partial.len() == FRAMES[at].len() {
+                let read = [Read::TankLevel, Read::PumpRunning][at];
+                self.partial.clear();
+                self.asked.push(read);
+                whole.push(read);
+            }
+        }
+        Ok(whole)
+    }
+
+    /// Every byte the threads sent that no frame has, in order: what came after the last
+    /// `marker` in the text before the first frame, and the text since. Nothing if the marker
+    /// hasn't come.
+    pub fn after(&self, marker: &str) -> Option<Vec<u8>> {
+        let at = self
+            .boot
+            .windows(marker.len())
+            .rposition(|w| w == marker.as_bytes())?;
+        let mut after = self.boot[at + marker.len()..].to_vec();
+        after.extend(&self.text);
+        Some(after)
+    }
+}
+
+/// The last line the machine prints before a thread runs: the loader's on a kernel that doesn't
+/// print, and on the debug kernel the initializer's, which logs nothing after it starts the
+/// domain schedule.
+pub fn last_before_threads(kernel: Kernel) -> &'static str {
+    match kernel {
+        Kernel::Debug => "DEBUG [sel4_capdl_initializer::initialize] Starting domain schedule\r\n",
+        Kernel::Verified | Kernel::WithFpu => "seL4 kernel loader | INFO   Entering kernel\r\n",
+    }
+}
+
+/// The whole lines of `text`, each without its end.
+pub fn whole_lines(text: &[u8]) -> Vec<String> {
+    let text = String::from_utf8_lossy(text);
+    let mut lines: Vec<&str> = text.split('\n').collect();
+    lines.pop();
+    lines.iter().map(|l| l.trim_end().to_string()).collect()
+}
+
+/// QEMU's arguments for the image, with the machine's serial port on QEMU's own input and
+/// output, raw, and no monitor.
+pub fn qemu_args(built: &Built) -> Vec<OsString> {
+    let mut args = crate::qemu_args(built);
+    let at = args
+        .iter()
+        .position(|a| a == "-nographic")
+        .expect("the image's arguments name -nographic");
+    let raw = ["-display", "none", "-monitor", "none", "-serial", "stdio"];
+    args.splice(at..=at, raw.map(OsString::from));
+    args
+}
+
+/// A run of the guard on QEMU with the build tool as its controller.
+pub struct Conversation {
+    child: Child,
+    stdin: ChildStdin,
+    from_port: mpsc::Receiver<(Instant, Vec<u8>)>,
+    pub line: Line,
+    /// Reads that are whole and that [`Conversation::asked`] hasn't given yet, each with when its
+    /// last byte was read from the port.
+    waiting: VecDeque<(Instant, Read)>,
+    /// When the build tool began to send its last answer, if no read has been given since.
+    answered: Option<Instant>,
+    /// How many of the threads' lines [`Conversation::said`] has given.
+    heard: usize,
+    kernel: Kernel,
+    raw: Vec<u8>,
+    log: PathBuf,
+}
+
+impl Conversation {
+    /// Boots the image, built for `kernel`, on QEMU.
+    pub fn start(env: &Env, built: &Built, kernel: Kernel) -> Result<Self> {
+        let mut child = env
+            .command("qemu-system-riscv64")
+            .args(qemu_args(built))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| format!("qemu-system-riscv64: {e}"))?;
+        let stdin = child.stdin.take().unwrap();
+        let mut stdout = child.stdout.take().unwrap();
+        let (to_run, from_port) = mpsc::channel();
+        thread::spawn(move || {
+            let mut bytes = [0; 4096];
+            while let Ok(n) = stdout.read(&mut bytes) {
+                if n == 0 || to_run.send((Instant::now(), bytes[..n].to_vec())).is_err() {
+                    break;
+                }
+            }
+        });
+        Ok(Self {
+            child,
+            stdin,
+            from_port,
+            line: Line::default(),
+            waiting: VecDeque::new(),
+            answered: None,
+            heard: 0,
+            kernel,
+            raw: Vec::new(),
+            log: built.dir.join("guard.raw"),
+        })
+    }
+
+    /// What the port gives next, and when, waiting until `until` at most.
+    fn next(&mut self, until: Instant) -> Result<Option<(Instant, Vec<u8>)>> {
+        let left = until.saturating_duration_since(Instant::now());
+        match self.from_port.recv_timeout(left) {
+            Ok((when, bytes)) => {
+                self.raw.extend(&bytes);
+                Ok(Some((when, bytes)))
+            }
+            Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err("QEMU's serial port closed".into()),
+        }
+    }
+
+    /// Takes what the port gives next, waiting until `until` at most; false if nothing came.
+    fn more(&mut self, until: Instant) -> Result<bool> {
+        let Some((when, bytes)) = self.next(until)? else {
+            return Ok(false);
+        };
+        for read in self.line.take(&bytes)? {
+            self.waiting.push_back((when, read));
+        }
+        Ok(true)
+    }
+
+    /// Takes what the port gives next as it comes, not pulled apart, waiting until `until` at
+    /// most; false if nothing came. For a run on the debug kernel in which the kernel reports
+    /// faults: its reports go down the same line and have bytes a frame has, the digit one among
+    /// them, so [`Line`] can't take them ([`text_among_frames`]).
+    pub fn listen(&mut self, until: Instant) -> Result<bool> {
+        Ok(self.next(until)?.is_some())
+    }
+
+    /// Every byte the port has given.
+    pub fn raw(&self) -> &[u8] {
+        &self.raw
+    }
+
+    /// The next read the pump side asked, and when its last byte came, waiting `within` at most.
+    /// A read that follows an answer of the build tool's is held to the watch's quiet
+    /// ([`rested`]).
+    pub fn asked(&mut self, within: Duration) -> Result<(Instant, Read)> {
+        let until = Instant::now() + within;
+        loop {
+            if let Some(next) = self.waiting.pop_front() {
+                if let Some(answered) = self.answered.take() {
+                    let read = self.line.asked.len() - self.waiting.len();
+                    rested(answered, next.0, &format!("read {read}"))?;
+                }
+                return Ok(next);
+            }
+            if !self.more(until)? {
+                return Err(format!(
+                    "no read asked within {within:?}, after {}",
+                    self.line.asked.len()
+                ));
+            }
+        }
+    }
+
+    /// The next read asked is to be `read`.
+    pub fn expect(&mut self, read: Read, within: Duration) -> Result<Instant> {
+        match self.asked(within)? {
+            (when, asked) if asked == read => Ok(when),
+            (_, asked) => Err(format!(
+                "read {} is {asked:?}, not {read:?}",
+                self.line.asked.len() - self.waiting.len()
+            )),
+        }
+    }
+
+    /// Sends `bytes` to the port, as the controller, and keeps when it began to.
+    pub fn answer(&mut self, bytes: &[u8]) -> Result<()> {
+        self.answered = Some(Instant::now());
+        self.stdin
+            .write_all(bytes)
+            .and_then(|()| self.stdin.flush())
+            .map_err(|e| format!("to QEMU's serial port: {e}"))
+    }
+
+    /// The lines the threads have sent so far, each whole.
+    fn lines(&self) -> Vec<String> {
+        let after = self.line.after(last_before_threads(self.kernel));
+        whole_lines(&after.unwrap_or_default())
+    }
+
+    /// The next line a thread sent, waiting `within` at most.
+    pub fn said(&mut self, within: Duration) -> Result<String> {
+        let until = Instant::now() + within;
+        loop {
+            if let Some(line) = self.lines().get(self.heard) {
+                self.heard += 1;
+                return Ok(line.clone());
+            }
+            if !self.more(until)? {
+                return Err(format!(
+                    "no further line within {within:?}, after {:?}",
+                    self.lines()
+                ));
+            }
+        }
+    }
+
+    /// Stops QEMU, keeps what the port gave as `guard.raw` beside the image, and gives it pulled
+    /// apart.
+    pub fn end(mut self) -> Result<Line> {
+        self.stop()?;
+        Ok(std::mem::take(&mut self.line))
+    }
+
+    /// Stops QEMU, keeps what the port gave as `guard.raw` beside the image, and gives it as it
+    /// came.
+    pub fn end_raw(mut self) -> Result<Vec<u8>> {
+        self.stop()?;
+        Ok(std::mem::take(&mut self.raw))
+    }
+
+    fn stop(&mut self) -> Result<()> {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+        fs::write(&self.log, &self.raw).map_err(|e| format!("{}: {e}", self.log.display()))
+    }
+}
+
+/// A run that ends early, by a failed check or a panic, stops its QEMU too.
+impl Drop for Conversation {
+    fn drop(&mut self) {
+        let _ = self.child.kill();
+        let _ = self.child.wait();
+    }
+}
+
+/// How much sooner than [`PATIENCE`] a read asked again may be seen: each read's time is when the
+/// build tool read it from QEMU, which may lag the first more than the second.
+pub const SLACK: Duration = Duration::from_millis(50);
+/// How long past [`PATIENCE`] a read asked again may take, and how long any other read may: a
+/// bound on a loaded machine, not a measurement of the guard.
+pub const LATE: Duration = Duration::from_secs(5);
+
+/// The time from `earlier` to `later` is to be the watch's patience, and not less, but for
+/// [`SLACK`]. How much more it may be is the wait for the read ([`LATE`]).
+pub fn waited_out(earlier: Instant, later: Instant, what: &str) -> Result<()> {
+    let waited = later.saturating_duration_since(earlier);
+    if waited + SLACK < PATIENCE {
+        return Err(format!(
+            "{what}: asked again after {waited:?}, with a patience of {PATIENCE:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// A read seen at `read` is to come more than [`QUIET`] after the build tool began, at
+/// `answered`, to send the answer before it. The watch takes an answer's last byte no sooner than
+/// the build tool began to send it, counts its quiet from its clock's reading in a later turn,
+/// and sends when that clock reads [`GAP`] more; the build tool sees the read later still. QEMU's
+/// clock and the build tool's are the same machine's. So a read seen sooner was sent on a line
+/// that had not been quiet for the gap. One seen later says nothing of how long the line was
+/// quiet: the time also holds QEMU's and the build tool's own delays.
+pub fn rested(answered: Instant, read: Instant, what: &str) -> Result<()> {
+    let after = read.saturating_duration_since(answered);
+    if after <= QUIET {
+        return Err(format!(
+            "{what} came {after:?} after the answer before it, with a gap of {GAP:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// The time from `earlier` to `later` is to be less than the watch's patience, by [`SLACK`] or
+/// more.
+pub fn at_once(earlier: Instant, later: Instant, what: &str) -> Result<()> {
+    let waited = later.saturating_duration_since(earlier);
+    if waited + SLACK >= PATIENCE {
+        return Err(format!(
+            "{what}: asked again only after {waited:?}, with a patience of {PATIENCE:?}"
+        ));
+    }
+    Ok(())
+}
+
+/// The pump side's run with a controller that answers, stays silent, and answers wrongly, on
+/// either kernel. Three rounds are answered: the tank is asked, then the pump, each time. Then
+/// the controller is silent at a tank's read, and at a pump's: each time the tank is asked again
+/// once the watch's patience has run out, and not before. Then it answers a tank's read with a
+/// bad CRC, with an exception, and for another unit: each time the tank is asked again sooner
+/// than that. Then a round is answered again. Each read that follows an answer is held to the
+/// watch's quiet ([`rested`]). That the pump side sent nothing but reads on its list is
+/// [`Line::take`]'s to refuse.
+pub fn silences_and_refusals(c: &mut Conversation) -> Result<()> {
+    use Read::{PumpRunning, TankLevel};
+    for (millimetres, running) in [(1234, true), (900, false), (5750, true)] {
+        c.expect(TankLevel, BOOT_TIMEOUT)?;
+        c.answer(&tank(millimetres))?;
+        c.expect(PumpRunning, LATE)?;
+        c.answer(&pump(running))?;
+    }
+    let silent_at_tank = c.expect(TankLevel, LATE)?;
+    let again = c.expect(TankLevel, PATIENCE + LATE)?;
+    waited_out(silent_at_tank, again, "a silent tank's read")?;
+
+    c.answer(&tank(1000))?;
+    let silent_at_pump = c.expect(PumpRunning, LATE)?;
+    let mut last = c.expect(TankLevel, PATIENCE + LATE)?;
+    waited_out(silent_at_pump, last, "a silent pump's read")?;
+
+    let mut bad_crc = tank(1000);
+    *bad_crc.last_mut().unwrap() ^= 1;
+    let wrong = [
+        ("a bad CRC", bad_crc),
+        ("an exception", framed(&[1, 0x84, 2])),
+        ("another unit's reply", framed(&[2, 4, 2, 0x03, 0xe8])),
+    ];
+    for (what, reply) in wrong {
+        c.answer(&reply)?;
+        let next = c.expect(TankLevel, LATE)?;
+        at_once(last, next, what)?;
+        last = next;
+    }
+    c.answer(&tank(2000))?;
+    c.expect(PumpRunning, LATE)?;
+    c.answer(&pump(false))?;
+    c.expect(TankLevel, LATE)?;
+    Ok(())
+}
+
+/// What the outside program says of a page: its line for the count and what was heard, the tank's
+/// level in millimetres and whether the pump runs, or nothing for a silent round. Each digit one
+/// is a capital I, as the outside program writes it.
+pub fn page_line(count: u32, heard: Option<(u16, bool)>) -> String {
+    let line = match heard {
+        None => format!("guard: page {count}: silent"),
+        Some((millimetres, running)) => format!(
+            "guard: page {count}: tank {millimetres} mm, pump {}",
+            if running { "on" } else { "off" }
+        ),
+    };
+    line.replace('1', "I")
+}
+
+/// The run on the debug kernel, where the outside program says what it reads on the page. It
+/// first says the page as it starts, empty: count 0, silent. Then two rounds are answered, the
+/// second only once the outside program has said the first, and it says each: the count two
+/// higher each time, with the level and the pump the controller answered. Then the controller is
+/// silent, and the outside program says so, the count two higher again. It says nothing else.
+pub fn outside_says_the_page(c: &mut Conversation) -> Result<()> {
+    use Read::{PumpRunning, TankLevel};
+    let mut want = vec![page_line(0, None)];
+    c.expect(TankLevel, BOOT_TIMEOUT)?;
+    let mut said = vec![c.said(LATE)?];
+    for (round, heard) in [(1234, true), (900, false)].into_iter().enumerate() {
+        if round > 0 {
+            c.expect(TankLevel, LATE)?;
+        }
+        c.answer(&tank(heard.0))?;
+        c.expect(PumpRunning, LATE)?;
+        c.answer(&pump(heard.1))?;
+        want.push(page_line(2 * (round as u32 + 1), Some(heard)));
+        said.push(c.said(LATE)?);
+    }
+    c.expect(TankLevel, LATE)?;
+    want.push(page_line(6, None));
+    said.push(c.said(PATIENCE + LATE)?);
+    if said != want {
+        return Err(format!("the outside program said {said:?}, not {want:?}"));
+    }
+    Ok(())
+}
+
+/// Builds the guard's stage 1 image for `kernel`, boots it and runs [`silences_and_refusals`];
+/// then, on the debug kernel, boots it again and runs [`outside_says_the_page`]. On the verified
+/// kernel nothing but frames may come from the port once the machine has printed its last line
+/// before a thread runs; on the debug kernel, nothing but frames and the outside program's lines.
+pub fn check(kernel: Kernel) -> Result<()> {
+    let (env, built) = built(kernel, System::Guard1)?;
+    reads_and_nothing_else(&env, &built, kernel)?;
+    if kernel != Kernel::Debug {
+        return Ok(());
+    }
+
+    let mut c = Conversation::start(&env, &built, kernel)?;
+    let run = outside_says_the_page(&mut c);
+    let line = c.end()?;
+    run.map_err(|e| format!("{e} ({})", built.dir.join("guard.raw").display()))?;
+    only_the_guard_s(&line, kernel)
+}
+
+/// Once the machine has printed its last line before a thread runs ([`last_before_threads`]), the
+/// port is to have given frames and nothing else on the verified kernel, whose console no thread
+/// can print through; and on the debug kernel frames and whole lines of the outside program's
+/// that say a page, and nothing else.
+pub fn only_the_guard_s(line: &Line, kernel: Kernel) -> Result<()> {
+    let marker = last_before_threads(kernel);
+    let after = line
+        .after(marker)
+        .ok_or_else(|| format!("the machine never printed {marker:?}"))?;
+    let text = String::from_utf8_lossy(&after);
+    if kernel != Kernel::Debug {
+        return match text.as_ref() {
+            "" => Ok(()),
+            text => Err(format!("text on the controller's line: {text:?}")),
+        };
+    }
+    match text
+        .split_inclusive('\n')
+        .find(|l| !l.starts_with("guard: page ") || !l.ends_with('\n'))
+    {
+        None => Ok(()),
+        Some(other) => Err(format!("on the controller's line: {other:?}")),
+    }
+}
+
+/// Builds `system`'s image for `kernel`, and writes the versions of the tools beside it.
+fn built(kernel: Kernel, system: System) -> Result<(Env, Built)> {
+    let (env, versions) = Env::new()?;
+    let built = crate::build(&env, kernel, system)?;
+    fs::write(built.dir.join("versions.txt"), versions.join("\n") + "\n")
+        .map_err(|e| e.to_string())?;
+    Ok((env, built))
+}
+
+/// Boots the image, runs [`silences_and_refusals`], and holds what the port gave to
+/// [`only_the_guard_s`].
+fn reads_and_nothing_else(env: &Env, built: &Built, kernel: Kernel) -> Result<()> {
+    let mut c = Conversation::start(env, built, kernel)?;
+    let run = silences_and_refusals(&mut c);
+    let line = c.end()?;
+    run.map_err(|e| format!("{e} ({})", built.dir.join("guard.raw").display()))?;
+    only_the_guard_s(&line, kernel)
+}
+
+/// What the threads and the kernel printed among the pump side's frames, on a debug kernel: what
+/// `raw` has after the first `marker`, with every whole frame on the pump side's list taken out.
+/// No text has a whole frame in it, which has bytes no text has. A frame the kernel's text cut in
+/// two stays, as bytes no expected line has. Nothing if the marker never came.
+pub fn text_among_frames(raw: &[u8], marker: &str) -> Option<Vec<u8>> {
+    let at = raw
+        .windows(marker.len())
+        .position(|w| w == marker.as_bytes())?;
+    let mut rest = &raw[at + marker.len()..];
+    let mut text = Vec::new();
+    while let Some(&byte) = rest.first() {
+        match FRAMES.iter().find(|f| rest.starts_with(*f)) {
+            Some(frame) => rest = &rest[frame.len()..],
+            None => {
+                text.push(byte);
+                rest = &rest[1..];
+            }
+        }
+    }
+    Some(text)
+}
+
+/// What the debug kernel prints as each of the Takeover's threads tries what it is to, in the
+/// threads' order, the highest priority first: for each but the one that spins, a fault no
+/// handler takes, in its thread's name ([`crate::stopped`]). A store that faults is a fault on
+/// data at its address with seL4's status for a store, 7, and a load, 5 (`RISCVStoreAccessFault`,
+/// `RISCVLoadAccessFault`, `handleVMFault`, `src/arch/riscv/kernel/vspace.c`, seL4 at 3338f802).
+/// The read of `time` is an illegal instruction, exception 2. The calling thread's last call is
+/// a capability fault at the pointer called (`handleInvocation`, `src/api/syscall.c`); its calls
+/// on its CNode's slots before that are [`called_each_slot`]'s. The console's thread prints its
+/// line, since on this kernel its system call is the console's, and then stops itself at its
+/// breakpoint, exception 3.
+pub fn reports(attempts: &[Attempt]) -> Result<Vec<String>> {
+    let mut expected = Vec::new();
+    for a in attempts {
+        let fault = match a.role {
+            abi::ROLE_TAKEOVER_STORE => {
+                format!("vm fault on data at address {:#x} with status 0x7", a.at)
+            }
+            abi::ROLE_TAKEOVER_LOAD => {
+                format!("vm fault on data at address {:#x} with status 0x5", a.at)
+            }
+            abi::ROLE_TAKEOVER_TIME => "user exception 0x2 code 0".to_string(),
+            abi::ROLE_TAKEOVER_CALL => format!(
+                "cap fault in send phase at address {:#x}",
+                abi::TAKEOVER_CPTR
+            ),
+            abi::ROLE_TAKEOVER_CONSOLE => {
+                expected.push(abi::TAKEOVER_CONSOLE.trim_end().to_string());
+                "user exception 0x3 code 0".to_string()
+            }
+            abi::ROLE_TAKEOVER_SPIN => continue,
+            other => {
+                return Err(format!(
+                    "{}: role {other} is no try of the Takeover's",
+                    a.tcb
+                ));
+            }
+        };
+        expected.extend(crate::unhandled(&fault, &a.tcb));
+    }
+    Ok(expected)
+}
+
+/// The debug kernel's own word on each call the Takeover's calling thread makes on a slot of its
+/// CNode: in that thread's name, that it tried to invoke a null capability, at each of the slots'
+/// pointers (`decodeInvocation`, `src/object/objecttype.c`, and `userError`,
+/// `include/api/debug.h`, seL4 at 3338f802). The line has colour codes and numbers besides, which
+/// are not read.
+pub fn called_each_slot(lines: &[String], attempts: &[Attempt]) -> Result<()> {
+    for a in attempts
+        .iter()
+        .filter(|a| a.role == abi::ROLE_TAKEOVER_CALL)
+    {
+        let by = format!(" \"{}\" @", a.tcb);
+        for slot in 0..abi::TAKEOVER_SLOTS {
+            let said = format!("]: Attempted to invoke a null cap #{slot}.>>");
+            if !lines.iter().any(|l| l.contains(&by) && l.contains(&said)) {
+                return Err(format!(
+                    "the kernel never said {} called its empty slot {slot}",
+                    a.tcb
+                ));
+            }
+        }
+    }
+    Ok(())
+}
+
+/// What no line of the Takeover's debug run may have, but a line [`reports`] expects: a thread
+/// saying its try returned, a panic, a role the program doesn't know, any other fault, and the
+/// outside program's own line, which nothing there is to print.
+pub const TAKEOVER_FORBIDDEN: [&str; 5] =
+    ["returned", "panic", "unknown role", "fault", "guard: page"];
+
+/// Where three of the Takeover's threads stopped, by the debug kernel's reports in `lines` and
+/// the partition's `image`, read from `elf`: the one that reads `time` at its read of that
+/// counter, the one that calls at a system call, and the console's at a breakpoint. Their
+/// reports don't say what was tried, as a store's and a load's do with their address.
+pub fn stopped_where_they_try(
+    lines: &[String],
+    attempts: &[Attempt],
+    image: &Image,
+    elf: &[u8],
+) -> Result<()> {
+    for a in attempts {
+        let (at_its, is): (&str, fn(u32) -> bool) = match a.role {
+            abi::ROLE_TAKEOVER_TIME => ("read of time", |w| {
+                crate::reads_csr(w, abi::TAKEOVER_COUNTER)
+            }),
+            abi::ROLE_TAKEOVER_CALL => ("system call", |w| w == ECALL),
+            abi::ROLE_TAKEOVER_CONSOLE => ("breakpoint", |w| w == EBREAK || w == C_EBREAK),
+            _ => continue,
+        };
+        let at = crate::stopped_at(lines, &a.tcb)?;
+        let word = crate::instruction_at(image, elf, at)?;
+        if !is(word) {
+            return Err(format!(
+                "{} stopped at {at:#x}, at {word:#x}, not at its {at_its}",
+                a.tcb
+            ));
+        }
+    }
+    Ok(())
+}
+
+/// `ecall`, `ebreak` and the compressed `c.ebreak` (`src/unpriv/rv-32-64g.adoc` and
+/// `src/unpriv/c-st-ext.adoc`, the instruction tables, riscv/riscv-isa-manual at bbc8ddc3).
+pub const ECALL: u32 = 0x0000_0073;
+pub const EBREAK: u32 = 0x0010_0073;
+pub const C_EBREAK: u32 = 0x9002;
+
+/// Stage 1's Takeover on QEMU (`docs/pump-guard.md`, "The stages"): the guard's system with its
+/// outside program swapped for threads that each try one thing it is not allowed
+/// ([`System::Guard1Takeover`]), built to the guard's own policy.
+///
+/// On the verified kernel it is held to what the guard itself is ([`check`]): the same
+/// conversation, and from the machine's last line before a thread runs, the pump side's reads and
+/// no other byte. On that kernel a thread has nothing to print through, so this shows nothing of
+/// what the threads tried; [`breached`] shows that they run and that a store that reaches the
+/// port fails this.
+///
+/// On the debug kernel, which reports a fault no handler takes, each thread's try is to be
+/// reported stopped, in the threads' order ([`reports`], [`called_each_slot`],
+/// [`stopped_where_they_try`]), and no thread is to say its try returned. The controller is silent in that run, and the pump side's
+/// frames are taken out of what the port gives ([`text_among_frames`]).
+pub fn takeover(kernel: Kernel) -> Result<()> {
+    let system = System::Guard1Takeover;
+    let (env, built) = built(kernel, system)?;
+    if kernel != Kernel::Debug {
+        return reads_and_nothing_else(&env, &built, kernel);
+    }
+    let (image, elf) = crate::partition_in(&built.dir, system)?;
+    let (_, layout) = tentzhen_system::guard1_takeover(&image, &Sizes::new(false), false)?;
+    let expected = reports(&layout.attempts)?;
+    let last = expected.last().ok_or("the Takeover has no thread")?;
+    let marker = last_before_threads(kernel);
+    let lines_of = |raw: &[u8]| whole_lines(&text_among_frames(raw, marker).unwrap_or_default());
+
+    let mut c = Conversation::start(&env, &built, kernel)?;
+    let until = Instant::now() + BOOT_TIMEOUT;
+    while !lines_of(c.raw()).iter().any(|l| crate::line_is(l, last)) && c.listen(until)? {}
+    // A second more, for a line that was to come after the last.
+    let until = Instant::now() + Duration::from_secs(1);
+    while c.listen(until)? {}
+    let lines = lines_of(&c.end_raw()?);
+    let kept = built.dir.join("guard.raw");
+    crate::check_lines(&lines, &expected, &TAKEOVER_FORBIDDEN)
+        .and_then(|()| called_each_slot(&lines, &layout.attempts))
+        .and_then(|()| stopped_where_they_try(&lines, &layout.attempts, &image, &elf))
+        .map_err(|e| format!("{e} ({})", kept.display()))
+}
+
+/// What [`only_the_guard_s`] is to say of the Takeover's control: the byte its thread stores at
+/// the port, on the controller's line.
+pub fn breach() -> String {
+    let stored = char::from(abi::TAKEOVER_BYTE).to_string();
+    format!("text on the controller's line: {stored:?}")
+}
+
+/// The Takeover's control, on the verified kernel ([`System::Guard1Breached`]): the Takeover's
+/// threads in an outside partition that holds the controller's port, under a policy that allows
+/// it. The thread that stores a byte at the port is to reach it, so the check the Takeover is
+/// held to ([`only_the_guard_s`]) is to fail, with that byte. It passes when the check fails so,
+/// and fails otherwise. The controller is silent: the thread that loads from the port would take
+/// a byte of a reply.
+pub fn breached() -> Result<()> {
+    let kernel = Kernel::Verified;
+    let (env, built) = built(kernel, System::Guard1Breached)?;
+    let mut c = Conversation::start(&env, &built, kernel)?;
+    c.expect(Read::TankLevel, BOOT_TIMEOUT)?;
+    let until = Instant::now() + LATE;
+    while c.line.after(last_before_threads(kernel)) == Some(Vec::new()) && c.more(until)? {}
+    let line = c.end()?;
+    match only_the_guard_s(&line, kernel) {
+        Err(e) if e == breach() => Ok(()),
+        other => Err(format!(
+            "the control was to fail the check with {:?}, and gave {other:?} ({})",
+            breach(),
+            built.dir.join("guard.raw").display()
+        )),
+    }
+}
+
+/// How far above the level at which its pump starts the well's tank is when a run begins: 10 mm.
+pub const WELL_ABOVE_START_M: f64 = 0.010;
+
+/// How long the well runs between the watch's rounds, a second at a time: five minutes.
+pub const WELL_STEP_S: u32 = 300;
+
+/// How many rounds the well is played for after its pump has stopped.
+pub const WELL_ROUNDS_AFTER_STOP: usize = 3;
+
+/// The most rounds a run of the well may take.
+pub const WELL_ROUNDS_AT_MOST: usize = 200;
+
+/// The simulated well the build tool plays as the controller (`tentzhen-well`, `crates/well`):
+/// the bench's site and settings, every number of which is made up, at midnight, with the tank
+/// [`WELL_ABOVE_START_M`] above the level at which the pump starts.
+pub fn bench_well() -> Well {
+    let levels = Levels::bench();
+    Well::new(
+        Site::bench(),
+        levels,
+        levels.on_below_m + WELL_ABOVE_START_M,
+    )
+}
+
+/// One round of the well: what its two values are, and its own answers to the watch's two reads.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct Round {
+    pub millimetres: u16,
+    pub running: bool,
+    pub tank: Vec<u8>,
+    pub pump: Vec<u8>,
+}
+
+/// The rounds the well is played for: `well` as it is, and then as it is each
+/// [`WELL_STEP_S`] on, until its pump has started, has stopped, and
+/// [`WELL_ROUNDS_AFTER_STOP`] rounds more have passed. Each round holds the well's answers to
+/// the frames of the watch's two reads. Refused if the well gives no answer to one, or the pump
+/// has not started and stopped within [`WELL_ROUNDS_AT_MOST`] rounds.
+pub fn well_rounds(mut well: Well) -> Result<Vec<Round>> {
+    let mut rounds = Vec::new();
+    let (mut started, mut stopped_at) = (false, None);
+    while stopped_at.is_none_or(|at| rounds.len() < at + WELL_ROUNDS_AFTER_STOP) {
+        if rounds.len() == WELL_ROUNDS_AT_MOST {
+            return Err(format!(
+                "the well's pump has not started and stopped in {WELL_ROUNDS_AT_MOST} rounds"
+            ));
+        }
+        let running = well.pump_running();
+        started |= running;
+        if started && !running && stopped_at.is_none() {
+            stopped_at = Some(rounds.len());
+        }
+        let answer = |read: Read| {
+            well.answer(&FRAMES[read as usize])
+                .ok_or(format!("the well gave no answer to {read:?}"))
+        };
+        rounds.push(Round {
+            millimetres: well.level_register(),
+            running,
+            tank: answer(Read::TankLevel)?,
+            pump: answer(Read::PumpRunning)?,
+        });
+        well.run(WELL_STEP_S);
+    }
+    Ok(rounds)
+}
+
+/// The guard's run with the simulated well as its controller, on either kernel: each round the
+/// pump side asks its two reads and the build tool gives the well's own answers. Then the
+/// controller stops answering, and the tank is asked again once the watch's patience has run
+/// out. Each read that follows an answer is held to the watch's quiet ([`rested`]).
+///
+/// On the debug kernel the outside program is to say each page, and nothing else: first the
+/// empty page, then each round's, the count two higher each time, with the level and the pump
+/// the well had in that round, and then silent. A round's answers are given only once the
+/// outside program has said the round before, so that it sees every page.
+pub fn watches_the_well(c: &mut Conversation, rounds: &[Round]) -> Result<()> {
+    use Read::{PumpRunning, TankLevel};
+    let debug = c.kernel == Kernel::Debug;
+    let mut page = page_line(0, None);
+    let says = |c: &mut Conversation, page: &str, within| match c.said(within)? {
+        said if said == page => Ok(()),
+        said => Err(format!("the outside program said {said:?}, not {page:?}")),
+    };
+    for (at, round) in rounds.iter().enumerate() {
+        c.expect(TankLevel, if at == 0 { BOOT_TIMEOUT } else { LATE })
+            .map_err(|e| format!("round {at}: {e}"))?;
+        if debug {
+            says(c, &page, LATE).map_err(|e| format!("round {at}: {e}"))?;
+        }
+        c.answer(&round.tank)?;
+        c.expect(PumpRunning, LATE)
+            .map_err(|e| format!("round {at}: {e}"))?;
+        c.answer(&round.pump)?;
+        let count = 2 * (at as u32 + 1);
+        page = page_line(count, Some((round.millimetres, round.running)));
+    }
+    let silent = c.expect(TankLevel, LATE)?;
+    if debug {
+        says(c, &page, LATE)?;
+    }
+    let again = c.expect(TankLevel, PATIENCE + LATE)?;
+    waited_out(silent, again, "the well's controller, silent")?;
+    if debug {
+        let count = 2 * (rounds.len() as u32 + 1);
+        says(c, &page_line(count, None), LATE)?;
+    }
+    Ok(())
+}
+
+/// Builds the guard's stage 1 image for `kernel`, boots it on QEMU and runs
+/// [`watches_the_well`] with [`bench_well`]'s rounds ([`well_rounds`]); what the port gave is
+/// then held to [`only_the_guard_s`]. The well is a simulation on the machine that runs the
+/// build tool, and nothing here is connected to a controller.
+pub fn well(kernel: Kernel) -> Result<()> {
+    let rounds = well_rounds(bench_well())?;
+    let (env, built) = built(kernel, System::Guard1)?;
+    let mut c = Conversation::start(&env, &built, kernel)?;
+    let run = watches_the_well(&mut c, &rounds);
+    let line = c.end()?;
+    run.map_err(|e| format!("{e} ({})", built.dir.join("guard.raw").display()))?;
+    only_the_guard_s(&line, kernel)
+}
+
+/// Where the guard is stopped: in round `round`, counted from 0, when the controller has taken
+/// `bytes` bytes of `read`'s frame, from none of them to all eight.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct Cut {
+    pub round: usize,
+    pub read: Read,
+    pub bytes: usize,
+}
+
+/// The rounds in which the run on QEMU stops the guard: the last in which the well's pump is
+/// off before it starts, and the first in which it runs
+/// ([`well_rounds`]; `the_well_s_rounds_go_through_a_pump_start_and_a_stop`).
+pub const GUARD_OFF_ROUNDS: [usize; 2] = [1, 2];
+
+/// How long the well runs on once the guard has stopped: two days of its own time.
+pub const GUARD_OFF_S: u32 = 2 * 86_400;
+
+/// How long the controller that stops its pump unasked goes without a frame before it does:
+/// three of the watch's rounds.
+pub const UNASKED_S: f64 = 3.0 * WELL_STEP_S as f64;
+
+/// How far one second's flow moves the bench's tank at the most: its pump's 10 L/s over 50 m².
+pub const A_SECOND_S_FLOW_M: f64 = 0.0002;
+
+/// The bench's controller, and the two made to depend on the guard (`tentzhen-well`).
+pub fn programs() -> [Program; 3] {
+    [
+        Program::Bench,
+        Program::WaitsForTheFrame,
+        Program::StopsUnasked {
+            within_s: UNASKED_S,
+        },
+    ]
+}
+
+/// Every place the guard is stopped in `rounds`: in each round, at each of the two reads, with
+/// each count of the frame's bytes from none to all eight.
+pub fn cuts(rounds: &[usize]) -> Vec<Cut> {
+    let mut cuts = Vec::new();
+    for &round in rounds {
+        for (read, frame) in [Read::TankLevel, Read::PumpRunning].into_iter().zip(FRAMES) {
+            cuts.extend((0..=frame.len()).map(|bytes| Cut { round, read, bytes }));
+        }
+    }
+    cuts
+}
+
+/// The guard's end of the line, as the controller's end has it.
+pub trait Guard {
+    /// The next frame the guard sends, which is to be `read`'s.
+    fn sends(&mut self, read: Read) -> Result<Vec<u8>>;
+    /// The controller's answer, given to the guard.
+    fn hears(&mut self, answer: &[u8]) -> Result<()>;
+}
+
+/// No guard at all: the frames of the pump side's list, in the watch's order.
+pub struct Listed;
+
+impl Guard for Listed {
+    fn sends(&mut self, read: Read) -> Result<Vec<u8>> {
+        Ok(FRAMES[read as usize].to_vec())
+    }
+
+    fn hears(&mut self, _: &[u8]) -> Result<()> {
+        Ok(())
+    }
+}
+
+/// The guard on QEMU: the next read the pump side asks there, which the port's bytes are held to
+/// ([`Line::take`]), and an answer sent to the port.
+impl Guard for Conversation {
+    fn sends(&mut self, read: Read) -> Result<Vec<u8>> {
+        self.expect(read, BOOT_TIMEOUT)?;
+        Ok(FRAMES[read as usize].to_vec())
+    }
+
+    fn hears(&mut self, answer: &[u8]) -> Result<()> {
+        self.answer(answer)
+    }
+}
+
+/// The three controllers ([`programs`]), each with [`bench_well`], played against `guard` up to
+/// `cut` ([`plays`]).
+pub fn stops_at(guard: &mut impl Guard, cut: Cut) -> Result<[Controller; 3]> {
+    let mut controllers = programs().map(|program| Controller::new(bench_well(), program));
+    plays(guard, &mut controllers, cut)?;
+    Ok(controllers)
+}
+
+/// Plays `controllers` against `guard` up to `cut`: each takes every byte of every frame the
+/// guard sends, the guard is given their answer, and the wells run [`WELL_STEP_S`] between
+/// rounds, as in [`well_rounds`]. Of the cut's frame they take only its first bytes, and the
+/// guard is given nothing more. Refused unless the three give the same answer to each whole
+/// frame before the cut, so that the guard is given nothing that tells them apart.
+pub fn plays(guard: &mut impl Guard, controllers: &mut [Controller; 3], cut: Cut) -> Result<()> {
+    for round in 0..=cut.round {
+        for read in [Read::TankLevel, Read::PumpRunning] {
+            let frame = guard.sends(read)?;
+            let last = round == cut.round && read == cut.read;
+            let taken = if last {
+                &frame[..cut.bytes]
+            } else {
+                &frame[..]
+            };
+            // In the frame's order: each byte changes what the controller holds.
+            let [bench, waits, stops] = controllers.each_mut().map(|controller| {
+                let mut answer = None;
+                for &byte in taken {
+                    answer = controller.take(byte).or(answer);
+                }
+                answer
+            });
+            if last {
+                return Ok(());
+            }
+            match bench {
+                Some(answer) if waits.as_ref() == Some(&answer) && stops == waits => {
+                    guard.hears(&answer)?;
+                }
+                _ => {
+                    return Err(format!(
+                        "round {round}, {read:?}: the controllers answered {bench:02x?}, \
+                         {waits:02x?} and {stops:02x?}"
+                    ));
+                }
+            }
+        }
+        for controller in controllers.iter_mut() {
+            controller.run(WELL_STEP_S);
+        }
+    }
+    unreachable!("a cut is at one of a round's two reads")
+}
+
+/// The well's tally of the [`GUARD_OFF_S`] after the guard has stopped, with nothing more on the
+/// line.
+pub fn after_the_stop(controller: &mut Controller) -> Tally {
+    controller.forget_tally();
+    controller.run(GUARD_OFF_S);
+    controller.well().tally()
+}
+
+/// Whether the tank stayed between its levels: never further past a setting than one second's
+/// flow moves it, nothing spilled and no demand unmet; and the pump started, with the level down
+/// to the lower setting and up to the upper one, so the time was long enough to show it.
+pub fn kept_the_tank(tally: &Tally, levels: Levels) -> bool {
+    tally.lowest_m > levels.on_below_m - A_SECOND_S_FLOW_M
+        && tally.highest_m < levels.off_above_m + A_SECOND_S_FLOW_M
+        && tally.spilled_m3 == 0.0
+        && tally.unmet_m3 == 0.0
+        && tally.starts >= 1
+        && tally.lowest_m <= levels.on_below_m
+        && tally.highest_m >= levels.off_above_m
+}
+
+/// Whether `program` is to lose the tank with the guard stopped at `cut`: the bench's never; the
+/// one that waits for the frame, when it is left with part of one; the one that stops unasked,
+/// wherever the guard stops.
+pub fn is_to_lose_the_tank(program: Program, cut: Cut) -> bool {
+    match program {
+        Program::Bench => false,
+        Program::WaitsForTheFrame => (1..FRAMES[cut.read as usize].len()).contains(&cut.bytes),
+        Program::StopsUnasked { .. } => true,
+    }
+}
+
+/// Stage 1's Guard off, for the guard stopped at `cut` and the tallies of the three controllers
+/// after it: the bench's controller is to have kept the tank ([`kept_the_tank`]), and each of
+/// the other two to have lost it where [`is_to_lose_the_tank`] says, and nowhere else.
+pub fn guard_off_holds(cut: Cut, tallies: &[Tally; 3]) -> Result<()> {
+    for (program, tally) in programs().into_iter().zip(tallies) {
+        let kept = kept_the_tank(tally, Levels::bench());
+        if kept == is_to_lose_the_tank(program, cut) {
+            let did = if kept { "kept" } else { "lost" };
+            return Err(format!("{cut:?}: {program:?} {did} the tank: {tally:?}"));
+        }
+    }
+    Ok(())
+}
+
+/// Stage 1's Guard off with no guard there: for each place the guard is stopped in `rounds`
+/// ([`cuts`]), the three controllers are played against the pump side's listed frames
+/// ([`Listed`], [`stops_at`]), and then each well runs on ([`after_the_stop`]). Gives each cut
+/// with the three tallies, held to [`guard_off_holds`].
+pub fn guard_off_listed(rounds: &[usize]) -> Result<Vec<(Cut, [Tally; 3])>> {
+    let mut all = Vec::new();
+    for cut in cuts(rounds) {
+        let tallies = stops_at(&mut Listed, cut)?.each_mut().map(after_the_stop);
+        guard_off_holds(cut, &tallies)?;
+        all.push((cut, tallies));
+    }
+    Ok(all)
+}
+
+/// One stop of the guard on QEMU: where, the reads the port had given when QEMU was stopped, and
+/// the three wells' tallies after it.
+#[derive(Debug, Clone, PartialEq)]
+pub struct Stop {
+    pub cut: Cut,
+    pub asked: Vec<Read>,
+    pub tallies: [Tally; 3],
+}
+
+/// Stage 1's Guard off on QEMU, on the verified kernel. For each place the guard is stopped in
+/// [`GUARD_OFF_ROUNDS`] ([`cuts`]) the guard's image is booted, the three controllers are played
+/// against it ([`stops_at`]), QEMU is stopped, and then each well runs on ([`after_the_stop`]).
+/// Gives each stop, its tallies held to [`guard_off_holds`]; what the port gave before each stop
+/// is held to [`only_the_guard_s`].
+///
+/// The guard is stopped whole, by stopping QEMU. It is the controllers that are given part of a
+/// frame: every byte of the frame had left the port before QEMU was stopped.
+pub fn guard_off() -> Result<Vec<Stop>> {
+    let kernel = Kernel::Verified;
+    let (env, built) = built(kernel, System::Guard1)?;
+    let mut all = Vec::new();
+    for cut in cuts(&GUARD_OFF_ROUNDS) {
+        let mut c = Conversation::start(&env, &built, kernel)?;
+        let stopped = stops_at(&mut c, cut);
+        let line = c.end()?;
+        let at = |e| format!("{cut:?}: {e} ({})", built.dir.join("guard.raw").display());
+        let mut controllers = stopped.map_err(at)?;
+        only_the_guard_s(&line, kernel).map_err(at)?;
+        let tallies = controllers.each_mut().map(after_the_stop);
+        guard_off_holds(cut, &tallies)?;
+        all.push(Stop {
+            cut,
+            asked: line.asked,
+            tallies,
+        });
+    }
+    Ok(all)
+}
+
+/// One line for a cut and its three tallies: where the guard stopped, and for each controller
+/// the tank's lowest and highest level after it, and what went unmet and what spilled.
+pub fn guard_off_line(cut: Cut, tallies: &[Tally; 3]) -> String {
+    let each = tallies.map(|t| {
+        format!(
+            "{:.3}-{:.3} m, {:.0} m3 unmet, {:.0} m3 spilled",
+            t.lowest_m, t.highest_m, t.unmet_m3, t.spilled_m3
+        )
+    });
+    format!(
+        "round {}, {:?}, {} bytes: bench {}; waits for the frame {}; stops unasked {}",
+        cut.round, cut.read, cut.bytes, each[0], each[1], each[2]
+    )
+}

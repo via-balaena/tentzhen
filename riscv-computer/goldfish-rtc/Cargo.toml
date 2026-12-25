@@ -1,0 +1,11 @@
+[package]
+name = "tentzhen-goldfish-rtc"
+version = "0.0.0"
+description = "A reader of the Goldfish clock, the real-time clock of QEMU's virt machine"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Nothing: it goes into a partition on seL4, with no standard library.
+[dependencies]

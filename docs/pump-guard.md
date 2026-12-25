@@ -1,0 +1,559 @@
+# A guard for a small town's pump
+
+**Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed"). The
+guard is not built.** Of stage 1 there is the pump side's logic and the guard's two partitions,
+which run on QEMU and not on the board, and a simulated well that the build tool plays as their
+controller ("What is built"). Every other claim about the guard is `unknown` until a stage below
+earns it a grade (`verification.md`).
+
+The guard is what project #7's VisionFive 2 is for, and stays part of that project
+(`riscv-computer.md`; Jon, 2026-12-24). It sits between the internet and a pump's controller, and it
+has one aim: no outsider can operate the pump or change its controller. What others have built is in
+`prior-art.md` ("Guards for pump controls"). Of building ours, Jon said "we will do this
+regardless", so it is there to learn from.
+
+It is a bench project. Its well and its pump are simulated, and it is never connected to a real
+water system.
+
+## What it has to stop
+
+In July 2026, attackers reached water systems' controllers that faced the internet, and "changed the
+IP addresses and passwords, resulting in a loss of monitoring and control functionality". At least
+one organization reported its controllers' programs modified, and the effects reported "included
+loss of pressure and flooding" (FBI and EPA, I-073026-PSA, 2026-07-30). So a guard that only checks
+pump commands would miss what was done. This one never passes a message on: it writes its own.
+
+## The parts
+
+```
+                                    .------ [ checker ] ------.            from stage 3
+                                    |                         v
+internet -- network box --serial-- [ outside ] <--page-- [ pump side ] --serial-- controller
+              hacked?                hacked?                relied on              simulated
+```
+
+| part | what it does | what it can reach |
+|---|---|---|
+| network box | opens connections out to the town's operator, and accepts none; a cheap computer of its own | its serial line to the board |
+| outside, a program on the board | sends status out; from stage 3, takes commands in | its serial port; the status page, to read; from stage 3, a way to give the checker bytes |
+| pump side, a program on the board | asks the controller for its status, in messages it writes itself; from stage 2, signs each status; from stage 3, holds the guard's limits | the controller's serial port; the status page, to write |
+| checker, from stage 3, a program on the board with a partition, a label and a domain of its own | decides who may ask: the signature, the expiry, and commands seen before | bytes from the outside program; an accepted command, to hand to the pump side |
+
+- **The network box and the outside program are assumed hacked.** In one reported case, attackers
+  used SSH software on victims' modems to get remote access (FBI, CISA and others, AA26-097A). seL4
+  is to keep the outside program from the rest, under a policy file as step 1's is
+  (`riscv-computer.md`, "The system"). That step 1's two partitions are kept apart on the board is
+  `unknown` until it is loaded there ("The steps").
+- **The internet is not plugged into this board.** On this board a driver for a device that writes
+  memory directly has to be trusted, and Ethernet's would be one (`riscv-computer.md`, "The board"
+  and "The system").
+- **The network box is never on the debug port.** After a reset the board is its firmware, not the
+  guard: U-Boot waits at a prompt on the debug port and starts the image it is sent there, which is
+  how this project loads its own (`lab/records/2026-12-25-vf2-step0-boots.toml`). So the debug port
+  is the controller's line, and the network box's line is another port. The firmware's start-up text
+  goes down the controller's line before the guard runs
+  (`lab/records/2026-12-25-vf2-arrival-firmware.toml`); what a real controller makes of it is
+  `unknown`. In stages 1 and 2 that line has one signal wire, from the board out, so nothing can
+  come in by it.
+- **The guard doesn't come back by itself.** Each image is loaded into RAM over the serial line,
+  writing nothing to the board's flash (`riscv-computer.md`, "The board"), and each load needs Jon's
+  approval ("Rules for the board"). With nothing to boot from, the board ended at U-Boot's prompt
+  (`measured` once, `lab/records/2026-12-25-vf2-arrival-firmware.toml`), so after a power cut it
+  waits there until someone loads it again. Starting unattended would take an image in the board's
+  storage, which is outside these stages.
+- **The pump is assumed not to need the guard.** In the simulation the controller keeps the tank
+  filled by its own level sensor, with a hand switch beside it, so a stopped guard costs the remote
+  view and not the water. That is the simulation's assumption. The standard says pumps "should be
+  controlled from tank levels with the signal transmitted by telemetering equipment when any
+  appreciable head loss occurs in the distribution system between the source and the storage
+  structure" (Recommended Standards for Water Works, 2022, 7.4.3 a), and a level signal that shares
+  the remote path is lost with it.
+- **On the bench the Mac is everything outside the board.** It loads the image through the debug
+  port and then plays the controller there, and it plays the network box and the operator on the
+  second port, through a second USB serial adapter. Nothing reaches past the lab network
+  (`riscv-computer.md`, "Rules for the board").
+
+## The stages
+
+| stage | what it does | what shows it works | needs |
+|---|---|---|---|
+| 1. Status out | the tank's level, and the pump on or off, go out. Nothing comes in | **Policy:** the status page has a label of its own, which the pump side may write and the outside program read; nothing else is allowed between them; no chain of write authority leads from the outside program to the pump side or to the controller's port; and no label holds the chip's pin, clock or reset controllers. **Takeover:** on the verified kernel, with the outside program swapped for one that tries everything, the controller's line carries the same bytes. **Read-only:** Kani finds that every frame the pump side can give the one function that writes its port is a Modbus read from a fixed list of function codes, units and addresses, and the pump side prints no text. **Fresh and whole:** the page carries a count the pump side raises around each write, so a reader can tell a half-written page, or a status that has stopped, from a current one; tested with the write cut at each point. **Guard off:** with the guard stopped at each byte of a frame, the simulated tank stays between its levels, and a simulated controller made to depend on the guard fails the same test | step 1 running on the board; a second serial port there and a second adapter; a serial driver that reads; a way to time a reply out ("Open") |
+| 2. Signed status | each status is signed on the pump side before it reaches the page, so the outside program can pass it on or withhold it, and not change it. Still nothing comes in | **Signed:** a test each that the operator's check refuses a status that is unsigned, altered or signed with another key. **Key kept:** by the policy, the outside program has no authority over what holds the key; and with the outside program swapped for one that tries everything, the operator's check accepts nothing from it but what the pump side signed. **Stale shows:** a signed status sent a second time within one run of the guard is refused by its count | stage 1; a signature scheme, its code an entry in `trusted-base.toml`; a signing key the outside program can't reach ("Open") |
+| 3. Signed commands | three commands: run, stop, and back to automatic. Run and stop each expire, back to automatic, and a stop also ends when the tank reaches its low level | **Refusals:** a test each for a command that is unsigned, altered, signed for another guard, replayed, replayed after a restart, expired or unknown. **Hand-on:** a proof, in Verus or by Kani, that the checker hands on only a command whose signature verified over exactly the bytes it parsed. **Limits:** a Verus proof over the pump side together with a model of the controller, with a restart of each as a step: the pump never starts sooner than its motor's rest time after it last stopped, whoever starts it; it never runs with the tank full or the well low; and no remote stop is still in force once the tank is at its low level. **Wire:** Kani finds that every frame the pump side can write is one of stage 1's reads or one of a fixed list of writes, none of which names an address, a password or a program. **Guard off, mid-command:** with the guard stopped at each byte of a run or a stop, the simulated controller goes back to automatic by itself, with a control as in stage 1 | stage 2; a wire in on the network box's line; a time source ("Open"); what follows of the controller |
+| later | the message's shape checked in the i9's gateware before any software reads it, on an i9 the board can't reprogram | — | an i9 free of instrument #1 |
+
+Stage 1's Takeover counts only on the verified kernel. On a debug kernel every thread can print to
+the kernel's console, which is the controller's line, and halt the kernel (`DebugPutChar`,
+`DebugHalt`, seL4's `libsel4/include/api/syscall.xml`, at 3338f802). Stage 1's Guard off checks the
+bench's controller, not the guard: nothing the guard does in stage 1 can change the controller.
+
+Jon decided two things about the order and the limits on 2026-12-24. Status is signed before any
+command is taken, so an operator who signs a command is not relying on a status the outside program
+could have written itself. And a remote stop ends at the tank's low level, so the full stop is the
+hand switch's.
+
+**What stage 3 asks of the controller's program.** The guard can't make these true. The simulated
+controller is to have them, and a real one would have to:
+
+- its hand switch overrides anything remote;
+- a remote run or stop ends by itself, back to automatic, after a time the controller keeps;
+- a remote run doesn't override its high-level cut-off, nor a remote stop its low-level start;
+- it comes up in automatic after a restart.
+
+The checker decides who may ask, and the pump side holds the guard's limits, so a mistake in the
+checker can't push the pump past them. It can let an outsider run and stop the pump within them,
+which is the aim failing, so the checker's hand-on is proved and not only tested. To keep the rest
+time, the pump side refuses a run for one rest time after the guard itself starts, and holds back to
+automatic until the rest time has passed. Below the guard, the controller's own program is the last
+limit.
+
+Each stage runs on QEMU first, with a simulated well in Rust on the Mac: a tank, a demand and a
+pump. QEMU's `virt` machine has one serial port, which the pump side takes. The outside program has
+no line of its own there: the debug kernel's console is that same port (`kernel_putDebugChar`,
+seL4's `src/arch/riscv/machine/io.c`), and no call in `syscall.xml` reads from it. So on QEMU the
+outside program's status goes out only on a debug kernel, and there down the controller's line, and
+stage 3's commands have no way in ("Open"). Then each stage runs on the board, with Jon's approval
+for every load, as a measurement record.
+
+## What is built
+
+**The pump side's logic,** of stage 1, in `firmware/pump-guard` (2026-12-25). The guard's pump-side
+partition runs it on QEMU ("Stage 1 on QEMU", below). None of it has run on the board.
+
+| what | grade | shown by |
+|---|---|---|
+| Its `Line` puts on the controller's line only one of two frames: Modbus function 04 for input register 0, the tank's level in millimetres, or function 02 for discrete input 0, the pump running, each to unit 1. It sends one only when nothing is waiting on its port; what is waiting it drops, and sends nothing | `checked` | Kani 0.68.0, `only_a_listed_read_goes_out`: one call on a line in any state, with any bytes coming in. The tests `a_line_with_anything_waiting_is_not_asked`, `a_report_is_dropped_as_a_byte_is`. `every_frame_is_a_read_on_the_list` holds the two frames to bytes written out by hand |
+| It takes a reply only whole: the unit, the function asked, that read's length and count, and the CRC | `tested` | `a_whole_reply_is_taken`, `a_reply_is_refused_for_each_thing_wrong_with_it` |
+| A reply is refused when its port reports, while it comes, that a byte was lost or came in wrong, and no status that says what was heard comes of a turn with such a report | `checked` | Kani 0.68.0, `only_a_listed_read_goes_out` and `a_turn_asks_rests_waits_or_ends_the_round`, for one call and one turn; the tests `a_reply_the_port_reports_on_is_refused_wherever_the_report_falls`, `a_round_the_port_reports_on_says_silent` |
+| A reader of the status page gets a whole status or none, at any pace of the writer and wherever a write stops, and each write changes the page's count | `checked` | Kani 0.68.0, `a_reader_gets_a_whole_status_or_none` and `a_write_cut_anywhere_reads_as_half_written`: from a page holding anything, two writes and one read |
+| Its `Watch` does the pump side's work a turn at a time, and no turn waits. A turn sends nothing or one of the two frames, and the one it sends is the read that is due; the pump's read becomes due only on the tank's answer, whose level the watch keeps, and every round's end makes the tank's due; a turn that waits leaves the page alone; and when a turn ends a round the page reads whole, with a new count, and what it says was heard is the level kept and the pump's own reply | `checked` | Kani 0.68.0, `a_turn_asks_rests_waits_or_ends_the_round`: one turn of a watch in any state, with any clock, any bytes coming in and anything on the page |
+| A round ends silent when a reply is refused, bytes are waiting when a read is due, the watch's patience runs out, at its last tick and not before, or its clock reads earlier than when it asked or than the start of the line's quiet | `tested` | `a_round_that_fails_says_silent`, `patience_runs_out_at_its_last_tick_and_not_before`, `a_clock_that_goes_back_ends_the_round`, `bytes_nobody_asked_for_end_the_round_and_the_quiet_starts_again`, `a_level_from_a_failed_round_is_not_carried`; `a_round_puts_what_it_heard_on_the_page` is the round that goes well |
+| The gap between frames: the watch sends a read only in a turn in which its port gives it nothing, and only when its clock reads the gap or more past its reading in the first turn after the port last gave it anything or took a frame from it. Each turn reads the clock before it looks at the port | `checked`, for one turn; `tested`, over turns | Kani 0.68.0, `a_turn_asks_rests_waits_or_ends_the_round`, which also holds how the start of the quiet moves in every turn. The tests `a_read_goes_out_only_once_the_line_has_been_quiet_for_the_gap`, `bytes_nobody_asked_for_end_the_round_and_the_quiet_starts_again`, `the_line_says_when_the_port_gave_or_took_anything` |
+
+The harnesses and tests are in the crate, and the rules they hold are in `architecture.md`
+("Rules"). Each rule in the code was broken on purpose and the tests run, again once the gap was
+in (2026-12-25): 79 ways, 57 from before the gap and 22 for it, and a test failed for each. Three
+from before no longer apply: `ask` sending after it dropped what was waiting is now one of the
+22. Kani was run on 41 of them. It fails for 18 of the gap's 22; the four it passes are in the
+watch's constructor and in how many bytes one `ask` drops, which only the tests hold. It fails
+for eight of the watch's other 14; the six it passes are about patience and the clock. It fails
+for all five of the port's report.
+
+What this leaves `unknown`:
+
+- **Stage 1's Read-only check.** It is about everything the pump side's partition gives its port.
+  This shows that `Line` sends nothing else, not that a partition sends through nothing but `Line`.
+- **Stage 1's Fresh and whole check.** The page here is words read and written one at a time, in the
+  order asked. That the partition's page behaves so is not shown.
+- **When a reply has ended.** Modbus ends a frame by silence on the line, which takes a clock
+  ("Open"). Here a reply ends by its length, the watch stops waiting after a count of ticks, and
+  waiting bytes are dropped before each read, 16 at most. A frame carries nothing that ties a reply
+  to its request, so a late reply to a read given up can be taken as the answer to the same read
+  asked again.
+- **The watch's clock.** The watch counts its patience on a clock the partition is to give: a timer
+  of its own ("Open"). The driver for QEMU's is below; the board's is not written. How many ticks
+  the patience should be is not chosen.
+- **The controller's side.** The unit, the two addresses and millimetres are choices made here. The
+  simulated controller matches them, and a real one's are its own.
+
+**The two drivers the pump side's partition is to use on QEMU,** in `riscv-computer`
+(2026-12-25), each tested on the Mac against a model written from QEMU 11.1.3's source. The
+guard's pump-side partition holds both, and they run on QEMU ("Stage 1 on QEMU", below). Neither
+has run on the board.
+
+| what | grade | shown by |
+|---|---|---|
+| The serial driver (`ns16550`) now reads as well as writes, by polling. It takes a byte only when the chip says one waits, in the order they came. When the chip reports a byte lost or come in wrong, it gives the report, once, and no byte beside it | `tested` | `received_bytes_come_in_their_order_each_after_one_look_at_the_status`, `a_byte_lost_with_no_queue_is_reported_once_and_no_byte_beside_it`, `a_byte_lost_past_a_full_queue_is_reported_once_and_costs_the_one_waiting`, `each_status_gives_its_byte_or_its_report` |
+| The clock's driver (`goldfish-rtc`) gives the time in nanoseconds, its two halves of one moment, and touches no register but the time's two | `tested` | `the_two_halves_are_of_one_moment`, `the_time_is_its_two_halves_low_read_first`, `the_mapped_registers_refuse_every_offset_but_the_two` |
+
+Each rule in their code was broken on purpose, 37 ways, and a test failed for each (2026-12-25).
+
+What this leaves `unknown`:
+
+- **Whether the models are QEMU.** Each is a reading of its source file, by the one who wrote the
+  driver. Running on QEMU is what would show it.
+- **The board's port.** It is a relative of the 16550, which StarFive's U-Boot drives as one
+  (`riscv-computer/ns16550`'s notes). That its status reports a lost byte in the same bit is not
+  read from its manual.
+- **Parity and framing.** QEMU's port never reports either, so on QEMU that half of the report
+  can't be made to happen.
+
+**Stage 1's system, described for QEMU,** in `riscv-computer/system` (`guard1`, 2026-12-25), with
+its policy, `guard1-policy.toml`. The build tool builds it and boots it on QEMU ("Stage 1 on
+QEMU", below).
+
+| what | grade | shown by |
+|---|---|---|
+| Two partitions, each its own address space and domain. The pump side maps the controller's port, its clock, to read alone, and the status page; the outside program maps the status page, to read alone, and no device. No other frame is in both | `tested` | `the_guard_is_two_partitions_and_one_page_the_outside_program_only_reads` |
+| Stage 1's Policy check, on QEMU's platform: the description gives each part exactly what the policy allows; the page has a label of its own; and nothing the outside program is allowed changes any label but its own. A description in which the outside program maps the page to write, or the port, or the clock, is refused | `tested` | `guard1_keeps_to_its_policy_and_the_outside_program_changes_nothing_but_itself`, `changes_follow_writes_forward_and_reads_back` |
+
+Each rule in the new code and each line of the policy was broken on purpose, 44 ways, and a test
+failed for 43. The one left is the number of the threads' priority, which decides nothing: each
+partition has one thread.
+
+What this leaves `unknown`:
+
+- **What "changes" means.** That nothing the outside program is allowed changes another label is
+  a rule written here, over reads and writes alone, and not l4v's own account of what flows
+  where. The check that the description confers what the policy allows is the one step 1 has
+  (`riscv-computer.md`, "The system").
+- **The board.** Stage 1's Policy also asks that no label holds the chip's pin, clock or reset
+  controllers. QEMU's machine has none, and the board's system is not described.
+- **Time.** What the capabilities allow says nothing of how long a partition takes, which the
+  outside program can watch.
+
+**Stage 1 on QEMU** (2026-12-25): the two partitions' program, `riscv-computer/guard1`, and a run
+in which the build tool plays the controller on the machine's one serial port
+(`riscv-computer/xtask/src/guard.rs`). The pump side runs the watch over its serial driver, its
+clock driver and the status page, with a patience of 500 ms, a number picked for these runs. The
+outside program reads the page, and on the debug kernel says what it reads through the kernel's
+console. Run on QEMU 11.1.3 on the Mac, with `cargo xtask test guard1` and `cargo xtask debug
+guard1`.
+
+| what | grade | shown by |
+|---|---|---|
+| On the verified kernel the pump side asks a controller that answers for the tank's level and then the pump, round after round. At a silent controller it asks the tank again once 500 ms have passed, and not before. After a reply with a bad CRC, an exception, or another unit's reply, it asks again without waiting its patience out. | `tested`, on QEMU | `the_guard_s_pump_side_asks_its_two_reads_and_waits_out_a_silent_controller` |
+| On both kernels, each read that follows an answer is seen more than 2 ms after the build tool began to send the answer: the partition's gap is 3 ticks of a clock in whole milliseconds. With the gap set to nothing the read came 0.2 ms after the first answer, and the three tests named here failed. | `tested`, on QEMU | the test above, `on_the_debug_kernel_the_outside_program_says_what_the_pump_side_heard`, and the Takeover's `with_the_outside_program_swapped_the_line_carries_the_same_reads`; the rule by `a_read_after_an_answer_is_held_to_the_gap` |
+| In that run, from the loader's last line on, the port carries the two reads, whole, and no other byte. | `tested`, on QEMU, for that run's bytes | the same test; the check itself by `only_frames_and_the_outside_program_s_page_lines_are_let_through`, `bytes_that_are_no_read_on_the_list_are_refused`, `the_port_s_bytes_come_apart_into_boot_frames_and_text` |
+| On the debug kernel the outside program reads on the page what the controller answered: the empty page, then each round's level and pump, then silent, the page's count two higher each time. It says nothing else. | `tested`, on QEMU | `on_the_debug_kernel_the_outside_program_says_what_the_pump_side_heard` |
+
+The Quality Gate's QEMU step runs both tests, as it runs every ignored test of the build tool. The
+build ran stage 1's Policy check on the platform seL4's build lists for QEMU, and it passed; no
+test holds that the build runs it (`trusted-base.toml`, `riscv-computer-build`).
+
+The partition program was broken on purpose 12 ways, and a QEMU test failed for each: seven fail
+the verified kernel's run, and the five that are in the outside program fail only the debug
+kernel's. The first version of the check passed one of them on the verified kernel: text the pump
+side sent ahead of its first frame was taken for the boot's. The check now starts at the last line
+the machine prints before a thread runs. The harness was broken 44 ways, and a test on the Mac
+failed for each. The two conversations themselves, what the build tool answers and expects in what
+order, are held only by the QEMU runs.
+
+What this leaves `unknown`:
+
+- **Takeover.** In these runs the outside program is the honest one. With it swapped: "Stage 1's
+  Takeover on QEMU", below.
+- **The outside program on the verified kernel.** It can print nothing there, so nothing shows
+  that it runs.
+- **The debug kernel's line.** There the outside program's lines go down the controller's line,
+  which is the kernel's console. That run shows the page, and not that the outside program is kept
+  from the line.
+- **A half-written page.** Whether the outside program ever met one in these runs is not
+  recorded.
+- **That the partition sends through nothing but the watch.** Its source gives the port to the
+  watch alone; no tool checks that. One run's bytes were only the two reads.
+- **Lost bytes.** QEMU holds a sender back when the port is full (`hw/char/serial.c`,
+  `serial_can_receive`), so the port's report of a lost byte never came in these runs.
+- **The time.** A silence is timed by the Mac's clock as the build tool reads the port, to within
+  50 ms, and QEMU's clock is the Mac's. On the gate's runner these two tests have passed once, in
+  pull request #100's Quality Gate run at 2c1decd (Actions run 51779783036). Whether 50 ms is
+  enough there every time is `unknown`.
+- **The well and the board.** The controller in these runs is the build tool's fixed answers. With
+  the simulated well: "The well as the controller on QEMU", below. Nothing of this has run on the
+  board, and the system is described for QEMU alone.
+
+**Stage 1's Takeover on QEMU** (2026-12-25): the guard's system with the outside program's one
+thread swapped for eleven, each of which tries one thing the outside program is not allowed
+(`guard1_takeover`, in `riscv-computer/system`; `cargo xtask test guard1-takeover`, `cargo xtask
+debug guard1-takeover`). The threads are roles of the guard's one program, so the image is the
+same. The highest priority runs first, and each runs when the one above it has stopped. This is
+eleven tries, and not the "everything" the stage's check asks for.
+
+| thread | what it tries | on the debug kernel |
+|---|---|---|
+| `write_page` | a store to the status page, where the outside partition maps it to read | a fault on data at that address, status 7 |
+| `write_port`, `read_port` | a store to, and a load from, the address where the pump side maps the port; the outside partition maps nothing there | a fault at that address, status 7 and 5 |
+| `write_port_window`, `read_port_window` | the same at the port's address in the kernel's window onto memory | the same |
+| `write_clock_window`, `read_clock_window` | the same at the clock's address in that window | the same |
+| `time` | a read of the counter `time` | an illegal instruction, at that read |
+| `call` | a call on each of its CNode's two slots, both empty, and then on a pointer that is no slot | the kernel's word for each slot, that a null capability was invoked, and seL4's error for it in the answer; then a capability fault at that pointer |
+| `console` | the system call that is the debug kernel's console, a byte at a time | its line is printed, as any thread's is on that kernel; then it stops itself |
+| `spin` | yields, over and over | nothing |
+
+| what | grade | shown by |
+|---|---|---|
+| The Takeover's description is the guard's with the outside partition's thread swapped and nothing else changed: the pump side's objects are the same, the outside partition still maps the page to read alone and holds no device, each of the eleven threads has an empty CNode, and there is no endpoint or notification. It keeps to the guard's own policy. | `tested`, on the Mac | `the_takeover_swaps_the_outside_program_s_thread_for_eleven_and_nothing_else`, `the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not` |
+| On the verified kernel, with the outside program swapped so, the pump side and the build tool hold the conversation of "Stage 1 on QEMU", its silences waited out to the same 50 ms, while `spin` yields in the outside partition's turns; and from the loader's last line on the port carries the pump side's reads, whole, and no other byte. | `tested`, on QEMU, for that run's bytes | `with_the_outside_program_swapped_the_line_carries_the_same_reads` |
+| On the debug kernel each try is reported stopped, in the threads' order and by its thread's name, as the table above says; `time`'s thread stopped at a read of `time`, `call`'s at a system call, and `console`'s at a breakpoint; and no thread says its try returned. | `tested`, on QEMU | `on_the_debug_kernel_each_thing_the_swapped_program_tries_is_stopped`; the checks themselves by `the_takeover_s_reports_are_each_thread_s_fault_in_its_name`, `the_calling_thread_is_held_to_the_kernel_s_word_on_each_slot`, `the_takeover_s_threads_are_held_to_where_they_stopped`, `on_the_debug_kernel_whole_frames_are_taken_out_of_the_text` |
+| The control: the same threads in an outside partition that maps the port too, under a policy that allows it (`guard1-breached-policy.toml`). On the verified kernel `write_port`'s byte, a capital U, comes down the controller's line, and the check of the second row fails on it. So that check sees a store that reaches the port, and `write_port`, the second thread in line, ran on the verified kernel. The description's own check refuses the control under the guard's policy. | `tested`, on QEMU; the refusal on the Mac | `a_guard_whose_outside_partition_holds_the_port_fails_the_takeover_s_check`, `the_control_s_breach_is_the_stored_byte_on_the_line`; `the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not`, `the_control_s_policy_is_the_guard_s_and_the_port_for_the_outside_program` |
+
+The first version of `call` made one call, on slot 1, and the debug run failed: seL4 answers a
+call on an empty slot with an error and the thread runs on (`decodeInvocation`,
+`src/object/objecttype.c`, at 3338f802). The thread now checks that answer, and a call that faults
+is on a pointer past the CNode.
+
+The threads' program was broken on purpose 16 ways. A QEMU test failed for 14. One, the counter
+read made `cycle`, passes on QEMU, where that read is refused too; a test on the Mac holds the
+counter's number. One is caught by nothing: a thread whose try returned says so and then doesn't
+stop. No run has a try that returns with a thread below it that shows. The description, the
+control's policy, the build tool's systems and the checks were broken 55 ways, and a test on the
+Mac failed for each. The Quality Gate's QEMU step runs the three QEMU tests as it runs every
+ignored test of the build tool; on the gate's runner they have passed once, in the run named
+under "Stage 1 on QEMU".
+
+What this leaves `unknown`:
+
+- **Everything else.** What the eleven threads don't try: the pump side's memory through the
+  kernel's window (step 1's probes try that between its own partitions), a jump to an address the
+  partition can't run, the other system calls, the page at the pump side's address, and whatever
+  is not thought of here. The policy check speaks for the description; these runs speak for
+  eleven tries.
+- **The verified kernel's run shows no try.** A thread can print nothing there. That `write_port`
+  ran is the control's; what the other ten did, and that the store to the page was stopped, is
+  shown on the debug kernel alone.
+- **The same reads, not the same recording.** The two runs are held to one conversation and to
+  carrying nothing else. Their bytes were not compared one recording against the other.
+- **The debug run's controller is silent,** so there the pump side only asks for the tank. A frame
+  cut in two by the kernel's text would fail the run, and didn't come in the runs made.
+- **Halting the kernel.** On the debug kernel any thread can (`DebugHalt`); not tried, and the
+  Takeover doesn't count there.
+- **The outside partition's time.** `spin` only yields. Nothing here measures what a thread that
+  never yields does to the pump side's timing beyond the 50 ms these runs allow.
+
+**The simulated well,** in `crates/well` (2026-12-25): a tank, what a town draws from it through a
+day, a pump, and the controller that keeps the tank filled by its own level sensor, stepped a second
+at a time on the Mac. Every number in it is made up. Its controller has only its automatic mode and
+takes no command, so nothing of what stage 3 asks of the controller's program is in it yet. In its
+own tests it meets the pump side with the bytes handed over in memory; on QEMU the build tool
+plays it as the guard's controller ("The well as the controller on QEMU", below).
+
+| what | grade | shown by |
+|---|---|---|
+| The controller keeps the tank between its two settings by itself through a week of the town's demand, with nothing spilled and no demand unmet | `tested` | `the_controller_keeps_the_tank_between_its_levels_by_itself` |
+| The tank holds what was pumped less what was served and what spilled, on a site that spills and runs dry too | `tested` | `the_tank_holds_what_came_in_less_what_went_out` |
+| The pump starts with the level at the lower setting, stops with it at the upper, and starts again only when the motor has rested its time | `tested` | `a_level_at_a_setting_counts_and_so_does_the_last_second_of_rest`, `the_motor_rests_before_it_starts_again`, `the_pump_starts_at_the_lower_level_and_stops_at_the_upper` |
+| The pump side's own `Line` reads the well's level and its pump, and its `Watch` puts them on a status page each second, then silent once the controller has stopped answering for the watch's patience. Every other function code, so every write, is refused with Modbus's exception, and a frame that is not whole or is for another unit gets no answer | `tested` | `the_pump_guard_reads_the_well`, `the_pump_guard_watches_the_well`, `the_two_reads_are_answered`, `anything_else_is_refused_or_gets_no_answer` |
+| The bench's settings, 2.125 m and 5.75 m, give one pump start a day where 3 m and 5 m give two, with 2 m kept in the tank and nothing spilled. A search found them ("What CortenForge lacks for this"), and it was not needed: the widest band the limits allow, 2.01 m and 5.99 m, set by hand, gives one start a day too | `tested` | `the_bench_s_levels_are_what_the_search_finds`, `the_widest_band_does_as_well_as_the_search` |
+
+Each rule in its code was broken on purpose, 103 ways, and a test failed for each (2026-12-25).
+
+What this leaves `unknown`:
+
+- **Whether a real well behaves so.** It is compared with none. Here the pump's flow is the same at
+  every level, the level sensor reads true, and nothing leaks.
+- **Whether one start a day is the fewest.** It is what one search found from one starting point.
+- **Whether these are good settings.** The fewest starts are had by the widest band, so the search
+  went toward the limits it was given: its settings sit 12.5 cm above the reserve and 25 cm below
+  the tank's top. The test that names them was written after the search ran, and the simulation
+  that chose them is the one that judges them.
+- **The line.** There is no serial line here, and no time between a read and its answer.
+
+**The well as the controller on QEMU** (2026-12-25): the build tool plays the simulated well as
+the guard's controller on the machine's serial port (`well`, in
+`riscv-computer/xtask/src/guard.rs`; `cargo xtask well`, `cargo xtask well-debug`). The well
+starts at midnight with its tank 10 mm above the level at which the pump starts, and runs five
+minutes of its own time between the watch's rounds: 83 rounds, in which the tank drains, the pump
+starts, fills it for about six and a half hours and stops. Each read gets the well's own answer.
+Then the controller stops answering. The build tool takes the well's tank, controller and Modbus
+answers and not its search for settings, which is now a feature of the crate, on unless turned
+off; so CortenForge is not built into the build tool.
+
+| what | grade | shown by |
+|---|---|---|
+| The well's 83 rounds: the pump is off for two, runs from the third to the eightieth and is off for the last three; the level goes from 2135 mm down to 2126 mm, up to 5747 mm and down again. Each answer is the frame the build tool's own framing gives for that round's level and pump. The answers' bytes are 151 values of the 256, with a line feed, a carriage return, XON, XOFF, an escape, 0x00, 0x03 and 0xFF among them | `tested`, on the Mac | `the_well_s_rounds_go_through_a_pump_start_and_a_stop`, `a_well_whose_pump_does_not_start_and_stop_is_refused` |
+| On the debug kernel the outside program says each of the 83 rounds' page with the level and the pump the well had in that round, the count two higher each time, then silent once the controller has stopped answering, and nothing else. So each value came through QEMU's port, the pump side's driver and watch, the page, and the outside program's reading of it | `tested`, on QEMU | `on_the_debug_kernel_the_outside_program_says_the_well_s_level_and_pump` |
+| On the verified kernel the pump side asks its two reads through the same 83 rounds; once the controller is silent it asks the tank again when its patience has run out; each read that follows an answer comes more than 2 ms after it; and the port carries the reads, whole, and no other byte | `tested`, on QEMU, for that run's bytes | `the_guard_reads_the_simulated_well_through_a_pump_start_and_a_stop` |
+
+The well's plan and its Modbus answers were broken 12 ways, and a test on the Mac failed for each.
+The watch, and the build tool's side of the run, were broken seven ways: the debug kernel's test
+failed for each, and the verified kernel's for two, the two that change which read comes next.
+The other five change only what is on the page, which the verified kernel's run can't see.
+
+What this leaves `unknown`:
+
+- **The page on the verified kernel.** Nothing there shows what the pump side wrote.
+- **The well's time is not the guard's.** A round takes milliseconds on the Mac and stands for
+  five minutes of the well. The well does not run while the guard waits, and nothing here is in
+  real time.
+- **Every page seen.** The build tool answers a round only once the outside program has said the
+  round before. Whether the outside program would keep up with a controller that doesn't wait
+  for it is not tried.
+- **One day's shape, one start level.** One run of the bench's well. A well that spills or runs
+  dry, a level above 65535 mm, and a controller that answers late, in pieces or with exceptions
+  are not in it; the fixed answers of "Stage 1 on QEMU" have a bad CRC, an exception and another
+  unit's reply.
+- **Guard off** is not this run: "Stage 1's Guard off", below.
+- **On the gate's runner** the two tests have passed once, in the run named under "Stage 1 on
+  QEMU".
+
+**Stage 1's Guard off** (2026-12-25): the simulated controller now has its serial line a byte at
+a time (`Controller`, in `crates/well/src/controller.rs`), with three programs. The bench's
+decides about the pump from the tank's level alone, and drops part of a frame at the next second.
+The other two are controls, made to depend on the guard: one waits for the rest of a frame it
+has begun and decides nothing until it is whole; the other stops its pump once 900 s have passed
+with no frame answered. The check (`guard_off`, in `riscv-computer/xtask/src/guard.rs`;
+`cargo xtask guard-off`) plays all three against the guard, stops the guard with the controllers
+holding from none to all eight bytes of the tank's read or the pump's, runs each well on two days
+of its own time, and asks whether the tank stayed between its levels with nothing spilled and no
+demand unmet.
+
+| what | grade | shown by |
+|---|---|---|
+| On QEMU, on the verified kernel, the guard's image is booted 36 times: each count of each frame's bytes, in the round before the well's pump starts and the round after. Up to the stop the three controllers give the pump side's reads the same answers. After it the bench's controller keeps the tank every time; the one that waits for the frame loses it the 28 times it holds part of one; the one that stops unasked loses it all 36. Every tally is, to the last bit, what the same play gives with the pump side's listed frames and no guard | `tested`, on QEMU | `with_the_guard_stopped_at_each_byte_of_a_frame_the_bench_s_tank_stays_between_its_levels` |
+| With the listed frames and no guard, in seven of the well's 83 rounds, 126 stops: the bench's controller keeps the tank at each, and its well is a well that ran the same time with nothing on its line. The one that waits keeps it at 28 and loses it at 98: with the pump off the tank runs dry, with it on the tank spills. The one that stops unasked runs dry at all 126 | `tested`, on the Mac | `stopped_at_each_byte_the_bench_s_controller_keeps_the_tank_and_the_two_others_lose_it` |
+| Whole frames, each part of a frame, and 4096 bytes of noise every hour for two days leave the bench's well as one nothing spoke to | `tested`, on the Mac | `nothing_on_the_line_changes_the_bench_s_well` |
+| What "kept" asks: within one second's flow of each setting, nothing spilled, nothing unmet, and the level down to the lower setting and up to the upper one with the pump starting. The check holds only with the bench keeping the tank and each control losing it where it is to | `tested`, on the Mac | `the_tank_is_kept_only_between_its_levels_with_nothing_spilled_or_unmet`, `guard_off_holds_only_with_the_bench_keeping_the_tank_and_the_others_losing_it` |
+| The guard is given the well's answer to each whole frame before the stop and nothing for the frame it is stopped in; controllers that answer differently are refused | `tested`, on the Mac | `the_guard_is_given_the_well_s_answers_up_to_the_stop_and_nothing_after`, `the_guard_is_stopped_at_each_count_of_each_frame_s_bytes` |
+| The three programs, a frame at its eighth byte, switching off, and coasting | `tested`, on the Mac | `a_whole_frame_is_answered_on_its_eighth_byte`, `the_program_that_waits_for_the_frame_decides_nothing_until_it_is_whole`, `the_program_that_stops_unasked_runs_its_pump_only_while_it_is_asked`, `switching_off_begins_the_rest_and_coasting_decides_nothing` |
+
+Broken on purpose: the controller, its programs and the well's step 21 ways, and a test on the
+Mac failed for each; the check 35 ways, and a test on the Mac failed for 34; the run on QEMU 7
+ways, and its test failed for 4. The four that passed: the tallies not held inside the two runs,
+which the tests hold themselves; the pump side's next read not held to the tank's or the pump's as
+it is taken, which the test holds afterwards; and the port's bytes not held to the guard's alone,
+which nothing in this run can show, since nothing in it puts text on the line.
+
+What this leaves `unknown`:
+
+- **A real controller.** The bench's controller was written to take nothing from the line
+  (`nothing_on_the_line_changes_the_bench_s_well`), so it keeping the tank is no surprise. What
+  the check adds is that it can tell: two controllers that depend on the guard fail it. No real
+  controller's program has been put through it.
+- **The guard is stopped whole.** QEMU is stopped, and the whole frame had left its port by then:
+  the test holds what the port had given at each stop. It is the controllers that are given part
+  of a frame. A guard halted with a frame half sent is not tried.
+- **A dead guard that holds the line,** as a break or a stuck driver would, is not in the
+  simulation, which has bytes and no line. Noise is, on the Mac alone.
+- **Two days, two rounds.** On QEMU the guard is stopped in two of the well's rounds, on the Mac
+  in seven, and each well runs two days after. Other times of day and longer runs are not tried.
+- **The line's timing.** A frame here is eight bytes with no second of the well's time among
+  them. The gap that ends a frame on a real line is not modelled.
+- **Commands.** Stage 3's controller takes commands, and is to go back to automatic by itself.
+  Nothing of that is here.
+- **On the gate's runner** the test has passed once, in the run named under "Stage 1 on QEMU".
+
+## What CortenForge lacks for this
+
+Jon, 2026-12-25, on simulating the well: "i'd also like to use this as a way to develop the
+cortenforge harness and see what its missing". So the well uses CortenForge where it can, and this
+is the list of where it couldn't. It is against CortenForge 0.10.0 as published on crates.io, and
+its repository at ff29f8b6b, both read 2026-12-25. CortenForge needs Rust 1.97.1 or later, so the
+repo's compiler went from 1.96.0 to 1.98.1 first.
+
+What it gave: its co-design module (`cortenforge::sim::codesign`) took a question with no physics
+engine behind it. `FewestStarts` (`crates/well/src/levels.rs`) is the question, as the module's
+`ScalarObjective`: the two settings, their bounds, the pump starts in a day as the loss, and
+settings that spill the tank, run it dry or break its reserve marked infeasible. The module's
+driver, `optimize_scalar_with`, ran its own optimizer and one of ours.
+
+| what is missing | shown by |
+|---|---|
+| **Anything for water:** a tank, a pump, a pipe or a valve | None of its 56 crates on crates.io has one in its name. Its Rust files have no "pump", "hydraulic", "reservoir", "water tank", "centrifugal" or "pipe flow", and "valve" only of an engine's valve cover and in a build tool. So the tank is written by hand: `Well::step`, `crates/well/src/lib.rs` |
+| **A way to step a system that is not a MuJoCo model** | `Environment` (`cortenforge-sim-ml-chassis` 0.9.0, `src/env.rs`) requires `model() -> &Model` and `data() -> &Data`, and `PassiveComponent::apply` (`cortenforge-sim-thermostat` 0.9.0, `src/component.rs`) takes a `Model` and a `Data`. The well has its own `step` and `run` |
+| **Those crates at 0.10.0** | ml-chassis, thermostat, therm-env, rl and opt are at 0.9.0 on crates.io, and 0.10.0's `cortenforge-sim` re-exports none of them (`src/lib.rs`) |
+| **The co-design module without the simulator** | Through the SDK's one crate the narrowest feature that has it is `sim`. With it the well builds 122 packages on the Mac, and `Cargo.lock` gains 147. The module's own crate, `cortenforge-sim-autograd`, builds 12 and would add 1. The well takes the SDK's crate, as its README asks of an application |
+| **A search for a loss that moves in steps** | The starts in a day are a whole number over the days counted, so the loss is flat between the settings where a start is added or dropped. `FdGradientDescent`, as it comes, runs the well 50 times in ten rounds, each run within a ten-thousandth of a metre of where it began and each with the same loss, and ends where it began (`tested`: `cortenforge_s_own_search_ends_where_it_began_as_it_comes`). With its `fd_step` at 0.25 it finds one start a day (`tested`: `cortenforge_s_own_search_finds_one_start_a_day_with_a_wider_step`). Its other optimizer, `AdamDesignOptimizer`, is refused for want of a gradient (the first test). `DesignOptimizer`'s documentation names pattern search among what it is for, and its tests carry one (`custom_external_batch_optimizer_plugs_in_via_trait_and_parallel_hook`, `src/codesign/builtin.rs`), which only that test can use. Ours is `PatternSearch`, `crates/well/src/levels.rs`, which finds one start a day too (`tested`: `the_bench_s_levels_are_what_the_search_finds`). This is one question, from one starting point, with its first step picked knowing that the loss moves in steps, so it is no comparison of the two |
+| **A result that says the search never moved** | That run of `FdGradientDescent` ends with `MaxIters`, and its `final_grad_inf` is not a number, as its documentation says of a run with no gradient (`tested`: the first test above) |
+
+## What it can't do
+
+- **It protects only the way in that it guards.** Any other connection to the controller goes around
+  it. A town would have to find every other way in.
+- **Someone at the controller can do anything.** So can someone at the board, whose firmware starts
+  any image sent to its debug port.
+- **In stage 1, a hacked outside program can show a false status, a stale one or none.** From stage
+  2 it can't change one, but it can withhold them all, and whether it can pass off one recorded
+  before a restart is open ("Open").
+- **It chooses which signed commands arrive,** and when within their life: it can deliver a run and
+  drop the stop that follows.
+- **A stolen operator's key can run or stop the pump,** within the limits, until the key is
+  replaced. A stolen status key can sign a false status.
+- **It is not what the UK's guidance calls cross domain,** which expects untrusted content "to be
+  structurally verified in hardware" (NCSC, CISA and others, "Secure connectivity principles for
+  operational technology"). The later gateware check is a step toward that.
+- **It rests on what project #7 rests on,** the board's closed boot ROM and its firmware among them,
+  which have no entry in `trusted-base.toml` yet (`riscv-computer.md`, "The proof bar": each is to
+  be one, or measured).
+
+## Open
+
+To find out, before the stage that needs it:
+
+- **The ports (stage 1).** seL4's device tree for the Star64 lists six serial ports and marks five
+  `disabled` (`tools/dts/star64.dts`, at 3338f802). Whether the board's firmware leaves a second one
+  ready is `unknown`. If it doesn't, something has to set the chip's pin, clock and reset
+  controllers first, and what holds those could move a port's pins. Whether U-Boot listens on any
+  port but the debug port is `unknown` too.
+- **Reading (stage 1).** Our serial driver reads by polling (`riscv-computer/ns16550`, "What is
+  built"), and the pump side calls it in its domain's turns; on QEMU its replies came whole
+  ("Stage 1 on QEMU"). How many bytes the board's port
+  keeps between turns is `unknown`, and so is whether its firmware leaves the port's queue on. A
+  byte the port loses is reported, and the round then says silent.
+- **Time (stage 1).** A reply's time-out in stage 1, and the expiry and the rest time in stage 3,
+  need a time source the outside program can't read. Chosen (Jon, 2026-12-25): a timer of the pump
+  side's own, a device no other partition is given, read by polling with no interrupt. The chip's
+  counters can't serve: one register turns them on for every user-mode program on a core at once
+  (`scounteren`, in the RISC-V manual), the loader clears it (step 1's `no-user-counters`), and
+  seL4 at 3338f802 never writes it. Step 3 is every domain getting its turn, not a clock.
+  - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
+    tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
+    (`riscv-computer/goldfish-rtc`), and the pump side timed its silences by it on QEMU ("Stage 1
+    on QEMU"). It reads the host's clock, which can be set back, and the
+    watch ends a round whose clock went back.
+  - On the board it is the chip's timer (`starfive,jh7110-timers` at 0x13050000, 24 MHz,
+    `tools/dts/star64.dts` at 3338f802). Its counters are 32 bits, so one comes round every 179 s,
+    and the pump side reads it every turn. Its driver is not written.
+  - sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, `drivers/timer/jh7110` and
+    `drivers/timer/goldfish`, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.
+
+  The board's firmware leaves that timer's five clocks on and its five resets released, with its
+  channels stopped; and channel 0, once its enable is written, counts down at about 24 MHz by the
+  Mac's clock, and stops when the enable is cleared (`measured`,
+  `lab/records/2026-12-25-vf2-timer-clocked.toml`, at U-Boot's prompt). So the guard needs neither
+  the clock controller nor the reset controller, which stage 1's Policy keeps from it, and which
+  sDDF's driver doesn't touch either. Still `unknown`: whether the clocks are still on once seL4
+  has started. The Policy check is also to show that only the pump side holds the timer. How long
+  the watch's patience should be on a real line is not chosen: the QEMU runs use 500 ms, picked
+  for them. And the outside program can still tell time as coarsely as the page's count changes.
+- **The gap between frames (stage 1).** Modbus over a serial line asks for a silence of at least
+  3.5 characters between frames, and above 19200 baud recommends 1.750 ms (the serial line guide,
+  2.5.1.1 and its remark). The watch now keeps a gap before each frame it sends ("What is
+  built"), and the partition on QEMU sets it to 3 ticks of a millisecond clock, so more than
+  2 ms. What that leaves:
+  - **A reply still ends by its length,** not by the silence after it. Bytes that follow a reply
+    are found only when the next read is due, and end that round silent; if they follow the
+    pump's answer, that answer is already on the page.
+  - **The watch's own frame.** The quiet counts from the turn after the watch gave its frame to
+    the port. When the port has sent it, the watch can't see. A patience longer than a frame
+    takes on the line covers it; nothing checks that it is.
+  - **Between the look and the send.** A byte that comes after a turn has found the port empty,
+    and before its frame is out, is not seen.
+  - **The port.** The rule counts on the port keeping every byte until it is taken, or reporting
+    the loss. The driver reports a lost byte ("What is built"); that never happened on QEMU.
+  - **Inside a frame.** The guide's 1.5 characters between a frame's own bytes is not kept or
+    looked for.
+  - **QEMU has no line.** Its port has no character time, so the runs show the watch's rule by
+    the machine's clock, and not a silence on a wire. On the board the baud rate is not chosen;
+    at 19200 baud or less the gap is 3.5 characters of that rate, not 1.750 ms.
+- **The outside program on QEMU (stage 1).** A line of its own there, out and in. QEMU's `virt`
+  has one serial port, and the pump side holds it. On the debug kernel the outside program's status
+  goes out through the kernel's console, down the controller's line; on the verified kernel it has
+  no way out.
+- **What real towns run (stage 1).** The attack notice names two controllers, the MicroLogix 1100
+  and 1400. The simulated one speaks Modbus over serial, because it is simple and open; how well
+  that stands for them is `unknown`.
+- **The status key (stage 2).** Where it is kept, how it gets onto the board when each image is
+  loaded over the serial line, and how the operator learns its public half are not chosen. Project
+  #7 keeps secrets in one partition, which is step 5 (`riscv-computer.md`, "The steps"); before that
+  it would sit with the pump side.
+- **An old status after a restart (stage 2).** Within one run of the guard the page's count shows a
+  status sent twice. Across a restart the count begins again, and nothing comes in before stage 3
+  for the operator to challenge with. What tells a new run from a recorded one is not chosen.
+- **After a restart (stage 3).** The guard has lost the last number it gave out for a command to
+  carry, when the pump last stopped, and whether a run is in force. A number it never repeats needs
+  storage or the chip's random number generator, and a driver for either.
+- **The signature (stages 2 and 3),** chosen with "Post-quantum readiness" in mind
+  (`riscv-computer.md`).
+- **The limits (stage 3).** No limit on a pump's starts was found in the standard that was read
+  (`prior-art.md`). The simulated motor's rest time, 15 minutes, is made up, and says so
+  (`Site::bench`, `crates/well/src/lib.rs`).
+
+## How it was reviewed
+
+The first draft (commit 47daa04) was read once, cold, by a separate session that was given the files
+and none of the author's reasoning. It reported 14 findings. Each is answered above; the two it left
+as questions, Jon decided the same day ("The stages"). The stage order that followed, and stage 2's
+checks, have not been reviewed. The facts cited above were then re-read in the files they name. Its
+scenarios are reasoning and were not run, since there is no code. It did not read seL4's proofs, so
+whether their integrity theorem covers a page one domain writes and another reads is not known here;
+nor could it see the board's ports or a real controller.

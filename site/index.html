@@ -228,7 +228,8 @@
             <a class="button solid" href="docs/riscv-computer/index.html">Read the plan</a>
           </div>
           <p class="graded"><span class="grade tested">tested</span>On QEMU, our partition runs on seL4, built with its verified configuration's options and the fast path off, and a floating-point instruction in it faults (step0_boots_and_the_fp_probe_is_stopped).</p>
-          <p class="graded"><span class="grade">unknown</span>Nothing runs on the board yet.</p>
+          <p class="graded"><span class="grade measured">measured</span>On the VisionFive 2, loaded into its RAM by its own U-Boot, the same system boots, and the instruction faults there too, in one load (2026-12-25-vf2-step0-boots).</p>
+          <p class="graded"><span class="grade">unknown</span>Whether two partitions are kept apart on the board.</p>
         </div>
       </div>
     </div>

@@ -152,15 +152,24 @@ the runner's image then has, which the restore installs none of (which ones is n
 id = "riscv-computer-partition"
 assumes = """
 Project #7's code in its partitions, ours, which nothing proves: step 0's partition \
-(riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), and what \
+(riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), for \
+QEMU's port and the board's, the pump guard's stage 1 partitions for QEMU (riscv-computer/guard1), \
+with the threads its Takeover swaps in, \
+the reader of QEMU's clock that its pump side uses (goldfish-rtc), the pump side's own code, \
+which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
+docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
+file), and what \
 their threads find in their registers at their first instruction (partition-abi)."""
 code = [
     "riscv-computer/step0/src/main.rs",
     "riscv-computer/step1/src/main.rs",
+    "riscv-computer/guard1/src/main.rs",
+    "riscv-computer/goldfish-rtc/src/lib.rs",
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
+    "firmware/pump-guard/src/lib.rs",
 ]
-lines = 306
+lines = 1313
 
 [[entry]]
 id = "riscv-computer-description"
@@ -169,28 +178,47 @@ Project #7's system description, ours, which nothing proves (riscv-computer/syst
 it writes is what rust-sel4's initializer builds, every capability included; the check that it \
 keeps to its policy, written from l4v's definitions, which nothing proves it matches; and the \
 reader of the platform that check holds each object at a fixed address to, from the two files \
-seL4's build writes from QEMU's device tree (sel4-build, qemu), its RAM and device memory and the \
+seL4's build writes from QEMU's device tree (sel4-build, qemu), or for the board from seL4's own \
+for the Star64 (sel4), its RAM and device memory and the \
 tree, through fdt 0.1.5 (riscv-computer-crates)."""
 code = [
     "riscv-computer/system/src/lib.rs",
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 1550
+lines = 1905
 
 [[entry]]
 id = "riscv-computer-build"
 assumes = """
 Project #7's build tool, ours, which nothing proves (riscv-computer/xtask): it fetches seL4 and \
-rust-sel4 at the commits it pins, makes our changes to rust-sel4's initializer and loader, runs \
+rust-sel4 at the commits it pins, makes our changes to rust-sel4's initializer and loader, the \
+page tables add-payload makes for the loader included, runs \
 its checks of \
 the kernel's options and of the description's policy, on the platform seL4's build lists, on what \
 it builds, and stops on a refusal, \
-and checks each QEMU run's output and where each counter thread stopped, with System::check_run \
+builds the systems for the board, holds their kernel to its checks of the options and the RAM, \
+and writes each as an image for U-Boot, once its check of where U-Boot is to put it passes, \
+and checks each QEMU run's output, or a recording of the board's, and where each counter thread stopped, with System::check_run, \
+and for the pump guard plays its controller on QEMU's serial port and checks what the port gives, \
+and for its Takeover what the debug kernel reports of each thread (guard.rs), \
+and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
+with the controller part of the way through a frame (crates/well: its tank, its controller, its \
+Modbus answers and its serial line a byte at a time; levels.rs, its search for settings through CortenForge, is in the crate and is \
+counted here, and is not built into the build tool) \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
-code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 1176
+code = [
+    "crates/well/src/controller.rs",
+    "crates/well/src/levels.rs",
+    "crates/well/src/lib.rs",
+    "crates/well/src/modbus.rs",
+    "riscv-computer/xtask/src/guard.rs",
+    "riscv-computer/xtask/src/lib.rs",
+    "riscv-computer/xtask/src/main.rs",
+    "riscv-computer/xtask/src/uimage.rs",
+]
+lines = 2844
 
 [[entry]]
 id = "riscv-computer-loader"
@@ -204,7 +232,10 @@ from a suspend that loses its state (mstatus_init, through sbi_hart_reinit: lib/
 sbi_init.c), and when it switches between domains of its own (sbi_domain_context.c), which nothing \
 in its tree calls; seL4's calls into OpenSBI start and suspend no hart: it makes only the legacy \
 calls 0 to 8, the timer, the console, IPIs, remote fences and shutdown \
-(include/arch/riscv/arch/sbi.h; all read 2026-12-05). What the board's firmware does is step 2's to probe."""
+(include/arch/riscv/arch/sbi.h; all read 2026-12-05). What the board's firmware does is step 2's to probe. \
+And that the loader's generic RISC-V code, to whose platforms the build tool adds the Star64, is \
+right for the board: it reaches the console and other harts through OpenSBI alone \
+(src/plat/riscv_generic/mod.rs, read 2026-12-25)."""
 code = ["riscv-computer/loader/tentzhen.rs"]
 lines = 3
 

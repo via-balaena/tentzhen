@@ -95,14 +95,166 @@ fn each_kernel_s_whole_configuration_differs_from_the_verified_one_only_where_th
             .cloned()
             .collect();
         let expected: BTreeSet<String> = Kernel::Verified
-            .expected()
+            .expected(Machine::Virt)
             .into_iter()
-            .zip(kernel.expected())
+            .zip(kernel.expected(Machine::Virt))
             .filter(|(a, b)| a != b)
             .map(|(a, _)| a.0.to_string())
             .collect();
         assert_eq!(differ, expected, "{}", kernel.name());
     }
+}
+
+/// The board's kernel against seL4's own build for the Star64, from its own configuration file:
+/// their whole generated configurations differ in the fast path alone, and the RAM and
+/// device memory they list are the same. That RAM is the first 4 GB of the board's, past the 2 MiB seL4 leaves
+/// the firmware, but for 960 KiB the Star64's device tree reserves. With seL4's overlay for the
+/// 8 GB Star64, the RAM check refuses the RAM seL4's build lists. And the policy check's reader
+/// refuses the board's device tree, which step 1's system on the board waits on.
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path() {
+    let (env, _) = Env::new().unwrap();
+    let ours = build_board(&env, Kernel::Verified, System::Step0).unwrap();
+    let config = ours.join("kernel/libsel4/include/kernel/gen_config.json");
+    let config: Value = serde_json::from_str(&read_text(&config).unwrap()).unwrap();
+    let theirs = env.out.join("star64/sel4-s-own");
+    let (_, own) = install_sel4(&env, STAR64_CONFIG, &[], &theirs).unwrap();
+    let (config, own) = (config.as_object().unwrap(), own.as_object().unwrap());
+    let differ: BTreeSet<&str> = config
+        .keys()
+        .chain(own.keys())
+        .filter(|k| config.get(*k) != own.get(*k))
+        .map(String::as_str)
+        .collect();
+    assert_eq!(differ, BTreeSet::from(["FASTPATH"]));
+    assert_eq!(own["FASTPATH"], Value::Bool(true));
+
+    let listed = regions(&ours).unwrap();
+    assert_eq!(listed, regions(&theirs).unwrap());
+    assert_eq!(
+        listed.0,
+        [0x4020_0000..0xc011_0000, 0xc020_0000..0x1_4000_0000]
+    );
+
+    let overlay = sel4_src(&env).join("src/plat/star64/overlay-star64-8gb.dts");
+    let big = env.out.join("star64/8gb");
+    let mut options = Kernel::Verified.cmake_options(Machine::Star64);
+    options.push(format!("-DKernelCustomDTSOverlay={}", overlay.display()));
+    install_sel4(&env, VERIFIED_INCLUDE, &options, &big).unwrap();
+    let (memory, _) = regions(&big).unwrap();
+    assert_eq!(memory.last().unwrap().end, 0x2_4000_0000);
+    let e = check_board_ram(&memory).unwrap_err();
+    assert!(e.contains("0x240000000"), "{e}");
+}
+
+/// Each step's system is built for the board: its description keeps to its policy on the Star64's
+/// platform, whose serial port is where the description puts it, with no other device in its page;
+/// and the image for U-Boot holds the loader's ELF, each segment's bytes at the address it is
+/// linked at, where U-Boot can put it ([`uimage::check_place`]). A recording of the board's port is
+/// held to what the system prints on QEMU ([`check_recording`]): one that ends at the loader's last
+/// line is refused, as the board's first was. Nothing here runs on the board.
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn each_system_is_built_for_the_board_as_an_image_u_boot_can_place() {
+    let (env, _) = Env::new().unwrap();
+    let went_quiet = "Starting kernel ...\r\n\r\nseL4 kernel loader | INFO   Entering kernel\r\n";
+    let step0 = "tentzhen-step0: fault handler waiting\r\ntentzhen-step0: fp probe start\r\n\
+                 tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address\r\n";
+    for (system, prints) in [
+        (System::Step0, step0),
+        (System::Step1, "tentzhen-step1: partition a up\r\n"),
+    ] {
+        let dir = build_board(&env, Kernel::Verified, system).unwrap();
+        is_an_image_u_boot_can_place(&dir, &env.kernel_dir(Kernel::Verified, Machine::Star64));
+        let check =
+            |recording: &str| check_recording(&env, Kernel::Verified, system, recording.as_bytes());
+        assert_eq!(check(&format!("{went_quiet}{prints}")), Ok(()));
+        let e = check(went_quiet).unwrap_err();
+        assert!(e.contains("never printed"), "{e}");
+    }
+}
+
+/// Holds the image in `dir`, for the board's kernel in `kernel_dir`, to what
+/// `each_system_is_built_for_the_board_as_an_image_u_boot_can_place` says of it.
+fn is_an_image_u_boot_can_place(dir: &Path, kernel_dir: &Path) {
+    let p = platform(kernel_dir).unwrap();
+    let port = tentzhen_system::UART_PADDR;
+    assert_eq!(p.nodes["/soc/serial@10000000"], one(port..port + 0x1_0000));
+    let in_page: Vec<&String> = p
+        .nodes
+        .iter()
+        .filter(|(_, regs)| {
+            regs.iter()
+                .any(|r| r.start < port + tentzhen_system::PAGE && port < r.end)
+        })
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(in_page, ["/soc/serial@10000000"]);
+
+    let elf = fs::read(dir.join("image.elf")).unwrap();
+    let image = Image::parse("image.elf", &elf).unwrap();
+    let file = fs::read(dir.join("image.uimage")).unwrap();
+    let (header, held) = file.split_at(uimage::HEADER);
+    let word = |i: usize| u32::from_be_bytes(header[4 * i..4 * i + 4].try_into().unwrap());
+    assert_eq!(word(3) as usize, held.len());
+    assert_eq!(u64::from(word(5)), image.entry);
+    let load = u64::from(word(4));
+    for s in &image.segments {
+        let at = (s.vaddr - load) as usize;
+        let from = s.offset as usize;
+        assert_eq!(
+            held[at..at + s.file_size as usize],
+            elf[from..from + s.file_size as usize],
+            "{:#x}",
+            s.vaddr
+        );
+    }
+    // The loader is linked past the kernel's end, in the RAM the kernel's build names.
+    let kernel = fs::read(kernel_dir.join("kernel/bin/kernel.elf")).unwrap();
+    let kernel = Image::parse("kernel.elf", &kernel).unwrap();
+    let end = kernel
+        .segments
+        .iter()
+        .map(|s| s.vaddr + s.mem_size)
+        .max()
+        .unwrap();
+    assert!(load > end - 0xffff_ffff_4000_0000, "{load:#x}, {end:#x}");
+    assert_eq!(p.memory[0].start, 0x4020_0000);
+}
+
+/// Step 0's system boots on QEMU from the bytes an image for U-Boot holds, as it does from the
+/// loader's ELF: put in memory at the load address with nothing else said about them, and entered
+/// at the entry point. So flattening the ELF loses nothing step 0 needs. The image is the one
+/// built for QEMU, whose addresses the board doesn't have, and no U-Boot starts it here.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn step0_boots_on_qemu_from_the_bytes_an_image_for_u_boot_holds() {
+    let (env, _) = Env::new().unwrap();
+    let mut built = build(&env, Kernel::Verified, System::Step0).unwrap();
+    let elf = fs::read(&built.image).unwrap();
+    let flat = uimage::flatten(&Image::parse("image.elf", &elf).unwrap(), &elf).unwrap();
+    let file = uimage::uimage(&flat, "step 0").unwrap();
+    built.image = built.dir.join("image.bin");
+    built.at = Some(flat.load);
+    fs::write(&built.image, &file[uimage::HEADER..]).unwrap();
+    boot(&env, &built, Kernel::Verified, System::Step0).unwrap();
+}
+
+/// A recording is read from where U-Boot last started an image: not what the board's firmware
+/// printed before, whose "default" holds a word a debug run may not print, nor an earlier image's
+/// lines; and one in which no image is started is refused.
+#[test]
+fn a_recording_is_read_from_when_u_boot_last_started_an_image() {
+    let firmware = "*** Warning - bad CRC, using default environment\r\n";
+    let start = "Starting kernel ...\r\n\r\n";
+    let recording = format!("{firmware}{start}first\r\n{firmware}{start}second\r\nlast");
+    assert_eq!(
+        since_started(recording.as_bytes()),
+        Ok(vec!["".to_string(), "second".into(), "last".into()])
+    );
+    let e = since_started(firmware.as_bytes()).unwrap_err();
+    assert!(e.contains("no image is started"), "{e}");
 }
 
 /// A list of the one range `r`.
@@ -122,7 +274,7 @@ fn the_check_reads_qemu_s_platform_from_sel4_s_build() {
     let (env, _) = Env::new().unwrap();
     for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
         build(&env, kernel, System::Step0).unwrap();
-        let p = platform(&env.kernel_dir(kernel)).unwrap();
+        let p = platform(&env.kernel_dir(kernel, Machine::Virt)).unwrap();
         assert_eq!(p.memory, one(0x8020_0000..0x1_4000_0000));
         assert_eq!(
             p.devices,
@@ -416,23 +568,23 @@ fn the_entry_is_read_from_a_risc_v_elf_and_others_are_refused() {
 fn the_config_check_refuses_each_option_set_otherwise() {
     for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
         let good: serde_json::Map<String, Value> = kernel
-            .expected()
+            .expected(Machine::Virt)
             .into_iter()
             .map(|(k, v)| (k.to_string(), v))
             .collect();
-        assert!(check_config(&Value::Object(good.clone()), kernel).is_ok());
-        for (key, value) in kernel.expected() {
+        assert!(check_config(&Value::Object(good.clone()), kernel, Machine::Virt).is_ok());
+        for (key, value) in kernel.expected(Machine::Virt) {
             let mut bad = good.clone();
             let other = match value {
                 Value::Bool(b) => Value::Bool(!b),
                 _ => Value::String("other".into()),
             };
             bad.insert(key.to_string(), other);
-            let e = check_config(&Value::Object(bad.clone()), kernel).unwrap_err();
+            let e = check_config(&Value::Object(bad.clone()), kernel, Machine::Virt).unwrap_err();
             assert!(e.contains(key), "{e}");
             bad.remove(key);
             assert!(
-                check_config(&Value::Object(bad), kernel).is_err(),
+                check_config(&Value::Object(bad), kernel, Machine::Virt).is_err(),
                 "{key} missing"
             );
         }
@@ -441,7 +593,7 @@ fn the_config_check_refuses_each_option_set_otherwise() {
 
 /// The kernel-window check reads `PADDR_BASE`, `PPTR_BASE` and `PPTR_TOP` as seL4's layout header
 /// writes them, and `PHYS_BASE_RAW` as the generated header does (seL4 at 3338f802, and its QEMU
-/// build, 2026-12-05): it takes the image anywhere in the gigabyte [`KERNEL_IMAGE_GIB`] names, and
+/// build, 2026-12-05): it takes the image anywhere in the gigabyte [`Places::kernel_image_gib`] names, and
 /// refuses each of them set otherwise, one defined twice or not at all, and a longer name that
 /// starts with one, read in its place.
 #[test]
@@ -456,11 +608,32 @@ fn the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere() {
                     #define PPTR_TOP UL_CONST(0xFFFFFFFF80000000)\n\
                     #define KERNEL_ELF_PADDR_BASE physBase()\n";
     let devices = "#define PHYS_BASE_RAW 0x80200000\n    return PHYS_BASE_RAW;\n";
-    assert_eq!(check_kernel_windows(hardware, devices), Ok(()));
     assert_eq!(
-        check_kernel_windows(hardware, &devices.replace("0x80200000", "0xbfe00000")),
+        check_kernel_windows(hardware, devices, Machine::Virt.places()),
         Ok(())
     );
+    assert_eq!(
+        check_kernel_windows(
+            hardware,
+            &devices.replace("0x80200000", "0xbfe00000"),
+            Machine::Virt.places()
+        ),
+        Ok(())
+    );
+    // The board's kernel's image is in another gigabyte, and each machine's places are refused for
+    // the other's.
+    let board = devices.replace("0x80200000", "0x40200000");
+    assert_eq!(
+        check_kernel_windows(hardware, &board, Machine::Star64.places()),
+        Ok(())
+    );
+    for (devices, places) in [
+        (devices, Machine::Star64.places()),
+        (board.as_str(), Machine::Virt.places()),
+    ] {
+        let e = check_kernel_windows(hardware, devices, places).unwrap_err();
+        assert!(e.contains("the gigabyte of the kernel's image is"), "{e}");
+    }
     let wrong = |what: &str| {
         format!("the kernel's windows aren't where the description aims b's reads: {what}")
     };
@@ -489,7 +662,7 @@ fn the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere() {
             hardware.to_string(),
             devices.replace("0x80200000", "0xc0200000"),
             wrong(
-                "KERNEL_IMAGE_GIB is 0x80000000, and PHYS_BASE_RAW rounded down to a gigabyte \
+                "the gigabyte of the kernel's image is 0x80000000, and PHYS_BASE_RAW rounded down to a gigabyte \
                  0xc0000000",
             ),
         ),
@@ -513,7 +686,7 @@ fn the_kernel_window_check_refuses_each_window_the_kernel_puts_elsewhere() {
         ),
     ] {
         assert_eq!(
-            check_kernel_windows(&hardware, &devices),
+            check_kernel_windows(&hardware, &devices, Machine::Virt.places()),
             Err(refusal),
             "{why}"
         );
@@ -530,7 +703,7 @@ fn include() -> String {
     );
     for (name, key) in INCLUDE_KEYS {
         let value = match Kernel::Verified
-            .expected()
+            .expected(Machine::Virt)
             .into_iter()
             .find(|(k, _)| *k == key)
         {
@@ -642,12 +815,102 @@ fn the_options_checked_are_the_ones_the_verified_include_sets() {
     assert!(check_include(&printing_on, Kernel::Debug).is_err());
 }
 
+/// The board's kernel's options are the verified kernel's, but for the platform, and nothing of
+/// QEMU's is given to its build; and the check takes neither machine's kernel for the other's.
+#[test]
+fn the_board_s_kernel_has_the_verified_kernel_s_options_on_another_platform() {
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+        let differ: Vec<_> = kernel
+            .expected(Machine::Virt)
+            .into_iter()
+            .zip(kernel.expected(Machine::Star64))
+            .filter(|(a, b)| a != b)
+            .collect();
+        let plat = |name: &str| ("PLAT", Value::from(name));
+        assert_eq!(differ, [(plat("qemu-riscv-virt"), plat("star64"))]);
+        for (machine, other) in [
+            (Machine::Virt, Machine::Star64),
+            (Machine::Star64, Machine::Virt),
+        ] {
+            let config: serde_json::Map<String, Value> = kernel
+                .expected(machine)
+                .into_iter()
+                .map(|(k, v)| (k.to_string(), v))
+                .collect();
+            let config = Value::Object(config);
+            assert_eq!(check_config(&config, kernel, machine), Ok(()));
+            let e = check_config(&config, kernel, other).unwrap_err();
+            assert!(e.contains("PLAT is"), "{e}");
+        }
+    }
+    let options = Kernel::Verified.cmake_options(Machine::Star64);
+    assert_eq!(options, ["-DKernelPlatform=star64", "-DKernelFastpath=OFF"]);
+}
+
+/// seL4's configuration for the Star64 as it is at the pinned commit is taken, and one that sets
+/// anything more, sets another platform, or includes another file is refused, a bracket comment
+/// that could hide a line too.
+#[test]
+fn sel4_s_star64_configuration_is_the_verified_include_and_the_platform() {
+    let include = "include(${CMAKE_CURRENT_LIST_DIR}/include/RISCV64_verified_include.cmake)";
+    let plat = "set(KernelPlatform \"star64\" CACHE STRING \"\")";
+    let good = format!("#!/usr/bin/env -S cmake -P\n#\n# A comment\n#\n\n{include}\n\n{plat}\n");
+    assert_eq!(check_star64_config(&good), Ok(()));
+    for bad in [
+        String::new(),
+        good.replace(plat, ""),
+        good.replace(include, ""),
+        good.replace("star64", "ariane"),
+        good.replace("RISCV64_verified", "RISCV64_MCS_verified"),
+        good.clone() + "set(KernelIsMCS ON CACHE BOOL \"\")\n",
+        good.clone() + "#[[\n",
+        good.clone() + plat + "\n",
+    ] {
+        assert_ne!(bad, good);
+        assert!(check_star64_config(&bad).is_err(), "{bad}");
+    }
+}
+
+/// The board's RAM check takes RAM inside the board's first 4 GB, up to either end, and refuses
+/// none at all, and any that starts before it or ends past it, wherever it is in the list.
+#[test]
+fn the_board_s_kernel_may_name_no_ram_past_the_first_4_gb() {
+    assert_eq!(BOARD_RAM.end - BOARD_RAM.start, 4 << 30);
+    let inside = 0x4020_0000..0xc011_0000;
+    for good in [
+        vec![BOARD_RAM],
+        vec![inside.clone(), 0xc020_0000..BOARD_RAM.end],
+    ] {
+        assert_eq!(check_board_ram(&good), Ok(()));
+    }
+    assert!(check_board_ram(&[]).is_err());
+    for bad in [
+        BOARD_RAM.start - 1..BOARD_RAM.end,
+        BOARD_RAM.start..BOARD_RAM.end + 1,
+        0x1_4000_0000..0x2_4000_0000,
+        0x8000_0000..0x1_8000_0000,
+        0..0x1000,
+    ] {
+        for list in [
+            vec![bad.clone()],
+            vec![inside.clone(), bad.clone()],
+            vec![bad.clone(), inside.clone()],
+        ] {
+            let e = check_board_ram(&list).unwrap_err();
+            assert!(
+                e.contains(&format!("{:#x}..{:#x}, outside", bad.start, bad.end)),
+                "{e}"
+            );
+        }
+    }
+}
+
 #[test]
 fn the_control_differs_from_the_verified_kernel_only_in_the_fpu() {
     let differ: Vec<&str> = Kernel::Verified
-        .expected()
+        .expected(Machine::Virt)
         .into_iter()
-        .zip(Kernel::WithFpu.expected())
+        .zip(Kernel::WithFpu.expected(Machine::Virt))
         .filter(|(a, b)| a != b)
         .map(|(a, _)| a.0)
         .collect();
@@ -657,9 +920,9 @@ fn the_control_differs_from_the_verified_kernel_only_in_the_fpu() {
 #[test]
 fn the_debug_kernel_differs_from_the_verified_kernel_only_in_verification_debugging_and_printing() {
     let differ: Vec<&str> = Kernel::Verified
-        .expected()
+        .expected(Machine::Virt)
         .into_iter()
-        .zip(Kernel::Debug.expected())
+        .zip(Kernel::Debug.expected(Machine::Virt))
         .filter(|(a, b)| a != b)
         .map(|(a, _)| a.0)
         .collect();
@@ -1006,27 +1269,188 @@ fn a_counter_read_is_csrrs_from_x0_of_that_csr() {
 
 #[test]
 fn the_kernel_and_the_run_get_the_same_cpu_and_memory() {
-    let options = Kernel::Verified.cmake_options();
+    let options = Kernel::Verified.cmake_options(Machine::Virt);
     assert!(options.contains(&format!("-DQEMU_CPU={QEMU_CPU}")));
     assert!(options.contains(&format!("-DQEMU_MEMORY={QEMU_MEMORY_MIB}")));
-    let built = Built {
+    let mut built = Built {
         image: "image.elf".into(),
+        at: None,
         stub: "stub.bin".into(),
         dir: ".".into(),
         probes: vec![],
         counters: vec![],
     };
-    let args: Vec<String> = qemu_args(&built)
-        .into_iter()
-        .map(|a| a.into_string().unwrap())
-        .collect();
-    let after = |flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
+    let after_in = |built: &Built, flag: &str| {
+        let args: Vec<String> = qemu_args(built)
+            .into_iter()
+            .map(|a| a.into_string().unwrap())
+            .collect();
+        args[args.iter().position(|a| a == flag).unwrap() + 1].clone()
+    };
+    let after = |flag: &str| after_in(&built, flag);
     assert_eq!(after("-cpu"), QEMU_CPU);
     assert_eq!(after("-m"), QEMU_MEMORY_MIB.to_string());
     assert_eq!(after("-smp"), "1");
     assert_eq!(after("-kernel"), "stub.bin");
     assert_eq!(after("-device"), "loader,file=image.elf");
     assert_eq!(after("-nic"), "none", "no network");
+    // Bytes, not an ELF: put where they are to be, and not looked into.
+    built.at = Some(0x8026_0000);
+    assert_eq!(
+        after_in(&built, "-device"),
+        "loader,file=image.elf,addr=0x80260000,force-raw=on"
+    );
+}
+
+/// A program of two segments, the second first in the file: code at 0x4026_1000, with 4 bytes in
+/// the file and 6 in memory, entered at its second instruction, and data at 0x4026_1010.
+fn two_segments() -> (Image, Vec<u8>) {
+    let segment = |vaddr, offset, file_size, mem_size, execute| tentzhen_system::Segment {
+        vaddr,
+        mem_size,
+        offset,
+        file_size,
+        read: true,
+        write: false,
+        execute,
+    };
+    let image = Image {
+        file: "two.elf".into(),
+        entry: 0x4026_1002,
+        segments: vec![
+            segment(0x4026_1010, 1, 3, 3, false),
+            segment(0x4026_1000, 4, 4, 6, true),
+        ],
+    };
+    (image, b"_DATcode".to_vec())
+}
+
+/// The bytes memory is to hold: each segment's at its address from the lowest, and zeros in the
+/// part of a segment the file doesn't have and between segments. A program that can't be put in
+/// memory that way is refused, for what is wrong with it.
+#[test]
+fn a_program_is_flattened_to_the_bytes_memory_is_to_hold() {
+    let (image, elf) = two_segments();
+    let flat = uimage::flatten(&image, &elf).unwrap();
+    assert_eq!(flat.load, 0x4026_1000);
+    assert_eq!(flat.entry, 0x4026_1002);
+    assert_eq!(flat.bytes, b"code\0\0\0\0\0\0\0\0\0\0\0\0DAT");
+    assert_eq!(flat.range(), 0x4026_1000..0x4026_1013);
+    let refused = |change: &dyn Fn(&mut Image), says: &str| {
+        let mut image = image.clone();
+        change(&mut image);
+        let e = uimage::flatten(&image, &elf).unwrap_err();
+        assert!(e.contains(says), "{e}, not {says}");
+    };
+    refused(&|i| i.segments.clear(), "nothing to load");
+    refused(&|i| i.segments[0].vaddr = 0x4026_1005, "two segments");
+    refused(&|i| i.segments[0].file_size = 4, "0x4 bytes in the file");
+    refused(&|i| i.segments[1].offset = 5, "in the file at 0x5");
+    refused(
+        &|i| i.segments[1].offset = u64::MAX,
+        "in the file at 0xffff",
+    );
+    refused(
+        &|i| i.segments[0].mem_size = uimage::LONGEST - 0xf,
+        "longer than 0x4000000",
+    );
+    refused(&|i| i.segments[0].mem_size = u64::MAX, "longer than");
+    refused(&|i| i.entry = 0x4026_1010, "where it has no code");
+    refused(&|i| i.entry = 0x4026_1004, "where it has no code");
+    // A segment that just fits is not refused, nor one that starts where another ends.
+    let mut fits = image.clone();
+    fits.segments[0].mem_size = uimage::LONGEST - 0x10;
+    fits.segments[1].mem_size = 0x10;
+    let flat = uimage::flatten(&fits, &elf).unwrap();
+    assert_eq!(flat.bytes.len() as u64, uimage::LONGEST);
+}
+
+/// The header is U-Boot's `image_header_t`, each number at its place, most significant byte first,
+/// and the program follows it. The 64 bytes wanted were packed by Python's `struct` from that
+/// layout, with both checksums Python's `zlib.crc32`'s (2026-12-25), so neither is this code's own.
+#[test]
+fn the_image_has_the_header_u_boot_reads() {
+    let flat = uimage::Flat {
+        load: 0x4026_1000,
+        entry: 0x4026_1002,
+        bytes: b"123456789".to_vec(),
+    };
+    let file = uimage::uimage(&flat, "step 0").unwrap();
+    assert_eq!(uimage::crc32(b"123456789"), 0xcbf4_3926);
+    let want = "27051956722c2a7700000000000000094026100040261002cbf43926051a0200\
+                7374657020300000000000000000000000000000000000000000000000000000";
+    let hex: String = file[..uimage::HEADER]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(hex, want);
+    assert_eq!(file[uimage::HEADER..], flat.bytes);
+
+    let past = 1u64 << 32;
+    let refused = |change: &dyn Fn(&mut uimage::Flat), name: &str, says: &str| {
+        let mut flat = flat.clone();
+        change(&mut flat);
+        let e = uimage::uimage(&flat, name).unwrap_err();
+        assert!(e.contains(says), "{e}, not {says}");
+    };
+    refused(&|f| f.load = past, "x", "load address, 0x100000000");
+    refused(&|f| f.entry = past, "x", "entry point, 0x100000000");
+    let long = "n".repeat(33);
+    refused(&|_| (), &long, "longer than 32 bytes");
+    let full = uimage::uimage(&flat, &long[..32]).unwrap();
+    assert_eq!(full[32..uimage::HEADER], [b'n'; 32]);
+}
+
+/// Where U-Boot is to put the image is refused if it is outside the kernel's RAM, or over the
+/// place it is copied from, the device tree or U-Boot, and passes up to the edge of each.
+#[test]
+fn the_image_s_place_is_refused_over_anything_in_use() {
+    let memory = [0x4020_0000..0xc011_0000, 0xc020_0000..0x1_4000_0000];
+    let at = |load: u64, length: usize| {
+        let flat = uimage::Flat {
+            load,
+            entry: load,
+            bytes: vec![0; length],
+        };
+        uimage::check_place(&flat, &memory)
+    };
+    at(0x4026_0000, 0x10_0000).unwrap();
+    for (load, says) in [
+        (0x401f_ffff, "in place, 0x401fffff..0x40200fff, is outside"),
+        (0xc010_f001, "in place, 0xc010f001..0xc0110001, is outside"),
+        (0x45ff_f001, "is over the device tree"),
+        (0x460f_ffff, "is over the device tree"),
+        (0x9fff_f001, "is over the image as put there"),
+        (0xa000_103f, "is over the image as put there"),
+        (0xefff_f001, "is over U-Boot"),
+        (0xffff_ffff, "is over U-Boot"),
+    ] {
+        let e = at(load, 0x1000).unwrap_err();
+        assert!(e.contains(says), "{load:#x}: {e}, not {says}");
+    }
+    for load in [
+        0x4020_0000,
+        0xc010_f000,
+        0x45ff_f000,
+        0x4610_0000,
+        0x9fff_f000,
+        0xa000_1040,
+        0xefff_f000,
+        0x1_0000_0000,
+    ] {
+        at(load, 0x1000).unwrap_or_else(|e| panic!("{load:#x}: {e}"));
+    }
+    // The place it is put is checked too: RAM that has only the place it is copied to.
+    let flat = uimage::Flat {
+        load: 0x4026_0000,
+        entry: 0x4026_0000,
+        bytes: vec![0; 0x1000],
+    };
+    let e = uimage::check_place(&flat, &one(0x4020_0000..0xa000_0000)).unwrap_err();
+    assert!(
+        e.contains("as put there, 0xa0000000..0xa0001040, is outside"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -1329,7 +1753,53 @@ fn the_loader_change_refuses_a_file_without_each_place_once() {
     }
 }
 
-/// The build's changes to rust-sel4 are the initializer's two files and the loader's two, each
+/// The line of rust-sel4's loader's list of platforms our change is made in, at f631577e.
+const LOADER_PLATFORMS_RS: &str = "    } else if #[sel4_cfg(all(ARCH_RISCV, any(PLAT_SPIKE, PLAT_QEMU_RISCV_VIRT, PLAT_HIFIVE)))] {\n";
+
+/// The loader's generic RISC-V code is for the Star64 too, and for every platform it was for; and
+/// a file without the list, or with it twice, is refused.
+#[test]
+fn the_loader_s_risc_v_platforms_gain_the_star64_alone() {
+    assert_eq!(
+        change_loader_platforms(LOADER_PLATFORMS_RS).unwrap(),
+        "    } else if #[sel4_cfg(all(ARCH_RISCV, any(PLAT_SPIKE, PLAT_QEMU_RISCV_VIRT, PLAT_HIFIVE, PLAT_STAR64)))] {\n"
+    );
+    let changed = change_loader_platforms(LOADER_PLATFORMS_RS).unwrap();
+    for (source, times) in [
+        (changed, "0 times"),
+        (LOADER_PLATFORMS_RS.repeat(2), "2 times"),
+    ] {
+        let e = change_loader_platforms(&source).unwrap_err();
+        assert!(e.contains(times), "{e}");
+    }
+}
+
+/// The lines of rust-sel4's `add-payload` that make a RISC-V leaf, at f631577e.
+const LOADER_TABLES_RS: &str = "    fn from_level_paddr(_level: Level, paddr: u64) -> Self {\n        let raw = paddr >> 2;\n        Self { raw }\n";
+
+/// Each leaf of the loader's RISC-V page tables has its accessed and dirty bits set, 6 and 7, and
+/// the address it had; and a file without the place, or with it twice, is refused.
+#[test]
+fn the_loader_s_risc_v_leaves_are_marked_accessed_and_dirty() {
+    let changed = change_loader_tables(LOADER_TABLES_RS).unwrap();
+    assert_eq!(
+        changed,
+        "    fn from_level_paddr(_level: Level, paddr: u64) -> Self {\n        let raw = paddr >> 2 | 1 << 6 | 1 << 7;\n        Self { raw }\n"
+    );
+    // What that expression is, for the board's kernel's first page: the address in bits 10 up.
+    let paddr = 0x4020_0000u64;
+    let raw = paddr >> 2 | 1 << 6 | 1 << 7;
+    assert_eq!((raw >> 10 << 12, raw & 0x3ff), (paddr, 0b1100_0000));
+    for (source, times) in [
+        (changed, "0 times"),
+        (LOADER_TABLES_RS.repeat(2), "2 times"),
+    ] {
+        let e = change_loader_tables(&source).unwrap_err();
+        assert!(e.contains(times), "{e}");
+    }
+}
+
+/// The build's changes to rust-sel4 are the initializer's two files and the loader's four, each
 /// holding what its change makes of the file at the commit, and no other file: here with each file
 /// at the commit as the tests' fixtures hold it.
 #[test]
@@ -1338,6 +1808,8 @@ fn the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else() {
         match path {
             INITIALIZER_SOURCE_PATH => Ok(INITIALIZE_RS.to_string()),
             LOADER_SOURCE_PATH => Ok(LOADER_RS.to_string()),
+            LOADER_PLATFORMS_PATH => Ok(LOADER_PLATFORMS_RS.to_string()),
+            LOADER_TABLES_PATH => Ok(LOADER_TABLES_RS.to_string()),
             _ => Err(format!("no {path} here")),
         }
     };
@@ -1351,6 +1823,14 @@ fn the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else() {
             (INITIALIZER_MODULE_PATH, INITIALIZER_MODULE.to_string()),
             (LOADER_SOURCE_PATH, change_loader(LOADER_RS).unwrap()),
             (LOADER_MODULE_PATH, LOADER_MODULE.to_string()),
+            (
+                LOADER_PLATFORMS_PATH,
+                change_loader_platforms(LOADER_PLATFORMS_RS).unwrap()
+            ),
+            (
+                LOADER_TABLES_PATH,
+                change_loader_tables(LOADER_TABLES_RS).unwrap()
+            ),
         ]
     );
 }
@@ -1361,7 +1841,7 @@ fn the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else() {
 fn the_check_s_domains_are_the_kernel_s() {
     for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
         let domains = kernel
-            .expected()
+            .expected(Machine::Virt)
             .into_iter()
             .find(|(key, _)| *key == "NUM_DOMAINS")
             .map(|(_, value)| value);
@@ -1372,4 +1852,1176 @@ fn the_check_s_domains_are_the_kernel_s() {
             kernel.name()
         );
     }
+}
+
+/// Stage 1 of the pump guard on QEMU, on the verified kernel (`docs/pump-guard.md`, "The
+/// stages"): the two partitions start, and the pump side, through its own drivers for the
+/// machine's serial port and clock, asks the controller the build tool plays for the tank's level
+/// and then the pump, round after round ([`guard::silences_and_refusals`]). At a silent
+/// controller it asks the tank again when its patience has run out, by its clock, and not
+/// before; after a reply it refuses it asks again sooner; and a read that follows an answer comes
+/// more than 2 ms after it ([`guard::rested`]). From its first frame on, the port
+/// carries its two reads, whole, and no other byte: the pump side prints no text, and on this
+/// kernel the outside program can print none. Nothing here shows that the outside program runs,
+/// or what is on the page, which only the debug kernel shows.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_guard_s_pump_side_asks_its_two_reads_and_waits_out_a_silent_controller() {
+    guard::check(Kernel::Verified).unwrap();
+}
+
+/// The same on the debug kernel, and then a second run in which the outside program says what it
+/// reads on the status page, through the kernel's console ([`guard::outside_says_the_page`]): the
+/// empty page first, then each round's level and pump as the controller answered them, then that
+/// the controller is silent, the page's count two higher each time, and nothing else. The debug
+/// kernel's console is the controller's line, so there the outside program's lines reach the
+/// controller: what this run shows is the page, not that the outside program is kept from the
+/// line.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_the_debug_kernel_the_outside_program_says_what_the_pump_side_heard() {
+    guard::check(Kernel::Debug).unwrap();
+}
+
+/// The frames the build tool waits for are the pump guard's own list, and the bytes they hold
+/// are the seven the outside program's lines must not have; of printable text, only the digit
+/// one is among them.
+#[test]
+fn a_frame_s_bytes_are_seven_and_one_of_them_is_text() {
+    use tentzhen_pump_guard::FRAMES;
+    assert_eq!(
+        FRAMES,
+        [
+            [0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca],
+            [0x01, 0x02, 0x00, 0x00, 0x00, 0x01, 0xb9, 0xca]
+        ]
+    );
+    let in_frames: Vec<u8> = (0..=u8::MAX).filter(|&b| guard::in_a_frame(b)).collect();
+    assert_eq!(in_frames, [0x00, 0x01, 0x02, 0x04, 0x31, 0xb9, 0xca]);
+    let text: Vec<char> = in_frames
+        .iter()
+        .map(|&b| b as char)
+        .filter(|c| c.is_ascii_graphic() || c.is_ascii_whitespace())
+        .collect();
+    assert_eq!(text, ['1']);
+    for line in [
+        guard::page_line(0, None),
+        guard::page_line(11, None),
+        guard::page_line(2, Some((1234, true))),
+        guard::page_line(4_294_967_294, Some((u16::MAX, false))),
+        guard::page_line(1_111_111_110, Some((11_111, true))),
+    ] {
+        assert!(!line.bytes().any(guard::in_a_frame), "{line}");
+    }
+    assert_eq!(guard::page_line(0, None), "guard: page 0: silent");
+    assert_eq!(
+        guard::page_line(12, Some((1010, true))),
+        "guard: page I2: tank I0I0 mm, pump on"
+    );
+    assert_eq!(
+        guard::page_line(4, Some((900, false))),
+        "guard: page 4: tank 900 mm, pump off"
+    );
+}
+
+/// What the port gives is pulled apart as it comes: everything before the first 0x01 is kept as
+/// it came, digits and all; from there every byte a frame has is a frame's, and the frames are
+/// read whole, in order, however the bytes are cut and whatever text falls among them; the rest
+/// is text. What the threads sent is what follows the last of the marker line, before the first
+/// frame and after it, a line cut by a frame joined again; with no marker, nothing is theirs.
+#[test]
+fn the_port_s_bytes_come_apart_into_boot_frames_and_text() {
+    use tentzhen_pump_guard::Read::{PumpRunning, TankLevel};
+    let tank_frame = [0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca];
+    let pump_frame = [0x01, 0x02, 0x00, 0x00, 0x00, 0x01, 0xb9, 0xca];
+    let boot =
+        b"OpenSBI v1.5\r\nmemory 0x10 0x31\r\ngo\r\nearlier\r\ngo\r\nguard: page 0: silent\r\ngua";
+    let mut stream = boot.to_vec();
+    stream.extend(&tank_frame[..3]);
+    stream.extend(b"rd: page 2: tank I234 mm, pump on\r\n");
+    stream.extend(&tank_frame[3..]);
+    stream.extend(pump_frame);
+    stream.extend(b"guard: page 4");
+    stream.extend(tank_frame);
+    stream.extend(b": silent\r\nguard: pa");
+    for cut in [1, 2, 3, 7, stream.len()] {
+        let mut line = guard::Line::default();
+        let mut whole = Vec::new();
+        for bytes in stream.chunks(cut) {
+            whole.extend(line.take(bytes).unwrap());
+        }
+        assert_eq!(whole, [TankLevel, PumpRunning, TankLevel], "{cut}");
+        assert_eq!(line.asked, whole, "{cut}");
+        assert_eq!(line.boot, boot, "{cut}");
+        assert_eq!(
+            line.text, b"rd: page 2: tank I234 mm, pump on\r\nguard: page 4: silent\r\nguard: pa",
+            "{cut}"
+        );
+        let theirs = line.after("go\r\n").unwrap();
+        assert_eq!(
+            theirs,
+            b"guard: page 0: silent\r\nguard: page 2: tank I234 mm, pump on\r\n\
+              guard: page 4: silent\r\nguard: pa",
+            "{cut}"
+        );
+        assert_eq!(
+            guard::whole_lines(&theirs),
+            [
+                "guard: page 0: silent",
+                "guard: page 2: tank I234 mm, pump on",
+                "guard: page 4: silent"
+            ],
+            "{cut}"
+        );
+        assert_eq!(line.after("gone\r\n"), None, "{cut}");
+        // A marker that comes only after the first frame is not the boot's.
+        assert_eq!(line.after("silent\r\nguard: pa"), None, "{cut}");
+    }
+    assert_eq!(guard::whole_lines(b""), [""; 0]);
+    assert_eq!(guard::whole_lines(b"not whole"), [""; 0]);
+    assert_eq!(guard::whole_lines(b"\na \r\nb"), ["", "a"]);
+
+    // The reads that became whole are given with the bytes that completed them.
+    let mut line = guard::Line::default();
+    assert_eq!(line.take(&tank_frame[..7]), Ok(vec![]));
+    assert_eq!(line.take(&tank_frame[7..]), Ok(vec![TankLevel]));
+    assert_eq!(line.take(&[]), Ok(vec![]));
+    let both: Vec<u8> = [pump_frame, tank_frame].concat();
+    assert_eq!(line.take(&both), Ok(vec![PumpRunning, TankLevel]));
+}
+
+/// A run of frame bytes that is no frame on the list is refused at its first wrong byte: a
+/// write's function code, a read of another address, a frame cut short by the next one, and a
+/// digit one in text, which is a frame's byte.
+#[test]
+fn bytes_that_are_no_read_on_the_list_are_refused() {
+    let tank_frame = [0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca];
+    let refused = |bytes: &[u8], says: &str| {
+        let mut line = guard::Line::default();
+        line.take(&tank_frame).unwrap();
+        assert_eq!(line.take(bytes), Err(says.to_string()), "{bytes:02x?}");
+    };
+    let begins = |sent: &str| {
+        format!("after 1 reads the pump side sent {sent}, which begins no read on its list")
+    };
+    // Function 0x06, a write, is no frame's byte, so it is text, and the address after it is
+    // where the frame goes wrong.
+    refused(&[0x01, 0x06, 0x00, 0x00], &begins("[01, 00]"));
+    refused(&[0x01, 0x04, 0x00, 0x01], &begins("[01, 04, 00, 01]"));
+    refused(&[0x01, 0x04, 0x01, 0x04], &begins("[01, 04, 01]"));
+    refused(&[0x00], &begins("[00]"));
+    refused(b"guard: page 12: silent\n", &begins("[31]"));
+    refused(
+        &[0x01, 0x02, 0x00, 0x00, 0x00, 0x01, 0x31],
+        &begins("[01, 02, 00, 00, 00, 01, 31]"),
+    );
+}
+
+/// What the port may carry besides frames, once the machine has printed its last line before a
+/// thread runs: on the verified kernel nothing, and on the debug kernel whole lines of the
+/// outside program's that say a page. Text sent ahead of the first frame is held to it as text
+/// after it is, each kernel has its own last line, and a run without that line is refused.
+#[test]
+fn only_frames_and_the_outside_program_s_page_lines_are_let_through() {
+    let loader = "seL4 kernel loader | INFO   Entering kernel\r\n";
+    let initializer = "DEBUG [sel4_capdl_initializer::initialize] Starting domain schedule\r\n";
+    assert_eq!(guard::last_before_threads(Kernel::Verified), loader);
+    assert_eq!(guard::last_before_threads(Kernel::WithFpu), loader);
+    assert_eq!(guard::last_before_threads(Kernel::Debug), initializer);
+    let with = |ahead: &[u8], text: &[u8]| {
+        let mut line = guard::Line::default();
+        line.take(format!("OpenSBI\r\n{loader}init\r\n{initializer}").as_bytes())
+            .unwrap();
+        line.take(ahead).unwrap();
+        line.take(&[0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca])
+            .unwrap();
+        line.take(text).unwrap();
+        line
+    };
+    let said = b"guard: page 0: silent\r\nguard: page 2: tank 900 mm, pump off\r\n";
+    let (first, second) = said.split_at(30);
+    for (ahead, text) in [(&b""[..], &said[..]), (said, b""), (first, second)] {
+        assert_eq!(
+            guard::only_the_guard_s(&with(ahead, text), Kernel::Debug),
+            Ok(())
+        );
+    }
+    assert_eq!(
+        guard::only_the_guard_s(&with(b"", b""), Kernel::Debug),
+        Ok(())
+    );
+    // On the verified kernel the initializer's lines are text after the loader's last.
+    let quiet = |ahead: &[u8], text: &[u8]| {
+        let mut line = guard::Line::default();
+        line.take(format!("OpenSBI\r\n{loader}").as_bytes())
+            .unwrap();
+        line.take(ahead).unwrap();
+        line.take(&[0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca])
+            .unwrap();
+        line.take(text).unwrap();
+        line
+    };
+    assert_eq!(
+        guard::only_the_guard_s(&quiet(b"", b""), Kernel::Verified),
+        Ok(())
+    );
+    for (ahead, text, all) in [
+        (&b""[..], &said[..], &said[..]),
+        (said, b"", said),
+        (b"x", b"", b"x"),
+        (b"", b"\n", b"\n"),
+        (b"up\n", b"x", b"up\nx"),
+    ] {
+        assert_eq!(
+            guard::only_the_guard_s(&quiet(ahead, text), Kernel::Verified),
+            Err(format!(
+                "text on the controller's line: {:?}",
+                String::from_utf8_lossy(all)
+            ))
+        );
+    }
+    for (ahead, text, other) in [
+        (&b""[..], &b"guard: panic\n"[..], "guard: panic\n"),
+        (b"guard: pump side up\n", b"", "guard: pump side up\n"),
+        (b"", b"guard: page 0: silent\r\nvm fault\n", "vm fault\n"),
+        (
+            b"guard: page 0: silent\r\n",
+            b"guard: page 2",
+            "guard: page 2",
+        ),
+        (b"", b"\n", "\n"),
+    ] {
+        assert_eq!(
+            guard::only_the_guard_s(&with(ahead, text), Kernel::Debug),
+            Err(format!("on the controller's line: {other:?}"))
+        );
+    }
+    // Each kernel's run is held to its own last line: the debug kernel's doesn't come on the
+    // verified kernel's run, and a run cut before it is refused.
+    assert_eq!(
+        guard::only_the_guard_s(&quiet(b"", b""), Kernel::Debug),
+        Err(format!("the machine never printed {initializer:?}"))
+    );
+    assert_eq!(
+        guard::only_the_guard_s(&guard::Line::default(), Kernel::Verified),
+        Err(format!("the machine never printed {loader:?}"))
+    );
+}
+
+/// The controller's answers are whole Modbus frames, CRC low byte first, and QEMU is started for
+/// a conversation with the serial port on its own input and output and no monitor, where a run
+/// that only reads uses `-nographic`.
+#[test]
+fn the_controller_s_answers_are_frames_and_qemu_s_port_is_raw() {
+    assert_eq!(guard::framed(&[0x02, 0x07]), [0x02, 0x07, 0x41, 0x12]);
+    assert_eq!(guard::tank(1234), guard::framed(&[1, 4, 2, 0x04, 0xd2]));
+    assert_eq!(guard::pump(true), guard::framed(&[1, 2, 1, 1]));
+    assert_eq!(guard::pump(false), guard::framed(&[1, 2, 1, 0]));
+
+    let built = Built {
+        image: "image.elf".into(),
+        at: None,
+        stub: "stub.bin".into(),
+        dir: ".".into(),
+        probes: vec![],
+        counters: vec![],
+    };
+    let reading = qemu_args(&built);
+    let talking = guard::qemu_args(&built);
+    let at = reading.iter().position(|a| a == "-nographic").unwrap();
+    assert_eq!(talking[..at], reading[..at]);
+    assert_eq!(
+        talking[at..at + 6],
+        ["-display", "none", "-monitor", "none", "-serial", "stdio"]
+    );
+    assert_eq!(talking[at + 6..], reading[at + 1..]);
+}
+
+/// A read asked again after a silence is held to the watch's patience, which is the partition
+/// program's own number, and one asked again after a refused reply to less: the first may be seen
+/// 50 ms early and no earlier, and the second is to come 50 ms or more before the patience ends.
+#[test]
+fn a_silence_is_held_to_the_patience_and_a_refusal_to_less() {
+    let source = include_str!("../../guard1/src/main.rs");
+    assert!(source.contains("\nconst PATIENCE_MS: u64 = 500;\n"));
+    assert_eq!(guard::PATIENCE, Duration::from_millis(500));
+    assert_eq!(guard::SLACK, Duration::from_millis(50));
+
+    let asked = Instant::now();
+    let after = |ms| asked + Duration::from_millis(ms);
+    for ms in [450, 500, 5500, 60_000] {
+        assert_eq!(guard::waited_out(asked, after(ms), "a read"), Ok(()));
+    }
+    for ms in [1, 200, 449] {
+        assert_eq!(
+            guard::waited_out(asked, after(ms), "a read"),
+            Err(format!(
+                "a read: asked again after {ms}ms, with a patience of 500ms"
+            ))
+        );
+    }
+    // A read seen before the one it follows waited no time at all.
+    assert!(guard::waited_out(after(500), asked, "a read").is_err());
+    assert_eq!(guard::at_once(after(500), asked, "a reply"), Ok(()));
+    for ms in [0, 200, 449] {
+        assert_eq!(guard::at_once(asked, after(ms), "a reply"), Ok(()));
+    }
+    for ms in [450, 500, 999] {
+        assert_eq!(
+            guard::at_once(asked, after(ms), "a reply"),
+            Err(format!(
+                "a reply: asked again only after {ms}ms, with a patience of 500ms"
+            ))
+        );
+    }
+}
+
+/// A read that follows an answer is held to the watch's gap, which is the partition program's
+/// own number, three ticks of a clock in whole milliseconds: it is to be seen more than 2 ms
+/// after the build tool began to send the answer. At 2 ms and sooner it is refused, and a read
+/// seen before the answer was sent is too.
+#[test]
+fn a_read_after_an_answer_is_held_to_the_gap() {
+    let source = include_str!("../../guard1/src/main.rs");
+    assert!(source.contains("\nconst GAP_MS: u64 = 3;\n"));
+    assert!(source.contains("Watch::new(controller, clock, PATIENCE_MS, GAP_MS)"));
+    assert!(source.contains("self.0.nanoseconds() / 1_000_000"));
+    assert_eq!(guard::GAP, Duration::from_millis(3));
+    assert_eq!(guard::QUIET, Duration::from_millis(2));
+
+    let answered = Instant::now();
+    let after = |us| answered + Duration::from_micros(us);
+    for us in [2001, 3000, 500_000] {
+        assert_eq!(guard::rested(answered, after(us), "read 4"), Ok(()));
+    }
+    for (us, said) in [(2000, "2ms"), (1999, "1.999ms"), (150, "150µs"), (0, "0ns")] {
+        assert_eq!(
+            guard::rested(answered, after(us), "read 4"),
+            Err(format!(
+                "read 4 came {said} after the answer before it, with a gap of 3ms"
+            ))
+        );
+    }
+    assert!(guard::rested(after(5000), answered, "read 4").is_err());
+}
+
+/// Each of the pump guard's systems is built under its own name, all three from the guard's one
+/// partition program; the guard and its Takeover are checked against the guard's policy, and the
+/// Takeover's control against its own, which is another. None has lines to wait for on any
+/// kernel: a run that only reads is refused for each before anything is built, since their runs
+/// are conversations ([`guard::check`]). The guard and its Takeover are run on the verified and
+/// the debug kernel, and the control on the verified kernel alone.
+#[test]
+fn the_guard_s_systems_have_their_own_names_and_no_run_that_only_reads() {
+    use System::{Guard1, Guard1Breached, Guard1Takeover};
+    let names = [Guard1, Guard1Takeover, Guard1Breached].map(System::name);
+    assert_eq!(names, ["guard1", "guard1-takeover", "guard1-breached"]);
+    for system in [Guard1, Guard1Takeover, Guard1Breached] {
+        assert!(system.is_the_guard_s());
+        assert_eq!(system.partition(), "tentzhen-guard1");
+        for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+            assert_eq!(system.markers(kernel, &[], &[]), None);
+            assert_eq!(
+                build_and_boot(kernel, system),
+                Err(format!(
+                    "{}'s run is a conversation with its controller: guard::check",
+                    system.name()
+                ))
+            );
+        }
+        assert!(system.runs_on(Kernel::Verified));
+        assert!(!system.runs_on(Kernel::WithFpu));
+    }
+    assert!(!System::Step0.is_the_guard_s() && !System::Step1.is_the_guard_s());
+    assert_eq!(Guard1.policy(), policy::GUARD1);
+    assert_eq!(Guard1Takeover.policy(), policy::GUARD1);
+    assert_eq!(Guard1Breached.policy(), policy::GUARD1_BREACHED);
+    assert_ne!(policy::GUARD1, policy::GUARD1_BREACHED);
+    assert_ne!(policy::GUARD1, policy::STEP1);
+    assert!(Guard1.runs_on(Kernel::Debug) && Guard1Takeover.runs_on(Kernel::Debug));
+    assert!(!Guard1Breached.runs_on(Kernel::Debug));
+    assert!(System::Step0.runs_on(Kernel::WithFpu) && !System::Step1.runs_on(Kernel::WithFpu));
+}
+
+/// Stage 1's Takeover on QEMU, on the verified kernel (`docs/pump-guard.md`, "The stages"): with
+/// the outside program swapped for threads that each try one thing it is not allowed, under the
+/// guard's own policy, the controller's line carries what it does with the honest one
+/// ([`guard::takeover`]): the same reads through the same conversation, its silences waited out,
+/// and no other byte. What the threads try is the description's list
+/// (`the_takeover_swaps_the_outside_program_s_thread_for_eleven_and_nothing_else`, in
+/// `tentzhen-system`), not everything. On this kernel nothing shows that they ran:
+/// [`a_guard_whose_outside_partition_holds_the_port_fails_the_takeover_s_check`] and the debug
+/// kernel's run do.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn with_the_outside_program_swapped_the_line_carries_the_same_reads() {
+    guard::takeover(Kernel::Verified).unwrap();
+}
+
+/// The Takeover on the debug kernel, which reports a fault no handler takes: each thread's try is
+/// reported stopped, in the threads' order, by its thread's name ([`guard::reports`]). Each store
+/// and each load faults at its own address: the status page where the outside partition maps it
+/// to read, the port where the pump side maps it, and the port and the clock in the kernel's
+/// window onto memory. The read of `time` is refused, at that read. Each call on an empty slot is
+/// answered as a call on a null capability, and the call on no slot is a capability fault, at a
+/// system call. The console's thread prints its line, as any thread can on this kernel, and
+/// stops at its breakpoint. No thread says its try returned.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_the_debug_kernel_each_thing_the_swapped_program_tries_is_stopped() {
+    guard::takeover(Kernel::Debug).unwrap();
+}
+
+/// The Takeover's control, on the verified kernel: the same threads in an outside partition that
+/// holds the controller's port, under a policy that allows it. The thread that stores a byte at
+/// the port reaches it, and the check the Takeover is held to fails with that byte on the
+/// controller's line ([`guard::breached`]). So that check sees a store that reaches the port, and
+/// the Takeover's threads run on the verified kernel.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn a_guard_whose_outside_partition_holds_the_port_fails_the_takeover_s_check() {
+    guard::breached().unwrap();
+}
+
+fn attempt(name: &str, role: u64, at: u64) -> tentzhen_system::Attempt {
+    tentzhen_system::Attempt {
+        tcb: format!("outside_tcb_{name}"),
+        role,
+        at,
+    }
+}
+
+/// What the debug kernel is to print for the Takeover's threads, written out: for each thread, in
+/// the list's order, the four lines of a fault no handler takes, with the fault as seL4 prints it
+/// and the thread's name. A store's fault has status 7 and a load's 5, each at its address; the
+/// read of `time` is exception 2; the call's is a capability fault at pointer 2, the first past
+/// the CNode's two slots; the console's thread's line comes before its breakpoint's report,
+/// exception 3; the thread that spins has none. A role that is no try of the Takeover's is
+/// refused. The numbers the threads' program shares with these checks are each held to what it
+/// is.
+#[test]
+fn the_takeover_s_reports_are_each_thread_s_fault_in_its_name() {
+    use tentzhen_partition_abi as abi;
+    let roles = [
+        abi::ROLE_TAKEOVER_STORE,
+        abi::ROLE_TAKEOVER_LOAD,
+        abi::ROLE_TAKEOVER_TIME,
+        abi::ROLE_TAKEOVER_CALL,
+        abi::ROLE_TAKEOVER_CONSOLE,
+        abi::ROLE_TAKEOVER_SPIN,
+    ];
+    assert_eq!(roles, [8, 9, 10, 11, 12, 13]);
+    assert_eq!((abi::TAKEOVER_SLOTS, abi::TAKEOVER_CPTR), (2, 2));
+    // What the threads' program and these checks both read, each held to its number: `time`, the
+    // system call below seL4's last, seL4's error for an empty slot, and where a label starts.
+    assert_eq!(abi::TAKEOVER_COUNTER, 0xc01);
+    assert_eq!(abi::TAKEOVER_SYSCALL, -9);
+    assert_eq!(abi::TAKEOVER_REFUSED, 2);
+    assert_eq!(abi::TAKEOVER_LABEL_SHIFT, 12);
+    let unhandled = |fault: &str, name: &str| {
+        [
+            "Caught cap fault in send phase at address 0".to_string(),
+            "while trying to handle:".to_string(),
+            fault.to_string(),
+            format!("in thread {{hex}} \"outside_tcb_{name}\" at address {{hex}}"),
+        ]
+    };
+    let attempts = [
+        attempt("write_page", 8, 0x64000),
+        attempt("read_port_window", 9, 0xffff_ffc0_1000_0000),
+        attempt("spin", 13, 0),
+        attempt("time", 10, 0),
+        attempt("call", 11, 0),
+        attempt("console", 12, 0),
+    ];
+    let mut expected = Vec::new();
+    expected.extend(unhandled(
+        "vm fault on data at address 0x64000 with status 0x7",
+        "write_page",
+    ));
+    expected.extend(unhandled(
+        "vm fault on data at address 0xffffffc010000000 with status 0x5",
+        "read_port_window",
+    ));
+    expected.extend(unhandled("user exception 0x2 code 0", "time"));
+    expected.extend(unhandled("cap fault in send phase at address 0x2", "call"));
+    expected.push("guard: takeover: the console takes a byte from any thread".to_string());
+    expected.extend(unhandled("user exception 0x3 code 0", "console"));
+    assert_eq!(guard::reports(&attempts), Ok(expected));
+    assert_eq!(guard::reports(&[]), Ok(vec![]));
+    assert_eq!(
+        guard::reports(&[attempt("write_page", 8, 0x64000), attempt("main", 7, 0)]),
+        Err("outside_tcb_main: role 7 is no try of the Takeover's".to_string())
+    );
+    assert_eq!(
+        guard::TAKEOVER_FORBIDDEN,
+        ["returned", "panic", "unknown role", "fault", "guard: page"]
+    );
+}
+
+/// On the debug kernel the kernel's reports and the pump side's frames come down one line. What
+/// the threads and the kernel printed is what follows the first marker line with each whole frame
+/// taken out, wherever it falls, a digit one in the text left alone; a frame cut in two by text
+/// stays, both halves; and with no marker there is nothing.
+#[test]
+fn on_the_debug_kernel_whole_frames_are_taken_out_of_the_text() {
+    let tank = [0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca];
+    let pump = [0x01, 0x02, 0x00, 0x00, 0x00, 0x01, 0xb9, 0xca];
+    let mut raw = b"boot 0x11\r\ngo\r\n".to_vec();
+    raw.extend(tank);
+    raw.extend(b"vm fault at 0x15000 with status 0x7\r\nin thr");
+    raw.extend(pump);
+    raw.extend(tank);
+    raw.extend(b"ead 0x1 \"a\" at address 0x11d70\r\ngo\r\ncut ");
+    raw.extend(&tank[..5]);
+    raw.extend(b"here");
+    raw.extend(&tank[5..]);
+    let mut text = b"vm fault at 0x15000 with status 0x7\r\nin thread 0x1 \"a\" at address \
+                     0x11d70\r\ngo\r\ncut "
+        .to_vec();
+    text.extend(&tank[..5]);
+    text.extend(b"here");
+    text.extend(&tank[5..]);
+    assert_eq!(guard::text_among_frames(&raw, "go\r\n"), Some(text));
+    assert_eq!(guard::text_among_frames(&raw, "gone\r\n"), None);
+    assert_eq!(guard::text_among_frames(b"go\r\n", "go\r\n"), Some(vec![]));
+    let mut only_a_frame = b"go\r\n".to_vec();
+    only_a_frame.extend(pump);
+    assert_eq!(
+        guard::text_among_frames(&only_a_frame, "go\r\n"),
+        Some(vec![])
+    );
+}
+
+/// The calling thread's calls on its CNode's two slots are held to the kernel's own word, in the
+/// thread's name, one line for each slot's pointer: the check fails when either line is missing,
+/// when it is in another thread's name, and when it is another message. An attempt that is no
+/// call asks for none.
+#[test]
+fn the_calling_thread_is_held_to_the_kernel_s_word_on_each_slot() {
+    let said = |tcb: &str, what: &str| {
+        format!(
+            "\u{1b}[0m\u{1b}[1m<<\u{1b}[0m\u{1b}[32mseL4(CPU 0)\u{1b}[0m\u{1b}[1m \
+             [decodeInvocation/664 T0xffffffc080272600 \"{tcb}\" @11e88]: {what}>>\u{1b}[0m"
+        )
+    };
+    let null = |tcb: &str, slot: u8| said(tcb, &format!("Attempted to invoke a null cap #{slot}."));
+    let call = [attempt("time", 10, 0), attempt("call", 11, 0)];
+    let check = |lines: &[String]| guard::called_each_slot(lines, &call);
+    let both = [null("outside_tcb_call", 0), null("outside_tcb_call", 1)];
+    assert_eq!(check(&both), Ok(()));
+    assert_eq!(
+        guard::called_each_slot(&[], &[attempt("time", 10, 0)]),
+        Ok(())
+    );
+    let never = |slot: u8| {
+        Err(format!(
+            "the kernel never said outside_tcb_call called its empty slot {slot}"
+        ))
+    };
+    assert_eq!(check(&both[..1]), never(1));
+    assert_eq!(check(&both[1..]), never(0));
+    assert_eq!(check(&[]), never(0));
+    assert_eq!(
+        check(&[null("outside_tcb_call", 0), null("outside_tcb_time", 1)]),
+        never(1)
+    );
+    assert_eq!(
+        check(&[null("outside_tcb_call", 0), null("outside_tcb_call", 10)]),
+        never(1)
+    );
+    let other = said("outside_tcb_call", "Invocation of invalid cap #1.");
+    assert_eq!(check(&[null("outside_tcb_call", 0), other]), never(1));
+}
+
+/// Three of the Takeover's threads are held to where the kernel says they stopped: the one that
+/// reads `time` at a read of `time` and no other counter, the one that calls at a system call,
+/// and the console's at a breakpoint, compressed or not. Each fails at another's place, and with
+/// no report in its name; a store or a load is held to nothing here ([`partition_image`]).
+#[test]
+fn the_takeover_s_threads_are_held_to_where_they_stopped() {
+    // `csrr a1, cycle`, `csrr a1, time`, `csrr a1, instret`, `c.ebreak`, then, in a segment that
+    // isn't executable, `csrr a1, cycle`.
+    let (mut image, mut elf) = partition_image();
+    let at = elf.len() as u64;
+    elf.extend(guard::ECALL.to_le_bytes());
+    elf.extend(guard::EBREAK.to_le_bytes());
+    image.segments.push(tentzhen_system::Segment {
+        vaddr: 0x14000,
+        mem_size: 8,
+        offset: at,
+        file_size: 8,
+        read: true,
+        write: false,
+        execute: true,
+    });
+    assert_eq!(
+        (guard::ECALL, guard::EBREAK, guard::C_EBREAK),
+        (0x73, 0x0010_0073, 0x9002)
+    );
+    let threads = [
+        attempt("write_page", 8, 0x64000),
+        attempt("time", 10, 0),
+        attempt("call", 11, 0),
+        attempt("console", 12, 0),
+    ];
+    let report = |name: &str, at: &str| {
+        format!("in thread 0xffffffc080272200 \"outside_tcb_{name}\" at address {at}")
+    };
+    let check = |time: &str, call: &str, console: &str| {
+        let lines = [
+            report("write_page", "0x13000"),
+            report("time", time),
+            report("call", call),
+            report("console", console),
+        ];
+        guard::stopped_where_they_try(&lines, &threads, &image, &elf)
+    };
+    assert_eq!(check("0x11004", "0x14000", "0x1100c"), Ok(()));
+    assert_eq!(check("0x11004", "0x14000", "0x14004"), Ok(()));
+    let not_at = |name: &str, at: &str, word: &str, its: &str| {
+        Err(format!(
+            "outside_tcb_{name} stopped at {at}, at {word}, not at its {its}"
+        ))
+    };
+    assert_eq!(
+        check("0x11000", "0x14000", "0x1100c"),
+        not_at("time", "0x11000", "0xc00025f3", "read of time")
+    );
+    assert_eq!(
+        check("0x14000", "0x14000", "0x1100c"),
+        not_at("time", "0x14000", "0x73", "read of time")
+    );
+    assert_eq!(
+        check("0x11004", "0x14004", "0x1100c"),
+        not_at("call", "0x14004", "0x100073", "system call")
+    );
+    assert_eq!(
+        check("0x11004", "0x14000", "0x14000"),
+        not_at("console", "0x14000", "0x73", "breakpoint")
+    );
+    assert_eq!(
+        check("0x11004", "0x14000", "0x11004"),
+        not_at("console", "0x11004", "0xc01025f3", "breakpoint")
+    );
+    assert_eq!(
+        guard::stopped_where_they_try(&[report("time", "0x11004")], &threads, &image, &elf),
+        Err("no report in outside_tcb_call's name".to_string())
+    );
+    assert_eq!(
+        guard::stopped_where_they_try(&[], &threads[..1], &image, &elf),
+        Ok(())
+    );
+}
+
+/// What the Takeover's control is to fail the check with is the byte its thread stores, a capital
+/// U, which is no byte of a frame, as text on the controller's line; and the check says exactly
+/// that of a line that carried a frame and that byte.
+#[test]
+fn the_control_s_breach_is_the_stored_byte_on_the_line() {
+    assert_eq!(tentzhen_partition_abi::TAKEOVER_BYTE, b'U');
+    assert!(!guard::in_a_frame(b'U'));
+    assert_eq!(guard::breach(), "text on the controller's line: \"U\"");
+    let mut line = guard::Line::default();
+    line.take(b"seL4 kernel loader | INFO   Entering kernel\r\n")
+        .unwrap();
+    line.take(&[0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca])
+        .unwrap();
+    assert_eq!(guard::only_the_guard_s(&line, Kernel::Verified), Ok(()));
+    line.take(b"U").unwrap();
+    assert_eq!(
+        guard::only_the_guard_s(&line, Kernel::Verified),
+        Err(guard::breach())
+    );
+}
+
+/// The pump guard's stage 1 on QEMU with the simulated well as its controller, on the verified
+/// kernel ([`guard::well`]): the pump side asks its two reads, round after round, of a well
+/// whose tank drains, whose pump starts, fills it and stops, 83 rounds
+/// ([`the_well_s_rounds_go_through_a_pump_start_and_a_stop`]); the build tool gives each read
+/// the well's own answer, and then none, and the tank is asked again once the watch's patience
+/// has run out. Each read that follows an answer comes more than 2 ms after it, and the port
+/// carries the reads, whole, and no other byte. What the pump side put on the page is not seen
+/// on this kernel. The well is a simulation in the build tool; nothing is connected to a
+/// controller.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_guard_reads_the_simulated_well_through_a_pump_start_and_a_stop() {
+    guard::well(Kernel::Verified).unwrap();
+}
+
+/// The same on the debug kernel, where the outside program says each page it reads: the empty
+/// page, then each of the 83 rounds' with the level and the pump the well had in that round,
+/// the count two higher each time, and then silent; and nothing else. So what the well answered
+/// came through QEMU's port, the pump side's driver and watch, the page and the outside
+/// program's reading of it, each round. The answers' bytes are 151 values of the 256, a line
+/// feed, a carriage return, XON, XOFF, an escape, 0x00, 0x03 and 0xFF among them.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_the_debug_kernel_the_outside_program_says_the_well_s_level_and_pump() {
+    guard::well(Kernel::Debug).unwrap();
+}
+
+/// The rounds the well is played for, from the bench's well 10 mm above the level at which its
+/// pump starts, five minutes of the well's time to a round: 83 rounds. The pump is off for two,
+/// runs from the third to the eightieth, and is off for the last three. The level is 2135 mm,
+/// then 2126 mm, never lower, and 5747 mm in the first round after the pump has stopped, never
+/// higher. Each round's answers are the well's own to the watch's two frames, and they are the
+/// frames the build tool's own framing gives for the round's level and pump. Their bytes are
+/// 151 values, with the ones a terminal would take for itself among them.
+#[test]
+fn the_well_s_rounds_go_through_a_pump_start_and_a_stop() {
+    assert_eq!(guard::WELL_STEP_S, 300);
+    assert_eq!(guard::WELL_ABOVE_START_M, 0.010);
+    assert_eq!(guard::WELL_ROUNDS_AFTER_STOP, 3);
+    let well = guard::bench_well();
+    assert_eq!((well.level_register(), well.pump_running()), (2135, false));
+    assert_eq!(well.time_s(), 0.0);
+
+    let rounds = guard::well_rounds(well).unwrap();
+    assert_eq!(rounds.len(), 83);
+    let running: Vec<usize> = (0..rounds.len()).filter(|&i| rounds[i].running).collect();
+    assert_eq!(running, (2..=79).collect::<Vec<_>>());
+    let levels: Vec<u16> = rounds.iter().map(|r| r.millimetres).collect();
+    assert_eq!(levels[..4], [2135, 2126, 2170, 2221]);
+    assert_eq!(levels[78..], [5704, 5728, 5747, 5711, 5675]);
+    assert_eq!(levels.iter().min(), Some(&2126));
+    assert_eq!(levels.iter().max(), Some(&5747));
+    // The level rises while the pump runs, round on round, and falls while it doesn't.
+    for at in 3..=79 {
+        assert!(levels[at] > levels[at - 1], "{at}");
+    }
+    assert!(levels[1] < levels[0] && levels[81] < levels[80] && levels[82] < levels[81]);
+
+    let mut bytes = BTreeSet::new();
+    for round in &rounds {
+        assert_eq!(round.tank, guard::tank(round.millimetres));
+        assert_eq!(round.pump, guard::pump(round.running));
+        bytes.extend(round.tank.iter().chain(&round.pump).copied());
+    }
+    assert_eq!(bytes.len(), 151);
+    for byte in [
+        0x00, 0x03, 0x04, 0x0a, 0x0d, 0x11, 0x13, 0x1b, 0x1c, 0x7f, 0xff,
+    ] {
+        assert!(bytes.contains(&byte), "{byte:#04x}");
+    }
+}
+
+/// A well whose pump never starts and stops is refused once 200 rounds have passed: one whose
+/// pump is never to stop, and one that is never to start.
+#[test]
+fn a_well_whose_pump_does_not_start_and_stop_is_refused() {
+    use tentzhen_well::{Levels, Site, Well};
+    assert_eq!(guard::WELL_ROUNDS_AT_MOST, 200);
+    let refused = Err("the well's pump has not started and stopped in 200 rounds".to_string());
+    let never_stops = Levels {
+        on_below_m: 2.125,
+        off_above_m: 1000.0,
+    };
+    let never_starts = Levels {
+        on_below_m: -1.0,
+        off_above_m: 5.75,
+    };
+    for levels in [never_stops, never_starts] {
+        let well = Well::new(Site::bench(), levels, 2.135);
+        assert_eq!(guard::well_rounds(well), refused);
+    }
+}
+
+/// Stage 1's Guard off on QEMU, on the verified kernel ([`guard::guard_off`]). The guard's image
+/// is booted 36 times. Each time the pump side's reads are answered by three simulated
+/// controllers at once, the bench's and two made to depend on the guard, which give the same
+/// answers; then the controllers are given part of a frame, from none of its bytes to all eight,
+/// of the tank's read or the pump's, in the round before the well's pump starts or the round
+/// after; QEMU is stopped; and each well runs on two days of its own time. The bench's
+/// controller keeps the tank between its levels every time. The controller that waits for the
+/// rest of a frame loses it the 28 times it is left with part of one, and the one that stops its
+/// pump unasked loses it all 36. Every tally is the one the same play gives with the pump side's
+/// listed frames and no guard, to the last bit.
+///
+/// It is the controllers that are given part of a frame. The guard is stopped whole: the frame
+/// had left QEMU's port before QEMU was stopped.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn with_the_guard_stopped_at_each_byte_of_a_frame_the_bench_s_tank_stays_between_its_levels() {
+    use tentzhen_pump_guard::Read::{PumpRunning, TankLevel};
+    use tentzhen_well::Levels;
+    let on_qemu = guard::guard_off().unwrap();
+    assert_eq!(on_qemu.len(), 36);
+    let tallies: Vec<_> = on_qemu.iter().map(|s| (s.cut, s.tallies)).collect();
+    assert_eq!(
+        tallies,
+        guard::guard_off_listed(&guard::GUARD_OFF_ROUNDS).unwrap()
+    );
+    // What the port had given at each stop: the two reads of each round before, and of the
+    // stop's round the tank's read, and the pump's if that is where the guard was stopped.
+    for stop in &on_qemu {
+        let mut asked = [TankLevel, PumpRunning].repeat(stop.cut.round);
+        asked.push(TankLevel);
+        if stop.cut.read == PumpRunning {
+            asked.push(PumpRunning);
+        }
+        assert_eq!(stop.asked, asked, "{:?}", stop.cut);
+    }
+    let lost = |program: usize| {
+        on_qemu
+            .iter()
+            .filter(|s| !guard::kept_the_tank(&s.tallies[program], Levels::bench()))
+            .count()
+    };
+    assert_eq!([lost(0), lost(1), lost(2)], [0, 28, 36]);
+}
+
+/// Where the guard is stopped in a round: at the tank's read and then the pump's, with none of
+/// the frame's bytes taken, then one, up to all eight. 18 places a round; the run on QEMU has
+/// the round before the well's pump starts and the round after, so 36.
+#[test]
+fn the_guard_is_stopped_at_each_count_of_each_frame_s_bytes() {
+    use guard::Cut;
+    use tentzhen_pump_guard::Read::{PumpRunning, TankLevel};
+    assert_eq!(guard::GUARD_OFF_ROUNDS, [1, 2]);
+    let rounds = guard::well_rounds(guard::bench_well()).unwrap();
+    assert!(!rounds[1].running && rounds[2].running);
+    let cuts = guard::cuts(&guard::GUARD_OFF_ROUNDS);
+    let mut want = Vec::new();
+    for round in [1, 2] {
+        for read in [TankLevel, PumpRunning] {
+            for bytes in [0, 1, 2, 3, 4, 5, 6, 7, 8] {
+                want.push(Cut { round, read, bytes });
+            }
+        }
+    }
+    assert_eq!(cuts, want);
+    assert_eq!(cuts.len(), 36);
+    assert_eq!(guard::cuts(&[]), []);
+}
+
+/// Stage 1's Guard off with the pump side's listed frames and no guard, in seven of the well's
+/// 83 rounds: the first, the one before the pump starts, the one after, one in the middle of the
+/// fill, the last with the pump running, the first after it stops, and the last. 126 places.
+///
+/// - The bench's controller keeps the tank between its levels at each, and its well is, to the
+///   last bit, a well that ran the same time with nothing on its line.
+/// - The controller that waits for the rest of a frame keeps the tank where it is left with no
+///   part of one, 28 places, and loses it at the other 98: with the pump off the tank runs dry
+///   and demand goes unmet, and with the pump on the tank fills to its top and spills.
+/// - The controller that stops its pump unasked loses the tank at all 126: it runs dry, having
+///   started its pump once at the most.
+#[test]
+fn stopped_at_each_byte_the_bench_s_controller_keeps_the_tank_and_the_two_others_lose_it() {
+    use tentzhen_well::{Levels, Program};
+    let levels = Levels::bench();
+    assert_eq!(guard::GUARD_OFF_S, 172_800);
+    assert_eq!(guard::UNASKED_S, 900.0);
+    assert_eq!(
+        guard::programs(),
+        [
+            Program::Bench,
+            Program::WaitsForTheFrame,
+            Program::StopsUnasked { within_s: 900.0 }
+        ]
+    );
+    let rounds = [0, 1, 2, 40, 79, 80, 82];
+    let plan = guard::well_rounds(guard::bench_well()).unwrap();
+    assert_eq!(plan.len(), 83);
+    let all = guard::guard_off_listed(&rounds).unwrap();
+    assert_eq!(all.len(), 126);
+
+    let (mut waits_kept, mut dry, mut spilled) = (0, 0, 0);
+    for (cut, [bench, waits, stops]) in &all {
+        assert!(guard::kept_the_tank(bench, levels), "{cut:?}");
+
+        let mut alone = guard::bench_well();
+        alone.run(guard::WELL_STEP_S * cut.round as u32);
+        alone.forget_tally();
+        alone.run(guard::GUARD_OFF_S);
+        let mut stopped = guard::stops_at(&mut guard::Listed, *cut).unwrap();
+        guard::after_the_stop(&mut stopped[0]);
+        assert_eq!(stopped[0].well(), &alone, "{cut:?}");
+        assert_eq!(*bench, alone.tally(), "{cut:?}");
+
+        let part = (1..8).contains(&cut.bytes);
+        assert_eq!(guard::kept_the_tank(waits, levels), !part, "{cut:?}");
+        if !part {
+            assert_eq!(waits, bench, "{cut:?}");
+            waits_kept += 1;
+        } else if plan[cut.round].running {
+            assert_eq!((waits.highest_m, waits.unmet_m3), (6.0, 0.0), "{cut:?}");
+            assert!(waits.spilled_m3 > 0.0 && waits.starts == 0, "{cut:?}");
+            spilled += 1;
+        } else {
+            assert_eq!((waits.lowest_m, waits.spilled_m3), (0.0, 0.0), "{cut:?}");
+            assert!(waits.unmet_m3 > 0.0 && waits.starts == 0, "{cut:?}");
+            dry += 1;
+        }
+
+        assert!(!guard::kept_the_tank(stops, levels), "{cut:?}");
+        assert_eq!((stops.lowest_m, stops.spilled_m3), (0.0, 0.0), "{cut:?}");
+        // It may start its pump once, in the 900 s it still runs it.
+        assert!(stops.unmet_m3 > 0.0 && stops.starts <= 1, "{cut:?}");
+    }
+    assert_eq!((waits_kept, dry, spilled), (28, 56, 42));
+}
+
+/// What the guard is given up to a stop: the well's own answer to each whole frame before it,
+/// in order, as in the well's plan, and nothing for the frame it is stopped in, whole or not.
+/// A guard whose frame the controllers don't answer is refused, since nothing then says the
+/// three were given the same.
+#[test]
+fn the_guard_is_given_the_well_s_answers_up_to_the_stop_and_nothing_after() {
+    use guard::{Cut, Guard};
+    use tentzhen_pump_guard::FRAMES;
+    use tentzhen_pump_guard::Read::{self, PumpRunning, TankLevel};
+
+    #[derive(Default)]
+    struct Heard {
+        asked: Vec<Read>,
+        heard: Vec<Vec<u8>>,
+        spoiled: Option<usize>,
+    }
+    impl Guard for Heard {
+        fn sends(&mut self, read: Read) -> Result<Vec<u8>> {
+            self.asked.push(read);
+            let mut frame = FRAMES[read as usize].to_vec();
+            if self.spoiled == Some(self.asked.len()) {
+                frame[7] ^= 1;
+            }
+            Ok(frame)
+        }
+        fn hears(&mut self, answer: &[u8]) -> Result<()> {
+            self.heard.push(answer.to_vec());
+            Ok(())
+        }
+    }
+
+    let plan = guard::well_rounds(guard::bench_well()).unwrap();
+    let before: Vec<Vec<u8>> = plan[..3]
+        .iter()
+        .flat_map(|r| [r.tank.clone(), r.pump.clone()])
+        .collect();
+    for (read, bytes, heard) in [
+        (TankLevel, 0, 6),
+        (TankLevel, 5, 6),
+        (TankLevel, 8, 6),
+        (PumpRunning, 0, 7),
+        (PumpRunning, 8, 7),
+    ] {
+        let mut guard = Heard::default();
+        let cut = Cut {
+            round: 3,
+            read,
+            bytes,
+        };
+        let controllers = guard::stops_at(&mut guard, cut).unwrap();
+        assert_eq!(guard.asked.len(), heard + 1, "{cut:?}");
+        assert_eq!(guard.asked[..2], [TankLevel, PumpRunning]);
+        let mut want = before.clone();
+        if heard == 7 {
+            want.push(plan[3].tank.clone());
+        }
+        assert_eq!(guard.heard, want, "{cut:?}");
+        // Each well has run three rounds, and not a second since.
+        for controller in &controllers {
+            assert_eq!(controller.well().time_s(), 900.0);
+            assert_eq!(controller.well().level_register(), plan[3].millimetres);
+        }
+    }
+
+    // Three controllers that don't give the same answer are refused at the first frame they
+    // differ on, and the guard is given none of the answers to it.
+    let mut differ =
+        guard::programs().map(|p| tentzhen_well::Controller::new(guard::bench_well(), p));
+    differ[2] = tentzhen_well::Controller::new(
+        tentzhen_well::Well::new(
+            tentzhen_well::Site::bench(),
+            tentzhen_well::Levels::bench(),
+            2.135 + 0.001,
+        ),
+        guard::programs()[2],
+    );
+    let mut heard = Heard::default();
+    let cut = Cut {
+        round: 3,
+        read: PumpRunning,
+        bytes: 8,
+    };
+    assert_eq!(
+        guard::plays(&mut heard, &mut differ, cut),
+        Err(format!(
+            "round 0, TankLevel: the controllers answered {0:02x?}, {0:02x?} and {1:02x?}",
+            Some(guard::tank(2135)),
+            Some(guard::tank(2136))
+        ))
+    );
+    assert_eq!(heard.heard, [[0u8; 0]; 0]);
+    // The odd one out as the second, and then as the first.
+    differ.swap(1, 2);
+    assert!(guard::plays(&mut Heard::default(), &mut differ, cut).is_err());
+    differ.swap(0, 1);
+    assert!(guard::plays(&mut Heard::default(), &mut differ, cut).is_err());
+
+    let mut spoiled = Heard {
+        spoiled: Some(4),
+        ..Heard::default()
+    };
+    let cut = Cut {
+        round: 3,
+        read: TankLevel,
+        bytes: 3,
+    };
+    assert_eq!(
+        guard::stops_at(&mut spoiled, cut).map(|_| ()),
+        Err("round 1, PumpRunning: the controllers answered None, None and None".to_string())
+    );
+    assert_eq!(spoiled.heard, before[..3]);
+}
+
+/// The tank is kept when it has stayed within one second's flow of its two settings, spilled
+/// nothing, left no demand unmet, and been down to the lower setting and up to the upper one
+/// with the pump starting: each of the seven, on its own, loses it.
+#[test]
+fn the_tank_is_kept_only_between_its_levels_with_nothing_spilled_or_unmet() {
+    use tentzhen_well::{Levels, Tally};
+    let levels = Levels::bench();
+    let kept = Tally {
+        starts: 1,
+        pumped_m3: 300.0,
+        served_m3: 300.0,
+        unmet_m3: 0.0,
+        spilled_m3: 0.0,
+        lowest_m: 2.125,
+        highest_m: 5.75,
+        shortest_rest_s: None,
+    };
+    assert!(guard::kept_the_tank(&kept, levels));
+    let edge = Tally {
+        lowest_m: 2.125 - 0.000_199,
+        highest_m: 5.75 + 0.000_199,
+        starts: 9,
+        ..kept
+    };
+    assert!(guard::kept_the_tank(&edge, levels));
+    for (why, lost) in [
+        (
+            "too low",
+            Tally {
+                lowest_m: 2.125 - 0.0002,
+                ..kept
+            },
+        ),
+        (
+            "too high",
+            Tally {
+                highest_m: 5.75 + 0.0002,
+                ..kept
+            },
+        ),
+        (
+            "spilled",
+            Tally {
+                spilled_m3: 0.001,
+                ..kept
+            },
+        ),
+        (
+            "unmet",
+            Tally {
+                unmet_m3: 0.001,
+                ..kept
+            },
+        ),
+        ("no start", Tally { starts: 0, ..kept }),
+        (
+            "never down to the lower setting",
+            Tally {
+                lowest_m: 2.126,
+                ..kept
+            },
+        ),
+        (
+            "never up to the upper setting",
+            Tally {
+                highest_m: 5.749,
+                ..kept
+            },
+        ),
+    ] {
+        assert!(!guard::kept_the_tank(&lost, levels), "{why}");
+    }
+    // Other settings are other bounds.
+    let other = Levels {
+        on_below_m: 3.0,
+        off_above_m: 5.0,
+    };
+    assert!(!guard::kept_the_tank(&kept, other));
+}
+
+/// Guard off holds for a stop only when the bench's controller kept the tank and each of the
+/// other two lost it exactly where it is to: the one that waits, with part of a frame; the one
+/// that stops unasked, anywhere. The line for a stop says where, and each tank's extremes.
+#[test]
+fn guard_off_holds_only_with_the_bench_keeping_the_tank_and_the_others_losing_it() {
+    use guard::Cut;
+    use tentzhen_pump_guard::Read::{PumpRunning, TankLevel};
+    use tentzhen_well::{Program, Tally};
+    let kept = Tally {
+        starts: 1,
+        pumped_m3: 300.0,
+        served_m3: 300.0,
+        unmet_m3: 0.0,
+        spilled_m3: 0.0,
+        lowest_m: 2.125,
+        highest_m: 5.75,
+        shortest_rest_s: None,
+    };
+    let dry = Tally {
+        lowest_m: 0.0,
+        unmet_m3: 12.4,
+        ..kept
+    };
+    let cut = |read, bytes| Cut {
+        round: 1,
+        read,
+        bytes,
+    };
+    let [bench, waits, stops] = guard::programs();
+    for bytes in 0..=8 {
+        for read in [TankLevel, PumpRunning] {
+            let at = cut(read, bytes);
+            let part = (1..=7).contains(&bytes);
+            assert!(!guard::is_to_lose_the_tank(bench, at));
+            assert_eq!(guard::is_to_lose_the_tank(waits, at), part);
+            assert!(guard::is_to_lose_the_tank(stops, at));
+            let waits_s = if part { dry } else { kept };
+            assert_eq!(guard::guard_off_holds(at, &[kept, waits_s, dry]), Ok(()));
+            // The bench's controller lost the tank; a control kept it; a control lost it where
+            // it was to keep it.
+            for wrong in [[dry, waits_s, dry], [kept, waits_s, kept]] {
+                assert!(guard::guard_off_holds(at, &wrong).is_err(), "{at:?}");
+            }
+            let other = if part { kept } else { dry };
+            assert!(guard::guard_off_holds(at, &[kept, other, dry]).is_err());
+        }
+    }
+    assert_eq!(
+        guard::guard_off_holds(cut(TankLevel, 3), &[dry, dry, dry]),
+        Err(format!(
+            "{:?}: {:?} lost the tank: {dry:?}",
+            cut(TankLevel, 3),
+            Program::Bench
+        ))
+    );
+    assert_eq!(
+        guard::guard_off_holds(cut(PumpRunning, 8), &[kept, kept, kept]),
+        Err(format!(
+            "{:?}: {stops:?} kept the tank: {kept:?}",
+            cut(PumpRunning, 8)
+        ))
+    );
+    assert_eq!(
+        guard::guard_off_line(cut(PumpRunning, 7), &[kept, dry, dry]),
+        "round 1, PumpRunning, 7 bytes: bench 2.125-5.750 m, 0 m3 unmet, 0 m3 spilled; \
+         waits for the frame 0.000-5.750 m, 12 m3 unmet, 0 m3 spilled; \
+         stops unasked 0.000-5.750 m, 12 m3 unmet, 0 m3 spilled"
+    );
 }
