@@ -76,8 +76,10 @@ internet -- network box --serial-- [ outside ] &lt;--page-- [ pump side ] --seri
 <li><strong>The network box and the outside program are assumed hacked.</strong> In one reported case, attackers
 used SSH software on victims' modems to get remote access (FBI, CISA and others, AA26-097A). seL4
 is to keep the outside program from the rest, under a policy file as step 1's is
-(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The system"). That step 1's two partitions are kept apart on the board is
-<code>unknown</code> until it is loaded there ("The steps").</li>
+(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The system"). On the board, step 1's partition b was stopped at each of
+its reads of a's pages, in one load on the debug kernel
+(<code>lab/records/2026-12-25-vf2-step1-on-the-board.toml</code>), and it read a clock there, which it
+can't on QEMU ("Open", "Time").</li>
 <li><strong>The internet is not plugged into this board.</strong> On this board a driver for a device that writes
 memory directly has to be trusted, and Ethernet's would be one (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The board"
 and "The system").</li>
@@ -484,6 +486,17 @@ counters can't serve: one register turns them on for every user-mode program on 
 (<code>scounteren</code>, in the RISC-V manual), the loader clears it (step 1's <code>no-user-counters</code>), and
 seL4 at 3338f802 never writes it. Step 3 is every domain getting its turn, not a clock.</p>
 <ul>
+<li>That holds on QEMU. On the board, on the firmware it arrived with, step 1's partition b read
+<code>time</code> all the same (<code>lab/records/2026-12-25-vf2-step1-on-the-board.toml</code>;
+<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Step 2 has begun"), in one load on the debug kernel. Why is <code>unknown</code>.
+The guard has not run on the board. Takeover's <code>time</code> try is the same instruction
+(<code>TAKEOVER_COUNTER</code>, <code>riscv-computer/partition-abi</code>), so there it is expected to return too,
+whichever timer the pump side is given, and Takeover's check on the debug kernel, which wants
+an illegal instruction at that read ("Stage 1 on QEMU"), to refuse the run as <code>board-check</code>
+refused step 1's: expected, not run. What follows for stage 1's time-out and stage 3's expiry
+and rest time, which were to keep time from the outside program, is not worked out; nor is
+whether step 1 with that read returning is the "step 1 running on the board" that stage 1
+needs.</li>
 <li>On QEMU it is the machine's Goldfish clock (<code>google,goldfish-rtc</code> at 0x101000, in the device
 tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
 (<code>riscv-computer/goldfish-rtc</code>), and the pump side timed its silences by it on QEMU ("Stage 1
