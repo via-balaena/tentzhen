@@ -1,0 +1,18 @@
+measures = "Whether seL4 and step 0's system of project #7, built for the board, boot on the VisionFive 2, loaded into its RAM by its own U-Boot"
+setup = "The board of 2026-12-25-vf2-arrival-firmware, on the firmware it arrived with, its M.2 card taken out by Jon's word and its SD card blank, wired as there. Two images were loaded, each once and with Jon's approval, both by the commands in riscv-computer/README.md, typed by a Python script that also recorded the port for 15 s after bootm: loady, iminfo, fdt move, bootm. None of them writes the board's flash. The first image (lab log seq 35) is cargo xtask board's at f5a2ccd, loaded after U-Boot's own reset command; the second (seq 36) is its at 3b0f4f7, loaded after Jon pressed the reset button. The recordings are kept off the repo with the board's others."
+log = { first = "52b4897d7b2e63814825ab2d0e6594814ae2d1e1648792e05470751b5864d58a", last = "c486e4e1aaeb2e518834009b51058f975e072f299e8c97c6790fe54a321e27c2" }
+toolchain = { tentzhen = "3b0f4f7", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+first_image_sha256 = "78b46f97faa84611f0f394897ddf28a6aa63d59c2dde36c5de5b01d2494b46d8"
+first_load = "U-Boot found its checksums good and started it; rust-sel4's loader ran on hart 1 and printed its lines, the last 'Entering kernel'; nothing came after it"
+second_image_sha256 = "1a128d89ca7d7e1959dd8177890a06e4a8e3bb3dc54665b4c299bd89d5befadd"
+second_load = "the same up to 'Entering kernel', then step 0's three lines"
+line_1 = "tentzhen-step0: fault handler waiting"
+line_2 = "tentzhen-step0: fp probe start"
+line_3 = "tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address"
+images_differ_in = "1,022 page-table entries of the loader's, each 0x0f in its low ten bits in the first image and 0xcf in the second, which is the accessed and dirty bits set, and the header's two checksums; no other byte"

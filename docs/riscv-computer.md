@@ -182,7 +182,9 @@ IOMMU node. So, on this board, with what seL4 does about each (paths at seL4/seL
   The page tables rust-sel4's loader enters seL4 with had both clear in every leaf
   (`crates/sel4-kernel-loader/add-payload/src/page_tables/scheme.rs`, at f631577e), and a CPU that
   leaves them to software faults on the first instruction it fetches through them. So the build tool
-  sets both there too (step 2's `loader-tables`). Which choice the U74 makes is `unknown` here.
+  sets both there too (step 2's `loader-tables`). The board went quiet at seL4's start with them clear
+  and booted with them set, one load of each, from images alike but for those bits (`measured`,
+  `lab/records/2026-12-25-vf2-step0-boots.toml`). What the U74's manual says of them has not been read.
 - **No entropy instruction** (`zkr`). The chip has a random number generator,
   `starfive,jh7110-trng` (`jh7110.dtsi`), which would need a driver of our own.
 - **Drivers for devices that write memory directly are trusted** ("Built on seL4"). Linux's device
@@ -788,7 +790,7 @@ which rust-sel4's build loads to read seL4's C headers (`libclang`), the crates 
 that are neither ours nor rust-sel4's (`riscv-computer-crates`), and the computers it is built and
 tested on, with what fetches and installs its tools and sources (`riscv-computer-host`).
 
-**Step 2 has begun.** Three things are done, and a first load went quiet at seL4's start:
+**Step 2 has begun.** seL4 and step 0's system boot on the board. Four things are done:
 
 - **The board starts, on the firmware it arrived with** (`measured`,
   `lab/records/2026-12-25-vf2-arrival-firmware.toml`): U-Boot 2021.10, built 2023-02-12,
@@ -815,19 +817,23 @@ tested on, with what fetches and installs its tools and sources (`riscv-computer
   it prompts (`relocaddr`, the same log's entry 32), so `bootm` can put the image just past the
   kernel's place, and the loader can copy the kernel into it. On QEMU, which has no such board, the
   image built for QEMU boots from the bytes such an image holds (`image-flat-boots`).
+- **Step 0 runs on the board** (`measured`, `lab/records/2026-12-25-vf2-step0-boots.toml`): loaded
+  into RAM over the serial line by the board's own U-Boot, with Jon's approval and nothing written to
+  its flash, it printed the three lines it prints on QEMU, through the board's serial port, the last
+  saying that the floating-point probe was stopped by an illegal instruction at its address. It was
+  loaded once.
 
-**The first load** (2026-12-25, with Jon's approval; `lab/log/2026-12-25.jsonl`, entry 35) was step
-0's image as built then, into the board's RAM over the serial line. The board's U-Boot found its
-checksums good and started it, and the loader ran on hart 1 and printed its lines, the last of them
-`Entering kernel`. Nothing more came in the 15 s recorded. Why is `unknown`: this kernel prints
-nothing itself. One thing that stops the QEMU build at that same line was found and changed, the page
-tables' A and D bits ("The board"). Whether it is what stopped the board is for the next load to
-show, and `cargo xtask board-debug` makes the same image on the kernel that prints.
+**The first load**, before that one, went quiet: the loader ran and printed
+`Entering kernel`, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
+its CPU was made to fault on a clear accessed or dirty bit, and the build tool was changed to set both
+in the loader's page tables ("The board"). The image that booted differs from the first in those bits
+of 1,022 entries, and in its header's checksums, and in nothing else (the same record). Had it gone
+quiet too, `cargo xtask board-debug` makes the same system on the kernel that prints.
 
-Everything from seL4's start on is `unknown` on the board. The commands, and where each part goes in memory, are in `riscv-computer/README.md`
-("Step 2, begun"). Step 1's system isn't built for the board yet: its description aims partition b's
-reads where QEMU's kernel has its windows, and its partition a writes its mark where QEMU's port has
-its scratch register.
+The commands, and where each part goes in memory, are in `riscv-computer/README.md` ("Step 2,
+begun"). What is `unknown`: whether it boots every time, and everything of step 1 on the board, whose
+system isn't built for it yet: its description aims partition b's reads where QEMU's kernel has its
+windows, and its partition a writes its mark where QEMU's port has its scratch register.
 
 ## How it is reviewed
 

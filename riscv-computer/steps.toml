@@ -352,7 +352,7 @@ record = "2026-12-25-vf2-arrival-firmware"
 
 [[step.claim]]
 id = "board-kernel-differs"
-says = "seL4 built for the board, with step 0's options for seL4's star64 platform, differs from seL4's own build for the Star64 (configs/RISCV64_star64_verified.cmake) in the fast path alone, over their whole generated configurations, and lists the same RAM and device memory: RAM from 0x40200000 to 0x13fffffff, but for 960 KiB at 0xc0110000. It is built, not run."
+says = "seL4 built for the board, with step 0's options for seL4's star64 platform, differs from seL4's own build for the Star64 (configs/RISCV64_star64_verified.cmake) in the fast path alone, over their whole generated configurations, and lists the same RAM and device memory: RAM from 0x40200000 to 0x13fffffff, but for 960 KiB at 0xc0110000. This is of the build; that it runs is board-boots."
 test = "xtask the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path"
 
 [[step.claim]]
@@ -372,7 +372,7 @@ test = "xtask the_board_s_kernel_may_name_no_ram_past_the_first_4_gb"
 
 [[step.claim]]
 id = "board-system-builds"
-says = "Step 0's system is built for the board's kernel. Its description keeps to its policy on the platform seL4's build lists for the Star64, whose serial port is at the address the description has, with no other device of the tree in its page. The image for U-Boot holds each segment of the loader's ELF at the address it is linked at, past the kernel's end. The build tool refuses to build step 1's for the board. It is built, not run."
+says = "Step 0's system is built for the board's kernel. Its description keeps to its policy on the platform seL4's build lists for the Star64, whose serial port is at the address the description has, with no other device of the tree in its page. The image for U-Boot holds each segment of the loader's ELF at the address it is linked at, past the kernel's end. The build tool refuses to build step 1's for the board. This is of the build; that it runs is board-boots."
 test = "xtask step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place"
 
 [[step.claim]]
@@ -417,7 +417,8 @@ test = "xtask the_image_s_place_is_refused_over_anything_in_use"
 
 [[step.claim]]
 id = "board-boots"
-says = "seL4 and step 0's system, built for the board, boot on it, loaded into RAM by its U-Boot, with nothing written to its flash; the partition prints through the board's serial port."
+says = "seL4 and step 0's system, built for the board, boot on it, loaded into RAM by its U-Boot, with nothing written to its flash; the partition prints through the board's serial port, and its floating-point probe is stopped, as on QEMU. It did so in one load."
+record = "2026-12-25-vf2-step0-boots"
 
 [[step.claim]]
 id = "board-policy"

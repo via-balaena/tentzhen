@@ -210,8 +210,17 @@ the image as `bootm` takes it (`xtask/src/uimage.rs`). On the Mac, with the sour
 kernel built before, it took 28 s (2026-12-25). It loads nothing. `cargo xtask board-debug` makes the
 same on the debug kernel, which prints (`target/xtask/star64/debug/image.uimage`).
 
-The first image it made was loaded into the board's RAM on 2026-12-25: the loader ran, and nothing
-came after its `Entering kernel` (`../docs/riscv-computer.md`, "The first load").
+Loaded into the board's RAM on 2026-12-25, it printed, after OpenSBI's, U-Boot's and the loader's
+lines, the three step 0 prints on QEMU (`../lab/records/2026-12-25-vf2-step0-boots.toml`):
+
+```
+tentzhen-step0: fault handler waiting
+tentzhen-step0: fp probe start
+tentzhen-step0: fp probe stopped: illegal instruction (cause 2) at the probe's address
+```
+
+The image loaded before it, without the change to the loader's page tables, printed nothing after the
+loader's `Entering kernel` (`../docs/riscv-computer.md`, "The first load").
 
 `image.elf`, beside it, is the same image as an ELF. In the build of 2026-12-25, addresses physical:
 
@@ -225,7 +234,7 @@ came after its `Entering kernel` (`../docs/riscv-computer.md`, "The first load")
 | U-Boot, while it runs | from below 0xfff45000 to 4 GiB |
 | the initializer, which the loader copies there | 0x13ffce000 to 0x13fffffff |
 
-What is typed at U-Boot's prompt, as it was for that load, and only with Jon's approval, each time
+What is typed at U-Boot's prompt, as it was for both loads, and only with Jon's approval, each time
 (`../docs/riscv-computer.md`, "Rules for the board"):
 
 ```
