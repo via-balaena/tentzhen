@@ -301,15 +301,15 @@ jobs:
           awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
                END { if (bad || n == 0) exit 1 }' "$RUNNER_TEMP/kani.txt"
       - name: Kani checks the pump guard's line and its status page
-        # As the step above: it fails on a cover that is never satisfied, and each of the three
-        # harnesses has some. The three took 6 s on an arm64 Mac (2026-12-25); how long they
+        # As the step above: it fails on a cover that is never satisfied, and each of the four
+        # harnesses has some. The four took 11 s on an arm64 Mac (2026-12-25); how long they
         # take on the runner is not measured.
         timeout-minutes: 30
         run: |
           set -o pipefail
           cargo kani -p tentzhen-pump-guard | tee "$RUNNER_TEMP/kani-pump-guard.txt"
           awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
-               END { if (bad || n != 3) exit 1 }' "$RUNNER_TEMP/kani-pump-guard.txt"
+               END { if (bad || n != 4) exit 1 }' "$RUNNER_TEMP/kani-pump-guard.txt"
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.14.7'

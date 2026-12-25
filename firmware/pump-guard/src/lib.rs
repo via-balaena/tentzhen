@@ -24,9 +24,16 @@
 //! a reply that comes after its read was given up can be taken as the answer to the same read
 //! asked again.
 //!
-//! Kani checks the first and third rules (the `proofs` module): one call on a [`Line`] in any
-//! state, and one reader against two writes cut or passed at any point. The tests hold all three
-//! on examples.
+//! - **A status says what one round heard.** [`Watch::turn`] does a little and never waits: it
+//!   asks for the tank's level, then for the pump, and puts a [`Status::Heard`] on the page only
+//!   when each was answered whole within its patience, counted on a [`Clock`]. A refusal, a noisy
+//!   line, patience run out, or a clock that has gone back puts [`Status::Silent`] there, and the
+//!   round begins again. The clock is the partition's to give, and which timer that is has not
+//!   been chosen.
+//!
+//! Kani checks the first, third and fourth rules (the `proofs` module): one call on a [`Line`] in
+//! any state, one reader against two writes cut or passed at any point, and one turn of a
+//! [`Watch`] in any state. The tests hold all four on examples.
 
 #![cfg_attr(not(test), no_std)]
 
@@ -366,6 +373,90 @@ pub fn seen(words: &impl Words) -> Result<Seen, NotWhole> {
     }
 }
 
+/// Time as the pump side has it: a count of ticks. The partition gives a timer no other partition
+/// holds.
+pub trait Clock {
+    fn now(&mut self) -> u64;
+}
+
+/// What a [`Watch::turn`] did.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Turn {
+    /// A read went out.
+    Asked(Read),
+    /// The reply is not all here, and there is patience left.
+    Waiting,
+    /// A round ended, and this went on the page.
+    Published(Status),
+}
+
+/// The pump side's work, a turn at a time: the line, the clock, how many ticks it waits for a
+/// reply, when it last asked, and the tank's level as this round heard it.
+pub struct Watch<P, C> {
+    line: Line<P>,
+    clock: C,
+    patience: u64,
+    asked_at: u64,
+    tank_millimetres: u16,
+}
+
+impl<P: Port, C: Clock> Watch<P, C> {
+    pub const fn new(port: P, clock: C, patience: u64) -> Self {
+        Watch {
+            line: Line::new(port),
+            clock,
+            patience,
+            asked_at: 0,
+            tank_millimetres: 0,
+        }
+    }
+
+    /// One turn. It reads the clock once, takes what has come in, and then does one thing: asks
+    /// the next read, waits, or ends the round by writing the page. The pump is asked only in the
+    /// turn the tank's answer comes, so a `Heard` is one round's two answers.
+    pub fn turn(&mut self, page: &mut impl Words) -> Turn {
+        let now = self.clock.now();
+        match self.line.poll() {
+            Poll::Idle => self.ask(Read::TankLevel, now, page),
+            Poll::Waiting => match now.checked_sub(self.asked_at) {
+                Some(waited) if waited < self.patience => Turn::Waiting,
+                // Patience has run out, or the clock has gone back and is not believed.
+                _ => {
+                    self.line.give_up();
+                    Self::end(page, Status::Silent)
+                }
+            },
+            Poll::Answer(Answer::TankLevel { millimetres }) => {
+                self.tank_millimetres = millimetres;
+                self.ask(Read::PumpRunning, now, page)
+            }
+            Poll::Answer(Answer::PumpRunning(pump_running)) => Self::end(
+                page,
+                Status::Heard {
+                    tank_millimetres: self.tank_millimetres,
+                    pump_running,
+                },
+            ),
+            Poll::Refused(_) => Self::end(page, Status::Silent),
+        }
+    }
+
+    fn ask(&mut self, read: Read, now: u64, page: &mut impl Words) -> Turn {
+        match self.line.ask(read) {
+            Ok(()) => {
+                self.asked_at = now;
+                Turn::Asked(read)
+            }
+            Err(Noisy) => Self::end(page, Status::Silent),
+        }
+    }
+
+    fn end(page: &mut impl Words, status: Status) -> Turn {
+        publish(page, status);
+        Turn::Published(status)
+    }
+}
+
 /// A copy of the page that takes only its first `left` writes: a writer stopped part way. The
 /// tests and Kani's harnesses share it.
 #[cfg(any(test, kani))]
@@ -495,6 +586,83 @@ mod proofs {
             }
         }
         assert!(line.len <= LONGEST);
+    }
+
+    /// A clock that says anything.
+    struct AnyClock;
+
+    impl Clock for AnyClock {
+        fn now(&mut self) -> u64 {
+            kani::any()
+        }
+    }
+
+    /// One turn of a watch in any state, reachable or not, with any clock, any bytes coming in and
+    /// anything on the page. It sends nothing or one frame on the list. If it says it asked, that
+    /// frame went out and the page is as it was; the pump is asked only on the tank's answer, and
+    /// the watch then holds the level in that answer. If it says it waited, nothing went out, the
+    /// page is as it was, and the read it waits for is still asked. If it says it published, the
+    /// page reads whole as that status with a new count, and a `Heard` came of the pump's read,
+    /// with what that reply says of the pump and the tank's level the watch held.
+    #[kani::proof]
+    #[kani::unwind(19)]
+    fn a_turn_asks_waits_or_ends_the_round() {
+        let mut watch = Watch {
+            line: any_line(),
+            clock: AnyClock,
+            patience: kani::any(),
+            asked_at: kani::any(),
+            tank_millimetres: kani::any(),
+        };
+        let before: [u32; WORDS] = kani::any();
+        let mut page = Cut {
+            words: before,
+            left: WRITES,
+        };
+        let asked = watch.line.asked;
+        let tank = watch.tank_millimetres;
+
+        let turn = watch.turn(&mut page);
+        kani::cover!(turn == Turn::Asked(Read::TankLevel));
+        kani::cover!(turn == Turn::Asked(Read::PumpRunning));
+        kani::cover!(turn == Turn::Waiting);
+        kani::cover!(turn == Turn::Published(Status::Silent));
+        kani::cover!(matches!(turn, Turn::Published(Status::Heard { .. })));
+        match turn {
+            Turn::Asked(read) => {
+                assert!(watch.line.port.count == 8);
+                assert!(watch.line.port.sent == LISTED[read as usize]);
+                assert!(page.words == before);
+                if read == Read::PumpRunning {
+                    // The reply's bytes are still where the line took them.
+                    let [.., high, low, _, _] = watch.line.got;
+                    assert!(asked == Some(Read::TankLevel));
+                    assert!(watch.tank_millimetres == u16::from_be_bytes([high, low]));
+                }
+            }
+            Turn::Waiting => {
+                assert!(watch.line.port.count == 0);
+                assert!(page.words == before);
+                assert!(asked.is_some() && watch.line.asked == asked);
+            }
+            Turn::Published(status) => {
+                assert!(watch.line.port.count == 0);
+                let now = seen(&page);
+                assert!(matches!(now, Ok(Seen { status: s, .. }) if s == status));
+                assert!(page.words[COUNT] != before[COUNT]);
+                if let Status::Heard {
+                    tank_millimetres,
+                    pump_running,
+                } = status
+                {
+                    // The pump's reply is still where the line took it: its fourth byte.
+                    assert!(asked == Some(Read::PumpRunning));
+                    assert!(tank_millimetres == tank);
+                    assert!(watch.line.got[3] == pump_running as u8);
+                }
+            }
+        }
+        assert!(watch.line.len <= LONGEST);
     }
 
     /// A reader for whom the writer moves on, by any number of its writes, before each word the
@@ -966,6 +1134,164 @@ mod tests {
         }
     }
 
+    /// A clock the test sets by hand.
+    struct Hand(u64);
+
+    impl Clock for Hand {
+        fn now(&mut self) -> u64 {
+            self.0
+        }
+    }
+
+    /// A watch at tick 100 with a patience of ten ticks, and an empty page that takes every
+    /// write.
+    fn watch() -> (Watch<Tape, Hand>, Cut) {
+        let page = Cut {
+            words: [0; WORDS],
+            left: usize::MAX,
+        };
+        (Watch::new(Tape::default(), Hand(100), 10), page)
+    }
+
+    fn feed(watch: &mut Watch<Tape, Hand>, body: &[u8]) {
+        watch.line.port.coming.extend(framed(body));
+    }
+
+    fn says(page: &Cut) -> (u32, Status) {
+        let seen = seen(page).unwrap();
+        (seen.count, seen.status)
+    }
+
+    /// Two rounds: the tank is asked, then the pump in the turn the tank's answer comes, and the
+    /// page gets the two answers once the pump's has come. Until then the page is as it was.
+    #[test]
+    fn a_round_puts_what_it_heard_on_the_page() {
+        let (mut watch, mut page) = watch();
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(watch.line.port.sent, LISTED[0]);
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+        assert_eq!(watch.line.port.sent[8..], LISTED[1]);
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+        assert_eq!(says(&page), (0, Status::Silent));
+        feed(&mut watch, &[1, 2, 1, 1]);
+        let heard = Status::Heard {
+            tank_millimetres: 1234,
+            pump_running: true,
+        };
+        assert_eq!(watch.turn(&mut page), Turn::Published(heard));
+        assert_eq!(says(&page), (2, heard));
+
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        feed(&mut watch, &[1, 4, 2, 0x03, 0x84]);
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+        feed(&mut watch, &[1, 2, 1, 0]);
+        let heard = Status::Heard {
+            tank_millimetres: 900,
+            pump_running: false,
+        };
+        assert_eq!(watch.turn(&mut page), Turn::Published(heard));
+        assert_eq!(says(&page), (4, heard));
+        assert_eq!(watch.line.port.sent.len(), 4 * 8);
+    }
+
+    /// The watch waits ten ticks for each read, counted from when that read was asked: at the
+    /// ninth it still waits, and at the tenth the round ends silent. A reply that comes after is
+    /// dropped when the next round asks.
+    #[test]
+    fn patience_runs_out_at_its_last_tick_and_not_before() {
+        let (mut watch, mut page) = watch();
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        watch.clock.0 = 109;
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+        watch.clock.0 = 110;
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert_eq!(says(&page), (2, Status::Silent));
+
+        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+        watch.clock.0 = 200;
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+
+        // The pump's read has ten ticks of its own, from the tick the tank's answer came.
+        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+        watch.clock.0 = 209;
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+        watch.clock.0 = 218;
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+        watch.clock.0 = 219;
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert_eq!(says(&page), (4, Status::Silent));
+    }
+
+    /// A clock that reads earlier than when the read was asked is not believed, and the round
+    /// ends silent. One that stands still is waited on.
+    #[test]
+    fn a_clock_that_goes_back_ends_the_round() {
+        let (mut watch, mut page) = watch();
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(watch.turn(&mut page), Turn::Waiting);
+        watch.clock.0 = 99;
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        assert_eq!(watch.line.port.sent.len(), 2 * 8);
+    }
+
+    /// Each way a round fails puts silent on the page, over a level heard before, and the next
+    /// turn asks for the tank again: a reply with a wrong CRC, an exception, a pump's reply that
+    /// is neither on nor off, and a line that stays noisy, on which nothing is sent.
+    #[test]
+    fn a_round_that_fails_says_silent() {
+        let good_tank = framed(&[1, 4, 2, 0x04, 0xD2]);
+        let mut bad_crc = good_tank.clone();
+        bad_crc[6] ^= 1;
+        let fails: [(&[u8], &[u8]); 4] = [
+            (&bad_crc, &[]),
+            (&framed(&[1, 0x84, 2]), &[]),
+            (&good_tank, &framed(&[1, 2, 1, 2])),
+            (&good_tank, &framed(&[1, 0x82, 2])),
+        ];
+        for (tank, pump) in fails {
+            let (mut watch, mut page) = watch();
+            publish(&mut page, HIGH);
+            assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+            watch.line.port.coming.extend(tank);
+            let mut turn = watch.turn(&mut page);
+            if turn == Turn::Asked(Read::PumpRunning) {
+                watch.line.port.coming.extend(pump);
+                turn = watch.turn(&mut page);
+            }
+            assert_eq!(turn, Turn::Published(Status::Silent), "{tank:02x?}");
+            assert_eq!(says(&page), (4, Status::Silent));
+            assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        }
+
+        let (mut watch, mut page) = watch();
+        publish(&mut page, HIGH);
+        watch.line.port.coming.extend([0xEE; DROPPED_AT_MOST + 1]);
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert_eq!(says(&page), (4, Status::Silent));
+        assert!(watch.line.port.sent.is_empty());
+    }
+
+    /// A tank's level from a round that failed at the pump is not what the next round says.
+    #[test]
+    fn a_level_from_a_failed_round_is_not_carried() {
+        let (mut watch, mut page) = watch();
+        watch.turn(&mut page);
+        feed(&mut watch, &[1, 4, 2, 0x04, 0xD2]);
+        watch.turn(&mut page);
+        feed(&mut watch, &[1, 0x82, 2]);
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+
+        watch.turn(&mut page);
+        feed(&mut watch, &[1, 4, 2, 0x03, 0x84]);
+        watch.turn(&mut page);
+        feed(&mut watch, &[1, 2, 1, 1]);
+        assert_eq!(watch.turn(&mut page), Turn::Published(LOW));
+    }
+
     /// Kani runs only a function marked `#[kani::proof]`, so a harness that lost its mark would
     /// stop running and nothing would fail. Every function in `proofs` that takes nothing and
     /// gives nothing back has it.
@@ -989,6 +1315,7 @@ mod tests {
             harnesses,
             [
                 "only_a_listed_read_goes_out",
+                "a_turn_asks_waits_or_ends_the_round",
                 "a_reader_gets_a_whole_status_or_none",
                 "a_write_cut_anywhere_reads_as_half_written"
             ]

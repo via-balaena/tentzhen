@@ -149,10 +149,13 @@ and none of it has run on QEMU or on the board.</p>
 <tr><td>Its <code>Line</code> puts on the controller's line only one of two frames: Modbus function 04 for input register 0, the tank's level in millimetres, or function 02 for discrete input 0, the pump running, each to unit 1</td><td><code>checked</code></td><td>Kani 0.68.0, <code>only_a_listed_read_goes_out</code>: one call on a line in any state, with any bytes coming in. <code>every_frame_is_a_read_on_the_list</code> holds the two frames to bytes written out by hand</td></tr>
 <tr><td>It takes a reply only whole: the unit, the function asked, that read's length and count, and the CRC</td><td><code>tested</code></td><td><code>a_whole_reply_is_taken</code>, <code>a_reply_is_refused_for_each_thing_wrong_with_it</code></td></tr>
 <tr><td>A reader of the status page gets a whole status or none, at any pace of the writer and wherever a write stops, and each write changes the page's count</td><td><code>checked</code></td><td>Kani 0.68.0, <code>a_reader_gets_a_whole_status_or_none</code> and <code>a_write_cut_anywhere_reads_as_half_written</code>: from a page holding anything, two writes and one read</td></tr>
+<tr><td>Its <code>Watch</code> does the pump side's work a turn at a time, and no turn waits. A turn sends nothing or one of the two frames; it asks for the pump only on the tank's answer, and keeps the level in it; a turn that waits leaves the page alone; and when a turn ends a round the page reads whole, with a new count, and what it says was heard is the level kept and the pump's own reply</td><td><code>checked</code></td><td>Kani 0.68.0, <code>a_turn_asks_waits_or_ends_the_round</code>: one turn of a watch in any state, with any clock, any bytes coming in and anything on the page</td></tr>
+<tr><td>A round ends silent when a reply is refused, the line stays noisy, the watch's patience runs out, at its last tick and not before, or its clock reads earlier than when it asked</td><td><code>tested</code></td><td><code>a_round_that_fails_says_silent</code>, <code>patience_runs_out_at_its_last_tick_and_not_before</code>, <code>a_clock_that_goes_back_ends_the_round</code>, <code>a_level_from_a_failed_round_is_not_carried</code>; <code>a_round_puts_what_it_heard_on_the_page</code> is the round that goes well</td></tr>
 </tbody></table>
 <p>The harnesses and tests are in the crate, and the rules they hold are in <a href="../architecture/index.html"><code>architecture.md</code></a>
-("Rules"). Each rule in the code was broken on purpose, 41 ways, and a test failed for each
-(2026-12-25).</p>
+("Rules"). Each rule in the code was broken on purpose, 58 ways, and a test failed for each
+(2026-12-25). Of the watch's 17, Kani's harness fails for nine, the gate's check that every cover
+is met for one more, and seven are about counting time, which only the tests hold.</p>
 <p>What this leaves <code>unknown</code>:</p>
 <ul>
 <li><strong>Stage 1's Read-only check.</strong> It is about everything the pump side's partition gives its port.
@@ -160,10 +163,13 @@ This shows that <code>Line</code> sends nothing else, not that a partition sends
 <li><strong>Stage 1's Fresh and whole check.</strong> The page here is words read and written one at a time, in the
 order asked. That the partition's page behaves so is not shown.</li>
 <li><strong>When a reply has ended.</strong> Modbus ends a frame by silence on the line, which takes a clock
-("Open"). Here a reply ends by its length, the caller decides when to stop waiting, and waiting
-bytes are dropped before each read, 16 at most. A frame carries nothing that ties a reply to its
-request, so a late reply to a read given up can be taken as the answer to the same read asked
-again.</li>
+("Open"). Here a reply ends by its length, the watch stops waiting after a count of ticks, and
+waiting bytes are dropped before each read, 16 at most. A frame carries nothing that ties a reply
+to its request, so a late reply to a read given up can be taken as the answer to the same read
+asked again.</li>
+<li><strong>The watch's clock.</strong> The watch counts its patience on a clock the partition is to give. Which
+timer that is has not been chosen ("Open"), and how many ticks the patience should be is not
+either.</li>
 <li><strong>The controller's side.</strong> The unit, the two addresses and millimetres are choices made here. The
 simulated controller matches them, and a real one's are its own.</li>
 </ul>
@@ -176,7 +182,7 @@ met the pump side only inside a test, with the bytes handed over in memory.</p>
 <tr><td>The controller keeps the tank between its two settings by itself through a week of the town's demand, with nothing spilled and no demand unmet</td><td><code>tested</code></td><td><code>the_controller_keeps_the_tank_between_its_levels_by_itself</code></td></tr>
 <tr><td>The tank holds what was pumped less what was served and what spilled, on a site that spills and runs dry too</td><td><code>tested</code></td><td><code>the_tank_holds_what_came_in_less_what_went_out</code></td></tr>
 <tr><td>The pump starts with the level at the lower setting, stops with it at the upper, and starts again only when the motor has rested its time</td><td><code>tested</code></td><td><code>a_level_at_a_setting_counts_and_so_does_the_last_second_of_rest</code>, <code>the_motor_rests_before_it_starts_again</code>, <code>the_pump_starts_at_the_lower_level_and_stops_at_the_upper</code></td></tr>
-<tr><td>The pump side's own <code>Line</code> reads the well's level and its pump. Every other function code, so every write, is refused with Modbus's exception, and a frame that is not whole or is for another unit gets no answer</td><td><code>tested</code></td><td><code>the_pump_guard_reads_the_well</code>, <code>the_two_reads_are_answered</code>, <code>anything_else_is_refused_or_gets_no_answer</code></td></tr>
+<tr><td>The pump side's own <code>Line</code> reads the well's level and its pump, and its <code>Watch</code> puts them on a status page each second, then silent once the controller has stopped answering for the watch's patience. Every other function code, so every write, is refused with Modbus's exception, and a frame that is not whole or is for another unit gets no answer</td><td><code>tested</code></td><td><code>the_pump_guard_reads_the_well</code>, <code>the_pump_guard_watches_the_well</code>, <code>the_two_reads_are_answered</code>, <code>anything_else_is_refused_or_gets_no_answer</code></td></tr>
 <tr><td>The bench's settings, 2.125 m and 5.75 m, give one pump start a day where 3 m and 5 m give two, with 2 m kept in the tank and nothing spilled. A search found them ("What CortenForge lacks for this"), and it was not needed: the widest band the limits allow, 2.01 m and 5.99 m, set by hand, gives one start a day too</td><td><code>tested</code></td><td><code>the_bench_s_levels_are_what_the_search_finds</code>, <code>the_widest_band_does_as_well_as_the_search</code></td></tr>
 </tbody></table>
 <p>Each rule in its code was broken on purpose, 103 ways, and a test failed for each (2026-12-25).</p>

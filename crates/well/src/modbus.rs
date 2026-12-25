@@ -84,7 +84,12 @@ impl Well {
 mod tests {
     use super::*;
     use crate::{Levels, Site};
-    use tentzhen_pump_guard::{Answer, Line, Poll, Port, Read};
+    use std::cell::{Cell, RefCell};
+    use std::collections::VecDeque;
+    use std::rc::Rc;
+    use tentzhen_pump_guard::{
+        Answer, Clock, Line, Poll, Port, Read, Status, Turn, WORDS, Watch, Words, seen,
+    };
 
     fn well(level_m: f64) -> Well {
         let levels = Levels {
@@ -197,7 +202,7 @@ mod tests {
     struct Wire<'a> {
         well: &'a Well,
         sent: Vec<u8>,
-        coming: std::collections::VecDeque<u8>,
+        coming: VecDeque<u8>,
     }
 
     impl Port for Wire<'_> {
@@ -235,5 +240,98 @@ mod tests {
         }
         assert!(well.pump_running());
         assert_eq!(well.level_register(), 3000);
+    }
+
+    /// A well the test, the wire and the clock all hold, and whether its controller answers.
+    struct Bench {
+        well: RefCell<Well>,
+        answers: Cell<bool>,
+    }
+
+    /// The controller's end of the line, answering at once while it answers at all.
+    struct Shared {
+        bench: Rc<Bench>,
+        sent: Vec<u8>,
+        coming: VecDeque<u8>,
+    }
+
+    impl Port for Shared {
+        fn put(&mut self, byte: u8) {
+            self.sent.push(byte);
+            if let Some(answer) = self.bench.well.borrow().answer(&self.sent) {
+                self.sent.clear();
+                if self.bench.answers.get() {
+                    self.coming.extend(answer);
+                }
+            }
+        }
+        fn get(&mut self) -> Option<u8> {
+            self.coming.pop_front()
+        }
+    }
+
+    /// The well's own seconds, as ticks.
+    struct Seconds(Rc<Bench>);
+
+    impl Clock for Seconds {
+        fn now(&mut self) -> u64 {
+            self.0.well.borrow().time_s() as u64
+        }
+    }
+
+    struct Page([u32; WORDS]);
+
+    impl Words for Page {
+        fn read(&self, index: usize) -> u32 {
+            self.0[index]
+        }
+        fn write(&mut self, index: usize, value: u32) {
+            self.0[index] = value;
+        }
+    }
+
+    /// The pump guard's watch on the well, three turns a second through a pump start: each
+    /// second's round puts the well's level and its pump on the page. Then the controller stops
+    /// answering, and the page says silent once the watch's five seconds of patience are up, and
+    /// not before.
+    #[test]
+    fn the_pump_guard_watches_the_well() {
+        let bench = Rc::new(Bench {
+            well: RefCell::new(well(3.00005)),
+            answers: Cell::new(true),
+        });
+        let wire = Shared {
+            bench: bench.clone(),
+            sent: Vec::new(),
+            coming: VecDeque::new(),
+        };
+        let mut watch = Watch::new(wire, Seconds(bench.clone()), 5);
+        let mut page = Page([0; WORDS]);
+        let mut started = false;
+        for round in 1..=6 {
+            let heard = Status::Heard {
+                tank_millimetres: bench.well.borrow().level_register(),
+                pump_running: bench.well.borrow().pump_running(),
+            };
+            started |= bench.well.borrow().pump_running();
+            assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+            assert_eq!(watch.turn(&mut page), Turn::Asked(Read::PumpRunning));
+            assert_eq!(watch.turn(&mut page), Turn::Published(heard));
+            let seen = seen(&page).unwrap();
+            assert_eq!((seen.count, seen.status), (2 * round, heard));
+            bench.well.borrow_mut().step(1.0);
+        }
+        assert!(started);
+
+        bench.answers.set(false);
+        assert_eq!(watch.turn(&mut page), Turn::Asked(Read::TankLevel));
+        for _ in 0..4 {
+            bench.well.borrow_mut().step(1.0);
+            assert_eq!(watch.turn(&mut page), Turn::Waiting);
+            assert!(matches!(seen(&page).unwrap().status, Status::Heard { .. }));
+        }
+        bench.well.borrow_mut().step(1.0);
+        assert_eq!(watch.turn(&mut page), Turn::Published(Status::Silent));
+        assert_eq!(seen(&page).unwrap().status, Status::Silent);
     }
 }
