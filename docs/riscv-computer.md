@@ -16,8 +16,10 @@ it: a proved kernel, with a verified configuration for a board that has this boa
 on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
 That layer is this project's, in Rust.
 
-Step 0 runs, on QEMU and on the board, and step 1 on QEMU ("The steps"). Every claim here about the
-computer itself is `unknown` until a step below earns it a grade (`verification.md`).
+Step 0 runs, on QEMU and on the board, and step 1 on QEMU ("The steps"). What the board is for first
+is a guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every
+claim here about the computer itself is `unknown` until a step below earns it a grade
+(`verification.md`).
 
 ## The goal, layer by layer
 

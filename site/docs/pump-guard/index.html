@@ -1,0 +1,143 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A guard for a small town's pump · Tentzhen</title>
+<link rel="icon" href="../../img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="column site-header">
+  <a class="brand" href="../../index.html" aria-label="Tentzhen home">
+    <img src="../../img/mark-black.svg" alt="">
+    <span class="wordmark">TENTZHEN</span>
+  </a>
+  <nav class="site-nav" aria-label="Main">
+    <a href="../../builds/index.html">BUILDS</a>
+    <a href="../../parts/index.html">PARTS</a>
+    <a href="../../docs/vision/index.html">VISION</a>
+    <div class="nav-menu">
+      <button type="button" class="nav-label">PROJECTS</button>
+      <div class="nav-items">
+        <a href="../../docs/scope/index.html">DIGITIZER AND GENERATOR</a>
+        <a href="../../docs/mesh/index.html">THE MESH</a>
+        <a href="../../docs/littlebit/index.html">HARDWIRED NEURAL NET</a>
+        <a href="../../fab/index.html">THE OPEN FAB</a>
+        <a href="../../docs/makerspace/index.html">MAKERSPACE STORES</a>
+        <a href="../../docs/pbits/index.html">PROBABILISTIC BITS</a>
+        <a href="../../docs/riscv-computer/index.html">RISC-V COMPUTER</a>
+        <a href="../../docs/olmo/index.html">OLMO IN RUST</a>
+      </div>
+    </div>
+    <a href="../../docs/research/index.html">RESEARCH</a>
+    <a href="../../docs/verification/index.html">VERIFICATION</a>
+    <a href="../../docs/roadmap/index.html">ROADMAP</a>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB</a>
+  </nav>
+</header>
+
+<main class="column spec">
+<p class="crumbs"><a href="../index.html">DOCS</a> / PUMP-GUARD</p>
+<div class="prose doc">
+<h1 id="a-guard-for-a-small-towns-pump">A guard for a small town's pump</h1>
+<p><strong>Draft, 2026-12-24. Nothing here is built.</strong> Every claim about the guard is <code>unknown</code> until a stage
+below earns it a grade (<a href="../verification/index.html"><code>verification.md</code></a>).</p>
+<p>The guard is what project #7's VisionFive 2 is for, and stays part of that project
+(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>; Jon, 2026-12-24). It sits between the internet and a pump's controller, and it
+has one aim: no outsider can operate the pump or change its controller. What others have built is in
+<a href="../prior-art/index.html"><code>prior-art.md</code></a> ("Guards for pump controls"). Of building ours, Jon said "we will do this
+regardless", so it is there to learn from.</p>
+<p>It is a bench project. Its well and its pump are simulated, and it is never connected to a real
+water system.</p>
+<h2 id="what-it-has-to-stop">What it has to stop</h2>
+<p>In July 2026, attackers reached water systems' controllers that faced the internet, and "changed the
+IP addresses and passwords, resulting in a loss of monitoring and control functionality". At least
+one organization reported its controllers' programs modified, and the effects reported "included
+loss of pressure and flooding" (FBI and EPA, I-073026-PSA, 2026-07-30). So a guard that only checks
+pump commands would miss what was done. This one never passes a message on: it writes its own.</p>
+<h2 id="the-parts">The parts</h2>
+<pre><code>internet -- network box --serial-- [ outside ] --page-- [ pump side ] --serial-- controller
+              hacked?                hacked?               trusted               simulated
+</code></pre>
+<table><thead><tr><th>part</th><th>what it does</th><th>what it can reach</th></tr></thead><tbody>
+<tr><td>network box</td><td>opens connections out to the town's operator, and accepts none; a cheap computer of its own</td><td>the serial line to the board</td></tr>
+<tr><td>outside, a program on the board</td><td>sends status out; later, takes commands in</td><td>its serial port; the status page, to read</td></tr>
+<tr><td>pump side, a program on the board</td><td>asks the controller for its status, in messages it writes itself</td><td>its serial port; the status page, to write</td></tr>
+<tr><td>checker, from stage 2</td><td>decides who may ask for something</td><td>the command from outside; an accepted one, to hand to the pump side</td></tr>
+</tbody></table>
+<ul>
+<li><strong>The network box and the outside program are assumed hacked.</strong> seL4 keeps the outside program
+from the rest, and a policy file says what it can reach, as in step 1 (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The
+system").</li>
+<li><strong>The internet is not plugged into this board.</strong> Its Ethernet hardware writes memory directly, and
+the board has nothing known to confine that, so whoever held the network driver could hold
+everything (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The board"). A serial line carries bytes and nothing else.</li>
+<li><strong>The pump doesn't need the guard.</strong> The controller keeps the tank filled by its own level sensor,
+with a hand switch beside it. If the guard stops, the town loses the remote view, not the water.</li>
+</ul>
+<h2 id="the-stages">The stages</h2>
+<table><thead><tr><th>stage</th><th>what it does</th><th>what shows it works</th><th>needs</th></tr></thead><tbody>
+<tr><td>1. Status out</td><td>the tank's level, and the pump on or off, go out. Nothing comes in</td><td><strong>policy:</strong> the outside program can read one page of the pump side's, and reach nothing else of it. <strong>Takeover:</strong> with the outside program swapped for one that tries everything, the controller's line carries the same bytes. <strong>Read-only:</strong> Kani finds no message the pump side can write that isn't a Modbus read. <strong>Guard off:</strong> with the guard stopped, the simulated tank stays between its levels</td><td>step 1 running on the board; a second serial port there</td></tr>
+<tr><td>2. Signed commands</td><td>three commands: run, stop, and back to automatic. Run and stop each expire, back to automatic</td><td><strong>refusals:</strong> a test each for a command that is unsigned, altered, replayed, expired or unknown. <strong>Limits:</strong> a Verus proof that no sequence of commands starts the pump sooner than its motor's rest time, or runs it with the tank full or the well low. <strong>Guard off, mid-command:</strong> with the guard stopped during a run or a stop, the simulated controller goes back to automatic by itself. <strong>July:</strong> no command exists that names an address, a password or a program</td><td>stage 1; a clock (step 3); a signature scheme; a way to refuse old commands after a power cut</td></tr>
+<tr><td>later</td><td>signed status, so a hacked outside program can't lie about the tank; the message's shape checked in the i9's gateware before any software reads it</td><td>—</td><td>step 5's secrets partition; an i9 free of instrument #1</td></tr>
+</tbody></table>
+<p>The checker decides who may ask, and the pump side holds the limits, so a mistake in the checker
+can't push the pump past them. This is the project's rule for its own bench: limits sit below
+whatever asks (CLAUDE.md).</p>
+<p>Each stage runs on QEMU first, with a simulated well in Rust on the Mac: a tank, a demand and a
+pump. QEMU's <code>virt</code> machine has one serial port, which the pump side takes, and the outside program
+speaks through the debug kernel's console, as step 1's second partition does. Then each stage runs
+on the board, with Jon's approval for every load, as a measurement record. The Mac stands in for the
+network box, so nothing has to be bought to finish stage 1 on QEMU.</p>
+<h2 id="what-it-cant-do">What it can't do</h2>
+<ul>
+<li><strong>It protects only the way in that it guards.</strong> A vendor's forgotten modem goes around it, and
+attackers have used victims' modems (CISA, AA26-097A). A town would have to find every other way
+in.</li>
+<li><strong>Someone at the controller can do anything.</strong> So can someone who changes the guard's own software
+at the board.</li>
+<li><strong>In stage 1, a hacked outside program can show a false status,</strong> or none.</li>
+<li><strong>A stolen signing key can run or stop the pump,</strong> within the limits, until the key is replaced.</li>
+<li><strong>It is not what the UK's guidance calls cross domain,</strong> which expects untrusted content "to be
+structurally verified in hardware" (NCSC, CISA and others, "Secure connectivity principles for
+operational technology"). The later gateware check is a step toward that.</li>
+<li><strong>It rests on what project #7 rests on,</strong> the board's closed boot ROM and its firmware among them
+(<code>trusted-base.toml</code>).</li>
+</ul>
+<h2 id="open">Open</h2>
+<p>For Jon:</p>
+<ul>
+<li>Whether stage 1's status should wait for signing. The draft says no: stage 1 changes nothing at
+the pump, whatever the status says.</li>
+</ul>
+<p>To find out, before the stage that needs it:</p>
+<ul>
+<li><strong>A second serial port (stage 1).</strong> seL4's device tree for the Star64 lists six and marks five
+<code>disabled</code> (<code>tools/dts/star64.dts</code>, at 3338f802). Whether the board's firmware leaves a second one
+ready to use is <code>unknown</code>.</li>
+<li><strong>What real towns run (stage 1).</strong> The attack notice names two controllers, the MicroLogix 1100
+and 1400. The simulated one speaks Modbus over serial, because it is simple and open; how well
+that stands for them is <code>unknown</code>.</li>
+<li><strong>Replayed commands (stage 2).</strong> The pump side could send out a fresh number for each command to
+sign. After a power cut it must never repeat one, which needs storage or the chip's random number
+generator, and a driver for either.</li>
+<li><strong>The signature (stage 2),</strong> chosen with "Post-quantum readiness" in mind (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>).</li>
+<li><strong>The limits (stage 2).</strong> A motor's rest time comes from its maker. The simulated one's is made
+up, and is to say so.</li>
+</ul>
+</div>
+<p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/pump-guard.md">docs/pump-guard.md</a>, on main; this page is made from it.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="column">
+    <span>腾振 TENTZHEN · A VIA BALAENA PROJECT</span>
+    <span>MIT OR APACHE-2.0 · <a href="../../legal/index.html">LEGAL</a></span>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB.COM/VIA-BALAENA/TENTZHEN</a>
+  </div>
+</footer>
+
+</body>
+</html>

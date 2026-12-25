@@ -56,8 +56,10 @@ solve this problem". Of what was searched ("What was searched"), seL4 already so
 it: a proved kernel, with a verified configuration for a board that has this board's chip ("Built
 on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
 That layer is this project's, in Rust.</p>
-<p>Step 0 runs, on QEMU and on the board, and step 1 on QEMU ("The steps"). Every claim here about the
-computer itself is <code>unknown</code> until a step below earns it a grade (<a href="../verification/index.html"><code>verification.md</code></a>).</p>
+<p>Step 0 runs, on QEMU and on the board, and step 1 on QEMU ("The steps"). What the board is for first
+is a guard for a small town's pump, on the bench only (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>; Jon, 2026-12-24). Every
+claim here about the computer itself is <code>unknown</code> until a step below earns it a grade
+(<a href="../verification/index.html"><code>verification.md</code></a>).</p>
 <h2 id="the-goal-layer-by-layer">The goal, layer by layer</h2>
 <table><thead><tr><th>layer</th><th>what makes it checkable</th><th>on the VisionFive 2</th><th>on the i9</th><th>later</th></tr></thead><tbody>
 <tr><td>CPU core</td><td>the core checked against the RISC-V specification</td><td>SiFive's U74 cores, closed: to be an entry in <code>trusted-base.toml</code></td><td>a soft core we build. VexRiscv is <code>trusted</code> (<a href="../verification/index.html"><code>verification.md</code></a>); Lightbulb's one theorem covers its core, compiler, drivers and program, and it ran on an ECP5-85k (<a href="../verification/index.html"><code>verification.md</code></a>, "What does apply: Lightbulb, on the same FPGA family")</td><td>our own silicon</td></tr>

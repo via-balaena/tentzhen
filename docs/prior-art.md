@@ -821,6 +821,39 @@ proved a whole small stack on an ECP5 (`verification.md`), and Tillitis TKey doe
 boot on an FPGA (above). Plan 9's file trees and namespaces, built as parts kept apart on seL4, are
 in nothing we found.
 
+## Guards for pump controls
+
+Searched 2026-12-24, for the guard project #7's board is for (`pump-guard.md`): 16 web searches, in
+English, and four searches of GitHub's repositories. A source marked **re-read** was read in its
+own text; the others are as a search summarised them. Not looked at closely: commercial products
+(Tofino, Stormshield, Owl, Fend), patents, and sources not in English. What it can show is what
+these found, not that nothing closer exists.
+
+| work | closest part | different | source |
+|---|---|---|---|
+| Laot, from UNSW's Trustworthy Systems and Breakaway Consulting | a device between the internet and a utility's controller, on seL4 with Microkit, which passes valid commands and filters the rest; it names a "drinking-water supply" among its examples | its latest news is from 2021-10-27; no code or test results found | trustworthy.systems/projects/OLD/laot, **re-read** |
+| spanwich's gateway demo | an seL4 gateway that ends the outside connection, checks each Modbus message's structure, and opens its own connection to the controller | the controller is a simulated heating system, all on QEMU in Docker; no licence, and the gateway is there only as built images | spanwich/sel4-ics-gateway-demo at 75a355f, `README.md`, **re-read** |
+| Sabraoui's dissertation, University of Louisville (2019) | a device that adds security to an existing control network's messages, designed in TLA+, model checked, then built as a native seL4 application | the abstract is all that was read | ir.library.louisville.edu/etd/3271, abstract **re-read** |
+| LionsOS's firewall, from UNSW | a firewall split into isolated Microkit parts | filters network packets, not a pump's commands; "primarily a showcase for LionsOS's features" | trustworthy.systems/projects/LionsOS/firewall, **re-read** |
+| MODLOCK (Apache-2.0) | a filter for Modbus over serial in FPGA logic: a fixed list of what may pass, in 130 LUTs | simulated, and synthesized for a Xilinx chip; its status lists no run on a board | Kanchan396/modlock-modbus-firewall at 80361b2, `README.md`, **re-read** |
+| DYODE (GPL-3.0) | a low-cost, one-way link for control systems, its "light" version through an optocoupler | one way only, so no commands | wavestone-cdt/dyode at fb3209c, `README.md`, **re-read** |
+| DNP3 Secure Authentication, in IEEE 1815-2012 | signed commands in a protocol utilities use; analysed formally at Oxford | described as slow to be adopted | as summarised; neither the standard nor the analysis was read |
+
+What the authorities ask of such a guard, each **re-read**:
+
+- **The FBI and EPA** (I-073026-PSA, 2026-07-30): take controllers off the internet, behind "secure
+  gateway and firewalls"; "allow only authorized communication between expected control system
+  devices"; and "maintain the ability to operate OT systems manually".
+- **The UK's NCSC, with CISA, the FBI and others** ("Secure connectivity principles for operational
+  technology"): "All connections with the OT environment should be initiated as outbound connections
+  from within the OT environment", and messages checked against a "'known good' model".
+- **The Recommended Standards for Water Works** (2022): "All automated control systems shall be
+  equipped with manual overrides". No limit on how often a well pump may start was found in it, by
+  searching its text.
+
+Laot is nearly this idea, five years earlier. In nothing we found are the guard's code open, its
+limits on the pump proved, and its claims graded.
+
 ## A language model in Rust
 
 Searched 2026-12-06, for project #8 (`olmo.md`, "What was searched", which lists the commits read),

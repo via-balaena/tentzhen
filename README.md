@@ -27,7 +27,8 @@ trusted, or unknown.
 - [A makerspace's stores](docs/makerspace.md) — project #5, with a wired pick-to-light of our own
 - [p-bits](docs/pbits.md) — project #6, a small thermodynamic computer, on the i9 first
 - [A verifiable RISC-V computer](docs/riscv-computer.md) — project #7, Plan 9's ideas in Rust
-  on seL4's proved kernel, on the VisionFive 2 first
+  on seL4's proved kernel, on the VisionFive 2 first, where it is to be
+  [a guard for a small town's pump](docs/pump-guard.md)
 - [OLMo in Rust](docs/olmo.md) — project #8, Ai2's fully open language model ported to Rust on
   Burn, planned before it is coded, toward the RISC-V computer and p-bits
 - [Brand](brand/README.md) — the peregrine mark and the 腾振 lockup
