@@ -59,16 +59,16 @@ one organization reported its controllers' programs modified, and the effects re
 loss of pressure and flooding" (FBI and EPA, I-073026-PSA, 2026-07-30). So a guard that only checks
 pump commands would miss what was done. This one never passes a message on: it writes its own.</p>
 <h2 id="the-parts">The parts</h2>
-<pre><code>                                    .------ [ checker ] ------.            from stage 2
+<pre><code>                                    .------ [ checker ] ------.            from stage 3
                                     |                         v
 internet -- network box --serial-- [ outside ] &lt;--page-- [ pump side ] --serial-- controller
               hacked?                hacked?                relied on              simulated
 </code></pre>
 <table><thead><tr><th>part</th><th>what it does</th><th>what it can reach</th></tr></thead><tbody>
 <tr><td>network box</td><td>opens connections out to the town's operator, and accepts none; a cheap computer of its own</td><td>its serial line to the board</td></tr>
-<tr><td>outside, a program on the board</td><td>sends status out; from stage 2, takes commands in</td><td>its serial port; the status page, to read; from stage 2, a way to give the checker bytes</td></tr>
-<tr><td>pump side, a program on the board</td><td>asks the controller for its status, in messages it writes itself; from stage 2, holds the guard's limits</td><td>the controller's serial port; the status page, to write</td></tr>
-<tr><td>checker, from stage 2, a program on the board with a partition, a label and a domain of its own</td><td>decides who may ask: the signature, the expiry, and commands seen before</td><td>bytes from the outside program; an accepted command, to hand to the pump side</td></tr>
+<tr><td>outside, a program on the board</td><td>sends status out; from stage 3, takes commands in</td><td>its serial port; the status page, to read; from stage 3, a way to give the checker bytes</td></tr>
+<tr><td>pump side, a program on the board</td><td>asks the controller for its status, in messages it writes itself; from stage 2, signs each status; from stage 3, holds the guard's limits</td><td>the controller's serial port; the status page, to write</td></tr>
+<tr><td>checker, from stage 3, a program on the board with a partition, a label and a domain of its own</td><td>decides who may ask: the signature, the expiry, and commands seen before</td><td>bytes from the outside program; an accepted command, to hand to the pump side</td></tr>
 </tbody></table>
 <ul>
 <li><strong>The network box and the outside program are assumed hacked.</strong> In one reported case, attackers
@@ -85,8 +85,8 @@ how this project loads its own (<code>lab/records/2026-12-25-vf2-step0-boots.tom
 is the controller's line, and the network box's line is another port. The firmware's start-up text
 goes down the controller's line before the guard runs
 (<code>lab/records/2026-12-25-vf2-arrival-firmware.toml</code>); what a real controller makes of it is
-<code>unknown</code>. In stage 1 that line has one signal wire, from the board out, so nothing can come in by
-it.</li>
+<code>unknown</code>. In stages 1 and 2 that line has one signal wire, from the board out, so nothing can
+come in by it.</li>
 <li><strong>The guard doesn't come back by itself.</strong> Each image is loaded into RAM over the serial line,
 writing nothing to the board's flash (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The board"), and each load needs Jon's
 approval ("Rules for the board"). With nothing to boot from, the board ended at U-Boot's prompt
@@ -108,19 +108,24 @@ second port, through a second USB serial adapter. Nothing reaches past the lab n
 <h2 id="the-stages">The stages</h2>
 <table><thead><tr><th>stage</th><th>what it does</th><th>what shows it works</th><th>needs</th></tr></thead><tbody>
 <tr><td>1. Status out</td><td>the tank's level, and the pump on or off, go out. Nothing comes in</td><td><strong>Policy:</strong> the status page has a label of its own, which the pump side may write and the outside program read; nothing else is allowed between them; no chain of write authority leads from the outside program to the pump side or to the controller's port; and no label holds the chip's pin, clock or reset controllers. <strong>Takeover:</strong> on the verified kernel, with the outside program swapped for one that tries everything, the controller's line carries the same bytes. <strong>Read-only:</strong> Kani finds that every frame the pump side can give the one function that writes its port is a Modbus read from a fixed list of function codes, units and addresses, and the pump side prints no text. <strong>Fresh and whole:</strong> the page carries a count the pump side raises around each write, so a reader can tell a half-written page, or a status that has stopped, from a current one; tested with the write cut at each point. <strong>Guard off:</strong> with the guard stopped at each byte of a frame, the simulated tank stays between its levels, and a simulated controller made to depend on the guard fails the same test</td><td>step 1 running on the board; a second serial port there and a second adapter; a serial driver that reads; a way to time a reply out ("Open")</td></tr>
-<tr><td>2. Signed commands</td><td>three commands: run, stop, and back to automatic. Run and stop each expire, back to automatic</td><td><strong>Refusals:</strong> a test each for a command that is unsigned, altered, signed for another guard, replayed, replayed after a restart, expired or unknown. <strong>Hand-on:</strong> a proof, in Verus or by Kani, that the checker hands on only a command whose signature verified over exactly the bytes it parsed. <strong>Limits:</strong> a Verus proof over the pump side together with a model of the controller, with a restart of each as a step: the pump never starts sooner than its motor's rest time after it last stopped, whoever starts it, and never runs with the tank full or the well low. <strong>Wire:</strong> Kani finds that every frame the pump side can write is one of stage 1's reads or one of a fixed list of writes, none of which names an address, a password or a program. <strong>Guard off, mid-command:</strong> with the guard stopped at each byte of a run or a stop, the simulated controller goes back to automatic by itself, with a control as in stage 1</td><td>stage 1; a wire in on the network box's line; a time source ("Open"); a signature scheme, its code an entry in <code>trusted-base.toml</code>; what follows of the controller</td></tr>
-<tr><td>later</td><td>signed status ("Open"); the message's shape checked in the i9's gateware before any software reads it, on an i9 the board can't reprogram</td><td>—</td><td>step 5's secrets partition; an i9 free of instrument #1</td></tr>
+<tr><td>2. Signed status</td><td>each status is signed on the pump side before it reaches the page, so the outside program can pass it on or withhold it, and not change it. Still nothing comes in</td><td><strong>Signed:</strong> a test each that the operator's check refuses a status that is unsigned, altered or signed with another key. <strong>Key kept:</strong> by the policy, the outside program has no authority over what holds the key; and with the outside program swapped for one that tries everything, the operator's check accepts nothing from it but what the pump side signed. <strong>Stale shows:</strong> a signed status sent a second time within one run of the guard is refused by its count</td><td>stage 1; a signature scheme, its code an entry in <code>trusted-base.toml</code>; a signing key the outside program can't reach ("Open")</td></tr>
+<tr><td>3. Signed commands</td><td>three commands: run, stop, and back to automatic. Run and stop each expire, back to automatic, and a stop also ends when the tank reaches its low level</td><td><strong>Refusals:</strong> a test each for a command that is unsigned, altered, signed for another guard, replayed, replayed after a restart, expired or unknown. <strong>Hand-on:</strong> a proof, in Verus or by Kani, that the checker hands on only a command whose signature verified over exactly the bytes it parsed. <strong>Limits:</strong> a Verus proof over the pump side together with a model of the controller, with a restart of each as a step: the pump never starts sooner than its motor's rest time after it last stopped, whoever starts it; it never runs with the tank full or the well low; and no remote stop is still in force once the tank is at its low level. <strong>Wire:</strong> Kani finds that every frame the pump side can write is one of stage 1's reads or one of a fixed list of writes, none of which names an address, a password or a program. <strong>Guard off, mid-command:</strong> with the guard stopped at each byte of a run or a stop, the simulated controller goes back to automatic by itself, with a control as in stage 1</td><td>stage 2; a wire in on the network box's line; a time source ("Open"); what follows of the controller</td></tr>
+<tr><td>later</td><td>the message's shape checked in the i9's gateware before any software reads it, on an i9 the board can't reprogram</td><td>—</td><td>an i9 free of instrument #1</td></tr>
 </tbody></table>
 <p>Stage 1's Takeover counts only on the verified kernel. On a debug kernel every thread can print to
 the kernel's console, which is the controller's line, and halt the kernel (<code>DebugPutChar</code>,
 <code>DebugHalt</code>, seL4's <code>libsel4/include/api/syscall.xml</code>, at 3338f802). Stage 1's Guard off checks the
 bench's controller, not the guard: nothing the guard does in stage 1 can change the controller.</p>
-<p><strong>What stage 2 asks of the controller's program.</strong> The guard can't make these true. The simulated
+<p>Jon decided two things about the order and the limits on 2026-12-24. Status is signed before any
+command is taken, so an operator who signs a command is not relying on a status the outside program
+could have written itself. And a remote stop ends at the tank's low level, so the full stop is the
+hand switch's.</p>
+<p><strong>What stage 3 asks of the controller's program.</strong> The guard can't make these true. The simulated
 controller is to have them, and a real one would have to:</p>
 <ul>
 <li>its hand switch overrides anything remote;</li>
 <li>a remote run or stop ends by itself, back to automatic, after a time the controller keeps;</li>
-<li>a remote run doesn't override its high-level cut-off;</li>
+<li>a remote run doesn't override its high-level cut-off, nor a remote stop its low-level start;</li>
 <li>it comes up in automatic after a restart.</li>
 </ul>
 <p>The checker decides who may ask, and the pump side holds the guard's limits, so a mistake in the
@@ -134,7 +139,7 @@ pump. QEMU's <code>virt</code> machine has one serial port, which the pump side 
 no line of its own there: the debug kernel's console is that same port (<code>kernel_putDebugChar</code>,
 seL4's <code>src/arch/riscv/machine/io.c</code>), and no call in <code>syscall.xml</code> reads from it. So on QEMU the
 outside program's status goes out only on a debug kernel, and there down the controller's line, and
-stage 2's commands have no way in ("Open"). Then each stage runs on the board, with Jon's approval
+stage 3's commands have no way in ("Open"). Then each stage runs on the board, with Jon's approval
 for every load, as a measurement record.</p>
 <h2 id="what-it-cant-do">What it can't do</h2>
 <ul>
@@ -142,11 +147,13 @@ for every load, as a measurement record.</p>
 it. A town would have to find every other way in.</li>
 <li><strong>Someone at the controller can do anything.</strong> So can someone at the board, whose firmware starts
 any image sent to its debug port.</li>
-<li><strong>A hacked outside program can show a false status, a stale one or none.</strong> In stage 2 that can
-lead an honest operator to sign a stop or a run. It also chooses which signed commands arrive, and
-when within their life: it can deliver a run and drop the stop that follows.</li>
-<li><strong>A stolen signing key can run or stop the pump,</strong> within the limits, until the key is replaced.
-As drafted, nothing ends a stop but its expiry ("Open").</li>
+<li><strong>In stage 1, a hacked outside program can show a false status, a stale one or none.</strong> From stage
+2 it can't change one, but it can withhold them all, and whether it can pass off one recorded
+before a restart is open ("Open").</li>
+<li><strong>It chooses which signed commands arrive,</strong> and when within their life: it can deliver a run and
+drop the stop that follows.</li>
+<li><strong>A stolen operator's key can run or stop the pump,</strong> within the limits, until the key is
+replaced. A stolen status key can sign a false status.</li>
 <li><strong>It is not what the UK's guidance calls cross domain,</strong> which expects untrusted content "to be
 structurally verified in hardware" (NCSC, CISA and others, "Secure connectivity principles for
 operational technology"). The later gateware check is a step toward that.</li>
@@ -155,16 +162,6 @@ which have no entry in <code>trusted-base.toml</code> yet (<a href="../riscv-com
 be one, or measured).</li>
 </ul>
 <h2 id="open">Open</h2>
-<p>For Jon:</p>
-<ul>
-<li><strong>Whether status is signed before any command is taken.</strong> The table has signed status later. The
-review's case against that: in stage 2 a hacked outside program shows a tank overflowing, and the
-operator signs a stop. Signing status first would make it stage 2 and commands stage 3. Stage 1's
-status goes out unsigned either way, since stage 1 changes nothing at the pump.</li>
-<li><strong>Whether a remote stop can hold the pump off with the tank low.</strong> As drafted it can, until it
-expires, and a stolen key can repeat it. The other way, a remote stop ends at the tank's low
-level, and the full stop is the hand switch's.</li>
-</ul>
 <p>To find out, before the stage that needs it:</p>
 <ul>
 <li><strong>The ports (stage 1).</strong> seL4's device tree for the Star64 lists six serial ports and marks five
@@ -176,26 +173,35 @@ port but the debug port is <code>unknown</code> too.</li>
 side would read by polling, in its domain's turns, and how many bytes the board's port keeps
 between turns is <code>unknown</code>. No partition can read a clock: the loader turns the user-mode counters
 off for all of them (step 1's <code>no-user-counters</code>), and step 3 is every domain getting its turn,
-not a clock. A reply's time-out in stage 1, and the expiry and the rest time in stage 2, need a
+not a clock. A reply's time-out in stage 1, and the expiry and the rest time in stage 3, need a
 time source the outside program can't read. None is chosen.</li>
 <li><strong>The outside program on QEMU (stage 1).</strong> A line of its own there, out and in.</li>
 <li><strong>What real towns run (stage 1).</strong> The attack notice names two controllers, the MicroLogix 1100
 and 1400. The simulated one speaks Modbus over serial, because it is simple and open; how well
 that stands for them is <code>unknown</code>.</li>
-<li><strong>After a restart (stage 2).</strong> The guard has lost the last number it gave out for a command to
+<li><strong>The status key (stage 2).</strong> Where it is kept, how it gets onto the board when each image is
+loaded over the serial line, and how the operator learns its public half are not chosen. Project
+#7 keeps secrets in one partition, which is step 5 (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The steps"); before that
+it would sit with the pump side.</li>
+<li><strong>An old status after a restart (stage 2).</strong> Within one run of the guard the page's count shows a
+status sent twice. Across a restart the count begins again, and nothing comes in before stage 3
+for the operator to challenge with. What tells a new run from a recorded one is not chosen.</li>
+<li><strong>After a restart (stage 3).</strong> The guard has lost the last number it gave out for a command to
 carry, when the pump last stopped, and whether a run is in force. A number it never repeats needs
 storage or the chip's random number generator, and a driver for either.</li>
-<li><strong>The signature (stage 2),</strong> chosen with "Post-quantum readiness" in mind (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>).</li>
-<li><strong>The limits (stage 2).</strong> No limit on a pump's starts was found in the standard that was read
+<li><strong>The signature (stages 2 and 3),</strong> chosen with "Post-quantum readiness" in mind
+(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>).</li>
+<li><strong>The limits (stage 3).</strong> No limit on a pump's starts was found in the standard that was read
 (<a href="../prior-art/index.html"><code>prior-art.md</code></a>). The simulated motor's rest time is made up, and is to say so.</li>
 </ul>
 <h2 id="how-it-was-reviewed">How it was reviewed</h2>
 <p>The first draft (commit 47daa04) was read once, cold, by a separate session that was given the files
-and none of the author's reasoning. It reported 14 findings. Each is answered above, or left as a
-question in "Open". The facts cited above were then re-read in the files they name. Its scenarios
-are reasoning and were not run, since there is no code. It did not read seL4's proofs, so whether
-their integrity theorem covers a page one domain writes and another reads is not known here; nor
-could it see the board's ports or a real controller.</p>
+and none of the author's reasoning. It reported 14 findings. Each is answered above; the two it left
+as questions, Jon decided the same day ("The stages"). The stage order that followed, and stage 2's
+checks, have not been reviewed. The facts cited above were then re-read in the files they name. Its
+scenarios are reasoning and were not run, since there is no code. It did not read seL4's proofs, so
+whether their integrity theorem covers a page one domain writes and another reads is not known here;
+nor could it see the board's ports or a real controller.</p>
 </div>
 <p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/pump-guard.md">docs/pump-guard.md</a>, on main; this page is made from it.</p>
 </main>
