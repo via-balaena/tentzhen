@@ -42,8 +42,9 @@
 <p class="crumbs"><a href="../index.html">DOCS</a> / PUMP-GUARD</p>
 <div class="prose doc">
 <h1 id="a-guard-for-a-small-towns-pump">A guard for a small town's pump</h1>
-<p><strong>Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed").
-Nothing here is built.</strong> Every claim about the guard is <code>unknown</code> until a stage below earns it a
+<p><strong>Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed"). The
+guard is not built.</strong> Of stage 1 there is the pump side's logic, checked by itself and run nowhere
+("What is built"). Every other claim about the guard is <code>unknown</code> until a stage below earns it a
 grade (<a href="../verification/index.html"><code>verification.md</code></a>).</p>
 <p>The guard is what project #7's VisionFive 2 is for, and stays part of that project
 (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>; Jon, 2026-12-24). It sits between the internet and a pump's controller, and it
@@ -141,6 +142,31 @@ seL4's <code>src/arch/riscv/machine/io.c</code>), and no call in <code>syscall.x
 outside program's status goes out only on a debug kernel, and there down the controller's line, and
 stage 3's commands have no way in ("Open"). Then each stage runs on the board, with Jon's approval
 for every load, as a measurement record.</p>
+<h2 id="what-is-built">What is built</h2>
+<p>Of stage 1, the pump side's logic, in <code>firmware/pump-guard</code> (2026-12-25). No partition uses it, and
+none of it has run on QEMU or on the board.</p>
+<table><thead><tr><th>what</th><th>grade</th><th>shown by</th></tr></thead><tbody>
+<tr><td>Its <code>Line</code> puts on the controller's line only one of two frames: Modbus function 04 for input register 0, the tank's level in millimetres, or function 02 for discrete input 0, the pump running, each to unit 1</td><td><code>checked</code></td><td>Kani 0.68.0, <code>only_a_listed_read_goes_out</code>: one call on a line in any state, with any bytes coming in. <code>every_frame_is_a_read_on_the_list</code> holds the two frames to bytes written out by hand</td></tr>
+<tr><td>It takes a reply only whole: the unit, the function asked, that read's length and count, and the CRC</td><td><code>tested</code></td><td><code>a_whole_reply_is_taken</code>, <code>a_reply_is_refused_for_each_thing_wrong_with_it</code></td></tr>
+<tr><td>A reader of the status page gets a whole status or none, at any pace of the writer and wherever a write stops, and each write changes the page's count</td><td><code>checked</code></td><td>Kani 0.68.0, <code>a_reader_gets_a_whole_status_or_none</code> and <code>a_write_cut_anywhere_reads_as_half_written</code>: from a page holding anything, two writes and one read</td></tr>
+</tbody></table>
+<p>The harnesses and tests are in the crate, and the rules they hold are in <a href="../architecture/index.html"><code>architecture.md</code></a>
+("Rules"). Each rule in the code was broken on purpose, 41 ways, and a test failed for each
+(2026-12-25).</p>
+<p>What this leaves <code>unknown</code>:</p>
+<ul>
+<li><strong>Stage 1's Read-only check.</strong> It is about everything the pump side's partition gives its port.
+This shows that <code>Line</code> sends nothing else, not that a partition sends through nothing but <code>Line</code>.</li>
+<li><strong>Stage 1's Fresh and whole check.</strong> The page here is words read and written one at a time, in the
+order asked. That the partition's page behaves so is not shown.</li>
+<li><strong>When a reply has ended.</strong> Modbus ends a frame by silence on the line, which takes a clock
+("Open"). Here a reply ends by its length, the caller decides when to stop waiting, and waiting
+bytes are dropped before each read, 16 at most. A frame carries nothing that ties a reply to its
+request, so a late reply to a read given up can be taken as the answer to the same read asked
+again.</li>
+<li><strong>The controller's side.</strong> The unit, the two addresses and millimetres are choices made here, for
+the simulated controller to match.</li>
+</ul>
 <h2 id="what-it-cant-do">What it can't do</h2>
 <ul>
 <li><strong>It protects only the way in that it guards.</strong> Any other connection to the controller goes around

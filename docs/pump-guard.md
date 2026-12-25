@@ -1,7 +1,8 @@
 # A guard for a small town's pump
 
-**Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed").
-Nothing here is built.** Every claim about the guard is `unknown` until a stage below earns it a
+**Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed"). The
+guard is not built.** Of stage 1 there is the pump side's logic, checked by itself and run nowhere
+("What is built"). Every other claim about the guard is `unknown` until a stage below earns it a
 grade (`verification.md`).
 
 The guard is what project #7's VisionFive 2 is for, and stays part of that project
@@ -112,6 +113,35 @@ seL4's `src/arch/riscv/machine/io.c`), and no call in `syscall.xml` reads from i
 outside program's status goes out only on a debug kernel, and there down the controller's line, and
 stage 3's commands have no way in ("Open"). Then each stage runs on the board, with Jon's approval
 for every load, as a measurement record.
+
+## What is built
+
+Of stage 1, the pump side's logic, in `firmware/pump-guard` (2026-12-25). No partition uses it, and
+none of it has run on QEMU or on the board.
+
+| what | grade | shown by |
+|---|---|---|
+| Its `Line` puts on the controller's line only one of two frames: Modbus function 04 for input register 0, the tank's level in millimetres, or function 02 for discrete input 0, the pump running, each to unit 1 | `checked` | Kani 0.68.0, `only_a_listed_read_goes_out`: one call on a line in any state, with any bytes coming in. `every_frame_is_a_read_on_the_list` holds the two frames to bytes written out by hand |
+| It takes a reply only whole: the unit, the function asked, that read's length and count, and the CRC | `tested` | `a_whole_reply_is_taken`, `a_reply_is_refused_for_each_thing_wrong_with_it` |
+| A reader of the status page gets a whole status or none, at any pace of the writer and wherever a write stops, and each write changes the page's count | `checked` | Kani 0.68.0, `a_reader_gets_a_whole_status_or_none` and `a_write_cut_anywhere_reads_as_half_written`: from a page holding anything, two writes and one read |
+
+The harnesses and tests are in the crate, and the rules they hold are in `architecture.md`
+("Rules"). Each rule in the code was broken on purpose, 41 ways, and a test failed for each
+(2026-12-25).
+
+What this leaves `unknown`:
+
+- **Stage 1's Read-only check.** It is about everything the pump side's partition gives its port.
+  This shows that `Line` sends nothing else, not that a partition sends through nothing but `Line`.
+- **Stage 1's Fresh and whole check.** The page here is words read and written one at a time, in the
+  order asked. That the partition's page behaves so is not shown.
+- **When a reply has ended.** Modbus ends a frame by silence on the line, which takes a clock
+  ("Open"). Here a reply ends by its length, the caller decides when to stop waiting, and waiting
+  bytes are dropped before each read, 16 at most. A frame carries nothing that ties a reply to its
+  request, so a late reply to a read given up can be taken as the answer to the same read asked
+  again.
+- **The controller's side.** The unit, the two addresses and millimetres are choices made here, for
+  the simulated controller to match.
 
 ## What it can't do
 

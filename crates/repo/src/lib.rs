@@ -1921,6 +1921,18 @@ mod tests {
         );
     }
 
+    /// The pump guard's pump side goes into a partition on seL4, so it depends on nothing at all.
+    #[test]
+    fn the_pump_guard_depends_on_nothing() {
+        for kind in ["dependencies", "build-dependencies", "dev-dependencies"] {
+            assert_eq!(
+                dependencies_of("firmware/pump-guard", kind),
+                Vec::<String>::new(),
+                "{kind}"
+            );
+        }
+    }
+
     /// The fab verifier's judge goes into the verifier's firmware on the Pico 2, so at run time it
     /// reads TPM structures, checks P-256 signatures and hashes with SHA-256, and nothing more.
     #[test]
