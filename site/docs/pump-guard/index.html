@@ -43,9 +43,10 @@
 <div class="prose doc">
 <h1 id="a-guard-for-a-small-towns-pump">A guard for a small town's pump</h1>
 <p><strong>Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed"). The
-guard is not built.</strong> Of stage 1 there is the pump side's logic, checked by itself and run nowhere,
-and a simulated well for it to read ("What is built"). Every other claim about the guard is
-<code>unknown</code> until a stage below earns it a grade (<a href="../verification/index.html"><code>verification.md</code></a>).</p>
+guard is not built.</strong> Of stage 1 there is the pump side's logic and the guard's two partitions,
+which run on QEMU and not on the board, and a simulated well that the build tool plays as their
+controller ("What is built"). Every other claim about the guard is <code>unknown</code> until a stage below
+earns it a grade (<a href="../verification/index.html"><code>verification.md</code></a>).</p>
 <p>The guard is what project #7's VisionFive 2 is for, and stays part of that project
 (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>; Jon, 2026-12-24). It sits between the internet and a pump's controller, and it
 has one aim: no outsider can operate the pump or change its controller. What others have built is in

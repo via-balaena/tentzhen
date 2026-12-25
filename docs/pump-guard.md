@@ -1,9 +1,10 @@
 # A guard for a small town's pump
 
 **Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed"). The
-guard is not built.** Of stage 1 there is the pump side's logic, checked by itself and run nowhere,
-and a simulated well for it to read ("What is built"). Every other claim about the guard is
-`unknown` until a stage below earns it a grade (`verification.md`).
+guard is not built.** Of stage 1 there is the pump side's logic and the guard's two partitions,
+which run on QEMU and not on the board, and a simulated well that the build tool plays as their
+controller ("What is built"). Every other claim about the guard is `unknown` until a stage below
+earns it a grade (`verification.md`).
 
 The guard is what project #7's VisionFive 2 is for, and stays part of that project
 (`riscv-computer.md`; Jon, 2026-12-24). It sits between the internet and a pump's controller, and it
