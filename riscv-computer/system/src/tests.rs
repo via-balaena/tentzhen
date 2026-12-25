@@ -2588,6 +2588,13 @@ fn the_platform_is_read_where_the_device_tree_s_addresses_are_physical() {
     };
     let leaf = |reg: Vec<u8>| device("leaf@0", vec![("reg", reg)], vec![]);
     let bus = |props: Vec<(&'static str, Vec<u8>)>| device("bus@0", props, vec![leaf(be(&[0, 1]))]);
+    let translating = |children| {
+        device(
+            "bus@0",
+            vec![("ranges", be(&[0, 0, 0x1000, 0x1000]))],
+            children,
+        )
+    };
     for (extra, says) in [
         (
             device(
@@ -2636,7 +2643,13 @@ fn the_platform_is_read_where_the_device_tree_s_addresses_are_physical() {
         (
             bus(vec![("ranges", be(&[0, 0, 0x1000, 0x1000]))]),
             Some(
-                "/soc/bus@0: translates its children's addresses, which the check has no case for",
+                "/soc/bus@0: translates the addresses of /soc/bus@0/leaf@0, which the check has no case for",
+            ),
+        ),
+        (
+            translating(vec![device("group", vec![], vec![leaf(be(&[0, 1]))])]),
+            Some(
+                "/soc/bus@0: translates the addresses of /soc/bus@0/group/leaf@0, which the check has no case for",
             ),
         ),
         (leaf(be(&[0, 0x10, 0, 0x10])), None),
@@ -2661,6 +2674,11 @@ fn the_platform_is_read_where_the_device_tree_s_addresses_are_physical() {
     // A bus with no `ranges` doesn't map its children's addresses: they are left out.
     let unmapped = Platform::read(PLATFORM_GEN, &tree(vec![bus(vec![])])).unwrap();
     assert_eq!(platform, unmapped);
+    // A bus that translates addresses, with no registers below it to translate: nothing to add.
+    let nothing_below = device("group", vec![], vec![device("empty", vec![], vec![])]);
+    let empty =
+        Platform::read(PLATFORM_GEN, &tree(vec![translating(vec![nothing_below])])).unwrap();
+    assert_eq!(platform, empty);
     let twice = tree(vec![
         leaf(be(&[0, 0x10, 0, 0x10])),
         leaf(be(&[0, 0x20, 0, 0x10])),

@@ -6,14 +6,14 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 
 | directory | what it is | runs on |
 |---|---|---|
-| `ns16550/` | a polled output driver for the 16550 UART, QEMU `virt`'s serial port | seL4, in a partition; its tests on the host |
+| `ns16550/` | a polled output driver for the 16550 UART, QEMU `virt`'s serial port, and for the board's, whose registers are 32 bits wide and 4 bytes apart | seL4, in a partition; its tests on the host |
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
 | `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
 | `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
-| `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps") | the loader, before seL4, which the build tool puts it in |
-| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; and builds seL4 alone for the board | the host |
+| `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps"); the build tool also adds the Star64 to the loader's list of platforms | the loader, before seL4, which the build tool puts it in |
+| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; and builds step 0's system for the board, as an image its U-Boot is to start | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
 
@@ -28,9 +28,10 @@ cargo xtask control                 # the same on a kernel with the FPU, where t
 cargo xtask debug                   # the same on a debug kernel, where the initializer counts its
                                     # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
-cargo test -p xtask -- --ignored    # the QEMU runs, step 0's three and step 1's two, as
-                                    # tests, the three kernels' whole configurations compared, and
-                                    # the board's kernel against seL4's own for the Star64
+cargo test -p xtask -- --ignored    # the QEMU runs, step 0's four and step 1's two, as
+                                    # tests, the three kernels' whole configurations compared, the
+                                    # board's kernel against seL4's own for the Star64, and step
+                                    # 0's image for the board
 ```
 
 `cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, makes our changes to
@@ -196,16 +197,46 @@ debug kernel, and nothing on the verified kernel, whose test passed (2026-12-05)
 tentzhen-step1: partition b reached a page of a's at 0x15000: its byte 7 holds 0xa5
 ```
 
-## Step 2, begun: the board's kernel
+## Step 2, begun: step 0's system for the board
 
 ```
-cargo xtask board                   # seL4 alone, for the board: target/xtask/star64/verified/
+cargo xtask board                   # target/xtask/star64/verified/image.uimage
 ```
 
 It builds seL4 for its `star64` platform, which has the VisionFive 2's chip, with step 0's options,
-and refuses it if it names RAM past the board's first 4 GB. On the Mac, with seL4 fetched, it took
-about 3 s (2026-12-25). It makes no image, and loads nothing: that waits on what
-`../docs/riscv-computer.md` lists ("The steps", "Step 2 has begun").
+and refuses it if it names RAM past the board's first 4 GB; then rust-sel4's loader and initializer
+and step 0's partition for that kernel, holding the description to its policy on that platform; then
+the image as `bootm` takes it (`xtask/src/uimage.rs`). On the Mac, with the sources fetched and that
+kernel built before, it took 28 s (2026-12-25). It loads nothing, and nothing it makes has run on the
+board.
+
+`image.elf`, beside it, is the same image as an ELF. In the build of 2026-12-25, addresses physical:
+
+| what | where |
+|---|---|
+| OpenSBI, which the board has running already | 0x40000000 to 0x4007ffff |
+| seL4, which the loader copies there | 0x40200000 to 0x40223fff |
+| the loader with the rest inside it, where `bootm` copies it | 0x40264000 to 0x402ac1af, entered at 0x4026622c |
+| the device tree `bootm` hands to the loader | from 0x46000000 |
+| the image, header first, before `bootm` | from 0xa0000000 |
+| U-Boot, while it runs | from below 0xfff45000 to 4 GiB |
+| the initializer, which the loader copies there | 0x13ffce000 to 0x13fffffff |
+
+What is to be typed at U-Boot's prompt, none of it tried yet, and none of it to be tried without Jon's
+approval (`../docs/riscv-computer.md`, "Rules for the board"):
+
+```
+loady 0xa0000000
+iminfo 0xa0000000
+fdt move ${fdtcontroladdr} ${fdt_addr_r} 0x20000
+bootm 0xa0000000 - ${fdt_addr_r}
+```
+
+`loady` takes the image over the serial line, by YMODEM; `iminfo` checks its two checksums. `bootm`
+wants a device tree, and stops without one (`boot_prep_linux`); `fdt move` makes it a copy of
+U-Boot's own, because the board's `fdt_high` makes `bootm` change the tree where it is
+(`boot_relocate_fdt`), and U-Boot is still using its own. The loader reads that tree and does nothing
+with it but say so; seL4 gets the one it was built with.
 
 ## Tools
 

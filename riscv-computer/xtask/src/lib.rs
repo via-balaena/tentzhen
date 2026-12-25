@@ -44,6 +44,8 @@ use serde_json::Value;
 use tentzhen_system::platform::{Platform, Ranges};
 use tentzhen_system::{Counter, Image, InputSpec, Probe, Sizes, policy};
 
+pub mod uimage;
+
 pub type Result<T> = std::result::Result<T, String>;
 
 pub const SEL4_REPO: &str = "https://github.com/seL4/seL4";
@@ -115,6 +117,30 @@ pub fn change_loader(source: &str) -> Result<String> {
         ))
 }
 
+/// Which of rust-sel4's loader's platforms each kernel's is, which [`change_loader_platforms`]
+/// changes.
+pub const LOADER_PLATFORMS_PATH: &str = "crates/sel4-kernel-loader/src/plat/mod.rs";
+
+/// rust-sel4's loader's list of platforms with the Star64 added to those its generic RISC-V code
+/// is for, which reaches the console and the other harts through OpenSBI alone
+/// (`src/plat/riscv_generic/mod.rs`, rust-sel4 at f631577e). As rust-sel4 has it, the list has no
+/// Star64, and the loader doesn't compile for one. Refuses a file in which the place is not found
+/// exactly once.
+pub fn change_loader_platforms(source: &str) -> Result<String> {
+    let at = "any(PLAT_SPIKE, PLAT_QEMU_RISCV_VIRT, PLAT_HIFIVE)";
+    let found = source.matches(at).count();
+    if found != 1 {
+        return Err(format!(
+            "{LOADER_PLATFORMS_PATH}: {at:?} found {found} times, not once"
+        ));
+    }
+    Ok(source.replacen(
+        at,
+        "any(PLAT_SPIKE, PLAT_QEMU_RISCV_VIRT, PLAT_HIFIVE, PLAT_STAR64)",
+        1,
+    ))
+}
+
 /// The files a build changes in a checkout, given what a file holds at the commit: each one's
 /// path, and what it is to hold.
 type Changes = fn(&dyn Fn(&str) -> Result<String>) -> Result<Vec<(&'static str, String)>>;
@@ -139,6 +165,10 @@ fn rust_sel4_changes(
             change_loader(&at_commit(LOADER_SOURCE_PATH)?)?,
         ),
         (LOADER_MODULE_PATH, LOADER_MODULE.to_string()),
+        (
+            LOADER_PLATFORMS_PATH,
+            change_loader_platforms(&at_commit(LOADER_PLATFORMS_PATH)?)?,
+        ),
     ])
 }
 
@@ -205,13 +235,14 @@ impl System {
         }
     }
 
-    /// Where what its build for `kernel` makes goes, its description, image and QEMU log among them:
-    /// step 0's in the kernel's folder, step 1's in a folder of its own there. The kernel,
-    /// rust-sel4's programs and the partition's Cargo build are the kernel folder's, for both.
-    fn dir(self, env: &Env, kernel: Kernel) -> PathBuf {
+    /// Where what its build for `machine`'s `kernel` makes goes, its description, image and QEMU log
+    /// among them: step 0's in the kernel's folder, step 1's in a folder of its own there. The
+    /// kernel, rust-sel4's programs and the partition's Cargo build are the kernel folder's, for
+    /// both.
+    fn dir(self, env: &Env, kernel: Kernel, machine: Machine) -> PathBuf {
         match self {
-            System::Step0 => env.kernel_dir(kernel, Machine::Virt),
-            System::Step1 => env.kernel_dir(kernel, Machine::Virt).join(self.name()),
+            System::Step0 => env.kernel_dir(kernel, machine),
+            System::Step1 => env.kernel_dir(kernel, machine).join(self.name()),
         }
     }
 
@@ -1036,36 +1067,22 @@ fn build_kernel(env: &Env, kernel: Kernel, machine: Machine) -> Result<PathBuf> 
     let options = kernel.cmake_options(machine);
     let (install, config) = install_sel4(env, VERIFIED_INCLUDE, &options, &dir)?;
     check_config(&config, kernel, machine)?;
-    // Where step 1's description aims partition b's reads, on QEMU's `virt`, the one machine its
-    // system is built for so far.
-    if machine == Machine::Virt {
-        check_kernel_windows(
+    match machine {
+        // Where step 1's description aims partition b's reads, on QEMU's `virt`, the one machine its
+        // system is built for so far.
+        Machine::Virt => check_kernel_windows(
             &read_text(&src.join(KERNEL_LAYOUT_HEADER))?,
             &read_text(&dir.join("kernel-build").join(KERNEL_DEVICES_HEADER))?,
-        )?;
+        )?,
+        Machine::Star64 => {
+            check_star64_config(&read_text(&src.join(STAR64_CONFIG))?)?;
+            check_board_ram(&regions(&dir)?.0)?;
+        }
     }
     Ok(install)
 }
 
-/// Builds the kernel for the board, step 2's first: the verified kernel's options, for seL4's
-/// Star64 platform, naming no RAM past the first 4 GB. Returns the folder it is in. It is a kernel
-/// alone: nothing here makes an image of it or loads one.
-pub fn build_board_kernel(env: &Env) -> Result<PathBuf> {
-    let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
-    fetch(env, SEL4_REPO, SEL4_COMMIT, &sel4_src(env), no_changes)?;
-    python(env)?;
-    check_star64_config(&read_text(&sel4_src(env).join(STAR64_CONFIG))?)?;
-    build_kernel(env, Kernel::Verified, Machine::Star64)?;
-    let dir = env.kernel_dir(Kernel::Verified, Machine::Star64);
-    let (memory, _) = regions(&dir)?;
-    check_board_ram(&memory)?;
-    Ok(dir)
-}
-
-/// The RAM and the device memory the kernel built in `dir` names, as seL4's build lists them. The
-/// policy check reads the platform's device tree too ([`platform`]), and refuses the Star64's, for
-/// a node that translates its children's addresses (`/soc/e24@0`, 2026-12-25), so the board's
-/// kernel is held to this list alone.
+/// The RAM and the device memory the kernel built in `dir` names, as seL4's build lists them.
 fn regions(dir: &Path) -> Result<(Ranges, Ranges)> {
     tentzhen_system::platform::regions(&read_text(&dir.join("kernel/support/platform_gen.json"))?)
 }
@@ -1173,9 +1190,9 @@ fn host_tools(env: &Env) -> Result<PathBuf> {
     Ok(root.join("bin"))
 }
 
-/// One of rust-sel4's programs that runs on seL4, built against `sel4` (its `SEL4_PREFIX`).
-fn on_sel4(env: &Env, kernel: Kernel, sel4: &Path, krate: &str, target: &str) -> Result<PathBuf> {
-    let dir = env.kernel_dir(kernel, Machine::Virt);
+/// One of rust-sel4's programs that runs on seL4, built in the kernel's folder `dir` against `sel4`
+/// (its `SEL4_PREFIX`).
+fn on_sel4(env: &Env, dir: &Path, sel4: &Path, krate: &str, target: &str) -> Result<PathBuf> {
     let root = dir.join("rust-sel4");
     let name = krate.rsplit('/').next().unwrap();
     run(env
@@ -1202,10 +1219,8 @@ fn on_sel4(env: &Env, kernel: Kernel, sel4: &Path, krate: &str, target: &str) ->
         .ok_or_else(|| format!("{name}: not installed under {}", root.display()))
 }
 
-fn partition(env: &Env, kernel: Kernel, sel4: &Path, name: &str) -> Result<PathBuf> {
-    let target_dir = env
-        .kernel_dir(kernel, Machine::Virt)
-        .join("partition-build");
+fn partition(env: &Env, dir: &Path, sel4: &Path, name: &str) -> Result<PathBuf> {
+    let target_dir = dir.join("partition-build");
     run(env
         .command("cargo")
         .arg("build")
@@ -1232,6 +1247,9 @@ fn partition(env: &Env, kernel: Kernel, sel4: &Path, name: &str) -> Result<PathB
 /// What a build leaves for a boot.
 pub struct Built {
     pub image: PathBuf,
+    /// Where the image is to be put, if it is the bytes memory is to hold ([`uimage::Flat`]) and not
+    /// an ELF, which says so itself.
+    pub at: Option<u64>,
     pub stub: PathBuf,
     pub dir: PathBuf,
     /// The reads its description has step 1's partition b's threads try ([`System::describe`]).
@@ -1256,9 +1274,60 @@ pub fn platform(dir: &Path) -> Result<Platform> {
 /// Several builds at once would share the fetched sources and the host tools.
 static BUILDING: Mutex<()> = Mutex::new(());
 
-/// Builds `system`'s image for `kernel`.
+/// Builds `system`'s image for QEMU's `kernel`.
 pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    let (image, probes, counters) = assemble(env, kernel, Machine::Virt, system)?;
+    let dir = system.dir(env, kernel, Machine::Virt);
+    let entry = elf_entry(&fs::read(&image).map_err(|e| e.to_string())?)?;
+    let stub = dir.join("stub.bin");
+    fs::write(&stub, jump_stub(entry)).map_err(|e| e.to_string())?;
+    Ok(Built {
+        image,
+        at: None,
+        stub,
+        dir,
+        probes,
+        counters,
+    })
+}
+
+/// Builds `system`'s image for the board, with the verified kernel's options, for seL4's Star64
+/// platform, naming no RAM past the first 4 GB; returns the folder it is in, where `image.elf` is
+/// the loader's and `image.uimage` the same for U-Boot ([`uimage`]). It loads nothing. Only step 0's
+/// system is built for the board so far: step 1's description aims partition b's reads where QEMU's
+/// kernel has its windows (`KERNEL_IMAGE_GIB`), and its partition a writes its mark where QEMU's
+/// port has its scratch register.
+pub fn build_board(env: &Env, system: System) -> Result<PathBuf> {
+    if system != System::Step0 {
+        return Err(format!(
+            "{} isn't built for the board yet: it holds addresses of QEMU's machine",
+            system.name()
+        ));
+    }
+    let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
+    let (kernel, machine) = (Kernel::Verified, Machine::Star64);
+    let (path, _, _) = assemble(env, kernel, machine, system)?;
+    let elf = fs::read(&path).map_err(|e| format!("{}: {e}", path.display()))?;
+    let flat = uimage::flatten(&Image::parse("image.elf", &elf)?, &elf)?;
+    uimage::check_place(&flat, &regions(&env.kernel_dir(kernel, machine))?.0)?;
+    let dir = system.dir(env, kernel, machine);
+    let name = format!("{} on seL4", system.partition());
+    let file = dir.join("image.uimage");
+    fs::write(&file, uimage::uimage(&flat, &name)?)
+        .map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(dir)
+}
+
+/// Builds `system`'s image for `machine`'s `kernel`, an ELF; returns where it is, and the reads its
+/// description has step 1's partition b's threads try ([`Built`]).
+fn assemble(
+    env: &Env,
+    kernel: Kernel,
+    machine: Machine,
+    system: System,
+) -> Result<(PathBuf, Vec<Probe>, Vec<Counter>)> {
+    let kernel_dir = env.kernel_dir(kernel, machine);
     fetch(env, SEL4_REPO, SEL4_COMMIT, &sel4_src(env), no_changes)?;
     fetch(
         env,
@@ -1268,25 +1337,25 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
         rust_sel4_changes,
     )?;
     python(env)?;
-    let sel4 = build_kernel(env, kernel, Machine::Virt)?;
+    let sel4 = build_kernel(env, kernel, machine)?;
     let host = host_tools(env)?;
     let loader = on_sel4(
         env,
-        kernel,
+        &kernel_dir,
         &sel4,
         "crates/sel4-kernel-loader",
         "riscv64imac-unknown-none-elf",
     )?;
     let initializer = on_sel4(
         env,
-        kernel,
+        &kernel_dir,
         &sel4,
         "crates/sel4-capdl-initializer",
         "riscv64imac-sel4-minimal",
     )?;
-    let elf_path = partition(env, kernel, &sel4, system.partition())?;
+    let elf_path = partition(env, &kernel_dir, &sel4, system.partition())?;
 
-    let dir = system.dir(env, kernel);
+    let dir = system.dir(env, kernel, machine);
     let fill = dir.join("fill");
     fs::create_dir_all(&fill).map_err(|e| e.to_string())?;
     let file = format!("{}.elf", system.partition());
@@ -1298,12 +1367,7 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
     // The description the initializer gets keeps to its system's policy, on the platform the
     // kernel is built for, or nothing is built.
     let policy = policy::load(system.policy())?;
-    policy::check(
-        &spec,
-        &policy,
-        &platform(&env.kernel_dir(kernel, Machine::Virt))?,
-    )
-    .map_err(|e| format!("policy: {e}"))?;
+    policy::check(&spec, &policy, &platform(&kernel_dir)?).map_err(|e| format!("policy: {e}"))?;
     let spec_path = dir.join("spec.json");
     fs::write(&spec_path, tentzhen_system::to_json(&spec)).map_err(|e| e.to_string())?;
 
@@ -1332,16 +1396,7 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
         .arg(&app)
         .arg("-o")
         .arg(&image_path))?;
-    let entry = elf_entry(&fs::read(&image_path).map_err(|e| e.to_string())?)?;
-    let stub = dir.join("stub.bin");
-    fs::write(&stub, jump_stub(entry)).map_err(|e| e.to_string())?;
-    Ok(Built {
-        image: image_path,
-        stub,
-        dir,
-        probes,
-        counters,
-    })
+    Ok((image_path, probes, counters))
 }
 
 /// A 64-bit little-endian RISC-V ELF's entry point.
@@ -1399,6 +1454,9 @@ pub fn qemu_args(built: &Built) -> Vec<OsString> {
     args.push("-device".into());
     let mut loader = OsString::from("loader,file=");
     loader.push(&built.image);
+    if let Some(at) = built.at {
+        loader.push(format!(",addr={at:#x},force-raw=on"));
+    }
     args.push(loader);
     args
 }

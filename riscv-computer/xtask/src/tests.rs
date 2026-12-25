@@ -115,7 +115,7 @@ fn each_kernel_s_whole_configuration_differs_from_the_verified_one_only_where_th
 #[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path() {
     let (env, _) = Env::new().unwrap();
-    let ours = build_board_kernel(&env).unwrap();
+    let ours = build_board(&env, System::Step0).unwrap();
     let config = ours.join("kernel/libsel4/include/kernel/gen_config.json");
     let config: Value = serde_json::from_str(&read_text(&config).unwrap()).unwrap();
     let theirs = env.out.join("star64/sel4-s-own");
@@ -146,10 +146,82 @@ fn the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path() {
     assert_eq!(memory.last().unwrap().end, 0x2_4000_0000);
     let e = check_board_ram(&memory).unwrap_err();
     assert!(e.contains("0x240000000"), "{e}");
+}
 
-    // The policy check's reader has no case yet for the board's device tree.
-    let e = platform(&ours).unwrap_err();
-    assert!(e.starts_with("/soc/e24@0: translates"), "{e}");
+/// Step 0's system is built for the board: its description keeps to its policy on the Star64's
+/// platform, whose serial port is where the description puts it, with no other device in its page;
+/// and the image for U-Boot holds the loader's ELF, each segment's bytes at the address it is
+/// linked at, where U-Boot can put it ([`uimage::check_place`]). Step 1's is refused. Nothing here
+/// runs on the board.
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place() {
+    let (env, _) = Env::new().unwrap();
+    let dir = build_board(&env, System::Step0).unwrap();
+    let p = platform(&dir).unwrap();
+    let port = tentzhen_system::UART_PADDR;
+    assert_eq!(p.nodes["/soc/serial@10000000"], one(port..port + 0x1_0000));
+    let in_page: Vec<&String> = p
+        .nodes
+        .iter()
+        .filter(|(_, regs)| {
+            regs.iter()
+                .any(|r| r.start < port + tentzhen_system::PAGE && port < r.end)
+        })
+        .map(|(path, _)| path)
+        .collect();
+    assert_eq!(in_page, ["/soc/serial@10000000"]);
+
+    let elf = fs::read(dir.join("image.elf")).unwrap();
+    let image = Image::parse("image.elf", &elf).unwrap();
+    let file = fs::read(dir.join("image.uimage")).unwrap();
+    let (header, held) = file.split_at(uimage::HEADER);
+    let word = |i: usize| u32::from_be_bytes(header[4 * i..4 * i + 4].try_into().unwrap());
+    assert_eq!(word(3) as usize, held.len());
+    assert_eq!(u64::from(word(5)), image.entry);
+    let load = u64::from(word(4));
+    for s in &image.segments {
+        let at = (s.vaddr - load) as usize;
+        let from = s.offset as usize;
+        assert_eq!(
+            held[at..at + s.file_size as usize],
+            elf[from..from + s.file_size as usize],
+            "{:#x}",
+            s.vaddr
+        );
+    }
+    // The loader is linked past the kernel's end, in the RAM the kernel's build names.
+    let kernel = fs::read(dir.join("kernel/bin/kernel.elf")).unwrap();
+    let kernel = Image::parse("kernel.elf", &kernel).unwrap();
+    let end = kernel
+        .segments
+        .iter()
+        .map(|s| s.vaddr + s.mem_size)
+        .max()
+        .unwrap();
+    assert!(load > end - 0xffff_ffff_4000_0000, "{load:#x}, {end:#x}");
+    assert_eq!(p.memory[0].start, 0x4020_0000);
+
+    let e = build_board(&env, System::Step1).unwrap_err();
+    assert!(e.contains("step1 isn't built for the board"), "{e}");
+}
+
+/// Step 0's system boots on QEMU from the bytes an image for U-Boot holds, as it does from the
+/// loader's ELF: put in memory at the load address with nothing else said about them, and entered
+/// at the entry point. So flattening the ELF loses nothing step 0 needs. The image is the one
+/// built for QEMU, whose addresses the board doesn't have, and no U-Boot starts it here.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn step0_boots_on_qemu_from_the_bytes_an_image_for_u_boot_holds() {
+    let (env, _) = Env::new().unwrap();
+    let mut built = build(&env, Kernel::Verified, System::Step0).unwrap();
+    let elf = fs::read(&built.image).unwrap();
+    let flat = uimage::flatten(&Image::parse("image.elf", &elf).unwrap(), &elf).unwrap();
+    let file = uimage::uimage(&flat, "step 0").unwrap();
+    built.image = built.dir.join("image.bin");
+    built.at = Some(flat.load);
+    fs::write(&built.image, &file[uimage::HEADER..]).unwrap();
+    boot(&env, &built, Kernel::Verified, System::Step0).unwrap();
 }
 
 /// A list of the one range `r`.
@@ -1146,24 +1218,185 @@ fn the_kernel_and_the_run_get_the_same_cpu_and_memory() {
     let options = Kernel::Verified.cmake_options(Machine::Virt);
     assert!(options.contains(&format!("-DQEMU_CPU={QEMU_CPU}")));
     assert!(options.contains(&format!("-DQEMU_MEMORY={QEMU_MEMORY_MIB}")));
-    let built = Built {
+    let mut built = Built {
         image: "image.elf".into(),
+        at: None,
         stub: "stub.bin".into(),
         dir: ".".into(),
         probes: vec![],
         counters: vec![],
     };
-    let args: Vec<String> = qemu_args(&built)
-        .into_iter()
-        .map(|a| a.into_string().unwrap())
-        .collect();
-    let after = |flag: &str| args[args.iter().position(|a| a == flag).unwrap() + 1].clone();
+    let after_in = |built: &Built, flag: &str| {
+        let args: Vec<String> = qemu_args(built)
+            .into_iter()
+            .map(|a| a.into_string().unwrap())
+            .collect();
+        args[args.iter().position(|a| a == flag).unwrap() + 1].clone()
+    };
+    let after = |flag: &str| after_in(&built, flag);
     assert_eq!(after("-cpu"), QEMU_CPU);
     assert_eq!(after("-m"), QEMU_MEMORY_MIB.to_string());
     assert_eq!(after("-smp"), "1");
     assert_eq!(after("-kernel"), "stub.bin");
     assert_eq!(after("-device"), "loader,file=image.elf");
     assert_eq!(after("-nic"), "none", "no network");
+    // Bytes, not an ELF: put where they are to be, and not looked into.
+    built.at = Some(0x8026_0000);
+    assert_eq!(
+        after_in(&built, "-device"),
+        "loader,file=image.elf,addr=0x80260000,force-raw=on"
+    );
+}
+
+/// A program of two segments, the second first in the file: code at 0x4026_1000, with 4 bytes in
+/// the file and 6 in memory, entered at its second instruction, and data at 0x4026_1010.
+fn two_segments() -> (Image, Vec<u8>) {
+    let segment = |vaddr, offset, file_size, mem_size, execute| tentzhen_system::Segment {
+        vaddr,
+        mem_size,
+        offset,
+        file_size,
+        read: true,
+        write: false,
+        execute,
+    };
+    let image = Image {
+        file: "two.elf".into(),
+        entry: 0x4026_1002,
+        segments: vec![
+            segment(0x4026_1010, 1, 3, 3, false),
+            segment(0x4026_1000, 4, 4, 6, true),
+        ],
+    };
+    (image, b"_DATcode".to_vec())
+}
+
+/// The bytes memory is to hold: each segment's at its address from the lowest, and zeros in the
+/// part of a segment the file doesn't have and between segments. A program that can't be put in
+/// memory that way is refused, for what is wrong with it.
+#[test]
+fn a_program_is_flattened_to_the_bytes_memory_is_to_hold() {
+    let (image, elf) = two_segments();
+    let flat = uimage::flatten(&image, &elf).unwrap();
+    assert_eq!(flat.load, 0x4026_1000);
+    assert_eq!(flat.entry, 0x4026_1002);
+    assert_eq!(flat.bytes, b"code\0\0\0\0\0\0\0\0\0\0\0\0DAT");
+    assert_eq!(flat.range(), 0x4026_1000..0x4026_1013);
+    let refused = |change: &dyn Fn(&mut Image), says: &str| {
+        let mut image = image.clone();
+        change(&mut image);
+        let e = uimage::flatten(&image, &elf).unwrap_err();
+        assert!(e.contains(says), "{e}, not {says}");
+    };
+    refused(&|i| i.segments.clear(), "nothing to load");
+    refused(&|i| i.segments[0].vaddr = 0x4026_1005, "two segments");
+    refused(&|i| i.segments[0].file_size = 4, "0x4 bytes in the file");
+    refused(&|i| i.segments[1].offset = 5, "in the file at 0x5");
+    refused(
+        &|i| i.segments[1].offset = u64::MAX,
+        "in the file at 0xffff",
+    );
+    refused(
+        &|i| i.segments[0].mem_size = uimage::LONGEST - 0xf,
+        "longer than 0x4000000",
+    );
+    refused(&|i| i.segments[0].mem_size = u64::MAX, "longer than");
+    refused(&|i| i.entry = 0x4026_1010, "where it has no code");
+    refused(&|i| i.entry = 0x4026_1004, "where it has no code");
+    // A segment that just fits is not refused, nor one that starts where another ends.
+    let mut fits = image.clone();
+    fits.segments[0].mem_size = uimage::LONGEST - 0x10;
+    fits.segments[1].mem_size = 0x10;
+    let flat = uimage::flatten(&fits, &elf).unwrap();
+    assert_eq!(flat.bytes.len() as u64, uimage::LONGEST);
+}
+
+/// The header is U-Boot's `image_header_t`, each number at its place, most significant byte first,
+/// and the program follows it. The 64 bytes wanted were packed by Python's `struct` from that
+/// layout, with both checksums Python's `zlib.crc32`'s (2026-12-25), so neither is this code's own.
+#[test]
+fn the_image_has_the_header_u_boot_reads() {
+    let flat = uimage::Flat {
+        load: 0x4026_1000,
+        entry: 0x4026_1002,
+        bytes: b"123456789".to_vec(),
+    };
+    let file = uimage::uimage(&flat, "step 0").unwrap();
+    assert_eq!(uimage::crc32(b"123456789"), 0xcbf4_3926);
+    let want = "27051956722c2a7700000000000000094026100040261002cbf43926051a0200\
+                7374657020300000000000000000000000000000000000000000000000000000";
+    let hex: String = file[..uimage::HEADER]
+        .iter()
+        .map(|b| format!("{b:02x}"))
+        .collect();
+    assert_eq!(hex, want);
+    assert_eq!(file[uimage::HEADER..], flat.bytes);
+
+    let past = 1u64 << 32;
+    let refused = |change: &dyn Fn(&mut uimage::Flat), name: &str, says: &str| {
+        let mut flat = flat.clone();
+        change(&mut flat);
+        let e = uimage::uimage(&flat, name).unwrap_err();
+        assert!(e.contains(says), "{e}, not {says}");
+    };
+    refused(&|f| f.load = past, "x", "load address, 0x100000000");
+    refused(&|f| f.entry = past, "x", "entry point, 0x100000000");
+    let long = "n".repeat(33);
+    refused(&|_| (), &long, "longer than 32 bytes");
+    let full = uimage::uimage(&flat, &long[..32]).unwrap();
+    assert_eq!(full[32..uimage::HEADER], [b'n'; 32]);
+}
+
+/// Where U-Boot is to put the image is refused if it is outside the kernel's RAM, or over the
+/// place it is copied from, the device tree or U-Boot, and passes up to the edge of each.
+#[test]
+fn the_image_s_place_is_refused_over_anything_in_use() {
+    let memory = [0x4020_0000..0xc011_0000, 0xc020_0000..0x1_4000_0000];
+    let at = |load: u64, length: usize| {
+        let flat = uimage::Flat {
+            load,
+            entry: load,
+            bytes: vec![0; length],
+        };
+        uimage::check_place(&flat, &memory)
+    };
+    at(0x4026_0000, 0x10_0000).unwrap();
+    for (load, says) in [
+        (0x401f_ffff, "in place, 0x401fffff..0x40200fff, is outside"),
+        (0xc010_f001, "in place, 0xc010f001..0xc0110001, is outside"),
+        (0x45ff_f001, "is over the device tree"),
+        (0x460f_ffff, "is over the device tree"),
+        (0x9fff_f001, "is over the image as put there"),
+        (0xa000_103f, "is over the image as put there"),
+        (0xefff_f001, "is over U-Boot"),
+        (0xffff_ffff, "is over U-Boot"),
+    ] {
+        let e = at(load, 0x1000).unwrap_err();
+        assert!(e.contains(says), "{load:#x}: {e}, not {says}");
+    }
+    for load in [
+        0x4020_0000,
+        0xc010_f000,
+        0x45ff_f000,
+        0x4610_0000,
+        0x9fff_f000,
+        0xa000_1040,
+        0xefff_f000,
+        0x1_0000_0000,
+    ] {
+        at(load, 0x1000).unwrap_or_else(|e| panic!("{load:#x}: {e}"));
+    }
+    // The place it is put is checked too: RAM that has only the place it is copied to.
+    let flat = uimage::Flat {
+        load: 0x4026_0000,
+        entry: 0x4026_0000,
+        bytes: vec![0; 0x1000],
+    };
+    let e = uimage::check_place(&flat, &one(0x4020_0000..0xa000_0000)).unwrap_err();
+    assert!(
+        e.contains("as put there, 0xa0000000..0xa0001040, is outside"),
+        "{e}"
+    );
 }
 
 #[test]
@@ -1466,7 +1699,28 @@ fn the_loader_change_refuses_a_file_without_each_place_once() {
     }
 }
 
-/// The build's changes to rust-sel4 are the initializer's two files and the loader's two, each
+/// The line of rust-sel4's loader's list of platforms our change is made in, at f631577e.
+const LOADER_PLATFORMS_RS: &str = "    } else if #[sel4_cfg(all(ARCH_RISCV, any(PLAT_SPIKE, PLAT_QEMU_RISCV_VIRT, PLAT_HIFIVE)))] {\n";
+
+/// The loader's generic RISC-V code is for the Star64 too, and for every platform it was for; and
+/// a file without the list, or with it twice, is refused.
+#[test]
+fn the_loader_s_risc_v_platforms_gain_the_star64_alone() {
+    assert_eq!(
+        change_loader_platforms(LOADER_PLATFORMS_RS).unwrap(),
+        "    } else if #[sel4_cfg(all(ARCH_RISCV, any(PLAT_SPIKE, PLAT_QEMU_RISCV_VIRT, PLAT_HIFIVE, PLAT_STAR64)))] {\n"
+    );
+    let changed = change_loader_platforms(LOADER_PLATFORMS_RS).unwrap();
+    for (source, times) in [
+        (changed, "0 times"),
+        (LOADER_PLATFORMS_RS.repeat(2), "2 times"),
+    ] {
+        let e = change_loader_platforms(&source).unwrap_err();
+        assert!(e.contains(times), "{e}");
+    }
+}
+
+/// The build's changes to rust-sel4 are the initializer's two files and the loader's three, each
 /// holding what its change makes of the file at the commit, and no other file: here with each file
 /// at the commit as the tests' fixtures hold it.
 #[test]
@@ -1475,6 +1729,7 @@ fn the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else() {
         match path {
             INITIALIZER_SOURCE_PATH => Ok(INITIALIZE_RS.to_string()),
             LOADER_SOURCE_PATH => Ok(LOADER_RS.to_string()),
+            LOADER_PLATFORMS_PATH => Ok(LOADER_PLATFORMS_RS.to_string()),
             _ => Err(format!("no {path} here")),
         }
     };
@@ -1488,6 +1743,10 @@ fn the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else() {
             (INITIALIZER_MODULE_PATH, INITIALIZER_MODULE.to_string()),
             (LOADER_SOURCE_PATH, change_loader(LOADER_RS).unwrap()),
             (LOADER_MODULE_PATH, LOADER_MODULE.to_string()),
+            (
+                LOADER_PLATFORMS_PATH,
+                change_loader_platforms(LOADER_PLATFORMS_RS).unwrap()
+            ),
         ]
     );
 }

@@ -215,8 +215,9 @@ first 4 GB (`check_board_ram`, `riscv-computer/xtask`). Whether seL4's proofs
 assume anything of the 8 GB map is `unknown`. For the Star64, Microkit's manual gives the boot order
 as "OpenSBI", "U-Boot", "Operating System", and loads the system image with U-Boot's `bootm`
 (`docs/manual.md`, "Pine64 Star64"). Here the board's own U-Boot is to load the system image into
-RAM from an SD card or the network, writing nothing to the board's flash. The image is to be
-rust-sel4's kernel loader with seL4 and the initializer inside it; the loader starts hart 1 through
+RAM over the serial line, or from an SD card or the network, writing nothing to the board's flash.
+The image is rust-sel4's kernel loader with seL4 and the initializer inside it, with the header
+`bootm` reads (`riscv-computer/xtask/src/uimage.rs`); the loader starts hart 1 through
 OpenSBI and stops the hart U-Boot ran on, if it was another (`crates/sel4-kernel-loader`,
 `src/main.rs`). The firmware itself, U-Boot's first stage, OpenSBI and U-Boot, stays in the board's
 flash: U-Boot's guide marks the boot ROM's SD-card mode "deprecated", and its first stage supports
@@ -553,8 +554,11 @@ On seL4, each becomes a partition, and the parts meet:
   address (`create_objects`, read), so the check refuses an object it would make elsewhere: one that
   isn't a root object, one after a root object at no fixed address, below the end of the one before
   it, or at an address that isn't a multiple of its size, which seL4 aligns it to
-  (`placed-where-made`). On the board the check is to read the board's tree; whether the reader has
-  a case for each of its nodes is `unknown` until step 2.
+  (`placed-where-made`). For the board, the check reads the Star64's tree, which seL4 is built from:
+  step 0's description keeps to its policy there (`board-system-builds`). Two of that tree's nodes
+  that translate their children's addresses have children, `/soc/e24@0` and `/soc/xrp@0`; neither has
+  a register below it to translate, and the check refuses a tree in which such a node does
+  (`platform-read`).
 
   Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's `pcs_refined` also
   covers (step 1's claim `policy-covers`); how long each domain of the schedule runs; and where an
@@ -776,7 +780,7 @@ which rust-sel4's build loads to read seL4's C headers (`libclang`), the crates 
 that are neither ours nor rust-sel4's (`riscv-computer-crates`), and the computers it is built and
 tested on, with what fetches and installs its tools and sources (`riscv-computer-host`).
 
-**Step 2 has begun.** Two things are done, and nothing of ours has been loaded onto the board:
+**Step 2 has begun.** Three things are done, and nothing of ours has been loaded onto the board:
 
 - **The board starts, on the firmware it arrived with** (`measured`,
   `lab/records/2026-12-25-vf2-arrival-firmware.toml`): U-Boot 2021.10, built 2023-02-12,
@@ -785,16 +789,30 @@ tested on, with what fetches and installs its tools and sources (`riscv-computer
   MiB seL4's Star64 platform leaves the firmware (0x40000000 to 0x401fffff,
   `src/plat/star64/overlay-star64.dts`).
 - **The kernel for the board builds** (`tested`,
-  `the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path`): `cargo xtask board` builds seL4
+  `the_board_s_kernel_is_sel4_s_star64_build_but_for_the_fast_path`): the build tool builds seL4
   with step 0's options for the `star64` platform. This is the list of how it differs from seL4's own
   build for the Star64 (`configs/RISCV64_star64_verified.cmake`), over their whole generated
   configurations: the fast path, off here and on there. The RAM it names is 0x40200000 to 0xc010ffff
   and 0xc0200000 to 0x13fffffff; the 960 KiB between is `e24@c0000000`'s in the Star64's device tree.
-  Whether that tree fits the VisionFive 2 in all seL4 reads from it is `unknown`.
+  Whether that tree fits the VisionFive 2 in all seL4 reads from it is `unknown`. The board's U-Boot
+  has a tree of its own, read out of its memory (`lab/log/2026-12-25.jsonl`, entry 33): the two put
+  the serial port, the interrupt controller and the timer at the same addresses, and the serial
+  port's registers 4 bytes apart.
+- **Step 0's system builds for the board** (`tested`,
+  `step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place`): `cargo xtask board` makes an
+  image for `bootm`. It took a second way for the partition's driver to reach the port's registers,
+  32 bits at a time and 4 bytes apart; a case in the policy check's reader ("The system"); and one
+  more change to rust-sel4's loader, whose list of platforms had no Star64 (`board-loader`). U-Boot
+  is linked at 0x40200000, where this kernel goes too, but has moved itself to 0xfff45000 by the time
+  it prompts (`relocaddr`, the same log's entry 32), so `bootm` can put the image just past the
+  kernel's place, and the loader can copy the kernel into it. On QEMU, which has no such board, the
+  image built for QEMU boots from the bytes such an image holds (`image-flat-boots`).
 
-Still to do before it can be loaded: an image that U-Boot can start, a serial driver for registers 4
-bytes apart, and a case in the policy check's reader for the board's device tree, which it refuses at
-`/soc/e24@0`, a node that translates its children's addresses. QEMU's has none with children.
+What is `unknown` until Jon approves a load: whether the board's U-Boot starts the image, and
+everything after. The commands, and where each part goes in memory, are in `riscv-computer/README.md`
+("Step 2, begun"). Step 1's system isn't built for the board yet: its description aims partition b's
+reads where QEMU's kernel has its windows, and its partition a writes its mark where QEMU's port has
+its scratch register.
 
 ## How it is reviewed
 

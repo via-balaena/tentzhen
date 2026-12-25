@@ -253,7 +253,7 @@ test = "tentzhen-system an_object_the_initializer_would_make_elsewhere_is_refuse
 
 [[step.claim]]
 id = "platform-read"
-says = "The check's platform is read from the two files seL4's build writes: its RAM and its device memory (platform_gen.json), and each node of its device tree (kernel.dtb) whose registers are at physical addresses, below nodes whose ranges are empty. A node below one with no ranges is left out, as a hart's number under /cpus is; a node that translates its children's addresses and has children is refused, as are registers in other than one or two cells, not a whole number of entries, empty or past the address space, two nodes with one path, and an empty region."
+says = "The check's platform is read from the two files seL4's build writes: its RAM and its device memory (platform_gen.json), and each node of its device tree (kernel.dtb) whose registers are at physical addresses, below nodes whose ranges are empty. A node below one with no ranges is left out, as a hart's number under /cpus is; a node that translates its children's addresses is refused if a node below it has registers, and adds nothing if none does; refused too are registers in other than one or two cells, not a whole number of entries, empty or past the address space, two nodes with one path, and an empty region."
 test = "tentzhen-system the_platform_is_read_where_the_device_tree_s_addresses_are_physical"
 
 [[step.claim]]
@@ -318,7 +318,7 @@ test = "xtask the_loader_change_refuses_a_file_without_each_place_once"
 
 [[step.claim]]
 id = "rust-sel4-changes"
-says = "The build tool's changes to rust-sel4 are four files, the initializer's two and the loader's two, each holding what its change makes of the file at the commit."
+says = "The build tool's changes to rust-sel4 are five files, the initializer's two and the loader's three, each holding what its change makes of the file at the commit."
 test = "xtask the_build_changes_rust_sel4_s_initializer_and_loader_and_nothing_else"
 
 [[step.claim]]
@@ -371,12 +371,47 @@ says = "The RAM check refuses a kernel for the board that names no RAM, or any o
 test = "xtask the_board_s_kernel_may_name_no_ram_past_the_first_4_gb"
 
 [[step.claim]]
+id = "board-system-builds"
+says = "Step 0's system is built for the board's kernel. Its description keeps to its policy on the platform seL4's build lists for the Star64, whose serial port is at the address the description has, with no other device of the tree in its page. The image for U-Boot holds each segment of the loader's ELF at the address it is linked at, past the kernel's end. The build tool refuses to build step 1's for the board. It is built, not run."
+test = "xtask step0_s_system_is_built_for_the_board_as_an_image_u_boot_can_place"
+
+[[step.claim]]
+id = "board-loader"
+says = "The build tool adds the Star64 to the platforms rust-sel4's loader has its generic RISC-V code for, and changes nothing else in that file; it refuses the file if the list is not in it once."
+test = "xtask the_loader_s_risc_v_platforms_gain_the_star64_alone"
+
+[[step.claim]]
+id = "board-serial-registers"
+says = "The serial driver reads and writes the board's registers as the low bytes of eight 32-bit words, four bytes apart, and a write to one reaches no other. This is on a model in memory, not the port."
+test = "tentzhen-ns16550 the_board_s_registers_are_the_low_bytes_of_eight_words"
+
+[[step.claim]]
+id = "image-flat"
+says = "An image is flattened to the bytes memory is to hold, each segment at its address and zeros elsewhere, and is refused if two segments overlap, a segment isn't in the file, it is longer than 64 MiB, or it is entered where it has no code."
+test = "xtask a_program_is_flattened_to_the_bytes_memory_is_to_hold"
+
+[[step.claim]]
+id = "image-flat-boots"
+says = "On QEMU, step 0's system boots from the bytes an image for U-Boot holds, put at its load address and entered at its entry point, as it does from the loader's ELF. It is the image built for QEMU, and no U-Boot starts it."
+test = "xtask step0_boots_on_qemu_from_the_bytes_an_image_for_u_boot_holds"
+
+[[step.claim]]
+id = "image-header"
+says = "The image's header is the 64 bytes Python's struct and zlib make for the same program, from the layout in U-Boot's include/image.h, both checksums included."
+test = "xtask the_image_has_the_header_u_boot_reads"
+
+[[step.claim]]
+id = "image-place"
+says = "The build tool's check of where U-Boot is to put an image refuses one outside the kernel's RAM, or over the place it is copied from, the device tree, or the 256 MiB below 4 GiB left to U-Boot while it runs."
+test = "xtask the_image_s_place_is_refused_over_anything_in_use"
+
+[[step.claim]]
 id = "board-boots"
-says = "seL4, built for the board, boots on it, loaded into RAM by its U-Boot, with nothing written to its flash."
+says = "seL4 and step 0's system, built for the board, boot on it, loaded into RAM by its U-Boot, with nothing written to its flash; the partition prints through the board's serial port."
 
 [[step.claim]]
 id = "board-policy"
-says = "The policy check holds step 1's description to the board's platform. Its reader refuses the Star64's device tree today (/soc/e24@0)."
+says = "The policy check holds step 1's description to the board's platform. Step 0's it does (board-system-builds); step 1's is not built for the board yet."
 
 [[step.claim]]
 id = "board-partitions"

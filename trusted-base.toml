@@ -152,7 +152,8 @@ the runner's image then has, which the restore installs none of (which ones is n
 id = "riscv-computer-partition"
 assumes = """
 Project #7's code in its partitions, ours, which nothing proves: step 0's partition \
-(riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), and what \
+(riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), for \
+QEMU's port and the board's, and what \
 their threads find in their registers at their first instruction (partition-abi)."""
 code = [
     "riscv-computer/step0/src/main.rs",
@@ -160,7 +161,7 @@ code = [
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
 ]
-lines = 306
+lines = 331
 
 [[entry]]
 id = "riscv-computer-description"
@@ -169,14 +170,15 @@ Project #7's system description, ours, which nothing proves (riscv-computer/syst
 it writes is what rust-sel4's initializer builds, every capability included; the check that it \
 keeps to its policy, written from l4v's definitions, which nothing proves it matches; and the \
 reader of the platform that check holds each object at a fixed address to, from the two files \
-seL4's build writes from QEMU's device tree (sel4-build, qemu), its RAM and device memory and the \
+seL4's build writes from QEMU's device tree (sel4-build, qemu), or for the board from seL4's own \
+for the Star64 (sel4), its RAM and device memory and the \
 tree, through fdt 0.1.5 (riscv-computer-crates)."""
 code = [
     "riscv-computer/system/src/lib.rs",
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 1558
+lines = 1568
 
 [[entry]]
 id = "riscv-computer-build"
@@ -186,12 +188,17 @@ rust-sel4 at the commits it pins, makes our changes to rust-sel4's initializer a
 its checks of \
 the kernel's options and of the description's policy, on the platform seL4's build lists, on what \
 it builds, and stops on a refusal, \
-builds seL4 for the board and holds it to its checks of the options and the RAM, \
+builds step 0's system for the board, holds its kernel to its checks of the options and the RAM, \
+and writes it as an image for U-Boot, once its check of where U-Boot is to put it passes, \
 and checks each QEMU run's output and where each counter thread stopped, with System::check_run \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
-code = ["riscv-computer/xtask/src/lib.rs", "riscv-computer/xtask/src/main.rs"]
-lines = 1262
+code = [
+    "riscv-computer/xtask/src/lib.rs",
+    "riscv-computer/xtask/src/main.rs",
+    "riscv-computer/xtask/src/uimage.rs",
+]
+lines = 1443
 
 [[entry]]
 id = "riscv-computer-loader"
@@ -205,7 +212,10 @@ from a suspend that loses its state (mstatus_init, through sbi_hart_reinit: lib/
 sbi_init.c), and when it switches between domains of its own (sbi_domain_context.c), which nothing \
 in its tree calls; seL4's calls into OpenSBI start and suspend no hart: it makes only the legacy \
 calls 0 to 8, the timer, the console, IPIs, remote fences and shutdown \
-(include/arch/riscv/arch/sbi.h; all read 2026-12-05). What the board's firmware does is step 2's to probe."""
+(include/arch/riscv/arch/sbi.h; all read 2026-12-05). What the board's firmware does is step 2's to probe. \
+And that the loader's generic RISC-V code, to whose platforms the build tool adds the Star64, is \
+right for the board: it reaches the console and other harts through OpenSBI alone \
+(src/plat/riscv_generic/mod.rs, read 2026-12-25)."""
 code = ["riscv-computer/loader/tentzhen.rs"]
 lines = 3
 

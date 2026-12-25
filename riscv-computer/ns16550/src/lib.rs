@@ -11,9 +11,18 @@
 //! another byte. The driver never selects the divisor latch, and leaves the line's speed and
 //! format as the firmware before it set them.
 //!
+//! The VisionFive 2's port is a relative of that chip: seL4's device tree for the Star64, which has
+//! the same chip on it, lists `serial@10000000`, `compatible = "snps,dw-apb-uart"`, `reg-shift = <2>`
+//! and `reg-io-width = <4>`, so its registers are four bytes apart, and 32 bits are read and written
+//! at a time (`tools/dts/star64.dts`, seL4 at 3338f802). StarFive's U-Boot takes the same from its
+//! own tree, and drives the port with the code it drives a 16550 with, waiting for `UART_LSR_THRE`
+//! before each byte (`arch/riscv/dts/jh7110.dtsi` and `ns16550_serial_putc`,
+//! `drivers/serial/ns16550.c`, starfive-tech/u-boot at c4c67bb6, read 2026-12-25).
+//!
 //! The chip is reached through [`Registers`], so the driver's logic is tested on the host against a
-//! model of it (the tests below) and runs on seL4 against the mapped device ([`Mmio`]). That it
-//! prints on QEMU is `tested` by xtask's `step0_boots_and_the_fp_probe_is_stopped`.
+//! model of it (the tests below) and runs on seL4 against the mapped device: [`Mmio`] on QEMU,
+//! [`Mmio32`] on the board. That it prints on QEMU is `tested` by xtask's
+//! `step0_boots_and_the_fp_probe_is_stopped`; that it prints on the board is `unknown`.
 #![cfg_attr(not(test), no_std)]
 
 use core::fmt;
@@ -63,6 +72,36 @@ impl Registers for Mmio {
         assert!(offset < REGISTERS, "no register at {offset}");
         // SAFETY: as in `read`.
         unsafe { core::ptr::write_volatile(self.base.add(offset), value) }
+    }
+}
+
+/// The registers, mapped into the partition's address space four bytes apart, each read and written
+/// as 32 bits, of which a register is the low eight.
+pub struct Mmio32 {
+    base: *mut u32,
+}
+
+impl Mmio32 {
+    /// # Safety
+    ///
+    /// `base` is mapped, uncached, to a 16550's registers, four bytes apart, for as long as this
+    /// lives, and is a multiple of 4.
+    pub unsafe fn new(base: *mut u8) -> Self {
+        Self { base: base.cast() }
+    }
+}
+
+impl Registers for Mmio32 {
+    fn read(&mut self, offset: usize) -> u8 {
+        assert!(offset < REGISTERS, "no register at {offset}");
+        // SAFETY: `new`'s caller mapped the registers, and the offset is one of them.
+        unsafe { core::ptr::read_volatile(self.base.add(offset)) as u8 }
+    }
+
+    fn write(&mut self, offset: usize, value: u8) {
+        assert!(offset < REGISTERS, "no register at {offset}");
+        // SAFETY: as in `read`.
+        unsafe { core::ptr::write_volatile(self.base.add(offset), value.into()) }
     }
 }
 
@@ -168,6 +207,36 @@ mod tests {
         let mut mmio = unsafe { Mmio::new(registers.as_mut_ptr()) };
         mmio.write(THR, b'x');
         assert_eq!(mmio.read(THR), b'x');
+        mmio.read(REGISTERS);
+    }
+
+    /// Each register is the low byte of its own 32-bit word, a write clears the word's other bits,
+    /// and no write reaches another word.
+    #[test]
+    fn the_board_s_registers_are_the_low_bytes_of_eight_words() {
+        let mut words: [u32; REGISTERS] = core::array::from_fn(|i| 0xffff_ff00 | (0x10 + i as u32));
+        // SAFETY: eight words, for as long as the test runs.
+        let mut mmio = unsafe { Mmio32::new(words.as_mut_ptr().cast()) };
+        for i in 0..REGISTERS {
+            assert_eq!(mmio.read(i), 0x10 + i as u8);
+        }
+        mmio.write(SCR, 0xa5);
+        mmio.write(THR, b'x');
+        assert_eq!((mmio.read(THR), mmio.read(SCR)), (b'x', 0xa5));
+        assert_eq!(words[THR], u32::from(b'x'));
+        assert_eq!(words[SCR], 0xa5);
+        for (i, word) in words.iter().enumerate().take(SCR).skip(1) {
+            assert_eq!(*word, 0xffff_ff00 | (0x10 + i as u32));
+        }
+    }
+
+    #[test]
+    #[should_panic(expected = "no register at 8")]
+    fn the_board_s_registers_refuse_an_offset_past_the_eighth() {
+        // One word more than the registers, so a read the assertion let through would be in bounds.
+        let mut words = [0u32; REGISTERS + 1];
+        // SAFETY: eight words and one more, for as long as the test runs.
+        let mut mmio = unsafe { Mmio32::new(words.as_mut_ptr().cast()) };
         mmio.read(REGISTERS);
     }
 
