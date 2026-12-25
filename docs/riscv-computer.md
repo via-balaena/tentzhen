@@ -883,34 +883,46 @@ loaded into RAM. Seven things are done:
   (`riscv-computer/README.md`, "Step 2, begun"), and its files carry the time it was built.
   Every stage after the boot ROM came from those two source trees; whether either tree holds a
   binary that its build links in was not checked.
-- **The build tool builds firmware from those two trees, to recorded bytes on the Mac and not on
-  Linux** (`tested`, `the_boards_firmware_builds_to_the_recorded_bytes`): `cargo xtask firmware`
-  fetches the two trees at those commits and builds them with the GCC that builds seL4 and one
-  linker, GNU ld of binutils 2.47 for `riscv64-linux-gnu`. It builds that linker from the archive
-  the Quality Gate builds its own from, checked against its sha256. So nothing of LLVM's compiles or
-  links the firmware's own code. The linker itself, and the programs U-Boot's build makes to put its
-  files together, are compiled by the C compiler of the computer that builds, which on the Mac is
-  Apple's clang (`trusted-base.toml`, `board-firmware`). The time the builds stamp is fixed, at
-  U-Boot's commit's. The build has three checks, each a tested function: that the first stage's
-  device tree starts where the first stage looks for it
+- **The build tool builds firmware from those two trees, to recorded bytes** (`tested`,
+  `the_boards_firmware_builds_to_the_recorded_bytes`): `cargo xtask firmware` fetches the two trees
+  at those commits, makes one change of ours to a script of OpenSBI's build (below), and builds them
+  with the GCC that builds seL4 and one linker, GNU ld of binutils 2.47 for `riscv64-linux-gnu`. It
+  builds that linker from the archive the Quality Gate builds its own from, checked against its
+  sha256. So nothing of LLVM's compiles or links the firmware's own code. The linker itself, and the
+  programs U-Boot's build makes to put its files together, are compiled by the C compiler of the
+  computer that builds, which on the Mac is Apple's clang (`trusted-base.toml`, `board-firmware`).
+  The time the builds stamp is fixed, at U-Boot's commit's. The build has three checks, each a
+  tested function: that the first stage's device tree starts where the first stage looks for it
   (`the_first_stage_s_device_tree_is_to_start_at_its_end_symbol`, which refuses the 568 bytes
   above), that U-Boot's configuration kept the two options the build changes, and that the second
   stage holds the OpenSBI it built. Last, the command refuses two files that are not the bytes it
   records (`the_firmware_s_files_are_held_to_the_recorded_bytes`, `xtask/src/firmware.rs`). That the
   build calls those four is `trusted` (`riscv-computer-build`); the test that builds compares the
   two files with the recorded bytes itself. It passes on the Mac, from an empty output folder too
-  (2026-12-25). On the Quality Gate's Linux runner it failed: the first stage was the recorded
-  bytes, and the second was not (run 51817535248). Which part of the second stage differs, and why,
-  is `unknown`; a failing run now lists each part with its hash
-  (`the_second_stage_s_parts_are_listed_each_with_its_hash`).
+  (2026-12-25), and the Quality Gate runs it on Linux (`qemu-in-ci`).
 
-  The two files built on the Mac then started the board from RAM, in one load (`measured`,
-  `lab/records/2026-12-25-vf2-build-tool-firmware.toml`): the first stage, OpenSBI v1.8.1 on hart 1,
-  and U-Boot to its prompt, with Jon's approval and the flash not written. Step 1's debug image,
-  loaded under them once, ran as it did under the hand-built firmware: the kernel reported each of
-  b's 32 counter reads as an illegal instruction, `time`'s among them, and `board-check` accepts the
-  recording, each thread stopped at its own counter's read. The verified kernel was not loaded under
-  them.
+  The change to OpenSBI is to `scripts/carray.sh`, which writes its tables: of the drivers it tries
+  on a device tree, of the SBI extensions it answers, and of the boards it has code for. It writes
+  each with an awk loop over an array, in whatever order that awk walks one. macOS's awk gives the
+  second entry to the last and then the first, for lists as long as these; the Quality Gate's Linux
+  runner gave the order OpenSBI's makefile lists them in. So the first build of this firmware on the
+  gate made the Mac's first stage and another second stage (run 51817535248), and a list of the
+  second stage part by part, each with its hash
+  (`the_second_stage_s_parts_are_listed_each_with_its_hash`), showed OpenSBI alone to differ, at the
+  same length (run 51822759708). With the two loops that write a table changed to count through the
+  list (`opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them`), the Mac builds the
+  second stage the gate had built, byte for byte, and those are the bytes now recorded. The two
+  OpenSBIs are 107 bytes apart, in those tables.
+
+  The two files the Mac built before that change, with each table's first entry last, started the
+  board from RAM, in one load (`measured`, `lab/records/2026-12-25-vf2-build-tool-firmware.toml`):
+  the first stage, OpenSBI v1.8.1 on hart 1, and U-Boot to its prompt, with Jon's approval and the
+  flash not written. Step 1's debug image, loaded under them once, ran as it did under the
+  hand-built firmware: the kernel reported each of b's 32 counter reads as an illegal instruction,
+  `time`'s among them, and `board-check` accepts the recording, each thread stopped at its own
+  counter's read. The verified kernel was not loaded under them. `unknown`: whether the tables'
+  order changes anything on this board, and what the second stage built now does there, which has
+  not been loaded.
 
 **Step 0's first load**, before the one that booted, went quiet: the loader ran and printed
 `Entering kernel`, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
@@ -923,10 +935,10 @@ quiet too, `cargo xtask board-debug` makes the same system on the kernel that pr
 The commands, and where each part goes in memory, are in `riscv-computer/README.md` ("Step 2,
 begun"). What is `unknown`: whether either system, or the firmware from source, starts every time;
 what step 1 does on the verified kernel under firmware from source, the hand-built or the build
-tool's; what b's reads do on the verified kernel on the board, where nothing prints them; why
-`time`'s read returns on the firmware the board arrived with, and what that firmware leaves in
-`scounteren`; what the debug kernel's 28 lines left out; and whether the board's cores have all
-that QEMU's CPU lists (`board-cpu`).
+tool's; what the second stage the build tool builds now does on the board; what b's reads do on the
+verified kernel on the board, where nothing prints them; why `time`'s read returns on the firmware
+the board arrived with, and what that firmware leaves in `scounteren`; what the debug kernel's 28
+lines left out; and whether the board's cores have all that QEMU's CPU lists (`board-cpu`).
 
 ## How it is reviewed
 

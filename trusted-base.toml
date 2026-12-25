@@ -208,7 +208,8 @@ Modbus answers and its serial line a byte at a time; levels.rs, its search for s
 counted here, and is not built into the build tool) \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own; and builds the board's firmware (firmware.rs, board-firmware): fetches OpenSBI and U-Boot at \
-the commits it pins and the linker's source archive, which it checks against a sha256, builds \
+the commits it pins and the linker's source archive, which it checks against a sha256, changes \
+the script that writes OpenSBI's tables so that their order is its makefile's, builds \
 them, holds U-Boot's first stage to its device tree's place, U-Boot's configuration to the two \
 options it changes and the second stage to holding the OpenSBI built, and holds the two files to \
 the bytes recorded in it (no test sees that it calls any of these four; the test that builds \
@@ -224,14 +225,16 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 3327
+lines = 3367
 
 [[entry]]
 id = "board-firmware"
 assumes = """
 The firmware project #7's build tool builds for the VisionFive 2 (`cargo xtask firmware`): \
 riscv-software-src/opensbi at 74434f25 (v1.8.1), which runs in machine mode before seL4 and stays \
-under it, and u-boot/u-boot at 55084065 (v2026.10), whose first stage sets up the RAM and whose \
+under it, with the build tool's change to the script that writes its tables \
+(change_tables_script, firmware.rs), and the awk and bash of the computer that builds it, which \
+run that script, and u-boot/u-boot at 55084065 (v2026.10), whose first stage sets up the RAM and whose \
 second starts an image; whatever either tree holds already built and links in, which was not \
 looked for; and what builds them besides GCC (riscv-gcc): GNU ld of binutils 2.47 built for \
 riscv64-linux-gnu from the archive the build tool checks, which curl fetches and tar unpacks, \

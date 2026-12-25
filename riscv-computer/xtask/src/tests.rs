@@ -3091,6 +3091,64 @@ fn the_first_stage_s_device_tree_is_to_start_at_its_end_symbol() {
     assert!(firmware::tree_at(&[0xd0, 0x0d, 0xfe, 0xed, 0, 0, 0], 0).is_err());
 }
 
+/// The lines of OpenSBI's `scripts/carray.sh` that [`firmware::change_tables_script`] changes,
+/// and the loop it leaves, as they are at 74434f25.
+const TABLES_SCRIPT: &str = "BEGIN {\n      split(VARLIST,VAR_LIST,\" \")\n}\nEND {\n\tfor (v in VAR_LIST) {\n\t    print \"VAR_LIST \" v  \" = \" VAR_LIST[v] > \"/dev/stderr\"\n\t}\n    for (v in VAR_LIST) {\n\tprintf(\"extern %s;\\n\", VAR_LIST[v])\n    }\n    for (v in VAR_LIST) {\n\tprintf(\"\\t&%s,\\n\", VAR_LIST[v])\n    }\n}\n";
+
+#[test]
+fn opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them() {
+    let changed = firmware::change_tables_script(TABLES_SCRIPT).unwrap();
+    assert_eq!(
+        changed,
+        "BEGIN {\n      VAR_COUNT = split(VARLIST,VAR_LIST,\" \")\n}\nEND {\n\tfor (v in VAR_LIST) {\n\t    print \"VAR_LIST \" v  \" = \" VAR_LIST[v] > \"/dev/stderr\"\n\t}\n    for (v = 1; v <= VAR_COUNT; v++) {\n\tprintf(\"extern %s;\\n\", VAR_LIST[v])\n    }\n    for (v = 1; v <= VAR_COUNT; v++) {\n\tprintf(\"\\t&%s,\\n\", VAR_LIST[v])\n    }\n}\n"
+    );
+    // Run by this computer's awk on a list of twelve, the changed lines write both tables in
+    // the list's order. What the unchanged ones write is each awk's own: macOS's gives the
+    // second to the twelfth, then the first.
+    let names: Vec<String> = (1..=12).map(|n| format!("driver_{n}")).collect();
+    let awk = Command::new("awk")
+        .arg("-v")
+        .arg(format!("VARLIST={}", names.join(" ")))
+        .arg(&changed)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        awk.status.success(),
+        "{}",
+        String::from_utf8_lossy(&awk.stderr)
+    );
+    let written: String = names
+        .iter()
+        .map(|name| format!("extern {name};\n"))
+        .chain(names.iter().map(|name| format!("\t&{name},\n")))
+        .collect();
+    assert_eq!(String::from_utf8_lossy(&awk.stdout), written);
+
+    // A script in which a place is not found as often as the change expects is refused: the
+    // count taken once, and two loops that write.
+    let split = "      split(VARLIST,VAR_LIST,\" \")\n";
+    let writes = "    for (v in VAR_LIST) {\n";
+    for (source, says) in [
+        (TABLES_SCRIPT.replacen(split, "", 1), "found 0 times, not 1"),
+        (format!("{TABLES_SCRIPT}{split}"), "found 2 times, not 1"),
+        (
+            TABLES_SCRIPT.replacen(writes, "", 1),
+            "found 1 times, not 2",
+        ),
+        (TABLES_SCRIPT.replace(writes, ""), "found 0 times, not 2"),
+        (format!("{TABLES_SCRIPT}{writes}"), "found 3 times, not 2"),
+    ] {
+        let e = firmware::change_tables_script(&source).unwrap_err();
+        assert!(
+            e.starts_with("scripts/carray.sh: ") && e.ends_with(says),
+            "{e}"
+        );
+    }
+    // A script already changed is refused too: the change is made to the commit's file.
+    assert!(firmware::change_tables_script(&changed).is_err());
+}
+
 /// A flattened device tree of the tokens given, with `strings` as its property names.
 fn flat_tree(tokens: &[u8], strings: &[u8]) -> Vec<u8> {
     let mut tree = vec![0xd0, 0x0d, 0xfe, 0xed];

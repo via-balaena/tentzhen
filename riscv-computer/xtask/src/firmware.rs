@@ -1,5 +1,6 @@
 //! The board's firmware, built from source (`cargo xtask firmware`): OpenSBI at
-//! [`OPENSBI_COMMIT`] and U-Boot at [`U_BOOT_COMMIT`] for the VisionFive 2, as the two files its
+//! [`OPENSBI_COMMIT`], with one change of ours to a script of its build
+//! ([`change_tables_script`]), and U-Boot at [`U_BOOT_COMMIT`] for the VisionFive 2, as the two files its
 //! boot ROM's serial loader and U-Boot's first stage take (`doc/board/starfive/jh7110_common.rst`
 //! in U-Boot): the first stage, `spl/u-boot-spl.bin.normal.out`, and the second, `u-boot.itb`,
 //! which holds OpenSBI, U-Boot and the boards' device trees. It loads nothing.
@@ -20,9 +21,10 @@
 //! place is why was not isolated. [`tree_at`] holds every build to the tree's place.
 //!
 //! The build's time is fixed ([`SOURCE_DATE_EPOCH`]), and the files it makes are held to the
-//! bytes recorded here ([`FIRST_STAGE_SHA256`], [`SECOND_STAGE_SHA256`]). On the Quality Gate's
-//! Linux runner the first stage is those bytes and the second is not (run 51817535248,
-//! 2026-12-25); [`tree_lines`] is there to say which part of it differs.
+//! bytes recorded here ([`FIRST_STAGE_SHA256`], [`SECOND_STAGE_SHA256`]). Before
+//! [`change_tables_script`] the Mac and the Quality Gate's Linux runner made the same first
+//! stage and two second stages (run 51817535248, 2026-12-25). [`tree_lines`] showed the part
+//! that differed, OpenSBI (run 51822759708), and says which if two builds differ again.
 
 use std::ffi::OsString;
 use std::fs;
@@ -34,6 +36,56 @@ use std::thread;
 use sha2::{Digest, Sha256};
 
 use crate::{BUILDING, Env, Result, fetch, no_changes, run, tool_version};
+
+/// OpenSBI's script that writes its tables: of the drivers it tries on a device tree, of the SBI
+/// extensions it answers, and of the boards it has code for.
+pub const OPENSBI_TABLES_PATH: &str = "scripts/carray.sh";
+
+/// OpenSBI's `scripts/carray.sh` with each table written in the order its makefile lists the
+/// entries. As OpenSBI has it, an awk loop, `for (v in VAR_LIST)`, writes them in the order awk
+/// walks an array, which awk leaves to each awk. macOS's gives the second entry to the last and
+/// then the first, for a list of 2 to 17, the longest here (seen on the Mac, awk 20200816), and
+/// the Quality Gate's Linux runner gave the list's own order: so the Mac's
+/// build and the gate's made two OpenSBIs, 107 bytes apart, and with this change a copy of the
+/// source built on the Mac the bytes the gate had built (2026-12-25). `split` gives the number
+/// of entries, and the two loops that write a table count to it. A third loop like them, which
+/// prints to the error stream when `CARRAY_DEBUG` is set, is left. Refuses a file in which
+/// either place is not found as often as that.
+pub fn change_tables_script(source: &str) -> Result<String> {
+    let places = [
+        (
+            "      split(VARLIST,VAR_LIST,\" \")\n",
+            "      VAR_COUNT = split(VARLIST,VAR_LIST,\" \")\n",
+            1,
+        ),
+        (
+            "    for (v in VAR_LIST) {\n",
+            "    for (v = 1; v <= VAR_COUNT; v++) {\n",
+            2,
+        ),
+    ];
+    let mut changed = source.to_string();
+    for (at, to, times) in places {
+        let found = source.matches(at).count();
+        if found != times {
+            return Err(format!(
+                "{OPENSBI_TABLES_PATH}: {at:?} found {found} times, not {times}"
+            ));
+        }
+        changed = changed.replace(at, to);
+    }
+    Ok(changed)
+}
+
+/// OpenSBI's: our change to the script that writes its tables.
+fn opensbi_changes(
+    at_commit: &dyn Fn(&str) -> Result<String>,
+) -> Result<Vec<(&'static str, String)>> {
+    Ok(vec![(
+        OPENSBI_TABLES_PATH,
+        change_tables_script(&at_commit(OPENSBI_TABLES_PATH)?)?,
+    )])
+}
 
 pub const OPENSBI_REPO: &str = "https://github.com/riscv-software-src/opensbi";
 /// OpenSBI v1.8.1, the version QEMU 11.1.3 bundles, which steps 0 and 1 run under on QEMU.
@@ -72,12 +124,14 @@ pub const BINUTILS_SHA256: &str =
 /// The time both builds stamp into what they make: U-Boot's commit's, 2026-10-05T21:35:33Z.
 pub const SOURCE_DATE_EPOCH: u64 = 1_791_236_133;
 
-/// What the build is to make, as it did on the Mac on 2026-12-25. On Linux the second stage came
-/// out as other bytes (the module's note).
+/// What the build is to make, as it did on the Mac on 2026-12-25. The second stage is also what
+/// the Quality Gate's Linux runner made before [`change_tables_script`] (run 51817535248). It
+/// is not the second stage that ran on the board that day, b8a2a501, which the Mac made before
+/// that change (`lab/records/2026-12-25-vf2-build-tool-firmware.toml`).
 pub const FIRST_STAGE_SHA256: &str =
     "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f";
 pub const SECOND_STAGE_SHA256: &str =
-    "b8a2a501c67c4d0757bdcc42fd607d66096e616d36a18a9b03e7ddbd5b345bf7";
+    "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf";
 
 /// Given to GCC as `-wrapper`: runs the linker in `TENTZHEN_PIE_LD` where GCC's driver would run
 /// its own (`board-firmware/ld-wrapper.sh`).
@@ -464,7 +518,13 @@ pub fn build_unrecorded(env: &Env) -> Result<(Firmware, String, String)> {
     let ld = linker(env)?;
     let opensbi_src = env.out.join("src").join("opensbi");
     let u_boot_src = env.out.join("src").join("u-boot");
-    fetch(env, OPENSBI_REPO, OPENSBI_COMMIT, &opensbi_src, no_changes)?;
+    fetch(
+        env,
+        OPENSBI_REPO,
+        OPENSBI_COMMIT,
+        &opensbi_src,
+        opensbi_changes,
+    )?;
     fetch(env, U_BOOT_REPO, U_BOOT_COMMIT, &u_boot_src, no_changes)?;
     fs::create_dir_all(&out).map_err(|e| format!("{}: {e}", out.display()))?;
     let wrapper = out.join("ld-wrapper.sh");

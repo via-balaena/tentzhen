@@ -456,12 +456,13 @@ record = "2026-12-25-vf2-newer-firmware"
 
 [[step.claim]]
 id = "board-firmware-build"
-says = "On the Mac, the build tool builds firmware from OpenSBI at 74434f25 and U-Boot at 55084065, with GCC and one linker, GNU ld built from an archive it checks, and at a fixed time, and its two files are the bytes recorded in it."
+says = "The build tool builds firmware from OpenSBI at 74434f25, with its change to OpenSBI's table script, and U-Boot at 55084065, with GCC and one linker, GNU ld built from an archive it checks, and at a fixed time, and its two files are the bytes recorded in it: on the Mac, and on Linux in the Quality Gate, which runs this test."
 test = "xtask the_boards_firmware_builds_to_the_recorded_bytes"
 
 [[step.claim]]
-id = "board-firmware-build-linux"
-says = "On Linux, the build tool's two firmware files are the bytes recorded in it. On the Quality Gate's runner the first was and the second was not (run 51817535248)."
+id = "board-firmware-tables"
+says = "The build tool's change to OpenSBI's `scripts/carray.sh` has it write each table in the order its makefile lists the entries, whatever awk runs it, and refuses a script in which the lines it changes are not found as often as at 74434f25."
+test = "xtask opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them"
 
 [[step.claim]]
 id = "board-firmware-recorded"
@@ -480,8 +481,12 @@ test = "xtask the_first_stage_s_device_tree_is_to_start_at_its_end_symbol"
 
 [[step.claim]]
 id = "board-firmware-build-runs"
-says = "The firmware the build tool builds starts the board from RAM, as the firmware built by hand did: its first stage, OpenSBI v1.8.1 on hart 1, and U-Boot to its prompt. Under it step 1's system runs with each of b's 32 counter reads stopped, `time`'s among them, each at its own counter's read. That is one load of the firmware and one of step 1, on the debug kernel."
+says = "The firmware the build tool built on the Mac before its change to OpenSBI's table script starts the board from RAM, as the firmware built by hand did: its first stage, OpenSBI v1.8.1 on hart 1, and U-Boot to its prompt. Under it step 1's system runs with each of b's 32 counter reads stopped, `time`'s among them, each at its own counter's read. That is one load of the firmware and one of step 1, on the debug kernel."
 record = "2026-12-25-vf2-build-tool-firmware"
+
+[[step.claim]]
+id = "board-firmware-recorded-runs"
+says = "The firmware the build tool builds now, the bytes recorded in it, starts the board, and under it each of b's 32 counter reads is stopped."
 
 [[step.claim]]
 id = "board-cpu"

@@ -311,34 +311,35 @@ hand on the Mac, before the build tool built its own:
 `cargo xtask firmware` builds the same two sources (`xtask/src/firmware.rs`). One compiler and
 one linker, neither LLVM's, make the firmware's own code; the linker itself and U-Boot's build
 programs are compiled by the computer's own `cc`, on the Mac Apple's clang. Its files are other
-bytes than the hand-built ones. Built on the Mac, they started the board from RAM once, and under
-them step 1's debug image, loaded once, ran with each of b's 32 counter reads stopped
-(`../lab/records/2026-12-25-vf2-build-tool-firmware.toml`). It fetches OpenSBI (74434f25) and
-U-Boot (55084065), and builds:
+bytes than the hand-built ones. The two the Mac built on 2026-12-25, before the change to
+OpenSBI's script below, started the board from RAM once, and under them step 1's debug image,
+loaded once, ran with each of b's 32 counter reads stopped
+(`../lab/records/2026-12-25-vf2-build-tool-firmware.toml`). The second stage it builds since has
+not been loaded. It fetches OpenSBI (74434f25) and U-Boot (55084065), and builds:
 
 - A linker, GNU ld for `riscv64-linux-gnu`, from binutils 2.47's source archive, fetched with
   `curl`, checked against its sha256 and unpacked with `tar`, under `target/xtask/tools/`. It
   makes position-independent executables, and in the first stage it linked nothing is after
   `_image_binary_end`.
-- OpenSBI with `riscv64-elf-gcc`. Its build links through GCC, which runs the linker it was built
-  with whatever it is told, so GCC is given `board-firmware/ld-wrapper.sh` as its `-wrapper`,
-  which runs that linker in its place. The build is told its version, v1.8.1, the tag that names
-  the commit: it would ask git, and the one commit fetched has no tag, so its banner would say
-  v1.8.
+- OpenSBI with `riscv64-elf-gcc`, with one change of ours (`change_tables_script`): its
+  `scripts/carray.sh` writes each table of drivers in the order its makefile lists them, where it
+  left the order to awk, and macOS's awk and the gate's gave two (`../docs/riscv-computer.md`, "Step
+  2 has begun"). Its build links through GCC, which runs the linker it was built with whatever it is
+  told, so GCC is given `board-firmware/ld-wrapper.sh` as its `-wrapper`, which runs that linker in
+  its place. The build is told its version, v1.8.1, the tag that names the commit: it would ask git,
+  and the one commit fetched has no tag, so its banner would say v1.8.
 - U-Boot with `riscv64-elf-gcc` and that linker, from `starfive_visionfive2_defconfig` with two
   options changed (`U_BOOT_OPTIONS`), and with the Python packages `board-firmware/` pins.
 
 The builds stamp one fixed time, U-Boot's commit's, and the build tool refuses files that are not
-the bytes it records (`FIRST_STAGE_SHA256`, `SECOND_STAGE_SHA256`), which are the Mac's: on the
-Quality Gate's Linux runner the first stage came out as those bytes and the second did not (run
-51817535248), and a refusal lists the second stage's parts, each with its hash. U-Boot writes the
-compiler's and the linker's own version lines into the second stage, so a GCC by another prefix
-makes other bytes too. It needs, beyond the tools
-below: GNU make 4 or later, as `gmake` or `make` (the Mac's own `make` is 3.81; Homebrew's is
-`make`), at whatever version that is; on the Mac, Homebrew's `coreutils` and `openssl@3`; on
-Ubuntu, `bc`, `bison`, `flex` and `libssl-dev`. On the Mac, from an empty `target/xtask/firmware/`,
-with the sources fetched and the linker built, the test that builds it took 38 s in one run
-(2026-12-25).
+the bytes it records (`FIRST_STAGE_SHA256`, `SECOND_STAGE_SHA256`); a refusal lists the second
+stage's parts, each with its hash. U-Boot writes the compiler's and the linker's own version lines
+into the second stage, so a GCC by another prefix makes other bytes. It needs, beyond the tools
+below: `awk` and `bash`, which OpenSBI's scripts run, at whatever version the computer has; GNU make
+4 or later, as `gmake` or `make` (the Mac's own `make` is 3.81; Homebrew's is `make`), at whatever
+version that is; on the Mac, Homebrew's `coreutils` and `openssl@3`; on Ubuntu, `bc`, `bison`,
+`flex` and `libssl-dev`. On the Mac, from an empty `target/xtask/firmware/`, with the sources
+fetched and the linker built, the test that builds it took 38 s in one run (2026-12-25).
 
 `image.elf`, beside each, is the same image as an ELF. In step 0's build of 2026-12-25, addresses
 physical:
