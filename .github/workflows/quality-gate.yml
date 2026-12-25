@@ -72,11 +72,14 @@ jobs:
                   conftest.py | pytest.ini | pyproject.toml | setup.cfg | tox.ini)
                   cocotb=true ;;
               esac
-              # Project #7's QEMU tests build riscv-computer/ and what its build tool fetches; Cargo
-              # reads a .cargo folder in each folder above it, and .gitattributes changes the bytes
-              # git checks out. That they read nothing else in the repo is `unknown`.
+              # Project #7's QEMU tests build riscv-computer/, what its build tool fetches, and the
+              # pump guard's pump side (firmware/pump-guard), which the guard's partition runs and
+              # whose manifest takes its edition from the root Cargo.toml; Cargo reads a .cargo
+              # folder in each folder above it, and .gitattributes changes the bytes git checks
+              # out. That they read nothing else in the repo is `unknown`.
               case "$f" in
-                riscv-computer/* | .github/* | .cargo/* | .gitattributes) qemu=true ;;
+                riscv-computer/* | firmware/pump-guard/* | Cargo.toml | \
+                  .github/* | .cargo/* | .gitattributes) qemu=true ;;
               esac
               # The repo root is on the tests' import path (gateware/conftest.py), so a module or
               # a package at the root could stand in for one they import.

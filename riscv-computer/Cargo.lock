@@ -513,11 +513,26 @@ name = "tentzhen-goldfish-rtc"
 version = "0.0.0"
 
 [[package]]
+name = "tentzhen-guard1"
+version = "0.0.0"
+dependencies = [
+ "sel4",
+ "tentzhen-goldfish-rtc",
+ "tentzhen-ns16550",
+ "tentzhen-partition-abi",
+ "tentzhen-pump-guard",
+]
+
+[[package]]
 name = "tentzhen-ns16550"
 version = "0.0.0"
 
 [[package]]
 name = "tentzhen-partition-abi"
+version = "0.0.0"
+
+[[package]]
+name = "tentzhen-pump-guard"
 version = "0.0.0"
 
 [[package]]
@@ -620,6 +635,7 @@ name = "xtask"
 version = "0.0.0"
 dependencies = [
  "serde_json",
+ "tentzhen-pump-guard",
  "tentzhen-system",
 ]
 

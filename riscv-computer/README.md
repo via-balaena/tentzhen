@@ -6,15 +6,16 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 
 | directory | what it is | runs on |
 |---|---|---|
-| `goldfish-rtc/` | a reader of the Goldfish clock, QEMU `virt`'s real-time clock: the time in nanoseconds, by two reads and no write. For the pump guard (`../docs/pump-guard.md`); no partition holds it yet | seL4, in a partition; its tests on the host |
-| `ns16550/` | a polled driver for the 16550 UART, QEMU `virt`'s serial port, and for the board's, whose registers are 32 bits wide and 4 bytes apart. It sends, and takes what has come in a byte at a time; step 0's and step 1's partitions only send | seL4, in a partition; its tests on the host |
+| `goldfish-rtc/` | a reader of the Goldfish clock, QEMU `virt`'s real-time clock: the time in nanoseconds, by two reads and no write. For the pump guard (`../docs/pump-guard.md`), whose pump side holds it | seL4, in a partition; its tests on the host |
+| `ns16550/` | a polled driver for the 16550 UART, QEMU `virt`'s serial port, and for the board's, whose registers are 32 bits wide and 4 bytes apart. It sends, and takes what has come in a byte at a time; step 0's and step 1's partitions only send; the pump guard's pump side also reads | seL4, in a partition; its tests on the host |
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
+| `guard1/` | the pump guard's stage 1 partitions, for QEMU (`../docs/pump-guard.md`): the pump side runs the guard's watch (`../firmware/pump-guard`) over the serial port, the clock and the status page, and prints no text; the outside program reads the page, and says what it reads on a kernel that prints | seL4 |
 | `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
-| `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`); and the pump guard's stage 1 system for QEMU, held to `system/guard1-policy.toml` the same way (`../docs/pump-guard.md`), which nothing builds or boots yet | the host |
+| `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`); and the pump guard's stage 1 system for QEMU, held to `system/guard1-policy.toml` the same way (`../docs/pump-guard.md`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
 | `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps"); the build tool also adds the Star64 to the loader's list of platforms, and sets the accessed and dirty bits in the page tables it enters seL4 with | the loader, before seL4, which the build tool puts it in |
-| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images its U-Boot is to start; and checks a recording of the board's serial port as it checks a QEMU run | the host |
+| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images its U-Boot is to start; and checks a recording of the board's serial port as it checks a QEMU run; for the pump guard it plays the controller on QEMU's serial port (`xtask/src/guard.rs`) | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
 
@@ -29,8 +30,9 @@ cargo xtask control                 # the same on a kernel with the FPU, where t
 cargo xtask debug                   # the same on a debug kernel, where the initializer counts its
                                     # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
-cargo test -p xtask -- --ignored    # the QEMU runs, step 0's four and step 1's two, as
-                                    # tests, the three kernels' whole configurations compared, the
+cargo test -p xtask -- --ignored    # the QEMU runs, step 0's four, step 1's two and the pump
+                                    # guard's two, as tests, the three kernels' whole
+                                    # configurations compared, the
                                     # board's kernel against seL4's own for the Star64, and step
                                     # 0's image for the board
 ```
@@ -198,6 +200,22 @@ debug kernel, and nothing on the verified kernel, whose test passed (2026-12-05)
 tentzhen-step1: partition b reached a page of a's at 0x15000: its byte 7 holds 0xa5
 ```
 
+## The pump guard's stage 1
+
+Two partitions from one program (`guard1/`), for QEMU alone (`system/guard1-policy.toml`,
+`../docs/pump-guard.md`). The build tool plays the controller on the machine's serial port, which is
+QEMU's own input and output, raw, with no monitor: `-nographic` would take byte 0x01, the unit every
+reply begins with, as its escape.
+
+```
+cargo xtask test guard1             # on the verified kernel: the pump side's two reads, its
+                                    # silences and its refusals, and no other byte on the port
+cargo xtask debug guard1            # the same on the debug kernel, and then what the outside
+                                    # program says it reads on the status page
+```
+
+Each run's bytes, as the port gave them, are kept as `target/xtask/<kernel>/guard1/guard.raw`.
+
 ## Step 2, begun: the systems for the board
 
 ```
@@ -298,7 +316,8 @@ binutils, GCC, dtc and QEMU from their makers' source archives at the versions a
 CMake's, Ninja's and uv's own Linux builds, checks each archive against its sha256, and installs
 Ubuntu's `libxml2-utils` and LLVM 18's libclang, which `LIBCLANG_PATH` names. It runs the host tests
 on every pull request, and the QEMU tests on main and on a pull request that changes this folder,
-`.github/`, a `.cargo` folder at the root or `.gitattributes` (`../docs/architecture.md`, "Rules").
+`firmware/pump-guard/`, the root `Cargo.toml`, `.github/`, a `.cargo` folder at the root or
+`.gitattributes` (`../docs/architecture.md`, "Rules").
 On GitHub's four-core runner, building the tools took 25 minutes in a trial of the same builds and
 18 in the gate run of the pull request that added these steps (#85), and the QEMU tests' step 5.5
 and 3.7 (2026-12-03); the gate keeps the tools it built in its cache, and the next run restored

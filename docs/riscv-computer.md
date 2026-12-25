@@ -782,7 +782,8 @@ is an entry in `trusted-base.toml`, its size counted in CI against the proved co
 partition, its driver and what its threads start with (`riscv-computer-partition`), the system's
 description (`riscv-computer-description`), and the build tool (`riscv-computer-build`). Nothing of
 ours is proved for them to count against. `every_rust_file_of_project_7_is_in_the_trusted_base`
-(`crates/repo`) holds each Rust file in `riscv-computer/` but its tests to an entry. So step 0
+(`crates/repo`) holds each Rust file in `riscv-computer/` but its tests to an entry, and each of
+a crate its manifests name outside it. So step 0
 closes, and `riscv-computer/steps.toml` has it closed, with none of its claims `unknown`. Of what
 "The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
 built here (`sel4`), the tools its build runs (`sel4-build`), rust-sel4 (`rust-sel4`), QEMU and its

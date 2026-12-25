@@ -116,8 +116,8 @@ for every load, as a measurement record.
 
 ## What is built
 
-**The pump side's logic,** of stage 1, in `firmware/pump-guard` (2026-12-25). No partition uses it,
-and none of it has run on QEMU or on the board.
+**The pump side's logic,** of stage 1, in `firmware/pump-guard` (2026-12-25). The guard's pump-side
+partition runs it on QEMU ("Stage 1 on QEMU", below). None of it has run on the board.
 
 | what | grade | shown by |
 |---|---|---|
@@ -152,8 +152,9 @@ What this leaves `unknown`:
   simulated controller matches them, and a real one's are its own.
 
 **The two drivers the pump side's partition is to use on QEMU,** in `riscv-computer`
-(2026-12-25), each tested on the Mac against a model written from QEMU 11.1.3's source. Neither has
-run on QEMU or on the board, and no partition holds either.
+(2026-12-25), each tested on the Mac against a model written from QEMU 11.1.3's source. The
+guard's pump-side partition holds both, and they run on QEMU ("Stage 1 on QEMU", below). Neither
+has run on the board.
 
 | what | grade | shown by |
 |---|---|---|
@@ -173,8 +174,8 @@ What this leaves `unknown`:
   can't be made to happen.
 
 **Stage 1's system, described for QEMU,** in `riscv-computer/system` (`guard1`, 2026-12-25), with
-its policy, `guard1-policy.toml`. It is a description only: the program its two partitions are to
-run is not written, and nothing builds or boots it.
+its policy, `guard1-policy.toml`. The build tool builds it and boots it on QEMU ("Stage 1 on
+QEMU", below).
 
 | what | grade | shown by |
 |---|---|---|
@@ -195,6 +196,53 @@ What this leaves `unknown`:
   controllers. QEMU's machine has none, and the board's system is not described.
 - **Time.** What the capabilities allow says nothing of how long a partition takes, which the
   outside program can watch.
+
+**Stage 1 on QEMU** (2026-12-25): the two partitions' program, `riscv-computer/guard1`, and a run
+in which the build tool plays the controller on the machine's one serial port
+(`riscv-computer/xtask/src/guard.rs`). The pump side runs the watch over its serial driver, its
+clock driver and the status page, with a patience of 500 ms, a number picked for these runs. The
+outside program reads the page, and on the debug kernel says what it reads through the kernel's
+console. Run on QEMU 11.1.3 on the Mac, with `cargo xtask test guard1` and `cargo xtask debug
+guard1`.
+
+| what | grade | shown by |
+|---|---|---|
+| On the verified kernel the pump side asks a controller that answers for the tank's level and then the pump, round after round. At a silent controller it asks the tank again once 500 ms have passed, and not before. After a reply with a bad CRC, an exception, or another unit's reply, it asks again at once. | `tested`, on QEMU | `the_guard_s_pump_side_asks_its_two_reads_and_waits_out_a_silent_controller` |
+| In that run, from the loader's last line on, the port carries the two reads, whole, and no other byte. | `tested`, on QEMU, for that run's bytes | the same test; the check itself by `only_frames_and_the_outside_program_s_page_lines_are_let_through`, `bytes_that_are_no_read_on_the_list_are_refused`, `the_port_s_bytes_come_apart_into_boot_frames_and_text` |
+| On the debug kernel the outside program reads on the page what the controller answered: the empty page, then each round's level and pump, then silent, the page's count two higher each time. It says nothing else. | `tested`, on QEMU | `on_the_debug_kernel_the_outside_program_says_what_the_pump_side_heard` |
+
+The Quality Gate's QEMU step runs both tests, as it runs every ignored test of the build tool. The
+build ran stage 1's Policy check on the platform seL4's build lists for QEMU, and it passed; no
+test holds that the build runs it (`trusted-base.toml`, `riscv-computer-build`).
+
+The partition program was broken on purpose 12 ways, and a QEMU test failed for each: seven fail
+the verified kernel's run, and the five that are in the outside program fail only the debug
+kernel's. The first version of the check passed one of them on the verified kernel: text the pump
+side sent ahead of its first frame was taken for the boot's. The check now starts at the last line
+the machine prints before a thread runs. The harness was broken 44 ways, and a test on the Mac
+failed for each. The two conversations themselves, what the build tool answers and expects in what
+order, are held only by the QEMU runs.
+
+What this leaves `unknown`:
+
+- **Takeover.** The outside program here is the honest one. Nothing was run with it swapped for
+  one that tries everything.
+- **The outside program on the verified kernel.** It can print nothing there, so nothing shows
+  that it runs.
+- **The debug kernel's line.** There the outside program's lines go down the controller's line,
+  which is the kernel's console. That run shows the page, and not that the outside program is kept
+  from the line.
+- **A half-written page.** Whether the outside program ever met one in these runs is not
+  recorded.
+- **That the partition sends through nothing but the watch.** Its source gives the port to the
+  watch alone; no tool checks that. One run's bytes were only the two reads.
+- **Lost bytes.** QEMU holds a sender back when the port is full (`hw/char/serial.c`,
+  `serial_can_receive`), so the port's report of a lost byte never came in these runs.
+- **The time.** A silence is timed by the Mac's clock as the build tool reads the port, to within
+  50 ms, and QEMU's clock is the Mac's. On the gate's runner these two tests have not run; whether
+  50 ms is enough there is `unknown`.
+- **The well and the board.** The controller here is the build tool's fixed answers, not the
+  simulated well. Nothing of this has run on the board, and the system is described for QEMU alone.
 
 **The simulated well,** in `crates/well` (2026-12-25): a tank, what a town draws from it through a
 day, a pump, and the controller that keeps the tank filled by its own level sensor, stepped a second
@@ -276,7 +324,8 @@ To find out, before the stage that needs it:
   controllers first, and what holds those could move a port's pins. Whether U-Boot listens on any
   port but the debug port is `unknown` too.
 - **Reading (stage 1).** Our serial driver reads by polling (`riscv-computer/ns16550`, "What is
-  built"), and the pump side would call it in its domain's turns. How many bytes the board's port
+  built"), and the pump side calls it in its domain's turns; on QEMU its replies came whole
+  ("Stage 1 on QEMU"). How many bytes the board's port
   keeps between turns is `unknown`, and so is whether its firmware leaves the port's queue on. A
   byte the port loses is reported, and the round then says silent.
 - **Time (stage 1).** A reply's time-out in stage 1, and the expiry and the rest time in stage 3,
@@ -287,7 +336,8 @@ To find out, before the stage that needs it:
   seL4 at 3338f802 never writes it. Step 3 is every domain getting its turn, not a clock.
   - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
     tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
-    (`riscv-computer/goldfish-rtc`). It reads the host's clock, which can be set back, and the
+    (`riscv-computer/goldfish-rtc`), and the pump side timed its silences by it on QEMU ("Stage 1
+    on QEMU"). It reads the host's clock, which can be set back, and the
     watch ends a round whose clock went back.
   - On the board it is the chip's timer (`starfive,jh7110-timers` at 0x13050000, 24 MHz,
     `tools/dts/star64.dts` at 3338f802). Its counters are 32 bits, so one comes round every 179 s,
@@ -302,9 +352,16 @@ To find out, before the stage that needs it:
   the clock controller nor the reset controller, which stage 1's Policy keeps from it, and which
   sDDF's driver doesn't touch either. Still `unknown`: whether the clocks are still on once seL4
   has started. The Policy check is also to show that only the pump side holds the timer. How long
-  the watch's patience should be is not chosen. And the outside program can still tell time as
-  coarsely as the page's count changes.
-- **The outside program on QEMU (stage 1).** A line of its own there, out and in.
+  the watch's patience should be on a real line is not chosen: the QEMU runs use 500 ms, picked
+  for them. And the outside program can still tell time as coarsely as the page's count changes.
+- **The gap between frames (stage 1).** The watch begins a round as soon as the last has ended,
+  and on QEMU it asked again as fast as the answers came. Modbus over a serial line asks for a
+  silence of at least 3.5 characters between frames (the serial line guide, 2.5.1.1). The watch
+  keeps none.
+- **The outside program on QEMU (stage 1).** A line of its own there, out and in. QEMU's `virt`
+  has one serial port, and the pump side holds it. On the debug kernel the outside program's status
+  goes out through the kernel's console, down the controller's line; on the verified kernel it has
+  no way out.
 - **What real towns run (stage 1).** The attack notice names two controllers, the MicroLogix 1100
   and 1400. The simulated one speaks Modbus over serial, because it is simple and open; how well
   that stands for them is `unknown`.

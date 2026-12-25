@@ -9,4 +9,6 @@ repository.workspace = true
 
 [dependencies]
 serde_json = "=1.0.154"
+# The pump guard's frames and its CRC, for the build tool to play its controller with.
+tentzhen-pump-guard = { path = "../../firmware/pump-guard" }
 tentzhen-system = { path = "../system" }

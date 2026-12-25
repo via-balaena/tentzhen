@@ -4,12 +4,17 @@ use std::process::{Command, ExitCode};
 
 use xtask::{Env, Kernel, System};
 
-const USAGE: &str = "usage: cargo xtask <command> [step0 | step1], step 0's system if none is named
+const USAGE: &str =
+    "usage: cargo xtask <command> [step0 | step1 | guard1], step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
   run      build it and boot it on QEMU, in this terminal (Ctrl-A then X quits)
   test     build it, boot it, and check what it prints: step 0's probe is to be stopped, and
            step 1's partition a is to say it is up, and b nothing
+           guard1, the pump guard's stage 1: the build tool plays its controller, and the
+           pump side is to send only its two reads, wait out a silent controller, and ask
+           again at once after a reply it refuses; on debug, the outside program is also to
+           say what the pump side heard
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
@@ -29,6 +34,7 @@ fn main() -> ExitCode {
     let system = match args.next().as_deref() {
         None | Some("step0") => System::Step0,
         Some("step1") => System::Step1,
+        Some("guard1") => System::Guard1,
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
@@ -52,6 +58,8 @@ fn main() -> ExitCode {
                 Err(format!("QEMU: {status}"))
             }
         }),
+        "test" if system == System::Guard1 => xtask::guard::check(Kernel::Verified),
+        "debug" if system == System::Guard1 => xtask::guard::check(Kernel::Debug),
         "test" => xtask::build_and_boot(Kernel::Verified, system).map(|lines| print(&lines)),
         "control" => xtask::build_and_boot(Kernel::WithFpu, system).map(|lines| print(&lines)),
         "debug" => xtask::build_and_boot(Kernel::Debug, system).map(|lines| print(&lines)),

@@ -1145,9 +1145,13 @@ mod tests {
 
     /// The Quality Gate's step "Which steps this run needs": on a pull request, project #7's QEMU
     /// tests run when it changes one of the paths the step lists, and only then: `riscv-computer/`,
-    /// the workflows, a .cargo folder at the root, which Cargo reads from every folder below it, or
-    /// `.gitattributes`, which changes the bytes git checks out; on a push to main or a run started
-    /// by hand, always. That the tests read nothing else in the repo is not tested.
+    /// the pump guard's pump side, which a partition there runs, the root `Cargo.toml`, which that
+    /// crate's manifest takes its edition from, the workflows, a .cargo folder at the root, which
+    /// Cargo reads from every folder below it, or `.gitattributes`, which changes the bytes git
+    /// checks out; on a push to main or a run started by hand, always. That the step lists each
+    /// crate project #7's manifests name outside `riscv-computer/` is
+    /// [`every_rust_file_of_project_7_is_in_the_trusted_base`]'s; that the tests read nothing else
+    /// in the repo is not tested.
     #[test]
     fn the_gate_runs_project_7_s_qemu_tests_on_a_pull_request_only_when_it_changes_a_path_it_lists()
     {
@@ -1160,8 +1164,19 @@ mod tests {
             ("a doc", vec![doc]),
             ("the spec", vec![("docs/riscv-computer.md", Some("x\n"))]),
             ("the gateware", vec![("gateware/sim.py", Some("x\n"))]),
-            ("the root workspace", vec![("Cargo.lock", Some("x\n"))]),
+            (
+                "the root workspace's lock",
+                vec![("Cargo.lock", Some("x\n"))],
+            ),
             ("the trusted base", vec![("trusted-base.toml", Some("x\n"))]),
+            (
+                "other firmware",
+                vec![("firmware/enforcer/src/lib.rs", Some("x\n"))],
+            ),
+            (
+                "a crate's own manifest",
+                vec![("crates/repo/Cargo.toml", Some("x\n"))],
+            ),
             ("nothing", vec![]),
         ] {
             assert_eq!(
@@ -1175,6 +1190,9 @@ mod tests {
             "riscv-computer/xtask/src/lib.rs",
             "riscv-computer/initializer/tentzhen.rs",
             "riscv-computer/loader/tentzhen.rs",
+            "firmware/pump-guard/src/lib.rs",
+            "firmware/pump-guard/Cargo.toml",
+            "Cargo.toml",
             ".github/workflows/quality-gate.yml",
             ".cargo/config.toml",
             ".gitattributes",
@@ -1751,8 +1769,12 @@ mod tests {
     /// `tests.rs` holds tests, not code that runs or builds the system, and is left out when
     /// [`only_tests`] says so. So that the files Cargo builds are the ones found here by name, and
     /// laid out as rustfmt lays them out, no file uses what [`escapes_the_count`] lists, and what
-    /// each manifest names ([`manifest_paths`]) is inside `riscv-computer/` and is no `tests.rs`.
-    /// The workspace's `target/`, which its builds write, is not walked.
+    /// each manifest names ([`manifest_paths`]) is in the repo and is no `tests.rs`. A manifest may
+    /// name a crate's folder outside `riscv-computer/`, as the pump guard's partition names its
+    /// pump side: that crate is then project #7's code too, so its files are held to all of the
+    /// above, and since the QEMU tests then build it, the Quality Gate's step "Which steps this
+    /// run needs" is to list its folder, and the root `Cargo.toml` if its manifest takes anything
+    /// from the workspace's. The workspace's `target/`, which its builds write, is not walked.
     #[test]
     fn every_rust_file_of_project_7_is_in_the_trusted_base() {
         fn walk(dir: &Path, skip: &Path, out: &mut Vec<PathBuf>) {
@@ -1778,28 +1800,81 @@ mod tests {
             .flat_map(|code| code.as_array().unwrap())
             .map(|file| file.as_str().unwrap())
             .collect();
+        let repo = root().canonicalize().unwrap();
+        let inside = repo.join("riscv-computer");
+        let in_repo = |path: &Path| {
+            let rel = path.strip_prefix(&repo).unwrap().to_string_lossy();
+            rel.replace('\\', "/")
+        };
+        let gate = fs::read_to_string(repo.join(".github/workflows/quality-gate.yml")).unwrap();
+        let (_, listed_paths) = gate
+            .split_once("              case \"$f\" in\n                riscv-computer/* | ")
+            .unwrap();
+        let (listed_paths, _) = listed_paths.split_once(") qemu=true ;;").unwrap();
+        let runs_qemu: BTreeSet<&str> = listed_paths
+            .split(['|', '\\', '\n'])
+            .map(str::trim)
+            .filter(|p| !p.is_empty())
+            .collect();
+        // Project #7's folder, and then each crate's folder a manifest names outside it.
+        let mut folders = vec![inside.clone()];
+        let mut walked = BTreeSet::new();
         let mut files = Vec::new();
-        let project = root().join("riscv-computer");
-        walk(&project, &project.join("target"), &mut files);
-        let inside = project.canonicalize().unwrap();
-        let (mut rust, mut manifests) = (0, 0);
-        for file in files {
-            let rel = file.strip_prefix(root()).unwrap().to_string_lossy();
-            let rel = rel.replace('\\', "/");
-            if file.ends_with("Cargo.toml") {
-                manifests += 1;
+        while let Some(folder) = folders.pop() {
+            if !walked.insert(folder.clone()) {
+                continue;
+            }
+            let from = files.len();
+            walk(&folder, &inside.join("target"), &mut files);
+            for file in &files[from..] {
+                if !file.ends_with("Cargo.toml") {
+                    continue;
+                }
+                let rel = in_repo(file);
                 let mut paths = Vec::new();
-                manifest_paths(&Value::Table(manifest(&file)), &mut paths);
+                manifest_paths(&Value::Table(manifest(file)), &mut paths);
                 for named in paths {
                     let at = file.parent().unwrap().join(&named).canonicalize();
                     let at = at.unwrap_or_else(|e| panic!("{rel} names {named}: {e}"));
                     assert!(
-                        at.starts_with(&inside)
+                        at.starts_with(&repo)
                             && !at.starts_with(inside.join("target"))
                             && !at.ends_with("tests.rs"),
-                        "{rel} names {named}, which is outside riscv-computer/ or is a tests.rs"
+                        "{rel} names {named}, which is outside the repo, in target/ or a tests.rs"
                     );
+                    if at.starts_with(&inside) {
+                        continue;
+                    }
+                    assert!(
+                        at.join("Cargo.toml").is_file(),
+                        "{rel} names {named}, outside riscv-computer/, which is no crate's folder"
+                    );
+                    let listed = format!("{}/*", in_repo(&at));
+                    assert!(
+                        runs_qemu.contains(listed.as_str()),
+                        "{rel} names {named}, and the Quality Gate's step \"Which steps this run \
+                         needs\" doesn't run project #7's QEMU tests for {listed}"
+                    );
+                    let its_manifest = fs::read_to_string(at.join("Cargo.toml")).unwrap();
+                    assert!(
+                        !its_manifest.contains("workspace = true")
+                            || runs_qemu.contains("Cargo.toml"),
+                        "{named} takes from the root Cargo.toml, which the Quality Gate's step \
+                         \"Which steps this run needs\" doesn't run project #7's QEMU tests for"
+                    );
+                    folders.push(at);
                 }
+            }
+        }
+        assert!(
+            walked.contains(&repo.join("firmware/pump-guard")),
+            "the pump guard's pump side is no longer walked: {walked:?}"
+        );
+        let (mut rust, mut manifests) = (0, 0);
+        for file in files {
+            let rel = in_repo(&file);
+            if file.ends_with("Cargo.toml") {
+                manifests += 1;
                 continue;
             }
             rust += 1;

@@ -153,17 +153,22 @@ id = "riscv-computer-partition"
 assumes = """
 Project #7's code in its partitions, ours, which nothing proves: step 0's partition \
 (riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), for \
-QEMU's port and the board's, the reader of QEMU's clock that the pump guard's partition is to \
-use, which no partition holds yet (goldfish-rtc), and what \
+QEMU's port and the board's, the pump guard's stage 1 partitions for QEMU (riscv-computer/guard1), \
+the reader of QEMU's clock that its pump side uses (goldfish-rtc), the pump side's own code, \
+which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
+docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
+file), and what \
 their threads find in their registers at their first instruction (partition-abi)."""
 code = [
     "riscv-computer/step0/src/main.rs",
     "riscv-computer/step1/src/main.rs",
+    "riscv-computer/guard1/src/main.rs",
     "riscv-computer/goldfish-rtc/src/lib.rs",
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
+    "firmware/pump-guard/src/lib.rs",
 ]
-lines = 408
+lines = 1117
 
 [[entry]]
 id = "riscv-computer-description"
@@ -193,15 +198,17 @@ the kernel's options and of the description's policy, on the platform seL4's bui
 it builds, and stops on a refusal, \
 builds the systems for the board, holds their kernel to its checks of the options and the RAM, \
 and writes each as an image for U-Boot, once its check of where U-Boot is to put it passes, \
-and checks each QEMU run's output, or a recording of the board's, and where each counter thread stopped, with System::check_run \
+and checks each QEMU run's output, or a recording of the board's, and where each counter thread stopped, with System::check_run, \
+and for the pump guard plays its controller on QEMU's serial port and checks what the port gives (guard.rs) \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
 own."""
 code = [
+    "riscv-computer/xtask/src/guard.rs",
     "riscv-computer/xtask/src/lib.rs",
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 1504
+lines = 1867
 
 [[entry]]
 id = "riscv-computer-loader"

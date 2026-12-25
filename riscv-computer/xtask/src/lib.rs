@@ -46,6 +46,7 @@ use serde_json::Value;
 use tentzhen_system::platform::{Platform, Ranges};
 use tentzhen_system::{Counter, Image, InputSpec, Places, Probe, Sizes, policy};
 
+pub mod guard;
 pub mod uimage;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -226,6 +227,9 @@ pub enum System {
     Step0,
     /// Step 1's: two partitions in two domains, one holding the serial port.
     Step1,
+    /// The pump guard's stage 1 (`docs/pump-guard.md`): the pump side, which holds the
+    /// controller's serial port and a clock, and the outside program, which reads the status page.
+    Guard1,
 }
 
 impl System {
@@ -233,6 +237,7 @@ impl System {
         match self {
             System::Step0 => "step0",
             System::Step1 => "step1",
+            System::Guard1 => "guard1",
         }
     }
 
@@ -240,6 +245,7 @@ impl System {
         match self {
             System::Step0 => "tentzhen-step0",
             System::Step1 => "tentzhen-step1",
+            System::Guard1 => "tentzhen-guard1",
         }
     }
 
@@ -247,6 +253,7 @@ impl System {
         match self {
             System::Step0 => policy::STEP0,
             System::Step1 => policy::STEP1,
+            System::Guard1 => policy::GUARD1,
         }
     }
 
@@ -264,6 +271,10 @@ impl System {
             }
             System::Step1 => tentzhen_system::step1(image, sizes, machine.places())
                 .map(|(spec, layout)| (spec, layout.probes.to_vec(), layout.counters.to_vec())),
+            System::Guard1 if machine == Machine::Virt => {
+                tentzhen_system::guard1(image, sizes).map(|(spec, _)| (spec, vec![], vec![]))
+            }
+            System::Guard1 => Err("the pump guard's stage 1 is described for QEMU alone".into()),
         }
     }
 
@@ -274,12 +285,12 @@ impl System {
     fn dir(self, env: &Env, kernel: Kernel, machine: Machine) -> PathBuf {
         match self {
             System::Step0 => env.kernel_dir(kernel, machine),
-            System::Step1 => env.kernel_dir(kernel, machine).join(self.name()),
+            System::Step1 | System::Guard1 => env.kernel_dir(kernel, machine).join(self.name()),
         }
     }
 
-    /// Whether it is run on `kernel`: step 1's isn't on the control, which only step 0's probe
-    /// needs.
+    /// Whether it is run on `kernel`: step 1's and the pump guard's aren't on the control, which
+    /// only step 0's probe needs.
     pub fn runs_on(self, kernel: Kernel) -> bool {
         self == System::Step0 || kernel != Kernel::WithFpu
     }
@@ -287,7 +298,8 @@ impl System {
     /// The lines the system is to print on `kernel`, in order, each whole but for its [`HEX`]s,
     /// and what must appear on no other line ([`check_lines`]); `probes` and `counters` are the
     /// reads the description has step 1's partition b's threads try ([`System::describe`]). `None`
-    /// for a kernel it isn't run on.
+    /// for a kernel it isn't run on, and for the pump guard, whose run is a conversation with its
+    /// controller and not lines to read ([`guard`]).
     pub fn markers(
         self,
         kernel: Kernel,
@@ -349,6 +361,7 @@ impl System {
                     Kernel::WithFpu => None,
                 }
             }
+            System::Guard1 => None,
         }
     }
 }
@@ -1639,6 +1652,9 @@ pub fn check_recording(env: &Env, kernel: Kernel, system: System, recording: &[u
 
 /// Builds `system`'s image for `kernel`, boots it and checks what it prints.
 pub fn build_and_boot(kernel: Kernel, system: System) -> Result<Vec<String>> {
+    if system == System::Guard1 {
+        return Err("guard1's run is a conversation with its controller: guard::check".into());
+    }
     if !system.runs_on(kernel) {
         return Err(format!(
             "{} isn't run on the {} kernel",

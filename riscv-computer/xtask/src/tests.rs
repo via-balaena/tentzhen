@@ -1853,3 +1853,345 @@ fn the_check_s_domains_are_the_kernel_s() {
         );
     }
 }
+
+/// Stage 1 of the pump guard on QEMU, on the verified kernel (`docs/pump-guard.md`, "The
+/// stages"): the two partitions start, and the pump side, through its own drivers for the
+/// machine's serial port and clock, asks the controller the build tool plays for the tank's level
+/// and then the pump, round after round ([`guard::silences_and_refusals`]). At a silent
+/// controller it asks the tank again when its patience has run out, by its clock, and not
+/// before; after a reply it refuses it asks again at once. From its first frame on, the port
+/// carries its two reads, whole, and no other byte: the pump side prints no text, and on this
+/// kernel the outside program can print none. Nothing here shows that the outside program runs,
+/// or what is on the page, which only the debug kernel shows.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_guard_s_pump_side_asks_its_two_reads_and_waits_out_a_silent_controller() {
+    guard::check(Kernel::Verified).unwrap();
+}
+
+/// The same on the debug kernel, and then a second run in which the outside program says what it
+/// reads on the status page, through the kernel's console ([`guard::outside_says_the_page`]): the
+/// empty page first, then each round's level and pump as the controller answered them, then that
+/// the controller is silent, the page's count two higher each time, and nothing else. The debug
+/// kernel's console is the controller's line, so there the outside program's lines reach the
+/// controller: what this run shows is the page, not that the outside program is kept from the
+/// line.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_the_debug_kernel_the_outside_program_says_what_the_pump_side_heard() {
+    guard::check(Kernel::Debug).unwrap();
+}
+
+/// The frames the build tool waits for are the pump guard's own list, and the bytes they hold
+/// are the seven the outside program's lines must not have; of printable text, only the digit
+/// one is among them.
+#[test]
+fn a_frame_s_bytes_are_seven_and_one_of_them_is_text() {
+    use tentzhen_pump_guard::FRAMES;
+    assert_eq!(
+        FRAMES,
+        [
+            [0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca],
+            [0x01, 0x02, 0x00, 0x00, 0x00, 0x01, 0xb9, 0xca]
+        ]
+    );
+    let in_frames: Vec<u8> = (0..=u8::MAX).filter(|&b| guard::in_a_frame(b)).collect();
+    assert_eq!(in_frames, [0x00, 0x01, 0x02, 0x04, 0x31, 0xb9, 0xca]);
+    let text: Vec<char> = in_frames
+        .iter()
+        .map(|&b| b as char)
+        .filter(|c| c.is_ascii_graphic() || c.is_ascii_whitespace())
+        .collect();
+    assert_eq!(text, ['1']);
+    for line in [
+        guard::page_line(0, None),
+        guard::page_line(11, None),
+        guard::page_line(2, Some((1234, true))),
+        guard::page_line(4_294_967_294, Some((u16::MAX, false))),
+        guard::page_line(1_111_111_110, Some((11_111, true))),
+    ] {
+        assert!(!line.bytes().any(guard::in_a_frame), "{line}");
+    }
+    assert_eq!(guard::page_line(0, None), "guard: page 0: silent");
+    assert_eq!(
+        guard::page_line(12, Some((1010, true))),
+        "guard: page I2: tank I0I0 mm, pump on"
+    );
+    assert_eq!(
+        guard::page_line(4, Some((900, false))),
+        "guard: page 4: tank 900 mm, pump off"
+    );
+}
+
+/// What the port gives is pulled apart as it comes: everything before the first 0x01 is kept as
+/// it came, digits and all; from there every byte a frame has is a frame's, and the frames are
+/// read whole, in order, however the bytes are cut and whatever text falls among them; the rest
+/// is text. What the threads sent is what follows the last of the marker line, before the first
+/// frame and after it, a line cut by a frame joined again; with no marker, nothing is theirs.
+#[test]
+fn the_port_s_bytes_come_apart_into_boot_frames_and_text() {
+    use tentzhen_pump_guard::Read::{PumpRunning, TankLevel};
+    let tank_frame = [0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca];
+    let pump_frame = [0x01, 0x02, 0x00, 0x00, 0x00, 0x01, 0xb9, 0xca];
+    let boot =
+        b"OpenSBI v1.5\r\nmemory 0x10 0x31\r\ngo\r\nearlier\r\ngo\r\nguard: page 0: silent\r\ngua";
+    let mut stream = boot.to_vec();
+    stream.extend(&tank_frame[..3]);
+    stream.extend(b"rd: page 2: tank I234 mm, pump on\r\n");
+    stream.extend(&tank_frame[3..]);
+    stream.extend(pump_frame);
+    stream.extend(b"guard: page 4");
+    stream.extend(tank_frame);
+    stream.extend(b": silent\r\nguard: pa");
+    for cut in [1, 2, 3, 7, stream.len()] {
+        let mut line = guard::Line::default();
+        let mut whole = Vec::new();
+        for bytes in stream.chunks(cut) {
+            whole.extend(line.take(bytes).unwrap());
+        }
+        assert_eq!(whole, [TankLevel, PumpRunning, TankLevel], "{cut}");
+        assert_eq!(line.asked, whole, "{cut}");
+        assert_eq!(line.boot, boot, "{cut}");
+        assert_eq!(
+            line.text, b"rd: page 2: tank I234 mm, pump on\r\nguard: page 4: silent\r\nguard: pa",
+            "{cut}"
+        );
+        let theirs = line.after("go\r\n").unwrap();
+        assert_eq!(
+            theirs,
+            b"guard: page 0: silent\r\nguard: page 2: tank I234 mm, pump on\r\n\
+              guard: page 4: silent\r\nguard: pa",
+            "{cut}"
+        );
+        assert_eq!(
+            guard::whole_lines(&theirs),
+            [
+                "guard: page 0: silent",
+                "guard: page 2: tank I234 mm, pump on",
+                "guard: page 4: silent"
+            ],
+            "{cut}"
+        );
+        assert_eq!(line.after("gone\r\n"), None, "{cut}");
+        // A marker that comes only after the first frame is not the boot's.
+        assert_eq!(line.after("silent\r\nguard: pa"), None, "{cut}");
+    }
+    assert_eq!(guard::whole_lines(b""), [""; 0]);
+    assert_eq!(guard::whole_lines(b"not whole"), [""; 0]);
+    assert_eq!(guard::whole_lines(b"\na \r\nb"), ["", "a"]);
+
+    // The reads that became whole are given with the bytes that completed them.
+    let mut line = guard::Line::default();
+    assert_eq!(line.take(&tank_frame[..7]), Ok(vec![]));
+    assert_eq!(line.take(&tank_frame[7..]), Ok(vec![TankLevel]));
+    assert_eq!(line.take(&[]), Ok(vec![]));
+    let both: Vec<u8> = [pump_frame, tank_frame].concat();
+    assert_eq!(line.take(&both), Ok(vec![PumpRunning, TankLevel]));
+}
+
+/// A run of frame bytes that is no frame on the list is refused at its first wrong byte: a
+/// write's function code, a read of another address, a frame cut short by the next one, and a
+/// digit one in text, which is a frame's byte.
+#[test]
+fn bytes_that_are_no_read_on_the_list_are_refused() {
+    let tank_frame = [0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca];
+    let refused = |bytes: &[u8], says: &str| {
+        let mut line = guard::Line::default();
+        line.take(&tank_frame).unwrap();
+        assert_eq!(line.take(bytes), Err(says.to_string()), "{bytes:02x?}");
+    };
+    let begins = |sent: &str| {
+        format!("after 1 reads the pump side sent {sent}, which begins no read on its list")
+    };
+    // Function 0x06, a write, is no frame's byte, so it is text, and the address after it is
+    // where the frame goes wrong.
+    refused(&[0x01, 0x06, 0x00, 0x00], &begins("[01, 00]"));
+    refused(&[0x01, 0x04, 0x00, 0x01], &begins("[01, 04, 00, 01]"));
+    refused(&[0x01, 0x04, 0x01, 0x04], &begins("[01, 04, 01]"));
+    refused(&[0x00], &begins("[00]"));
+    refused(b"guard: page 12: silent\n", &begins("[31]"));
+    refused(
+        &[0x01, 0x02, 0x00, 0x00, 0x00, 0x01, 0x31],
+        &begins("[01, 02, 00, 00, 00, 01, 31]"),
+    );
+}
+
+/// What the port may carry besides frames, once the machine has printed its last line before a
+/// thread runs: on the verified kernel nothing, and on the debug kernel whole lines of the
+/// outside program's that say a page. Text sent ahead of the first frame is held to it as text
+/// after it is, each kernel has its own last line, and a run without that line is refused.
+#[test]
+fn only_frames_and_the_outside_program_s_page_lines_are_let_through() {
+    let loader = "seL4 kernel loader | INFO   Entering kernel\r\n";
+    let initializer = "DEBUG [sel4_capdl_initializer::initialize] Starting domain schedule\r\n";
+    assert_eq!(guard::last_before_threads(Kernel::Verified), loader);
+    assert_eq!(guard::last_before_threads(Kernel::WithFpu), loader);
+    assert_eq!(guard::last_before_threads(Kernel::Debug), initializer);
+    let with = |ahead: &[u8], text: &[u8]| {
+        let mut line = guard::Line::default();
+        line.take(format!("OpenSBI\r\n{loader}init\r\n{initializer}").as_bytes())
+            .unwrap();
+        line.take(ahead).unwrap();
+        line.take(&[0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca])
+            .unwrap();
+        line.take(text).unwrap();
+        line
+    };
+    let said = b"guard: page 0: silent\r\nguard: page 2: tank 900 mm, pump off\r\n";
+    let (first, second) = said.split_at(30);
+    for (ahead, text) in [(&b""[..], &said[..]), (said, b""), (first, second)] {
+        assert_eq!(
+            guard::only_the_guard_s(&with(ahead, text), Kernel::Debug),
+            Ok(())
+        );
+    }
+    assert_eq!(
+        guard::only_the_guard_s(&with(b"", b""), Kernel::Debug),
+        Ok(())
+    );
+    // On the verified kernel the initializer's lines are text after the loader's last.
+    let quiet = |ahead: &[u8], text: &[u8]| {
+        let mut line = guard::Line::default();
+        line.take(format!("OpenSBI\r\n{loader}").as_bytes())
+            .unwrap();
+        line.take(ahead).unwrap();
+        line.take(&[0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca])
+            .unwrap();
+        line.take(text).unwrap();
+        line
+    };
+    assert_eq!(
+        guard::only_the_guard_s(&quiet(b"", b""), Kernel::Verified),
+        Ok(())
+    );
+    for (ahead, text, all) in [
+        (&b""[..], &said[..], &said[..]),
+        (said, b"", said),
+        (b"x", b"", b"x"),
+        (b"", b"\n", b"\n"),
+        (b"up\n", b"x", b"up\nx"),
+    ] {
+        assert_eq!(
+            guard::only_the_guard_s(&quiet(ahead, text), Kernel::Verified),
+            Err(format!(
+                "text on the controller's line: {:?}",
+                String::from_utf8_lossy(all)
+            ))
+        );
+    }
+    for (ahead, text, other) in [
+        (&b""[..], &b"guard: panic\n"[..], "guard: panic\n"),
+        (b"guard: pump side up\n", b"", "guard: pump side up\n"),
+        (b"", b"guard: page 0: silent\r\nvm fault\n", "vm fault\n"),
+        (
+            b"guard: page 0: silent\r\n",
+            b"guard: page 2",
+            "guard: page 2",
+        ),
+        (b"", b"\n", "\n"),
+    ] {
+        assert_eq!(
+            guard::only_the_guard_s(&with(ahead, text), Kernel::Debug),
+            Err(format!("on the controller's line: {other:?}"))
+        );
+    }
+    // Each kernel's run is held to its own last line: the debug kernel's doesn't come on the
+    // verified kernel's run, and a run cut before it is refused.
+    assert_eq!(
+        guard::only_the_guard_s(&quiet(b"", b""), Kernel::Debug),
+        Err(format!("the machine never printed {initializer:?}"))
+    );
+    assert_eq!(
+        guard::only_the_guard_s(&guard::Line::default(), Kernel::Verified),
+        Err(format!("the machine never printed {loader:?}"))
+    );
+}
+
+/// The controller's answers are whole Modbus frames, CRC low byte first, and QEMU is started for
+/// a conversation with the serial port on its own input and output and no monitor, where a run
+/// that only reads uses `-nographic`.
+#[test]
+fn the_controller_s_answers_are_frames_and_qemu_s_port_is_raw() {
+    assert_eq!(guard::framed(&[0x02, 0x07]), [0x02, 0x07, 0x41, 0x12]);
+    assert_eq!(guard::tank(1234), guard::framed(&[1, 4, 2, 0x04, 0xd2]));
+    assert_eq!(guard::pump(true), guard::framed(&[1, 2, 1, 1]));
+    assert_eq!(guard::pump(false), guard::framed(&[1, 2, 1, 0]));
+
+    let built = Built {
+        image: "image.elf".into(),
+        at: None,
+        stub: "stub.bin".into(),
+        dir: ".".into(),
+        probes: vec![],
+        counters: vec![],
+    };
+    let reading = qemu_args(&built);
+    let talking = guard::qemu_args(&built);
+    let at = reading.iter().position(|a| a == "-nographic").unwrap();
+    assert_eq!(talking[..at], reading[..at]);
+    assert_eq!(
+        talking[at..at + 6],
+        ["-display", "none", "-monitor", "none", "-serial", "stdio"]
+    );
+    assert_eq!(talking[at + 6..], reading[at + 1..]);
+}
+
+/// A read asked again after a silence is held to the watch's patience, which is the partition
+/// program's own number, and one asked again after a refused reply to less: the first may be seen
+/// 50 ms early and no earlier, and the second is to come 50 ms or more before the patience ends.
+#[test]
+fn a_silence_is_held_to_the_patience_and_a_refusal_to_less() {
+    let source = include_str!("../../guard1/src/main.rs");
+    assert!(source.contains("\nconst PATIENCE_MS: u64 = 500;\n"));
+    assert_eq!(guard::PATIENCE, Duration::from_millis(500));
+    assert_eq!(guard::SLACK, Duration::from_millis(50));
+
+    let asked = Instant::now();
+    let after = |ms| asked + Duration::from_millis(ms);
+    for ms in [450, 500, 5500, 60_000] {
+        assert_eq!(guard::waited_out(asked, after(ms), "a read"), Ok(()));
+    }
+    for ms in [1, 200, 449] {
+        assert_eq!(
+            guard::waited_out(asked, after(ms), "a read"),
+            Err(format!(
+                "a read: asked again after {ms}ms, with a patience of 500ms"
+            ))
+        );
+    }
+    // A read seen before the one it follows waited no time at all.
+    assert!(guard::waited_out(after(500), asked, "a read").is_err());
+    assert_eq!(guard::at_once(after(500), asked, "a reply"), Ok(()));
+    for ms in [0, 200, 449] {
+        assert_eq!(guard::at_once(asked, after(ms), "a reply"), Ok(()));
+    }
+    for ms in [450, 500, 999] {
+        assert_eq!(
+            guard::at_once(asked, after(ms), "a reply"),
+            Err(format!(
+                "a reply: asked again only after {ms}ms, with a patience of 500ms"
+            ))
+        );
+    }
+}
+
+/// The pump guard's system is built under its own names and checked against its own policy, and
+/// it has no lines to wait for on any kernel: a run that only reads is refused for it before
+/// anything is built, since its run is a conversation ([`guard::check`]).
+#[test]
+fn the_guard_has_its_own_names_and_no_run_that_only_reads() {
+    assert_eq!(System::Guard1.name(), "guard1");
+    assert_eq!(System::Guard1.partition(), "tentzhen-guard1");
+    assert_eq!(System::Guard1.policy(), policy::GUARD1);
+    assert_ne!(policy::GUARD1, policy::STEP1);
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+        assert_eq!(System::Guard1.markers(kernel, &[], &[]), None);
+        assert_eq!(
+            build_and_boot(kernel, System::Guard1),
+            Err("guard1's run is a conversation with its controller: guard::check".to_string())
+        );
+    }
+    assert!(System::Guard1.runs_on(Kernel::Verified));
+    assert!(System::Guard1.runs_on(Kernel::Debug));
+    assert!(!System::Guard1.runs_on(Kernel::WithFpu));
+}
