@@ -37,8 +37,8 @@
 //!
 //! The device is reached through [`Registers`], so the driver is tested on the host against a
 //! model of it (the tests below), written from the above, and is to run on seL4 against the
-//! mapped device ([`Mmio`]). That it tells the time on the board is `unknown`: it has not run
-//! there.
+//! mapped device ([`Mmio`]). That it tells the time on the board is `unknown`: the one time the
+//! guard ran there the timer was held in reset (`docs/pump-guard.md`, "Stage 1 for the board").
 #![cfg_attr(not(test), no_std)]
 
 /// The control register, written: [`CONTINUOUS`] for a counter that runs on.

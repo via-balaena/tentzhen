@@ -120,7 +120,8 @@ for every load, as a measurement record.
 ## What is built
 
 **The pump side's logic,** of stage 1, in `firmware/pump-guard` (2026-12-25). The guard's pump-side
-partition runs it on QEMU ("Stage 1 on QEMU", below). None of it has run on the board.
+partition runs it on QEMU ("Stage 1 on QEMU", below). On the board it has asked nothing yet
+("Stage 1 for the board").
 
 | what | grade | shown by |
 |---|---|---|
@@ -153,8 +154,8 @@ What this leaves `unknown`:
   to its request, so a late reply to a read given up can be taken as the answer to the same read
   asked again.
 - **The watch's clock.** The watch counts its patience on a clock the partition is to give: a timer
-  of its own ("Open"). The driver for QEMU's is below; the board's is written and has not run there
-  ("Stage 1 for the board"). How many ticks the patience should be is not chosen.
+  of its own ("Open"). The driver for QEMU's is below; the board's is written and has not counted
+  there ("Stage 1 for the board"). How many ticks the patience should be is not chosen.
 - **The controller's side.** The unit, the two addresses and millimetres are choices made here. The
   simulated controller matches them, and a real one's are its own.
 
@@ -425,8 +426,10 @@ What this leaves `unknown`:
 - **On the gate's runner** the test has passed once, in the run named under "Stage 1 on QEMU".
 
 **Stage 1 for the board** (2026-12-25): a clock made of the board's timer; the guard's system
-described for the board, with a policy for it; and the build tool's side of a run there. None of
-it has run on the board.
+described for the board, with a policy for it; and the build tool's side of a run there. Started
+on the board once, on the debug kernel, the guard booted and its pump side asked nothing: the
+firmware built from source leaves the timer in reset (2026-12-26, below). The build tool now has
+U-Boot take it out of reset before the start, which has not run on the board.
 
 | what | grade | shown by |
 |---|---|---|
@@ -435,12 +438,15 @@ it has run on the board.
 | The board's policy (`guard1-star64-policy.toml`) is QEMU's but for the clock's device, the timer, and the pump side's write to it. The description keeps to it on the Star64's platform, and the outside program is still allowed nothing but to read the page. The policy names two devices, the port and the timer, so no label holds the chip's pin, clock or reset controllers: a description whose clock's frame is the clock controller's page is refused | `tested` | `the_board_s_policy_is_qemu_s_but_for_the_clock`, on a platform written out in the test, which `the_check_reads_the_board_s_platform_from_sel4_s_build` holds to seL4's build for the Star64 |
 | The build tool builds the guard and its Takeover for the board, each as an image U-Boot can place, held to that policy on the platform seL4's build lists | `tested` | `the_guard_is_built_for_the_board_under_the_board_s_policy` |
 | For a run on the board (`cargo xtask board-guard`) the build tool types U-Boot the command that starts the image only once U-Boot's CRC-32 of what is in RAM is the built image's; then it plays the controller over the board's serial port and holds the port to the conversation and the check QEMU's run is held to. Text on the line that is no page's line fails the run | `tested`, against a stand-in for the board | `the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qemu_s_run`, `the_board_s_guard_is_held_to_both_conversations_on_the_debug_kernel`, `the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries_other_text`, `u_boot_s_crc_is_the_eight_digits_after_its_arrow` |
+| Under the firmware built from source, at U-Boot's prompt, the timer's bus clock and channel 0's are on, and the timer is held in reset: its five resets are asserted, none is reported released, and every register of channel 0 reads 0. Under the firmware the board arrived with none was asserted | `measured`, once | `lab/records/2026-12-26-vf2-guard1-timer-in-reset.toml` |
+| Started so on the board, on the debug kernel, the guard's image boots, the initializer starts its threads, and the outside program says `guard: page 0: silent`; the pump side asks no read in 120 s and puts no byte on the line, and the kernel reports no fault | `measured`, once | the same record |
+| Before it starts the guard the build tool has U-Boot take the timer's bus and channel 0 out of reset: it reads the two clocks' words, the word that holds the resets and, after its write, the word that reports them. The write clears those two bits and keeps the rest of the word as read; a timer already out of reset is written nothing. With a clock off, or a reset not reported released, nothing is started | `tested`, against the stand-in, whose guard's clock stands still with its timer in reset | `the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started`, `u_boot_s_words_are_the_hex_after_the_address` |
 
 The controller's line on the board is its first serial port, the one its firmware and a kernel
 that prints use too, as on QEMU; so there too the outside program's status goes out only on a
 debug kernel. Each rule in the clock's code was broken on purpose, 22 ways, and each in the
 description's change, the board's policy and the build tool's run, 29 ways, and a test failed for
-each (2026-12-25).
+each (2026-12-25); and each in what takes the timer out of reset, 23 ways, the same (2026-12-26).
 
 What this leaves `unknown`:
 
@@ -449,11 +455,17 @@ What this leaves `unknown`:
   (`lab/records/2026-12-25-vf2-timer-clocked.toml`). Not measured: that the counter goes on from
   0xffffffff at zero, so that its round is 2^32 ticks; that a read of the value while it runs
   gives one moment's value; what the enable does to a counter that has run before.
-- **The timer's clocks.** The clock touches neither the clock controller nor the reset
-  controller. Under the firmware the board arrived with, the timer's clocks were on and its
-  resets released ("Open", "Time"). Under the firmware built from source that is not measured,
-  nor is either once seL4 has started. With them off the clock stands still, and the watch,
-  which sends only once its clock has gone on by the gap, sends nothing.
+- **Why the pump side asked nothing.** Not isolated. The timer was in reset before the start,
+  and a clock made of a counter that stands still stands still, with which the watch, which
+  sends only once its clock has gone on by the gap, sends nothing. What the counter read once
+  seL4 ran was not measured; the run with the reset released is what would show it.
+- **Who sets the timer up.** The pump side's clock touches neither the clock controller nor
+  the reset controller, and its policy gives it neither. So the reset is released before seL4
+  starts, here by a command the build tool types U-Boot. Whether the two clocks and the
+  released reset stay so once seL4 runs is not measured. A board that starts from its flash
+  with nobody typing would need its firmware to do the same; U-Boot's own driver for this
+  timer (`drivers/timer/starfive-timer.c` at 55084065, not built in ours) turns the clock on
+  and, as read, releases no reset.
 - **The stand-in is not the board.** It is U-Boot's prompt as the build tool expects it and the
   pump side's own watch on the Mac's clock. What the board's port keeps between the pump side's
   turns, and whether a kernel that prints puts anything else on the line there, it can't say.
@@ -531,7 +543,7 @@ To find out, before the stage that needs it:
   - That holds on QEMU. On the board, on the firmware it arrived with, step 1's partition b read
     `time` all the same (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`;
     `riscv-computer.md`, "Step 2 has begun"), in one load on the debug kernel. Why is `unknown`.
-    The guard has not run on the board. Takeover's `time` try is the same instruction
+    The guard's Takeover has not run on the board. Takeover's `time` try is the same instruction
     (`TAKEOVER_COUNTER`, `riscv-computer/partition-abi`), so there it is expected to return too,
     whichever timer the pump side is given, and Takeover's check on the debug kernel, which wants
     an illegal instruction at that read ("Stage 1 on QEMU"), to refuse the run as `board-check`
@@ -555,7 +567,8 @@ To find out, before the stage that needs it:
   - On the board it is the chip's timer (`starfive,jh7110-timers` at 0x13050000, 24 MHz,
     `tools/dts/star64.dts` at 3338f802). Its counters are 32 bits, so one comes round every 179 s,
     and the pump side reads it every turn. Its driver is written (`riscv-computer/jh7110-timer`,
-    "Stage 1 for the board") and has not run on the board.
+    "Stage 1 for the board") and has not counted on the board, where the firmware built from
+    source leaves the timer in reset.
   - sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, `drivers/timer/jh7110` and
     `drivers/timer/goldfish`, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.
 

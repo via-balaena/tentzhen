@@ -3695,6 +3695,60 @@ struct StandIn {
     kernel: Kernel,
     crc_in_ram: u32,
     stray: &'static str,
+    timer: Timer,
+}
+
+/// What the stand-in's U-Boot shows of the chip's timer: its two clocks' words, the word that
+/// holds its resets and the word that reports them. A write to the word that holds them shows
+/// in the word that reports, if `releases`. The stand-in's guard has a clock that goes on only
+/// with both clocks on and both resets reported released at `bootm`, as the board's guard asked
+/// nothing with its timer in reset (the lab log's entry 52).
+#[derive(Clone, Copy)]
+struct Timer {
+    clocks: [u32; 2],
+    asserted: u32,
+    released: u32,
+    releases: bool,
+}
+
+impl Timer {
+    /// As the firmware built from source left the board's (the lab log's entry 51).
+    const IN_RESET: Timer = Timer {
+        clocks: [0x8000_0000; 2],
+        asserted: 0x1fff_9fff,
+        released: 0x2000_6000,
+        releases: true,
+    };
+    /// As the firmware the board arrived with left it (entry 38).
+    const AS_IT_ARRIVED: Timer = Timer {
+        clocks: [0x8000_0000; 2],
+        asserted: 0x1c1f_ffff,
+        released: 0x23e0_0000,
+        releases: true,
+    };
+
+    fn word(&self, at: u64) -> u32 {
+        match at {
+            0x1302_01f0 => self.clocks[0],
+            0x1302_01f4 => self.clocks[1],
+            0x1302_0304 => self.asserted,
+            0x1302_0314 => self.released,
+            _ => 0,
+        }
+    }
+
+    fn write(&mut self, at: u64, value: u32) {
+        if at == 0x1302_0304 {
+            self.asserted = value;
+            if self.releases {
+                self.released = (self.released & !0x03e0_0000) | (!value & 0x03e0_0000);
+            }
+        }
+    }
+
+    fn counts(&self) -> bool {
+        self.clocks.iter().all(|clock| clock >> 31 == 1) && self.released >> 21 & 3 == 3
+    }
 }
 
 impl StandIn {
@@ -3706,6 +3760,7 @@ impl StandIn {
         let (from_board, mut to_tool) = std::io::pipe().unwrap();
         let typed = std::sync::Arc::new(Mutex::new(Vec::new()));
         let (commands, kernel) = (typed.clone(), self.kernel);
+        let mut timer = self.timer;
         let (sent, bytes) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
             let mut byte = [0];
@@ -3731,6 +3786,21 @@ impl StandIn {
                                 self.crc_in_ram
                             ),
                             "fdt" => String::new(),
+                            "md.l" | "mw.l" => {
+                                let mut numbers = line.split(' ').skip(1).map(|n| {
+                                    u64::from_str_radix(n.trim_start_matches("0x"), 16).unwrap()
+                                });
+                                let (at, n) = (numbers.next().unwrap(), numbers.next().unwrap());
+                                if line.starts_with("mw.l") {
+                                    timer.write(at, n as u32);
+                                    String::new()
+                                } else {
+                                    let words: Vec<String> = (0..n)
+                                        .map(|i| format!("{:08x}", timer.word(at + 4 * i)))
+                                        .collect();
+                                    format!("{at:08x}: {}    ....\r\n", words.join(" "))
+                                }
+                            }
                             "bootm" => {
                                 let boot = format!(
                                     "{line}\r\n## Booting kernel from Legacy Image at a0000000 ...\r\n\
@@ -3784,10 +3854,13 @@ impl StandIn {
                     }
                 }
             }
-            struct Since(Instant);
+            struct Since(Instant, bool);
             impl tentzhen_pump_guard::Clock for Since {
                 fn now(&mut self) -> u64 {
-                    self.0.elapsed().as_millis() as u64
+                    match self.1 {
+                        true => self.0.elapsed().as_millis() as u64,
+                        false => 0,
+                    }
                 }
             }
             struct Page([u32; tentzhen_pump_guard::WORDS]);
@@ -3809,7 +3882,7 @@ impl StandIn {
             let (patience, gap) = (guard::PATIENCE.as_millis(), guard::GAP.as_millis());
             let mut watch = tentzhen_pump_guard::Watch::new(
                 wire,
-                Since(Instant::now()),
+                Since(Instant::now(), timer.counts()),
                 patience as u64,
                 gap as u64,
             );
@@ -3854,11 +3927,17 @@ fn log_in(test: &str) -> PathBuf {
     dir.join("guard-board.raw")
 }
 
-/// What a board that behaves is typed, for an image of `bytes` bytes: [`guard::board_commands`]
-/// but for the Ctrl-C, each without its end.
+/// What a board that behaves is typed, for an image of `bytes` bytes, when its timer is in
+/// reset as the firmware built from source leaves it: [`guard::board_commands`] but for the
+/// Ctrl-C, each without its end, and between the CRC and the device tree what takes the timer
+/// out of reset ([`guard::timer_out_of_reset`]).
 fn typed_for(bytes: usize) -> Vec<String> {
     vec![
         format!("crc32 0xa0000000 {bytes:#x}"),
+        "md.l 0x130201f0 2".to_string(),
+        "md.l 0x13020304 1".to_string(),
+        "mw.l 0x13020304 0x1f9f9fff".to_string(),
+        "md.l 0x13020314 1".to_string(),
         "fdt move ${fdtcontroladdr} ${fdt_addr_r} 0x20000".to_string(),
         "bootm 0xa0000000 - ${fdt_addr_r}".to_string(),
     ]
@@ -3866,7 +3945,8 @@ fn typed_for(bytes: usize) -> Vec<String> {
 
 /// What the build tool types the board, and what it does with a stand-in for one that behaves
 /// ([`StandIn`]), on the verified kernel: it interrupts U-Boot for a prompt, asks the CRC-32 of
-/// as many bytes at 0xa0000000 as the image has, copies the device tree, and starts the image;
+/// as many bytes at 0xa0000000 as the image has, takes the timer out of reset, copies the
+/// device tree, and starts the image;
 /// then it holds the conversation QEMU's guard is held to, with a controller that answers, is
 /// silent and answers wrongly, and keeps every byte the port gave, U-Boot's included, as its log.
 #[test]
@@ -3895,6 +3975,7 @@ fn the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qem
         kernel: Kernel::Verified,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
+        timer: Timer::IN_RESET,
     };
     let (c, typed) = board.start(&log);
     let line = guard::board_run(c, &image, guard::Part::Silences).unwrap();
@@ -3924,6 +4005,7 @@ fn the_board_s_guard_is_held_to_both_conversations_on_the_debug_kernel() {
             kernel: Kernel::Debug,
             crc_in_ram: uimage::crc32(&image),
             stray: "",
+            timer: Timer::IN_RESET,
         };
         let (c, typed) = board.start(&log_in(name));
         let line = guard::board_run(c, &image, part).unwrap();
@@ -3953,6 +4035,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
         kernel: Kernel::Verified,
         crc_in_ram: built ^ 1,
         stray: "",
+        timer: Timer::IN_RESET,
     };
     let (c, typed) = board.start(&log);
     assert_eq!(
@@ -3971,6 +4054,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
         kernel: Kernel::Verified,
         crc_in_ram: built,
         stray: "",
+        timer: Timer::IN_RESET,
     };
     let (c, typed) = board.start(&log_in("the_board_s_guard_is_refused_page"));
     assert_eq!(
@@ -3997,6 +4081,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
             kernel,
             crc_in_ram: built,
             stray: "hello\r\n",
+            timer: Timer::IN_RESET,
         };
         let (c, _) = board.start(&log);
         let e = guard::board_run(c, &image, guard::Part::Silences).unwrap_err();
@@ -4025,6 +4110,139 @@ fn board_that_is_silent() -> (guard::Conversation, std::thread::JoinHandle<()>) 
     let log = log_in("board_that_is_silent");
     let c = guard::Conversation::over(None, to_board, from_board, Kernel::Verified, log);
     (c, echo)
+}
+
+/// Before it starts the guard the build tool has U-Boot take the timer's bus and channel 0 out
+/// of reset: it reads the timer's two clocks, the word that holds the resets and, after its
+/// write, the word that reports them. The write clears those two bits and leaves every other
+/// bit as it read it. A board whose timer is out of reset already, as the firmware the board
+/// arrived with left it, is written nothing. A board with one of the two clocks off, or one
+/// that does not report both resets released after the write, is not started: it is typed
+/// nothing after the read that showed it.
+#[test]
+fn the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started() {
+    assert_eq!(guard::TIMER_CLOCKS_AT, 0x1302_01f0);
+    assert_eq!(guard::CLOCK_ON, 0x8000_0000);
+    assert_eq!(guard::RESETS_ASSERTED_AT, 0x1302_0304);
+    assert_eq!(guard::RESETS_RELEASED_AT, 0x1302_0314);
+    assert_eq!(guard::TIMER_RESETS, 0x0060_0000);
+
+    let image = b"an image for a board whose timer runs".to_vec();
+    let all = typed_for(image.len());
+    let board = |timer| StandIn {
+        kernel: Kernel::Verified,
+        crc_in_ram: uimage::crc32(&image),
+        stray: "",
+        timer,
+    };
+
+    let (c, typed) = board(Timer::AS_IT_ARRIVED).start(&log_in("the_board_s_timer_as_it_arrived"));
+    let line = guard::board_run(c, &image, guard::Part::Silences).unwrap();
+    assert!(line.asked.len() >= 14, "{}", line.asked.len());
+    let without_the_write: Vec<String> = all
+        .iter()
+        .filter(|command| !command.starts_with("mw.l"))
+        .cloned()
+        .collect();
+    assert_eq!(without_the_write.len(), all.len() - 1);
+    assert_eq!(*typed.lock().unwrap(), without_the_write);
+
+    // Only one of the two resets held: the write clears it, and keeps the rest of the word.
+    let one = Timer {
+        asserted: 0x1c5f_ffff,
+        released: 0x23a0_0000,
+        ..Timer::AS_IT_ARRIVED
+    };
+    let (c, typed) = board(one).start(&log_in("the_board_s_timer_one_reset"));
+    guard::board_run(c, &image, guard::Part::Silences).unwrap();
+    assert_eq!(typed.lock().unwrap()[3], "mw.l 0x13020304 0x1c1fffff");
+
+    for (clocks, read) in [
+        ([0, 0x8000_0000], "00000000 80000000"),
+        ([0x8000_0000, 0x7fff_ffff], "80000000 7fffffff"),
+    ] {
+        let log = log_in("the_board_s_timer_clock_off");
+        let timer = Timer {
+            clocks,
+            ..Timer::IN_RESET
+        };
+        let (c, typed) = board(timer).start(&log);
+        assert_eq!(
+            guard::board_run(c, &image, guard::Part::Silences).unwrap_err(),
+            format!(
+                "the timer's two clocks, at 0x130201f0, read {read}, not both on: nothing was \
+                 started ({})",
+                log.display()
+            )
+        );
+        assert_eq!(*typed.lock().unwrap(), all[..2]);
+    }
+
+    for (released, read) in [
+        (0x2000_6000, "20006000"),
+        (0x2020_6000, "20206000"),
+        (0x2040_6000, "20406000"),
+    ] {
+        let log = log_in("the_board_s_timer_not_released");
+        let timer = Timer {
+            released,
+            releases: false,
+            ..Timer::IN_RESET
+        };
+        let (c, typed) = board(timer).start(&log);
+        assert_eq!(
+            guard::board_run(c, &image, guard::Part::Silences).unwrap_err(),
+            format!(
+                "the timer's resets are not both reported released: 0x13020314 reads {read}: \
+                 nothing was started ({})",
+                log.display()
+            )
+        );
+        assert_eq!(*typed.lock().unwrap(), all[..5]);
+    }
+}
+
+/// U-Boot's `md.l` prints the address, a colon, and the words in hex, eight digits each, up to
+/// four on a line, as the board's did (the lab log's entry 51). The words are read from the
+/// line that starts with the address asked; an answer without that line, or with fewer words
+/// on it, is refused.
+#[test]
+fn u_boot_s_words_are_the_hex_after_the_address() {
+    let answer = "md.l 0x130201f0 2\r\n130201f0: 80000000 0000001f                    ........\r\n\
+                  StarFive # ";
+    assert_eq!(
+        guard::words_printed(answer, 0x1302_01f0, 2),
+        Ok(vec![0x8000_0000, 0x1f])
+    );
+    assert_eq!(
+        guard::words_printed(answer, 0x1302_01f0, 1),
+        Ok(vec![0x8000_0000])
+    );
+    let four = "13020304: 1fff9fff 00000001 00000002 00000003  ................\r\n";
+    assert_eq!(
+        guard::words_printed(four, 0x1302_0304, 4),
+        Ok(vec![0x1fff_9fff, 1, 2, 3])
+    );
+    for (bad, at, count) in [
+        (answer, 0x1302_01f0, 3),
+        (answer, 0x1302_01f4, 1),
+        (
+            "md.l 0x130201f0 2\r\nUnknown command 'md.l' - try 'help'\r\n",
+            0x1302_01f0,
+            2,
+        ),
+        ("130201f0: 8000000g 80000000\r\n", 0x1302_01f0, 1),
+        ("130201f0: 800000 80000000\r\n", 0x1302_01f0, 1),
+        (" 130201f0: 80000000\r\n", 0x1302_01f0, 1),
+        ("", 0x1302_01f0, 1),
+    ] {
+        assert_eq!(
+            guard::words_printed(bad, at, count),
+            Err(format!(
+                "no {count} words at {at:#x} in U-Boot's answer: {bad:?}"
+            ))
+        );
+    }
 }
 
 /// U-Boot's `crc32` prints the CRC as eight hex digits after `==> ` (`hash_show`,

@@ -445,6 +445,89 @@ pub fn crc_printed(answer: &str) -> Result<u32> {
     u32::from_str_radix(digits, 16).map_err(|_| none())
 }
 
+/// Where the chip's clock and reset controller keeps the timer's two clocks the guard's clock
+/// needs, the timer's bus clock and channel 0's: a word for each clock, 4 bytes apart by its
+/// number, 124 and 125 (`JH7110_SYSCLK_TIMER_APB` and `JH7110_SYSCLK_TIMER0`,
+/// `dt-bindings/clock/starfive,jh7110-crg.h`, read in U-Boot's source at 55084065), from
+/// 0x13020000.
+pub const TIMER_CLOCKS_AT: u64 = 0x1302_0000 + 4 * 124;
+/// The bit of a clock's word that says it is on (Linux v6.12's `clk-starfive-jh71x0.h`, as the
+/// lab log's entry 38 has it).
+pub const CLOCK_ON: u32 = 1 << 31;
+/// The word that holds the timer's resets asserted, and the word that reports them released:
+/// the fourth of each kind, resets 96 to 127, the words of one kind starting at 0x2f8 and of
+/// the other at 0x308 (`jh7110_rst_info`, U-Boot's `drivers/reset/reset-jh7110.c` at 55084065).
+pub const RESETS_ASSERTED_AT: u64 = 0x1302_0000 + 0x2f8 + 4 * 3;
+/// See [`RESETS_ASSERTED_AT`]. A bit set here says its reset is released.
+pub const RESETS_RELEASED_AT: u64 = 0x1302_0000 + 0x308 + 4 * 3;
+/// The two resets the guard's clock needs released, the timer's bus reset and channel 0's:
+/// numbers 117 and 118 (`JH7110_SYSRST_TIMER_APB` and `JH7110_SYSRST_TIMER0`,
+/// `dt-bindings/reset/starfive,jh7110-crg.h`, in the same source), so bits 21 and 22 of their
+/// words.
+pub const TIMER_RESETS: u32 = 1 << (117 - 96) | 1 << (118 - 96);
+
+/// The `count` words U-Boot's `md.l` printed from `at`: the hex words after the address and
+/// its colon, on the line that starts with that address.
+pub fn words_printed(answer: &str, at: u64, count: usize) -> Result<Vec<u32>> {
+    let none = || format!("no {count} words at {at:#x} in U-Boot's answer: {answer:?}");
+    let start = format!("{at:08x}: ");
+    let line = answer
+        .lines()
+        .find_map(|line| line.strip_prefix(&start))
+        .ok_or_else(none)?;
+    let words: Vec<u32> = line
+        .split(' ')
+        .take(count)
+        .map_while(|word| match word.len() {
+            8 => u32::from_str_radix(word, 16).ok(),
+            _ => None,
+        })
+        .collect();
+    if words.len() != count {
+        return Err(none());
+    }
+    Ok(words)
+}
+
+/// Has U-Boot take the timer's bus and its channel 0 out of reset, where the firmware built
+/// from source leaves them (the lab log's entry 51): the pump side's partition holds the
+/// timer's page and no reset controller, so this is done before seL4 starts. The timer's two
+/// clocks are to be on already, which nothing here changes. The word that holds the resets is
+/// read, and written back with those two bits clear and every other bit as it was, only if
+/// one of the two is set; then the word that reports is to say both are released.
+pub fn timer_out_of_reset(c: &mut Conversation) -> Result<()> {
+    let clocks = words_at(c, TIMER_CLOCKS_AT, 2)?;
+    if clocks.iter().any(|clock| clock & CLOCK_ON == 0) {
+        return Err(format!(
+            "the timer's two clocks, at {TIMER_CLOCKS_AT:#x}, read {:08x} {:08x}, not both on: \
+             nothing was started",
+            clocks[0], clocks[1]
+        ));
+    }
+    let asserted = words_at(c, RESETS_ASSERTED_AT, 1)?[0];
+    if asserted & TIMER_RESETS != 0 {
+        let released = asserted & !TIMER_RESETS;
+        c.typed(
+            &format!("mw.l {RESETS_ASSERTED_AT:#x} {released:#x}\r"),
+            PROMPT_WITHIN,
+        )?;
+    }
+    let released = words_at(c, RESETS_RELEASED_AT, 1)?[0];
+    if released & TIMER_RESETS != TIMER_RESETS {
+        return Err(format!(
+            "the timer's resets are not both reported released: {RESETS_RELEASED_AT:#x} reads \
+             {released:08x}: nothing was started"
+        ));
+    }
+    Ok(())
+}
+
+/// The `count` words at `at` in the board's memory, by U-Boot's `md.l`.
+fn words_at(c: &mut Conversation, at: u64, count: usize) -> Result<Vec<u32>> {
+    let answer = c.typed(&format!("md.l {at:#x} {count:x}\r"), PROMPT_WITHIN)?;
+    words_printed(&answer, at, count)
+}
+
 /// Which of stage 1's two conversations a run on the board holds: a board runs one for each
 /// start, where QEMU is booted again for the second.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -461,7 +544,8 @@ pub const PROMPT_WITHIN: Duration = Duration::from_secs(20);
 /// Starts the guard's image, which is to be in the board's RAM already with U-Boot at its
 /// prompt, and holds `part` of stage 1's run with it: `c` is a conversation over the board's
 /// serial port, and `image` the image's file as it was built for `c`'s kernel. U-Boot's CRC-32
-/// of what is in RAM is to be the file's, or nothing is started. Once the machine has printed
+/// of what is in RAM is to be the file's, or nothing is started; and the timer is taken out of
+/// reset first ([`timer_out_of_reset`]), or nothing is started. Once the machine has printed
 /// its last line before a thread runs, the port is to give what it does on QEMU
 /// ([`only_the_guard_s`]). What the port gave is kept as the conversation's log either way.
 pub fn board_run(mut c: Conversation, image: &[u8], part: Part) -> Result<Line> {
@@ -482,6 +566,7 @@ pub fn board_run(mut c: Conversation, image: &[u8], part: Part) -> Result<Line> 
                  nothing was started"
             ));
         }
+        timer_out_of_reset(&mut c)?;
         c.typed(&fdt, PROMPT_WITHIN)?;
         c.send(bootm.as_bytes())?;
         match part {
