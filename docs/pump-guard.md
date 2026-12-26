@@ -435,8 +435,9 @@ on the board on the debug kernel, the guard booted and its pump side asked nothi
 built from source leaves the timer in reset. Started again, the same bytes, once the build tool
 had U-Boot take the timer out of reset, it held both conversations QEMU's guard is held to,
 and on the verified kernel the one that kernel can show (2026-12-26, below; each once, and the
-verified kernel's a second time with the build tool as it stands after its review). The Takeover
-has not run on the board.
+verified kernel's a second time with the build tool as it stands after its review). The
+Takeover's run on the verified kernel was made there once, and its run on the debug kernel has
+not been made ("Stage 1's Takeover for the board", below).
 
 | what | grade | shown by |
 |---|---|---|
@@ -503,7 +504,7 @@ What this leaves `unknown`:
   partition from the rest.
 
 **Stage 1's Takeover for the board** (2026-12-26): the build tool's side of the Takeover's two
-runs there, written and not yet run on the board. `cargo xtask board-guard guard1-takeover
+runs there, and the first of them made on the board, once. `cargo xtask board-guard guard1-takeover
 verified silences` is the guard's own run with the Takeover's image: the conversation with a
 controller, and the line to carry the pump side's reads and no other byte. `cargo xtask
 board-guard guard1-takeover debug tries` starts the image the same way, sends nothing, and holds
@@ -514,6 +515,7 @@ the line to the debug kernel's report of each thread's try, as QEMU's debug run 
 | The board has each part of the run on the kernel that can show it: the guard's conversation on either kernel and the page's on the debug kernel; the Takeover's conversation on the verified kernel and its tries on the debug kernel. Every other asking is refused by the function that would run it, before anything is typed | `tested` | `the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it`; for the tries, `the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try` |
 | For the Takeover's tries the build tool starts the image as it starts the guard's, the CRC-32 checked and the timer taken out of reset first, and then sends nothing; listens until the last thread's report has come, for the time allowed at most, and a second more; takes the pump side's whole frames out of the line; holds every line left to be text, which neither part of a frame cut in two is; and holds the lines to what QEMU's debug run is held to: each try reported stopped, the kernel's word on each empty slot, three threads stopped at the instruction that tries, and no thread saying its try returned, nor a page's line. The port's bytes are kept, and no times | `tested`, against the stand-in for the board, whose reports are written after what QEMU's kernel printed, each with its stack. Of the listening the test holds this much: a report 1.5 s late is waited for, a line 300 ms after the last report is seen, and a run allowed 300 ms is over in under 8 s. That the reports come in the threads' order has no case here: it is `check_lines`' rule | `the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try`, `a_frame_cut_in_two_by_text_is_no_text`; the order by `the_expected_lines_must_all_come_in_order` |
 | The Takeover is built for the board on both kernels, each an image U-Boot can place, its description holding the port and the timer and no other device | `tested` | `the_guard_is_built_for_the_board_under_the_board_s_policy` |
+| On the board, on the verified kernel, with the outside program swapped for the Takeover's eleven threads, the pump side held the guard's conversation with the build tool: 15 reads, the silent ones asked again 499.7 and 500.8 ms after, and from the loader's last line the line carried those reads, 120 bytes, and no other byte. Once, under the firmware built from source, loaded into RAM, with the timer taken out of reset by the build tool. What the threads did is not in it | `measured` | `lab/records/2026-12-26-vf2-guard1-takeover-verified-on-the-board.toml` |
 
 Each rule in this was broken on purpose, 36 ways, and a test failed for each (2026-12-26); the
 list of them is not kept in the repo. QEMU's debug run goes through the same listening and the
@@ -521,15 +523,15 @@ same checks, which were its own code before. That every line is text is new to b
 
 What this leaves `unknown`:
 
-- **The board.** Neither run has been made there.
+- **The debug run.** It has not been made on the board.
 - **No control on the board.** On QEMU a Takeover whose outside partition holds the port shows
   that the threads run on the verified kernel and that a store that reaches the port fails the
   check ("Stage 1's Takeover on QEMU"). That control is described for QEMU alone. So the board's
-  verified run, if it passes, says the line carried the guard's reads and no more, and nothing
-  of what the threads did.
+  verified run says the line carried the guard's reads and no more, and nothing of what the
+  threads did, nor that they ran.
 - **The `time` read.** Under the firmware built from source step 1's read of `time` was refused
   on the board ("Open", below: "Under OpenSBI v1.8.1"); the Takeover's is the same instruction,
-  and its thread has not run there.
+  and nothing yet shows what its thread did there.
 - **The line.** A frame of the pump side's cut in two by the kernel's text fails the run. At
   the port's 115200 baud a byte is 87 µs on the board's line and a frame 0.7 ms; whether the
   kernel's text cuts one there is not known.
@@ -603,8 +605,9 @@ To find out, before the stage that needs it:
   - That holds on QEMU. On the board, on the firmware it arrived with, step 1's partition b read
     `time` all the same (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`;
     `riscv-computer.md`, "Step 2 has begun"), in one load on the debug kernel. Why is `unknown`.
-    The guard's Takeover has not run on the board. Takeover's `time` try is the same instruction
-    (`TAKEOVER_COUNTER`, `riscv-computer/partition-abi`), so there it is expected to return too,
+    The guard's Takeover has not run on the board under that firmware. Takeover's `time` try is
+    the same instruction (`TAKEOVER_COUNTER`, `riscv-computer/partition-abi`), so there it is
+    expected to return too,
     whichever timer the pump side is given, and Takeover's check on the debug kernel, which wants
     an illegal instruction at that read ("Stage 1 on QEMU"), to refuse the run as `board-check`
     refused step 1's: expected, not run. What follows for stage 1's time-out and stage 3's expiry
