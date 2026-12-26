@@ -38,7 +38,8 @@ const USAGE: &str =
   board    build the system for the board, on seL4's Star64 platform with 4 GB of RAM, as an
            image its U-Boot is to start (step 0's: target/xtask/star64/verified/image.uimage;
            step 1's: target/xtask/star64/verified/step1/image.uimage; the guard's:
-           target/xtask/star64/verified/guard1/image.uimage); it loads nothing
+           target/xtask/star64/verified/guard1/image.uimage; its Takeover's:
+           target/xtask/star64/verified/guard1-takeover/image.uimage); it loads nothing
   board-debug  the same on the debug kernel (under target/xtask/star64/debug)
   board-check <system> <verified | debug> <file>
            hold what a recording of the board's serial port has after U-Boot last started an

@@ -263,7 +263,9 @@ cargo xtask board                   # step 0's: target/xtask/star64/verified/ima
 cargo xtask board step1             # step 1's: target/xtask/star64/verified/step1/image.uimage
 cargo xtask board guard1            # the pump guard's:
                                     # target/xtask/star64/verified/guard1/image.uimage
-cargo xtask board-debug [step1 | guard1]
+cargo xtask board guard1-takeover   # its Takeover's:
+                                    # target/xtask/star64/verified/guard1-takeover/image.uimage
+cargo xtask board-debug [step1 | guard1 | guard1-takeover]
                                     # the same on the debug kernel, which prints, under star64/debug
 cargo xtask board-check <system> <verified | debug> <file>
 cargo xtask board-guard guard1 <verified | debug> <silences | page> <serial port>

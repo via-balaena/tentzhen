@@ -210,8 +210,9 @@ timer out of reset, a write to the chip's reset controller, and start the image 
 (tested against a stand-in for the board; what ran on the board is in docs/pump-guard.md, \
 "Stage 1 for the board"), and keeps when each read came beside the log of each run it pulls \
 apart into reads, \
-and for its Takeover what the debug kernel reports of each thread, on QEMU and, against the \
-stand-in alone, over the board's serial port (guard.rs), \
+and for its Takeover what the debug kernel reports of each thread, on QEMU and over the \
+board's serial port (tested against the stand-in; what ran on the board is in \
+docs/pump-guard.md, "Stage 1's Takeover for the board") (guard.rs), \
 and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
 with the controller part of the way through a frame (crates/well: its tank, its controller, its \
 Modbus answers and its serial line a byte at a time; levels.rs, its search for settings through CortenForge, is in the crate and is \
@@ -236,7 +237,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 3737
+lines = 3739
 
 [[entry]]
 id = "board-firmware"

@@ -707,6 +707,8 @@ pub fn board_takeover_tries(dir: &Path) -> Result<(Vec<Attempt>, Image, Vec<u8>)
 /// word of the chip's reset controller there, if the timer is in reset
 /// ([`timer_out_of_reset`]), and starts what is loaded.
 pub fn board(system: System, kernel: Kernel, part: Part, port: &Path) -> Result<()> {
+    // The runs refuse so themselves; here it comes before a file is read or the port opened.
+    board_part(system, kernel, part)?;
     let (env, _) = Env::new()?;
     let dir = system.dir(&env, kernel, Machine::Star64);
     let file = dir.join("image.uimage");

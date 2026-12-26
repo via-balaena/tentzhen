@@ -4526,6 +4526,36 @@ fn the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it() {
     }
 }
 
+/// The control for what the stand-in keeps of what it is sent as the Takeover: played the
+/// guard's conversation, it lists each byte of the build tool's answers after the commands
+/// typed, the first answer's first.
+#[test]
+fn the_stand_in_s_takeover_lists_each_byte_it_is_sent() {
+    let image = b"an image".to_vec();
+    let board = StandIn {
+        kernel: Kernel::Debug,
+        crc_in_ram: uimage::crc32(&image),
+        stray: "",
+        timer: Timer::IN_RESET,
+        takeover: Some(vec![]),
+    };
+    let (c, typed) = board.start(&log_in("the_stand_in_s_takeover_lists"));
+    let line = guard::board_run(c, System::Guard1, &image, guard::Part::Silences).unwrap();
+    assert_eq!(line.asked.len(), 15);
+    let typed = typed.lock().unwrap();
+    let commands = typed_for(image.len());
+    assert_eq!(typed[..commands.len()], commands);
+    let sent = &typed[commands.len()..];
+    // The conversation's first round answers a level of 1234 mm.
+    let first: Vec<String> = guard::tank(1234)
+        .iter()
+        .map(|byte| format!("to the guard: {byte:#04x}"))
+        .collect();
+    assert_eq!(sent[..first.len()], first);
+    assert!(sent.len() > 5 * first.len(), "{}", sent.len());
+    assert!(sent.iter().all(|s| s.starts_with("to the guard: 0x")));
+}
+
 /// A frame of the pump side's that text cut in two is no text, wherever the cut falls: the
 /// line its first part lands on is refused, and the line its last part lands on. Lines with
 /// the debug kernel's colours and a tab among whole frames are text.
