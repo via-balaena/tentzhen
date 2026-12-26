@@ -4173,7 +4173,8 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
 /// What a debug kernel prints for the Takeover's threads `attempts`, written after what QEMU's
 /// printed: for each thread but the one that spins, what [`guard::reports`] expects, with a
 /// TCB's address where the kernel prints one and, where it prints the thread's place, the place
-/// `stopped` gives the thread, or 0x13000, and then the thread's stack, 17 lines; and before the
+/// `stopped` gives the thread, or 0x13000, and then the thread's stack, 17 lines with the one
+/// that heads it; and before the
 /// calling thread's fault, the kernel's word on each call it made on an empty slot and on its
 /// call of a pointer that is no slot.
 fn kernel_says(attempts: &[tentzhen_system::Attempt], stopped: &[(&str, &str)]) -> Vec<String> {
