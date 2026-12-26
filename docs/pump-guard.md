@@ -2,10 +2,10 @@
 
 **Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed"). The
 guard is not built.** Of stage 1 there is the pump side's logic and the guard's two partitions,
-which run on QEMU and have held stage 1's conversations on the board, each once ("Stage 1 for
-the board"), and a simulated well that the build tool plays as their controller on QEMU ("What
-is built"). Every other claim about the guard is `unknown` until a stage below
-earns it a grade (`verification.md`).
+which run on QEMU and have held stage 1's conversations on the board, the verified kernel's
+twice and each other once ("Stage 1 for the board"), and a simulated well that the build tool
+plays as their controller on QEMU ("What is built"). Every other claim about the guard is
+`unknown` until a stage below earns it a grade (`verification.md`).
 
 The guard is what project #7's VisionFive 2 is for, and stays part of that project
 (`riscv-computer.md`; Jon, 2026-12-24). It sits between the internet and a pump's controller, and it
@@ -432,8 +432,9 @@ described for the board, with a policy for it; and the build tool's side of a ru
 on the board on the debug kernel, the guard booted and its pump side asked nothing: the firmware
 built from source leaves the timer in reset. Started again, the same bytes, once the build tool
 had U-Boot take the timer out of reset, it held both conversations QEMU's guard is held to,
-and on the verified kernel the one that kernel can show (2026-12-26, below; each once). The
-Takeover has not run on the board.
+and on the verified kernel the one that kernel can show (2026-12-26, below; each once, and the
+verified kernel's a second time with the build tool as it stands after its review). The Takeover
+has not run on the board.
 
 | what | grade | shown by |
 |---|---|---|
@@ -450,6 +451,7 @@ Takeover has not run on the board.
 | Nine minutes after that start the pump side still asks 120 times in 60 s; between the two counts it ran 799 rounds in 399 s, each time good to a second | `measured`, once | `lab/records/2026-12-26-vf2-guard1-page-on-the-board.toml` |
 | Started again the same way for the page's conversation, the outside program says the empty page, then each of two answered rounds with the level and the pump the controller answered, then the silent round, and no other line; the line carries the six reads and those four lines and no other byte. The tank is asked again 499.730 ms after the read no answer came to, as the Mac read the bytes | `measured`, once, on the debug kernel | the same record |
 | On the verified kernel, started the same way, the pump side holds the conversation with a controller that answers, is silent and answers wrongly: 15 reads, and after the loader's last line those reads and no other byte. The tank is asked again 499.533 ms after a silent tank's read and 499.449 ms after a silent pump's, as the Mac read the bytes, and 5 to 15 ms after a reply it refuses | `measured`, once | `lab/records/2026-12-26-vf2-guard1-verified-on-the-board.toml` |
+| With the build tool as it stands after the review of its board run (f435ae7), the same firmware and the same verified image, started the same way, hold that conversation again: 15 reads, and after the loader's last line those reads and no other byte. The tank is asked again 500.060 ms after a silent tank's read and 499.578 ms after a silent pump's. In this start OpenSBI's boot hart was 2, where it was 1 in the four before, and the loader started on core 2 and brought up core 1 | `measured`, once | `lab/records/2026-12-26-vf2-guard1-verified-with-the-reviewed-tool.toml` |
 | Each run whose line the build tool pulls apart into reads keeps, beside its log, when each read came. The Takeover's debug run, taken as it comes, keeps none | `tested` | `a_run_s_times_are_each_read_s_since_the_first`, `the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qemu_s_run`, `a_run_taken_as_it_comes_keeps_no_times`. Added after the board's first conversation, which kept none |
 
 The controller's line on the board is its first serial port, the one its firmware and a kernel
@@ -481,7 +483,7 @@ What this leaves `unknown`:
   this timer (`drivers/timer/starfive-timer.c` at 55084065, not built in ours) turns the clock
   on and, as read, releases no reset.
 - **The stand-in is not the board.** It is U-Boot's prompt as the build tool expects it and the
-  pump side's own watch on the Mac's clock. On the board, in each of the three conversations,
+  pump side's own watch on the Mac's clock. On the board, in each of the four conversations,
   every answer the build tool sent was heard, and nothing but the guard's reads and the outside
   program's page lines was on the line once the threads ran, up to the last bytes the build tool
   waited for: a run's log ends there, and what the port gave after is in none. A longer run and
@@ -490,7 +492,10 @@ What this leaves `unknown`:
   (`Conversation::on`) takes a port. What picks the image's file, the log's name and the
   conversation from the command's words (`guard::board`, `main.rs`) has no test. The
   partition's program for the board is built by a test and run by none. Each of the board's
-  four starts above went through all three.
+  five starts above went through all three.
+- **The boot hart.** Four starts had OpenSBI's boot hart 1 and the fifth 2, from the same
+  firmware bytes; the guard held its conversation in both. What chooses the hart was not looked
+  into, and harts 3 and 4 have not been seen.
 - **The other three channels.** The page the pump side maps holds the registers of all four of
   the timer's channels. Its driver writes the first's alone; nothing but that code keeps the
   partition from the rest.
