@@ -3025,3 +3025,559 @@ fn guard_off_holds_only_with_the_bench_keeping_the_tank_and_the_others_losing_it
          stops unasked 0.000-5.750 m, 12 m3 unmet, 0 m3 spilled"
     );
 }
+
+#[test]
+#[ignore = "builds the board's firmware from source (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_boards_firmware_builds_to_the_recorded_bytes() {
+    let (env, _) = Env::new().unwrap();
+    let (built, first, second) = firmware::build_unrecorded(&env).unwrap();
+    let file = |path: &Path| fs::read(path).unwrap_or_else(|e| panic!("{}: {e}", path.display()));
+    let second_stage = file(&built.second_stage);
+    // The hashes the build gave are the files', and the files are the recorded bytes.
+    assert_eq!(first, firmware::sha256(&file(&built.first_stage)));
+    assert_eq!(second, firmware::sha256(&second_stage));
+    let parts = firmware::tree_lines(&second_stage).unwrap().join("\n  ");
+    assert_eq!(first, firmware::FIRST_STAGE_SHA256, "the first stage");
+    assert_eq!(
+        second,
+        firmware::SECOND_STAGE_SHA256,
+        "the second stage, part by part:\n  {parts}"
+    );
+    assert!(firmware::holds(&second_stage, &file(&built.opensbi)));
+    // The OpenSBI built is of the source with our change to its tables' script. Where awk walks
+    // a list in its order the bytes are these with the change or without, as on the Quality
+    // Gate's runner (run 51817535248), so the bytes alone do not show the change was made.
+    let script = env
+        .out
+        .join("src")
+        .join("opensbi")
+        .join(firmware::OPENSBI_TABLES_PATH);
+    let script =
+        fs::read_to_string(&script).unwrap_or_else(|e| panic!("{}: {e}", script.display()));
+    assert_eq!(
+        script
+            .matches("for (v = 1; v <= VAR_COUNT; v++) {\n")
+            .count(),
+        2
+    );
+    assert_eq!(script.matches("    for (v in VAR_LIST) {\n").count(), 0);
+}
+
+/// A device tree's header, saying it is `size` bytes, and that many bytes in all.
+fn tree(size: u32) -> Vec<u8> {
+    let mut tree = vec![0xd0, 0x0d, 0xfe, 0xed];
+    tree.extend(size.to_be_bytes());
+    tree.resize(size as usize, 0x11);
+    tree
+}
+
+#[test]
+fn the_first_stage_s_device_tree_is_to_start_at_its_end_symbol() {
+    // As the first stage GNU ld linked: the program, then the tree at once.
+    let mut image = vec![0x22; 0x400];
+    image.extend(tree(0x80));
+    assert_eq!(firmware::tree_at(&image, 0x400), Ok(()));
+    // As lld linked it (2026-12-25): a section after the image's end, and the tree 568 bytes
+    // further on.
+    let mut misplaced = vec![0x22; 0x400 + 568];
+    misplaced.extend(tree(0x80));
+    assert_eq!(
+        firmware::tree_at(&misplaced, 0x400),
+        Err("no device tree at 0x400: one starts at 0x638".to_string())
+    );
+    // One byte either way is as wrong.
+    for offset in [0x3ff, 0x401] {
+        assert!(firmware::tree_at(&image, offset).is_err(), "{offset:#x}");
+    }
+    assert_eq!(
+        firmware::tree_at(&[0x22; 0x400], 0x100),
+        Err("no device tree at 0x100: none in the image".to_string())
+    );
+    // A tree cut short: its header says more bytes than the image has.
+    image.pop();
+    assert_eq!(
+        firmware::tree_at(&image, 0x400),
+        Err("the device tree at 0x400 says it is 0x80 bytes, past the image's 0x47f".to_string())
+    );
+    // An offset at or past the image's end, or with no room for a header.
+    for offset in [0x47f, 0x478, 0x480, u64::MAX] {
+        assert!(firmware::tree_at(&image, offset).is_err(), "{offset:#x}");
+    }
+    // Only the header's first two words are read: a tree that says it is its 40-byte header
+    // alone is taken as it is said, and one that says it is less is not.
+    assert!(firmware::tree_at(&tree(40), 0).is_ok());
+    for size in [0, 8, 39] {
+        let mut short = tree(40);
+        short[4..8].copy_from_slice(&(size as u32).to_be_bytes());
+        assert_eq!(
+            firmware::tree_at(&short, 0),
+            Err(format!(
+                "the device tree at 0x0 says it is {size:#x} bytes, less than its header"
+            ))
+        );
+    }
+    assert!(firmware::tree_at(&[0xd0, 0x0d, 0xfe, 0xed, 0, 0, 0], 0).is_err());
+}
+
+/// The lines of OpenSBI's `scripts/carray.sh` that [`firmware::change_tables_script`] changes,
+/// and the loop it leaves, as they are at 74434f25.
+const TABLES_SCRIPT: &str = "BEGIN {\n      split(VARLIST,VAR_LIST,\" \")\n}\nEND {\n\tfor (v in VAR_LIST) {\n\t    print \"VAR_LIST \" v  \" = \" VAR_LIST[v] > \"/dev/stderr\"\n\t}\n    for (v in VAR_LIST) {\n\tprintf(\"extern %s;\\n\", VAR_LIST[v])\n    }\n    for (v in VAR_LIST) {\n\tprintf(\"\\t&%s,\\n\", VAR_LIST[v])\n    }\n}\n";
+
+#[test]
+fn opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them() {
+    let changed = firmware::change_tables_script(TABLES_SCRIPT).unwrap();
+    assert_eq!(
+        changed,
+        "BEGIN {\n      VAR_COUNT = split(VARLIST,VAR_LIST,\" \")\n}\nEND {\n\tfor (v in VAR_LIST) {\n\t    print \"VAR_LIST \" v  \" = \" VAR_LIST[v] > \"/dev/stderr\"\n\t}\n    for (v = 1; v <= VAR_COUNT; v++) {\n\tprintf(\"extern %s;\\n\", VAR_LIST[v])\n    }\n    for (v = 1; v <= VAR_COUNT; v++) {\n\tprintf(\"\\t&%s,\\n\", VAR_LIST[v])\n    }\n}\n"
+    );
+    // Run by this computer's awk on a list of twelve, the changed lines write both tables in
+    // the list's order. What the unchanged ones write is each awk's own, and is not asserted
+    // here: on the Mac, awk 20200816 was seen to give the second to the last, then the first.
+    let names: Vec<String> = (1..=12).map(|n| format!("driver_{n}")).collect();
+    let awk = Command::new("awk")
+        .arg("-v")
+        .arg(format!("VARLIST={}", names.join(" ")))
+        .arg(&changed)
+        .stdin(std::process::Stdio::null())
+        .output()
+        .unwrap();
+    assert!(
+        awk.status.success(),
+        "{}",
+        String::from_utf8_lossy(&awk.stderr)
+    );
+    let written: String = names
+        .iter()
+        .map(|name| format!("extern {name};\n"))
+        .chain(names.iter().map(|name| format!("\t&{name},\n")))
+        .collect();
+    assert_eq!(String::from_utf8_lossy(&awk.stdout), written);
+
+    // A script in which a place is not found as often as the change expects is refused: the
+    // count taken once, and two loops that write.
+    let split = "      split(VARLIST,VAR_LIST,\" \")\n";
+    let writes = "    for (v in VAR_LIST) {\n";
+    for (source, says) in [
+        (TABLES_SCRIPT.replacen(split, "", 1), "found 0 times, not 1"),
+        (format!("{TABLES_SCRIPT}{split}"), "found 2 times, not 1"),
+        (
+            TABLES_SCRIPT.replacen(writes, "", 1),
+            "found 1 times, not 2",
+        ),
+        (TABLES_SCRIPT.replace(writes, ""), "found 0 times, not 2"),
+        (format!("{TABLES_SCRIPT}{writes}"), "found 3 times, not 2"),
+    ] {
+        let e = firmware::change_tables_script(&source).unwrap_err();
+        assert!(
+            e.starts_with("scripts/carray.sh: ") && e.ends_with(says),
+            "{e}"
+        );
+    }
+    // A script already changed is refused too: the change is made to the commit's file.
+    assert!(firmware::change_tables_script(&changed).is_err());
+}
+
+/// A flattened device tree of the tokens given, with `strings` as its property names.
+fn flat_tree(tokens: &[u8], strings: &[u8]) -> Vec<u8> {
+    let mut tree = vec![0xd0, 0x0d, 0xfe, 0xed];
+    let total = 40 + tokens.len() + strings.len();
+    // Its size, where its tokens and its strings start, and six words the listing does not read.
+    for word in [total, 40, 40 + tokens.len(), 0, 17, 16, 0, 0, 0] {
+        tree.extend((word as u32).to_be_bytes());
+    }
+    tree.extend(tokens);
+    tree.extend(strings);
+    tree
+}
+
+/// A device tree's tokens: a node's start, its end, a property and the tree's end.
+fn node(name: &str) -> Vec<u8> {
+    let mut token = 1u32.to_be_bytes().to_vec();
+    token.extend(name.as_bytes());
+    token.push(0);
+    token.resize(token.len().next_multiple_of(4), 0);
+    token
+}
+fn property(name_at: u32, value: &[u8]) -> Vec<u8> {
+    let mut token = 3u32.to_be_bytes().to_vec();
+    token.extend((value.len() as u32).to_be_bytes());
+    token.extend(name_at.to_be_bytes());
+    token.extend(value);
+    token.resize(token.len().next_multiple_of(4), 0);
+    token
+}
+const NODE_END: [u8; 4] = [0, 0, 0, 2];
+const TREE_END: [u8; 4] = [0, 0, 0, 9];
+
+#[test]
+fn the_second_stage_s_parts_are_listed_each_with_its_hash() {
+    // As U-Boot's build writes the second stage: a time, and under `images` a node for each
+    // part, with what it is and its bytes.
+    let strings = b"timestamp\0description\0data\0";
+    let (timestamp, description, data) = (0, 10, 22);
+    let u_boot = [0x5a; 33];
+    let tokens = [
+        node(""),
+        property(timestamp, &[0x6a, 0xc4, 0x18, 0x25]),
+        node("images"),
+        node("uboot"),
+        property(description, b"U-Boot\0"),
+        property(data, &u_boot),
+        NODE_END.to_vec(),
+        // A token that says nothing.
+        vec![0, 0, 0, 4],
+        node("opensbi"),
+        property(data, &[0x5a; 32]),
+        property(data, &[]),
+        NODE_END.to_vec(),
+        NODE_END.to_vec(),
+        NODE_END.to_vec(),
+        TREE_END.to_vec(),
+    ]
+    .concat();
+    let tree = flat_tree(&tokens, strings);
+    assert_eq!(
+        firmware::tree_lines(&tree).unwrap(),
+        [
+            "/ timestamp: 6ac41825".to_string(),
+            "/images/uboot description: 552d426f6f7400".to_string(),
+            // More than 32 bytes: the length and the hash.
+            format!(
+                "/images/uboot data: 33 bytes, sha256 {}",
+                firmware::sha256(&u_boot)
+            ),
+            // 32 bytes, and none: the bytes.
+            format!("/images/opensbi data: {}", "5a".repeat(32)),
+            "/images/opensbi data: ".to_string(),
+        ]
+    );
+    // One byte of a part changed changes that part's line, and no other.
+    let mut other = tree.clone();
+    let at = tree.windows(33).position(|w| w == u_boot).unwrap();
+    other[at + 7] ^= 1;
+    let (lines, others) = (
+        firmware::tree_lines(&tree).unwrap(),
+        firmware::tree_lines(&other).unwrap(),
+    );
+    let differ: Vec<usize> = (0..lines.len())
+        .filter(|&i| lines[i] != others[i])
+        .collect();
+    assert_eq!(differ, [2]);
+
+    // What is no tree, or stops short, is refused, not listed in part.
+    assert_eq!(
+        firmware::tree_lines(b"not a tree"),
+        Err("the file does not start as a device tree".to_string())
+    );
+    assert!(firmware::tree_lines(&[0xd0, 0x0d, 0xfe]).is_err());
+    for len in [
+        4,
+        16,
+        40,
+        44,
+        tree.len() - strings.len() - 4,
+        tree.len() - strings.len(),
+    ] {
+        // Cut before its end token, the strings gone too.
+        assert!(firmware::tree_lines(&tree[..len]).is_err(), "{len}");
+    }
+    // A value said to be longer than the tree.
+    let long = flat_tree(
+        &[
+            node(""),
+            3u32.to_be_bytes().to_vec(),
+            0x100u32.to_be_bytes().to_vec(),
+            vec![0; 8],
+        ]
+        .concat(),
+        strings,
+    );
+    assert!(
+        firmware::tree_lines(&long)
+            .unwrap_err()
+            .contains("has no 0x100 bytes")
+    );
+    // A name that is not among the strings, and one with no end.
+    let nameless = flat_tree(
+        &[node(""), property(0x1000, &[1]), TREE_END.to_vec()].concat(),
+        strings,
+    );
+    assert!(firmware::tree_lines(&nameless).is_err());
+    let endless = flat_tree(
+        &[node(""), property(0, &[1]), TREE_END.to_vec()].concat(),
+        b"data",
+    );
+    assert!(firmware::tree_lines(&endless).is_err());
+    // A node ended that was never begun, and a token that starts nothing: each named where it
+    // is, the tokens starting at 0x28.
+    let unopened = flat_tree(&[NODE_END.to_vec(), TREE_END.to_vec()].concat(), strings);
+    assert_eq!(
+        firmware::tree_lines(&unopened),
+        Err("the device tree ends a node at 0x28 with none open".to_string())
+    );
+    let unknown = flat_tree(&[node(""), vec![0, 0, 0, 7]].concat(), strings);
+    assert_eq!(
+        firmware::tree_lines(&unknown),
+        Err("the device tree has 0x7 at 0x30, which starts nothing".to_string())
+    );
+    // Nodes that do not nest under one root: the tree ended with a node open, a property in no
+    // node, and a second root.
+    let open = flat_tree(
+        &[
+            node(""),
+            node("images"),
+            NODE_END.to_vec(),
+            TREE_END.to_vec(),
+        ]
+        .concat(),
+        strings,
+    );
+    assert_eq!(
+        firmware::tree_lines(&open),
+        Err("the device tree ends at 0x40 with a node open".to_string())
+    );
+    let homeless = flat_tree(&[property(data, &[1]), TREE_END.to_vec()].concat(), strings);
+    assert_eq!(
+        firmware::tree_lines(&homeless),
+        Err("the device tree has a property at 0x28 in no node".to_string())
+    );
+    let two_roots = flat_tree(
+        &[
+            node(""),
+            NODE_END.to_vec(),
+            node("x"),
+            NODE_END.to_vec(),
+            TREE_END.to_vec(),
+        ]
+        .concat(),
+        strings,
+    );
+    assert_eq!(
+        firmware::tree_lines(&two_roots),
+        Err("the device tree begins a second root at 0x34".to_string())
+    );
+    // A node's name that is no UTF-8 is listed with U+FFFD for each such byte, and what follows
+    // it is read from where its bytes end, not from where that text would.
+    let mut named = node("ab");
+    named[4..6].copy_from_slice(&[0xff, 0xfe]);
+    let odd = flat_tree(
+        &[
+            node(""),
+            named,
+            property(data, &[1, 2, 3, 4]),
+            NODE_END.to_vec(),
+            NODE_END.to_vec(),
+            TREE_END.to_vec(),
+        ]
+        .concat(),
+        strings,
+    );
+    assert_eq!(
+        firmware::tree_lines(&odd),
+        Ok(vec!["/\u{fffd}\u{fffd} data: 01020304".to_string()])
+    );
+}
+
+#[test]
+fn a_symbol_s_address_is_read_from_nm_s_lines() {
+    let nm = "0000000008021928 D _end\n\
+              0000000008000010 t _end_of\n\
+              0000000008000000 T _start\n\
+              \x20                U _undefined\n";
+    assert_eq!(firmware::symbol(nm, "_end"), Ok(0x802_1928));
+    assert_eq!(firmware::symbol(nm, "_start"), Ok(0x800_0000));
+    assert_eq!(
+        firmware::symbol(nm, "_en"),
+        Err("no symbol _en".to_string())
+    );
+    assert_eq!(
+        firmware::symbol(nm, "_undefined"),
+        Err("no symbol _undefined".to_string())
+    );
+    assert!(firmware::symbol("zz D _end\n", "_end").is_err());
+}
+
+#[test]
+fn the_firmware_s_builds_are_run_with_gnu_make_4_or_later() {
+    for (first_line, taken) in [
+        ("GNU Make 4.4.1", true),
+        ("GNU Make 4.0", true),
+        ("GNU Make 10.0", true),
+        // macOS's own.
+        ("GNU Make 3.81", false),
+        ("GNU Make 3.99", false),
+        ("bmake 4.4", false),
+        ("GNU Make", false),
+        ("GNU Make x.4", false),
+        ("", false),
+    ] {
+        assert_eq!(firmware::is_gnu_make_4(first_line), taken, "{first_line:?}");
+    }
+}
+
+#[test]
+fn an_option_is_at_its_value_or_off_in_u_boot_s_configuration() {
+    let config = "CONFIG_SPL_OPENSBI_SCRATCH_OPTIONS=0x0\n\
+                  # CONFIG_TOOLS_MKEFICAPSULE is not set\n\
+                  CONFIG_TOOLS_LIBCRYPTO=y\n\
+                  CONFIG_SPL_OPENSBI_SCRATCH_OPTIONS_MORE=0x7\n";
+    for (name, value) in firmware::U_BOOT_OPTIONS {
+        assert!(firmware::option_is(config, name, value), "{name}");
+    }
+    assert!(firmware::option_is(config, "TOOLS_LIBCRYPTO", Some("y")));
+    assert!(!firmware::option_is(config, "TOOLS_LIBCRYPTO", None));
+    assert!(!firmware::option_is(
+        config,
+        "TOOLS_MKEFICAPSULE",
+        Some("y")
+    ));
+    assert!(!firmware::option_is(
+        config,
+        "SPL_OPENSBI_SCRATCH_OPTIONS",
+        Some("0x1")
+    ));
+    assert!(!firmware::option_is(
+        config,
+        "SPL_OPENSBI_SCRATCH_OPTIONS",
+        None
+    ));
+    // A longer name that starts the same is another option.
+    assert!(firmware::option_is(config, "SPL_OPENSBI_SCRATCH", None));
+    // As U-Boot's own defaults leave the first: the build is to refuse it.
+    let default = config.replace("OPTIONS=0x0", "OPTIONS=0x1");
+    assert!(!firmware::option_is(
+        &default,
+        "SPL_OPENSBI_SCRATCH_OPTIONS",
+        Some("0x0")
+    ));
+}
+
+#[test]
+fn the_second_stage_is_to_hold_the_opensbi_built_whole() {
+    let opensbi = [1u8, 2, 3, 4, 5];
+    assert!(firmware::holds(&[9, 9, 1, 2, 3, 4, 5, 9], &opensbi));
+    assert!(firmware::holds(&opensbi, &opensbi));
+    // All but its last byte, or its bytes in two pieces.
+    assert!(!firmware::holds(&[9, 9, 1, 2, 3, 4, 9, 5], &opensbi));
+    assert!(!firmware::holds(&[1, 2, 3, 4], &opensbi));
+    assert!(!firmware::holds(&[1, 2, 3, 9, 4, 5], &opensbi));
+    // An OpenSBI of no bytes is not held by anything.
+    assert!(!firmware::holds(&opensbi, &[]));
+}
+
+#[test]
+fn the_firmware_s_files_are_held_to_the_recorded_bytes() {
+    let (first, second) = (firmware::FIRST_STAGE_SHA256, firmware::SECOND_STAGE_SHA256);
+    assert_eq!(firmware::recorded(first, second), Ok(()));
+    let other = firmware::sha256(b"another file");
+    assert!(firmware::recorded(&other, second).is_err());
+    assert!(firmware::recorded(first, &other).is_err());
+    assert!(firmware::recorded(second, first).is_err());
+    assert_ne!(first, second);
+    // The hash is SHA-256: FIPS 180-2's first example.
+    assert_eq!(
+        firmware::sha256(b"abc"),
+        "ba7816bf8f01cfea414140de5dae2223b00361a396177a9cb410ff61f20015ad"
+    );
+    let hex = |s: &str, len: usize| {
+        s.len() == len && s.chars().all(|c| matches!(c, '0'..='9' | 'a'..='f'))
+    };
+    for hash in [first, second, firmware::BINUTILS_SHA256] {
+        assert!(hex(hash, 64), "{hash}");
+    }
+    for commit in [firmware::OPENSBI_COMMIT, firmware::U_BOOT_COMMIT] {
+        assert!(hex(commit, 40), "{commit}");
+    }
+    for url in firmware::BINUTILS_URLS {
+        assert!(
+            url.starts_with("https://")
+                && url.ends_with(&format!("/{}.tar.xz", firmware::BINUTILS)),
+            "{url}"
+        );
+    }
+}
+
+/// Runs the linker wrapper as GCC runs it, with a stand-in linker that prints each argument it
+/// is given on a line of its own. `{dir}` in an argument is the folder the stand-ins are in:
+/// `{dir}/linker.sh`, and `{dir}/mycollect2`, which prints its arguments as `mine: `.
+fn ld_wrapper(args: &[&str]) -> String {
+    use std::os::unix::fs::PermissionsExt;
+    let dir = env::temp_dir().join(format!("tentzhen-xtask-ld-wrapper-{}", std::process::id()));
+    fs::create_dir_all(&dir).unwrap();
+    let (wrapper, linker) = (dir.join("ld-wrapper.sh"), dir.join("linker.sh"));
+    fs::write(&wrapper, firmware::LD_WRAPPER).unwrap();
+    for (file, says) in [(&linker, "linker"), (&dir.join("mycollect2"), "mine")] {
+        fs::write(
+            file,
+            format!("#!/bin/sh\nfor a; do echo \"{says}: $a\"; done\n"),
+        )
+        .unwrap();
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+    }
+    let out = Command::new("sh")
+        .arg(&wrapper)
+        .args(
+            args.iter()
+                .map(|a| a.replace("{dir}", &dir.to_string_lossy())),
+        )
+        .env("TENTZHEN_PIE_LD", &linker)
+        .output()
+        .unwrap();
+    assert!(out.status.success(), "{out:?}");
+    String::from_utf8(out.stdout).unwrap()
+}
+
+#[test]
+fn the_linker_wrapper_runs_our_linker_in_place_of_gcc_s_and_nothing_else() {
+    // GCC's link step: our linker, with every argument but collect2's own and the plugin's, in
+    // their order, and one with a space in it still one.
+    assert_eq!(
+        ld_wrapper(&[
+            "/gcc/libexec/collect2",
+            "-plugin",
+            "/gcc/libexec/liblto_plugin.so",
+            "-plugin-opt=/gcc/libexec/lto-wrapper",
+            "-plugin-opt=-fresolution=/tmp/cc.res",
+            "-fuse-ld=bfd",
+            "-pie",
+            "-T",
+            "fw dynamic.ld",
+            "a.o",
+            "-o",
+            "out.elf",
+        ]),
+        "linker: -pie\nlinker: -T\nlinker: fw dynamic.ld\nlinker: a.o\nlinker: -o\nlinker: out.elf\n"
+    );
+    // The plugin is whatever follows `-plugin`, by any name; a file elsewhere whose path has the
+    // plugin's name in it is the linker's to read; and a `-plugin` that ends the arguments takes
+    // nothing with it.
+    assert_eq!(
+        ld_wrapper(&[
+            "/gcc/libexec/collect2",
+            "-plugin",
+            "/gcc/libexec/another.so",
+            "/build/liblto_plugin test/a.o",
+            "-plugin-opt=x",
+            "b.o",
+            "-plugin",
+        ]),
+        "linker: /build/liblto_plugin test/a.o\nlinker: b.o\n"
+    );
+    // Any other subprogram runs as it is, with its arguments as they are, one with a space in
+    // it still one: a subprogram given `-plugin` and collect2's own arguments, whose own name
+    // only ends as collect2's does, and one given `collect2` as an argument.
+    assert_eq!(
+        ld_wrapper(&[
+            "{dir}/mycollect2",
+            "-plugin",
+            "x.so",
+            "-fuse-ld=bfd",
+            "-plugin-opt=x",
+            "a b.o",
+        ]),
+        "mine: -plugin\nmine: x.so\nmine: -fuse-ld=bfd\nmine: -plugin-opt=x\nmine: a b.o\n"
+    );
+    assert_eq!(ld_wrapper(&["echo", "collect2"]), "collect2\n");
+    let dir = env::temp_dir().join(format!("tentzhen-xtask-ld-wrapper-{}", std::process::id()));
+    fs::remove_dir_all(&dir).unwrap();
+}

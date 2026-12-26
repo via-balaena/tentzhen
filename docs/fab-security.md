@@ -465,6 +465,9 @@ guide loads its first stage into SRAM over USB, which "does not modify the on-bo
 (`k1-spl.rst`). The JH-7110's BootROM has a "UART Serial XMODEM loader" (`jh7110_common.rst`), and
 oreboot's VisionFive 2 README runs the board "in UART loader mode". CLAUDE.md asks for explicit
 approval before flashing firmware to a device "not listed as a lab target" (`lab/targets.toml`).
+On 2026-12-25 the VisionFive 2 was started that way for project #7, with U-Boot's first stage,
+OpenSBI and U-Boot built from source and its flash not written
+(`lab/records/2026-12-25-vf2-newer-firmware.toml`; `riscv-computer.md`, "Step 2 has begun").
 
 **One board first.** Jon, 2026-11-30, of three VisionFive 2s: "using these in the fab network
 instead of pis or nucs"; then: "i ordered just one visionfive board. i will order the TPM board
@@ -483,9 +486,10 @@ approved these three, 2026-11-30):
 If it does, a second answers whether twins report identical PCRs, and a third is the spare.
 
 The same board is project #7's first computer (`riscv-computer.md`). These checks run Fedora on it,
-and that project runs seL4 and its own system, each from its own SD card. Both run on the firmware
-in the board's flash, so a change to it for one is a change for the other. Project #7's step 2 runs
-first, on the firmware the board arrives with (`riscv-computer.md`, "Rules for the board").
+and that project runs seL4 and its own system, each from its own SD card. Both start from the
+firmware in the board's flash, so a change to it for one is a change for the other. Project #7's
+step 2 ran first, on the firmware the board arrived with, and has since run under newer firmware
+loaded into RAM, the flash not written (`riscv-computer.md`, "Rules for the board").
 
 **Its TPM:** ST's STPM4RasPIV21 board, ordering code SC-KTPM-RASPIKJ1, with an ST33KTPM2X (ST's data
 briefs DB5185 Rev 3 and DB5174 Rev 3).

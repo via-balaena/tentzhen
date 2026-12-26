@@ -26,6 +26,7 @@
 //! seL4's `star64` platform, whose model is the one with 4 GB of RAM ([`Machine::Star64`]), and the
 //! image as the board's U-Boot is to start it ([`uimage`]). It loads nothing, and checks what a
 //! recording of the board's serial port holds as it checks a QEMU run ([`check_recording`]).
+//! It also builds the board's firmware, OpenSBI and U-Boot ([`firmware`]).
 //!
 //! Everything goes under `target/xtask/`. The tools it runs, and the versions it was run with,
 //! are in README.md.
@@ -46,6 +47,7 @@ use serde_json::Value;
 use tentzhen_system::platform::{Platform, Ranges};
 use tentzhen_system::{Counter, Image, InputSpec, Places, Probe, Sizes, policy};
 
+pub mod firmware;
 pub mod guard;
 pub mod uimage;
 

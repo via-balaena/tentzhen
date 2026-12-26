@@ -41,7 +41,11 @@ const USAGE: &str =
   board-debug  the same on the debug kernel (under target/xtask/star64/debug)
   board-check <system> <verified | debug> <file>
            hold what a recording of the board's serial port has after U-Boot last started an
-           image to what test, or debug, holds a QEMU run to";
+           image to what test, or debug, holds a QEMU run to
+  firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
+           boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
+           recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and
+           target/xtask/firmware/u-boot/u-boot.itb); it loads nothing; whatever system is named";
 
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
@@ -79,6 +83,16 @@ fn main() -> ExitCode {
             for stop in all {
                 println!("{}", xtask::guard::guard_off_line(stop.cut, &stop.tallies));
             }
+        }),
+        "firmware" => Env::new().and_then(|(env, _)| {
+            let firmware = xtask::firmware::build(&env)?;
+            for (file, hash) in [
+                (&firmware.first_stage, xtask::firmware::FIRST_STAGE_SHA256),
+                (&firmware.second_stage, xtask::firmware::SECOND_STAGE_SHA256),
+            ] {
+                println!("{}  sha256 {hash}", file.display());
+            }
+            Ok(())
         }),
         "well" => xtask::guard::well(Kernel::Verified),
         "well-debug" => xtask::guard::well(Kernel::Debug),

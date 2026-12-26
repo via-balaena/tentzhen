@@ -207,18 +207,44 @@ with the controller part of the way through a frame (crates/well: its tank, its 
 Modbus answers and its serial line a byte at a time; levels.rs, its search for settings through CortenForge, is in the crate and is \
 counted here, and is not built into the build tool) \
 (no test sees that it calls any of them), and starts the image on QEMU through a 24-byte jump of its \
-own."""
+own; and builds the board's firmware (firmware.rs, board-firmware): fetches OpenSBI and U-Boot at \
+the commits it pins and the linker's source archive, which it checks against a sha256, changes \
+the script that writes OpenSBI's tables so that their order is its makefile's, builds \
+them with the environment it was started in, holds U-Boot's first stage to its device tree's \
+place and to holding the image that tree was checked in, U-Boot's configuration to the two \
+options it changes and the second stage to holding the OpenSBI built, and holds the two files to \
+the bytes recorded in it (no test sees that it calls any of these five; the test that builds \
+compares the two files with the recorded bytes itself, and reads the script it changed)."""
 code = [
     "crates/well/src/controller.rs",
     "crates/well/src/levels.rs",
     "crates/well/src/lib.rs",
     "crates/well/src/modbus.rs",
+    "riscv-computer/xtask/src/firmware.rs",
     "riscv-computer/xtask/src/guard.rs",
     "riscv-computer/xtask/src/lib.rs",
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 2844
+lines = 3397
+
+[[entry]]
+id = "board-firmware"
+assumes = """
+The firmware project #7's build tool builds for the VisionFive 2 (`cargo xtask firmware`): \
+riscv-software-src/opensbi at 74434f25 (v1.8.1), which runs in machine mode before seL4 and stays \
+under it, with the build tool's change to the script that writes its tables \
+(change_tables_script, firmware.rs), and the awk and bash of the computer that builds it, which \
+run that script, and u-boot/u-boot at 55084065 (v2026.10), whose first stage sets up the RAM and whose \
+second starts an image; whatever either tree holds already built and links in, which was not \
+looked for; and what builds them besides GCC (riscv-gcc): GNU ld of binutils 2.47 built for \
+riscv64-linux-gnu from the archive the build tool checks, which curl fetches and tar unpacks, \
+compiled by the C compiler of the computer that builds it (on the Mac, Apple's clang), and run \
+through riscv-computer/board-firmware/ld-wrapper.sh where GCC would run its own; GNU make, at \
+whatever version the computer has; U-Boot's own build programs, which put its files together, \
+with the C compiler and the OpenSSL of the computer that builds it; and Python, at the release riscv-computer/board-firmware/.python-version \
+names, with the packages pinned there. It is not the firmware in the board's flash, which nothing \
+here has written."""
 
 [[entry]]
 id = "riscv-computer-loader"
@@ -234,7 +260,8 @@ in its tree calls; seL4's calls into OpenSBI start and suspend no hart: it makes
 calls 0 to 8, the timer, the console, IPIs, remote fences and shutdown \
 (include/arch/riscv/arch/sbi.h; all read 2026-12-05). On the board the probe has run (step 2): \
 under the firmware it arrived with, OpenSBI v1.2 by its banner, a read of time in user mode returns \
-all the same (board-time-read). \
+all the same (board-time-read); under OpenSBI v1.8.1, loaded into RAM, it is stopped \
+(board-firmware-from-source). \
 And that the loader's generic RISC-V code, to whose platforms the build tool adds the Star64, is \
 right for the board: it reaches the console and other harts through OpenSBI alone \
 (src/plat/riscv_generic/mod.rs, read 2026-12-25)."""

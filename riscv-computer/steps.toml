@@ -328,7 +328,7 @@ trusted = "riscv-computer-loader"
 
 [[step.claim]]
 id = "qemu-in-ci"
-says = "The Quality Gate runs every ignored test of the build tool, five of them on QEMU 11.1.3, with every tool README.md names but git at its version there: binutils, GCC, dtc, QEMU, CMake, Ninja and uv built or unpacked from an archive checked against its sha256, and the pinned rustc; the step fails unless each version the tests record but git's is README.md's."
+says = "The Quality Gate runs every ignored test of the build tool, those that boot on QEMU 11.1.3, with every tool README.md names but git at its version there: binutils, GCC, dtc, QEMU, CMake, Ninja and uv built or unpacked from an archive checked against its sha256, and the pinned rustc; the step fails unless each version the tests record but git's is README.md's."
 test = "tentzhen-repo the_gate_builds_project_7_s_tools_at_the_versions_its_readme_names"
 
 [[step.claim]]
@@ -448,6 +448,46 @@ record = "2026-12-25-vf2-step1-on-the-board"
 [[step.claim]]
 id = "board-counters-stopped"
 says = "On the board, started from its own flash, each of b's 32 counter reads is stopped, `time`'s among them."
+
+[[step.claim]]
+id = "board-firmware-from-source"
+says = "Firmware built from source, OpenSBI v1.8.1 and U-Boot v2026.10, starts the board from RAM through its boot ROM's serial loader, with its flash not written. Under it step 1's system runs with each of b's 32 counter reads stopped, `time`'s among them. That is one load, on the debug kernel."
+record = "2026-12-25-vf2-newer-firmware"
+
+[[step.claim]]
+id = "board-firmware-build"
+says = "The two files the build tool's firmware build makes are the bytes recorded in it, the second holds the OpenSBI built, and the script of OpenSBI's that writes its tables is as our change leaves it: on the Mac, and on Linux in the Quality Gate, which runs this test, and whose run 51833630064 made these bytes before the test read the script. What it builds from and with, OpenSBI at 74434f25 and U-Boot at 55084065, GCC and one GNU ld built from an archive it checks, is its code's, read and not tested (`riscv-computer-build`)."
+test = "xtask the_boards_firmware_builds_to_the_recorded_bytes"
+
+[[step.claim]]
+id = "board-firmware-tables"
+says = "The build tool's change to OpenSBI's `scripts/carray.sh` has its two loops that write a table count through the list they are given, and the changed lines, run by the awk of the computer the test runs on, write a list of twelve in its order; it refuses a script in which the lines it changes are not found as often as at 74434f25."
+test = "xtask opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them"
+
+[[step.claim]]
+id = "board-firmware-recorded"
+says = "The build tool's check of the firmware's two files refuses any but the bytes recorded in it."
+test = "xtask the_firmware_s_files_are_held_to_the_recorded_bytes"
+
+[[step.claim]]
+id = "board-firmware-parts"
+says = "The build tool lists the second stage's parts, each of more than 32 bytes with its length and hash and a shorter one as its bytes, so that two builds' lists show which part differs; a file that is no device tree, is cut short, or whose nodes do not nest under one root, it refuses."
+test = "xtask the_second_stage_s_parts_are_listed_each_with_its_hash"
+
+[[step.claim]]
+id = "board-firmware-tree"
+says = "The build tool's check of U-Boot's first stage refuses one whose device tree does not start at the offset it is given, as in the first stage that printed nothing on the board, where the tree was 568 bytes further on. That the build gives it the image's end, `_image_binary_end`, where the first stage looks, is its code's, read and not tested (`riscv-computer-build`)."
+test = "xtask the_first_stage_s_device_tree_is_to_start_at_its_end_symbol"
+
+[[step.claim]]
+id = "board-firmware-build-runs"
+says = "The firmware the build tool built on the Mac before its change to OpenSBI's table script starts the board from RAM, as the firmware built by hand did: its first stage, OpenSBI v1.8.1 on hart 1, and U-Boot to its prompt. Under it step 1's system runs with each of b's 32 counter reads stopped, `time`'s among them, each at its own counter's read. That is one load of the firmware and one of step 1, on the debug kernel."
+record = "2026-12-25-vf2-build-tool-firmware"
+
+[[step.claim]]
+id = "board-firmware-recorded-runs"
+says = "The firmware the build tool builds now, the bytes recorded in it, starts the board from RAM: its first stage, OpenSBI v1.8.1, on hart 2 that once, and U-Boot to its prompt. Under it step 1's system runs with each of b's 32 counter reads stopped, `time`'s among them, each at its own counter's read. That is one load of the firmware and one of step 1, on the debug kernel."
+record = "2026-12-26-vf2-recorded-firmware"
 
 [[step.claim]]
 id = "board-cpu"

@@ -484,7 +484,10 @@ to oreboot#767, not porting again.</p>
 guide loads its first stage into SRAM over USB, which "does not modify the on-board flash"
 (<code>k1-spl.rst</code>). The JH-7110's BootROM has a "UART Serial XMODEM loader" (<code>jh7110_common.rst</code>), and
 oreboot's VisionFive 2 README runs the board "in UART loader mode". CLAUDE.md asks for explicit
-approval before flashing firmware to a device "not listed as a lab target" (<code>lab/targets.toml</code>).</p>
+approval before flashing firmware to a device "not listed as a lab target" (<code>lab/targets.toml</code>).
+On 2026-12-25 the VisionFive 2 was started that way for project #7, with U-Boot's first stage,
+OpenSBI and U-Boot built from source and its flash not written
+(<code>lab/records/2026-12-25-vf2-newer-firmware.toml</code>; <a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Step 2 has begun").</p>
 <p><strong>One board first.</strong> Jon, 2026-11-30, of three VisionFive 2s: "using these in the fab network
 instead of pis or nucs"; then: "i ordered just one visionfive board. i will order the TPM board
 now." Whether it replaces the H5 as the board every checked computer runs ("The computers the
@@ -501,9 +504,10 @@ QEMU's x86 UEFI firmware (step 3's first slice, "Getting to v1.0"), and U-Boot's
 </ol>
 <p>If it does, a second answers whether twins report identical PCRs, and a third is the spare.</p>
 <p>The same board is project #7's first computer (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>). These checks run Fedora on it,
-and that project runs seL4 and its own system, each from its own SD card. Both run on the firmware
-in the board's flash, so a change to it for one is a change for the other. Project #7's step 2 runs
-first, on the firmware the board arrives with (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Rules for the board").</p>
+and that project runs seL4 and its own system, each from its own SD card. Both start from the
+firmware in the board's flash, so a change to it for one is a change for the other. Project #7's
+step 2 ran first, on the firmware the board arrived with, and has since run under newer firmware
+loaded into RAM, the flash not written (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Rules for the board").</p>
 <p><strong>Its TPM:</strong> ST's STPM4RasPIV21 board, ordering code SC-KTPM-RASPIKJ1, with an ST33KTPM2X (ST's data
 briefs DB5185 Rev 3 and DB5174 Rev 3).</p>
 <ul>

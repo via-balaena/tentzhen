@@ -44,8 +44,8 @@ internet -- network box --serial-- [ outside ] <--page-- [ pump side ] --serial-
   is to keep the outside program from the rest, under a policy file as step 1's is
   (`riscv-computer.md`, "The system"). On the board, step 1's partition b was stopped at each of
   its reads of a's pages, in one load on the debug kernel
-  (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`), and it read a clock there, which it
-  can't on QEMU ("Open", "Time").
+  (`lab/records/2026-12-25-vf2-step1-on-the-board.toml`), and it read a clock there, on the
+  firmware the board arrived with, which it can't on QEMU ("Open", "Time").
 - **The internet is not plugged into this board.** On this board a driver for a device that writes
   memory directly has to be trusted, and Ethernet's would be one (`riscv-computer.md`, "The board"
   and "The system").
@@ -463,9 +463,10 @@ driver, `optimize_scalar_with`, ran its own optimizer and one of ours.
 - **It is not what the UK's guidance calls cross domain,** which expects untrusted content "to be
   structurally verified in hardware" (NCSC, CISA and others, "Secure connectivity principles for
   operational technology"). The later gateware check is a step toward that.
-- **It rests on what project #7 rests on,** the board's closed boot ROM and its firmware among them,
-  which have no entry in `trusted-base.toml` yet (`riscv-computer.md`, "The proof bar": each is to
-  be one, or measured).
+- **It rests on what project #7 rests on,** the board's closed boot ROM and the firmware in its
+  flash among them, which have no entry in `trusted-base.toml` yet (`riscv-computer.md`, "The
+  proof bar": each is to be one, or measured). The firmware built from source has one
+  (`board-firmware`).
 
 ## Open
 
@@ -498,6 +499,14 @@ To find out, before the stage that needs it:
     and rest time, which were to keep time from the outside program, is not worked out; nor is
     whether step 1 with that read returning is the "step 1 running on the board" that stage 1
     needs.
+  - Under OpenSBI v1.8.1, built from source and loaded into the board's RAM, step 1's read is
+    refused, in one load on the debug kernel under each of three builds
+    (`lab/records/2026-12-25-vf2-newer-firmware.toml`,
+    `lab/records/2026-12-25-vf2-build-tool-firmware.toml`,
+    `lab/records/2026-12-26-vf2-recorded-firmware.toml`). The board's flash still holds the
+    firmware it arrived with, under which the read returns. Whether such firmware, written to
+    the flash, stops it there is not tried (`board-counters-stopped`, `riscv-computer/steps.toml`).
+    The guard's outside program is expected to fare as step 1's did: not run.
   - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
     tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
     (`riscv-computer/goldfish-rtc`), and the pump side timed its silences by it on QEMU ("Stage 1
@@ -509,15 +518,17 @@ To find out, before the stage that needs it:
   - sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, `drivers/timer/jh7110` and
     `drivers/timer/goldfish`, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.
 
-  The board's firmware leaves that timer's five clocks on and its five resets released, with its
-  channels stopped; and channel 0, once its enable is written, counts down at about 24 MHz by the
-  Mac's clock, and stops when the enable is cleared (`measured`,
-  `lab/records/2026-12-25-vf2-timer-clocked.toml`, at U-Boot's prompt). So the guard needs neither
-  the clock controller nor the reset controller, which stage 1's Policy keeps from it, and which
-  sDDF's driver doesn't touch either. Still `unknown`: whether the clocks are still on once seL4
-  has started. The Policy check is also to show that only the pump side holds the timer. How long
-  the watch's patience should be on a real line is not chosen: the QEMU runs use 500 ms, picked
-  for them. And the outside program can still tell time as coarsely as the page's count changes.
+  The firmware the board arrived with leaves that timer's five clocks on and its five resets
+  released, with its channels stopped; and channel 0, once its enable is written, counts down at
+  about 24 MHz by the Mac's clock, and stops when the enable is cleared (`measured`,
+  `lab/records/2026-12-25-vf2-timer-clocked.toml`, at U-Boot's prompt). So under that firmware the
+  guard needs neither the clock controller nor the reset controller, which stage 1's Policy keeps
+  from it, and which sDDF's driver doesn't touch either. Still `unknown`: what the firmware built
+  from source, the only one under which `time`'s read is stopped, leaves of those clocks and resets;
+  whether the clocks are still on once seL4 has started. The Policy check is also to show that only
+  the pump side holds the timer. How long the watch's patience should be on a real line is not
+  chosen: the QEMU runs use 500 ms, picked for them. And the outside program can still tell time as
+  coarsely as the page's count changes.
 - **The gap between frames (stage 1).** Modbus over a serial line asks for a silence of at least
   3.5 characters between frames, and above 19200 baud recommends 1.750 ms (the serial line guide,
   2.5.1.1 and its remark). The watch now keeps a gap before each frame it sends ("What is

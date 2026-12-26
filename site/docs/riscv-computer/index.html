@@ -56,17 +56,18 @@ solve this problem". Of what was searched ("What was searched"), seL4 already so
 it: a proved kernel, with a verified configuration for a board that has this board's chip ("Built
 on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
 That layer is this project's, in Rust.</p>
-<p>Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board with one probe not
-stopped: a partition can read a clock there, seen in one load on the debug kernel ("Step 2 has
-begun"). What the board is for first
-is a guard for a small town's pump, on the bench only (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>; Jon, 2026-12-24). Every
-claim here about the computer itself is <code>unknown</code> until a step below earns it a grade
+<p>Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board. On the firmware the
+board arrived with, one probe is not stopped there: a partition can read a clock, seen in one load
+on the debug kernel. Under newer firmware, built from source and loaded into RAM, it is stopped, in
+one load under each of three builds of it ("Step 2 has begun"). What the board is for first is a
+guard for a small town's pump, on the bench only (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>; Jon, 2026-12-24). Every claim
+here about the computer itself is <code>unknown</code> until a step below earns it a grade
 (<a href="../verification/index.html"><code>verification.md</code></a>).</p>
 <h2 id="the-goal-layer-by-layer">The goal, layer by layer</h2>
 <table><thead><tr><th>layer</th><th>what makes it checkable</th><th>on the VisionFive 2</th><th>on the i9</th><th>later</th></tr></thead><tbody>
 <tr><td>CPU core</td><td>the core checked against the RISC-V specification</td><td>SiFive's U74 cores, closed: to be an entry in <code>trusted-base.toml</code></td><td>a soft core we build. VexRiscv is <code>trusted</code> (<a href="../verification/index.html"><code>verification.md</code></a>); Lightbulb's one theorem covers its core, compiler, drivers and program, and it ran on an ECP5-85k (<a href="../verification/index.html"><code>verification.md</code></a>, "What does apply: Lightbulb, on the same FPGA family")</td><td>our own silicon</td></tr>
 <tr><td>Root of trust, as OpenTitan's</td><td>a fixed boot ROM; each stage's secret derived from the one before and the measurement of the code it starts, as DICE does; measured boot</td><td>StarFive's boot ROM, closed; for measured boot, ST's TPM board, which Jon said he would order (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "One board first" and "Its TPM")</td><td>a boot ROM we write. Tillitis TKey does "DICE-like measured boot" on an FPGA (<a href="../prior-art/index.html"><code>prior-art.md</code></a>)</td><td>a root of trust on our own chip</td></tr>
-<tr><td>Firmware</td><td>built from source</td><td>OpenSBI, which stays under the kernel ("The board"), and U-Boot, toward source-built (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Toward firmware with no binary after the boot ROM")</td><td>ours, from the reset vector</td><td>ours</td></tr>
+<tr><td>Firmware</td><td>built from source</td><td>OpenSBI, which stays under the kernel ("The board"), and U-Boot, toward source-built (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Toward firmware with no binary after the boot ROM"); both, built from source, started the board from RAM on 2026-12-25, and the build tool builds both since ("Step 2 has begun")</td><td>ours, from the reset vector</td><td>ours</td></tr>
 <tr><td>Kernel</td><td>proved</td><td>seL4, in the configuration its proofs cover for a board with this chip ("Built on seL4")</td><td>—</td><td>seL4, on a board its proofs cover</td></tr>
 <tr><td>System, as Plan 9's and Qubes'</td><td>small parts, each able to reach only the services named for it; a policy checked against the system's description</td><td>ours, in Rust ("The system")</td><td>—</td><td>the same</td></tr>
 <tr><td>Programs</td><td>each in its own partition</td><td>CortenForge ("CortenForge on it")</td><td>—</td><td>—</td></tr>
@@ -236,8 +237,9 @@ QEMU bundles, partition b's threads could read <code>time</code>, a 10 MHz clock
 1's claim <code>counters</code>, 2026-12-05). So our change to rust-sel4's loader clears <code>scounteren</code> just
 before seL4 starts, and on QEMU none of b's counter reads returns, on the debug kernel
 (<code>no-user-counters</code>); a's would be refused too, as <code>scounteren</code> governs all of user mode (read,
-not tested). On this board the probe has run: <code>time</code> is read all the same, and the other 31
-reads are stopped ("Step 2 has begun"). What the register holds there is <code>unknown</code>.</li>
+not tested). On this board the probe has run. Under the firmware it arrived with, <code>time</code> is read
+all the same, and the other 31 reads are stopped; under OpenSBI v1.8.1 all 32 are ("Step 2 has
+begun"). What the register holds there is <code>unknown</code>.</li>
 <li><strong>No vector registers</strong> (<code>v</code>).</li>
 </ul>
 <p>seL4's Star64 platform describes 4 GB of RAM at 0x40000000 (<code>tools/dts/star64.dts</code>), "by default"
@@ -252,17 +254,20 @@ the board has is loaded, and the build tool refuses a kernel for the board that 
 first 4 GB (<code>check_board_ram</code>, <code>riscv-computer/xtask</code>). Whether seL4's proofs
 assume anything of the 8 GB map is <code>unknown</code>. For the Star64, Microkit's manual gives the boot order
 as "OpenSBI", "U-Boot", "Operating System", and loads the system image with U-Boot's <code>bootm</code>
-(<code>docs/manual.md</code>, "Pine64 Star64"). Here the board's own U-Boot is to load the system image into
-RAM over the serial line, or from an SD card or the network, writing nothing to the board's flash.
+(<code>docs/manual.md</code>, "Pine64 Star64"). Here U-Boot loads the system image into RAM over the serial
+line, writing nothing to the board's flash ("Step 2 has begun"); an SD card and the network are
+not tried.
 The image is rust-sel4's kernel loader with seL4 and the initializer inside it, with the header
 <code>bootm</code> reads (<code>riscv-computer/xtask/src/uimage.rs</code>); the loader starts hart 1 through
 OpenSBI and stops the hart U-Boot ran on, if it was another (<code>crates/sel4-kernel-loader</code>,
-<code>src/main.rs</code>). The firmware itself, U-Boot's first stage, OpenSBI and U-Boot, stays in the board's
-flash: U-Boot's guide marks the boot ROM's SD-card mode "deprecated", and its first stage supports
+<code>src/main.rs</code>). The firmware in the board's flash, U-Boot's first stage, OpenSBI and U-Boot, is
+what it arrived with, and nothing here writes it: U-Boot's guide marks the boot ROM's SD-card mode
+"deprecated", and its first stage supports
 "QSPI Flash and UART Serial XMODEM loader" (<code>doc/board/starfive/jh7110_common.rst</code>, u-boot/u-boot at
 55e5c6c3). The debug UART is read through the Raspberry Pi Debug Probe's "U" port
 (<code>builds/debug-probe/v2.toml</code>). If the board's flash were ever damaged, its boot ROM has a "UART
-Serial XMODEM loader" (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Toward firmware with no binary after the boot ROM").</p>
+Serial XMODEM loader" (<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Toward firmware with no binary after the boot ROM").
+Step 2 has started newer firmware through it, from RAM ("Step 2 has begun").</p>
 <h2 id="newer-boards">Newer boards</h2>
 <p>Newer RISC-V chips add what this one lacks. In Linux's device trees at the same commit, SpacemiT's
 K3 lists the <code>h</code>, <code>v</code> and <code>sstc</code> extensions (<code>spacemit/k3.dtsi</code>), and ESWIN's EIC7700 lists <code>h</code>
@@ -563,10 +568,11 @@ hart has: <code>sbi_emulate_csr.c</code>), and hands each on to seL4 (<code>trul
 <p>This takes the clock away, not the timing channel. Each domain's turn still ends on the kernel's
 tick (<code>timerTick</code>, read); whether a partition could count how far its own loop gets in a turn, and
 see in that count what a does, through a cache they share, say, is <code>unknown</code>, and a probe that
-measures it is for a later claim. On the board this probe has run ("Step 2 has begun"): <code>time</code> is
-read there all the same, and the other 31 reads are stopped. What the board's firmware leaves in
-<code>scounteren</code>, and which counters its cores have, are <code>unknown</code>. On the verified kernel b prints
-nothing, and nothing shows what its counter reads did.</p>
+measures it is for a later claim. On the board this probe has run ("Step 2 has begun"): on the
+firmware it arrived with, <code>time</code> is read there all the same, and the other 31 reads are stopped;
+under newer firmware all 32 are. What the board's firmware leaves in <code>scounteren</code>, and which
+counters its cores have, are <code>unknown</code>. On the verified kernel b prints nothing, and nothing shows
+what its counter reads did.</p>
 <p>Where an object is, the check reads too, since memory at a device's address is the device. It
 reads the platform the kernel is built for from two files seL4's build writes under the kernel's
 <code>support/</code>: <code>kernel.dtb</code>, QEMU's device tree with seL4's overlay, and <code>platform_gen.json</code>, written
@@ -680,7 +686,8 @@ et al., SOSP '25, mars-research.github.io/doc/2025-sosp-atmo.pdf); the kernel he
 <ul>
 <li>the hardware and StarFive's boot ROM;</li>
 <li>the firmware: U-Boot, before the kernel, and OpenSBI, under it for as long as it runs ("The
-board");</li>
+board"). What the build tool builds from source has an entry (<code>board-firmware</code>); what is in
+the board's flash has none;</li>
 <li>the S7 core, and whatever runs on it ("The board");</li>
 <li>seL4's build for this board, where it differs from the Star64's verified configuration;</li>
 <li>seL4's boot code, its assembly, and its cache and TLB management, which its proofs assume
@@ -796,8 +803,9 @@ and <code>rustc</code> with the nightly and the libraries it links in). Beyond t
 which rust-sel4's build loads to read seL4's C headers (<code>libclang</code>), the crates it builds with
 that are neither ours nor rust-sel4's (<code>riscv-computer-crates</code>), and the computers it is built and
 tested on, with what fetches and installs its tools and sources (<code>riscv-computer-host</code>).</p>
-<p><strong>Step 2 has begun.</strong> seL4 and step 0's system boot on the board, and step 1's runs there with one
-probe not stopped. Five things are done:</p>
+<p><strong>Step 2 has begun.</strong> seL4 and step 0's system boot on the board, and step 1's runs there: with one
+probe not stopped on the firmware the board arrived with, and with all stopped under newer firmware
+loaded into RAM. Seven things are done:</p>
 <ul>
 <li>
 <p><strong>The board starts, on the firmware it arrived with</strong> (<code>measured</code>,
@@ -824,15 +832,16 @@ port's registers 4 bytes apart.</p>
 <code>each_system_is_built_for_the_board_as_an_image_u_boot_can_place</code>): <code>cargo xtask board</code> makes an
 image for <code>bootm</code>. It took a second way for the partition's driver to reach the port's registers,
 32 bits at a time and 4 bytes apart; a case in the policy check's reader ("The system"); and one
-more change to rust-sel4's loader, whose list of platforms had no Star64 (<code>board-loader</code>). U-Boot
-is linked at 0x40200000, where this kernel goes too, but has moved itself to 0xfff45000 by the time
-it prompts (<code>relocaddr</code>, the same log's entry 32), so <code>bootm</code> can put the image just past the
-kernel's place, and the loader can copy the kernel into it. On QEMU, which has no such board, the
-image built for QEMU boots from the bytes such an image holds (<code>image-flat-boots</code>). Step 1's
-description for the board has the two pages of a's that b reaches for elsewhere, in RAM the board
-has: the IPC buffer at 0x60000000, in the gigabyte the kernel's image is in there, and the lowest
-page of a's stack at 0x80000000, in the next. a's marks and b's reads are 32 bits wide, at byte 28
-of each page, where the board's port has its scratch register (<code>board-places</code>).</p>
+more change to rust-sel4's loader, whose list of platforms had no Star64 (<code>board-loader</code>). The
+U-Boot the board arrived with is linked at 0x40200000, where this kernel goes too, but has moved
+itself to 0xfff45000 by the time it prompts (<code>relocaddr</code>, the same log's entry 32), so <code>bootm</code> can
+put the image just past the kernel's place, and the loader can copy the kernel into it. On QEMU,
+which has no such board, the image built for QEMU boots from the bytes such an image holds
+(<code>image-flat-boots</code>). Step 1's description for the board has the two pages of a's that b reaches
+for elsewhere, in RAM the board has: the IPC buffer at 0x60000000, in the gigabyte the kernel's
+image is in there, and the lowest page of a's stack at 0x80000000, in the next. a's marks and b's
+reads are 32 bits wide, at byte 28 of each page, where the board's port has its scratch register
+(<code>board-places</code>).</p>
 </li>
 <li>
 <p><strong>Step 0 runs on the board</strong> (<code>measured</code>, <code>lab/records/2026-12-25-vf2-step0-boots.toml</code>): loaded
@@ -856,14 +865,91 @@ shows: not that b ran. Before it started the initializer, the
 debug kernel printed <code>Kernel init: Too many untyped regions for boot info</code> 28 times; what it
 left out, and whether a later step needs it, is <code>unknown</code>.</p>
 <p>So on this board, on the firmware it arrived with, a partition can read a clock: seen in that one
-load, on the debug kernel. OpenSBI answers a read of <code>time</code> that traps to it. At v1.2, the
-version the board's firmware says it is, it does so with the comment "we don't check CSR
-permissions" (<code>lib/sbi/sbi_emulate_csr.c</code>, riscv-software-src/opensbi at 6b5188ca). At v1.8.1,
-the version QEMU 11.1.3 says it runs, the same case first asks whether the caller is allowed the
-counter (the same file at 74434f25; both read 2026-12-25). The source the board's firmware was
-built from was not read, so that this is why is <code>unknown</code>. Firmware that refuses the read would
-be a change to the board's firmware, and loading any is Jon's to approve ("Loading code is
-flashing").</p>
+load, on the debug kernel. OpenSBI answers a read of <code>time</code> that traps to it. At v1.2, the version
+the board's firmware says it is, it does so with the comment "we don't check CSR permissions"
+(<code>lib/sbi/sbi_emulate_csr.c</code>, riscv-software-src/opensbi at 6b5188ca). At v1.8.1, the version QEMU
+11.1.3 says it runs, the same case first asks whether the caller is allowed the counter (the same
+file at 74434f25; both read 2026-12-25). The source the board's firmware was built from was not
+read, so that this is why is <code>unknown</code>. Firmware that refuses the read would be a change to the
+board's firmware, and loading any is Jon's to approve ("Loading code is flashing"). Jon,
+2026-12-25: "we can write newer firmware on the board or whatever will help us".</p>
+</li>
+<li>
+<p><strong>Newer firmware, built from source and loaded into RAM, stops that read</strong> (<code>measured</code>,
+<code>lab/records/2026-12-25-vf2-newer-firmware.toml</code>): OpenSBI v1.8.1 and U-Boot v2026.10
+(riscv-software-src/opensbi at 74434f25, u-boot/u-boot at 55084065). With both boot switches at
+H, the chip's boot ROM takes U-Boot's first stage over the serial line, and that takes the rest
+(<code>doc/board/starfive/jh7110_common.rst</code>, at 55084065). Each load had Jon's approval. The flash
+was not written, and still holds the firmware the board arrived with. OpenSBI started on hart 1,
+and U-Boot reached its prompt and took step 1's debug image by the commands used before. The
+kernel reported each of b's 32 counter reads as an illegal instruction, <code>time</code>'s among them, and
+<code>cargo xtask board-check</code> accepts the recording. That is one load, on the debug kernel; the
+verified kernel was not loaded under this firmware.</p>
+<p>The first try went quiet once the boot ROM had the first stage. LLVM's linker had put a section
+after the end of the first stage's image, where it looks for its device tree
+(<code>_image_binary_end</code>, which its linker script puts at <code>_end</code>; <code>lib/fdtdec.c</code>, at 55084065), so
+the tree was 568 bytes further on. Linked by GNU ld from the same objects, with the tree there,
+it ran (the same record). That the tree's place is why the first was quiet was not isolated:
+the whole link differed. That firmware was built by hand on the Mac
+(<code>riscv-computer/README.md</code>, "Step 2, begun"), and its files carry the time it was built.
+Every stage after the boot ROM came from those two source trees; whether either tree holds a
+binary that its build links in was not checked.</p>
+</li>
+<li>
+<p><strong>The build tool builds firmware from those two trees, to recorded bytes</strong> (<code>tested</code>,
+<code>the_boards_firmware_builds_to_the_recorded_bytes</code>): <code>cargo xtask firmware</code> fetches the two trees
+at those commits, makes one change of ours to a script of OpenSBI's build (below), and builds them
+with the GCC that builds seL4 and one linker, GNU ld of binutils 2.47 for <code>riscv64-linux-gnu</code>. It
+builds that linker from the archive the Quality Gate builds its own from, checked against its
+sha256. So nothing of LLVM's compiles or links the firmware's own code. The linker itself, and the
+programs U-Boot's build makes to put its files together, are compiled by the C compiler of the
+computer that builds, which on the Mac is Apple's clang (<code>trusted-base.toml</code>, <code>board-firmware</code>).
+The time U-Boot's build stamps is fixed, at its commit's; OpenSBI's, as it is built here, reads no
+time (its <code>Makefile</code>, under <code>BUILD_INFO</code>). The build has four checks, each a tested function: that
+the first stage's device tree starts where the first stage looks for it
+(<code>the_first_stage_s_device_tree_is_to_start_at_its_end_symbol</code>, which refuses the 568 bytes
+above); that U-Boot's configuration kept the two options the build changes
+(<code>an_option_is_at_its_value_or_off_in_u_boot_s_configuration</code>); and that the first stage holds the
+image that tree was checked in, and the second stage the OpenSBI built
+(<code>the_second_stage_is_to_hold_the_opensbi_built_whole</code>). Last, the command refuses two files that
+are not the bytes it records (<code>the_firmware_s_files_are_held_to_the_recorded_bytes</code>,
+<code>xtask/src/firmware.rs</code>). That the build calls those five, and what it builds from and with, is
+its code's, read and not tested (<code>trusted</code>, <code>riscv-computer-build</code>); the test that builds compares
+the two files with the recorded bytes itself, and reads the script of OpenSBI's it built from for
+our change. It passes on the Mac, from an empty output folder too (2026-12-26), with GNU make
+4.4.1 built from GNU's source for it, the Mac having none at 4 or later; and on Linux in the
+Quality Gate (run 51833630064; <code>qemu-in-ci</code>).</p>
+<p>The change to OpenSBI is to <code>scripts/carray.sh</code>, which writes its tables: of the drivers it tries
+on a device tree, of the SBI extensions it answers, and of the boards it has code for. It writes
+each with an awk loop over an array, in whatever order that awk walks one. On the Mac, awk
+20200816 was seen to give the second entry to the last and then the first, for lists of 2 to 17,
+the longest here; no test holds that. The first build of this firmware on the gate made the Mac's
+first stage and another second stage (run 51817535248), and a list of the second stage part by
+part (<code>the_second_stage_s_parts_are_listed_each_with_its_hash</code>) showed OpenSBI alone to differ, at
+the same length (run 51822759708). With the two loops that write a table changed to count through
+the list (<code>opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them</code>), the Mac builds the
+second stage the gate had built, byte for byte, and the gate builds it still (run 51833630064);
+those are the bytes now recorded.</p>
+<p>The two files the Mac built before that change started the board from RAM, in one load
+(<code>measured</code>, <code>lab/records/2026-12-25-vf2-build-tool-firmware.toml</code>): the first stage, OpenSBI
+v1.8.1 on hart 1, and U-Boot to its prompt, with Jon's approval and the flash not written. Step
+1's debug image, loaded under them once, ran as it did under the hand-built firmware: the kernel
+reported each of b's 32 counter reads as an illegal instruction, <code>time</code>'s among them, and
+<code>board-check</code> accepts the recording, each thread stopped at its own counter's read. The verified
+kernel was not loaded under them.</p>
+<p>The two files the build tool builds now, the recorded bytes, started the board from RAM too, in
+one load (<code>measured</code>, <code>lab/records/2026-12-26-vf2-recorded-firmware.toml</code>), with Jon's approval
+and the flash not written. OpenSBI lists <code>time</code> first among its SBI extensions there, where the
+build before listed it last. That is the table's order: <code>time</code> is the first extension its makefile
+lists (<code>lib/sbi/objects.mk</code>), and it prints them in the order it took them from the table
+(<code>lib/sbi/sbi_ecall.c</code>, at 74434f25). Step 1's debug image, loaded under them once, ran with each
+of b's 32 counter reads stopped, and <code>board-check</code> accepts the recording. OpenSBI started on hart
+2 in this load, and on hart 1 in the two loads before it in which firmware from source got as far
+as OpenSBI. The loader started on hart 2 and printed that it started hart 1, neither of which it
+had done in the six loads of a system before (lab log entries 35, 36, 40, 41, 44 and 46); 887 of
+the 891 lines of the load before are here, in order. <code>unknown</code>: whether the tables' order or
+chance moved the boot hart, in one load against two, and whether the order changes anything else
+here. The verified kernel was not loaded under them.</p>
 </li>
 </ul>
 <p><strong>Step 0's first load</strong>, before the one that booted, went quiet: the loader ran and printed
@@ -874,10 +960,12 @@ of 1,022 entries, and in its header's checksums, and in nothing else
 (<code>lab/records/2026-12-25-vf2-step0-boots.toml</code>). Had it gone
 quiet too, <code>cargo xtask board-debug</code> makes the same system on the kernel that prints.</p>
 <p>The commands, and where each part goes in memory, are in <code>riscv-computer/README.md</code> ("Step 2,
-begun"). What is <code>unknown</code>: whether either system boots every time; what b's reads do on the
-verified kernel on the board, where nothing prints them; why <code>time</code>'s read returns there, and
-what the board's firmware leaves in <code>scounteren</code>; what the debug kernel's 28 lines left out; and
-whether the board's cores have all that QEMU's CPU lists (<code>board-cpu</code>).</p>
+begun"). What is <code>unknown</code>: whether either system, or the firmware from source, starts every time;
+what step 1 does on the verified kernel under firmware from source, the hand-built or the build
+tool's; what b's reads do on the verified kernel on the board, where nothing prints them; why
+<code>time</code>'s read returns on the firmware the board arrived with, and what that firmware leaves in
+<code>scounteren</code>; what the debug kernel's 28 lines left out; and whether the board's cores have all that
+QEMU's CPU lists (<code>board-cpu</code>).</p>
 <h2 id="how-it-is-reviewed">How it is reviewed</h2>
 <p>Each layer is finished before the next is built on it (Jon, 2026-12-03: "I like to build via
 diamonding the foundational most layer, and build up by doing that"), and "the lower the level the
@@ -918,13 +1006,15 @@ each time; the field gets its type, loader and test in a PR of its own (<a href=
 <li><strong>No irreversible settings</strong> (OTP, eFuses, secure-boot keys) without Jon's approval (CLAUDE.md).</li>
 <li><strong>The lab network only</strong> (CLAUDE.md).</li>
 <li><strong>One board, two uses.</strong> <a href="../fab-security/index.html"><code>fab-security.md</code></a>'s three checks run Fedora on it, and this project runs
-its own system, each from its own SD card. Both run on the firmware in the board's flash ("The
-board"), so a change to it for one is a change for the other, and each result records the
-firmware it ran on.</li>
-<li><strong>The board's own firmware first.</strong> Step 2 runs on the firmware the board arrives with, before
-<a href="../fab-security/index.html"><code>fab-security.md</code></a>'s TPM check, which may change it: U-Boot can't reach a SPI TPM on this board
-without a change, and which bus works for U-Boot and Linux both is <code>unknown</code> (<a href="../fab-security/index.html"><code>fab-security.md</code></a>,
-"Its TPM"). So step 2's first result is on firmware nothing of ours has changed.</li>
+its own system, each from its own SD card. Both start from the firmware in the board's flash
+("The board"), so a change to it for one is a change for the other, and each result records the
+firmware it ran on. Step 2 has also run under newer firmware loaded into RAM, the flash not
+written ("Step 2 has begun").</li>
+<li><strong>The board's own firmware first.</strong> Step 2 ran first on the firmware the board arrived with,
+before <a href="../fab-security/index.html"><code>fab-security.md</code></a>'s TPM check, which may change it: U-Boot can't reach a SPI TPM on this
+board without a change, and which bus works for U-Boot and Linux both is <code>unknown</code>
+(<a href="../fab-security/index.html"><code>fab-security.md</code></a>, "Its TPM"). So step 2's first results are on firmware nothing of ours has
+changed.</li>
 </ul>
 <h2 id="working-with-others">Working with others</h2>
 <ul>

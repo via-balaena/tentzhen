@@ -1,0 +1,23 @@
+measures = "Whether firmware built from source, loaded into the VisionFive 2's RAM through its boot ROM's serial loader, starts the board, and whether step 1's read of time is stopped under it"
+setup = "The board of 2026-12-25-vf2-arrival-firmware, wired as there, with both boot switches (RGPIO_0 and RGPIO_1) set to H by Jon, so that its boot ROM waits on the serial line. Its flash was not written and still holds the firmware it arrived with. The firmware is U-Boot v2026.10 (u-boot/u-boot at 55084065), starfive_visionfive2_defconfig with SPL_OPENSBI_SCRATCH_OPTIONS set to 0x0, and OpenSBI v1.8.1 (riscv-software-src/opensbi at 74434f25), its generic platform, built by hand on the Mac: OpenSBI by clang and lld, U-Boot by riscv64-elf-gcc and lld. Three loads, each with Jon's approval, typed by Python scripts that recorded the port. The first (lab log seq 42) is U-Boot's first stage as lld linked it. The second (seq 43), after Jon pressed the reset button, is the first stage linked by GNU ld from the same objects, then the second stage, OpenSBI and U-Boot. The third (seq 44) is step 1's debug image of 2026-12-25-vf2-step1-on-the-board, by the new U-Boot's loady and bootm; its recording was given to cargo xtask board-check step1 debug. The build is not a command of the build tool, and its files carry the time it was built. The files and the recordings are kept off the repo with the board's others."
+log = { first = "4acae9b1887112f87a8591e66862468c6acb99f1c6701297711c083e78905c4e", last = "92888629193067243bd4218c4da97366050ae593e6195c93c7915ee3f48f1b4f" }
+toolchain = { tentzhen = "39f9d42", riscv64-elf-gcc = "16.2.0", riscv64-elf-ld = "2.47.20260726", clang = "23.1.7", lld = "23.1.7", gnu-make = "4.4.1", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_by_lld_sha256 = "2b1e4cd4319e680adaf9e0c9d711217f9247a47d9b2f80ec6990cb57b5d261d7"
+first_stage_by_lld = "the boot ROM took its 144521 bytes, and nothing came from the board in the 30 s after. In the image that file carries after its 1024-byte header, the device tree is appended at offset 0x20eb8, and the first stage looks for it at the image's end, _image_binary_end, which is at _end, offset 0x20c80: lld put the .got section after it"
+first_stage_sha256 = "094f288fb4c805c474deb1422171479f8cc29937f13ad5509896f2e122afc322"
+first_stage = "the device tree is at _image_binary_end, which is at _end, offset 0x21918 of the image. The boot ROM took its 147177 bytes, and it printed U-Boot SPL 2026.10, DDR version dc2e84f0, Trying to boot from UART"
+second_stage_sha256 = "6c52f2c5710b0dc5195431f8b7b07d822109a1a40c174b0607b182435f846619"
+second_stage = "the first stage took its 1626357 bytes and printed Loaded 1626357 bytes"
+opensbi = "OpenSBI v1.8.1, platform StarFive VisionFive 2 v1.3B, boot hart 1, timer aclint-mtimer at 4000000 Hz, firmware base 0x40000000"
+u_boot = "U-Boot 2026.10 reached its prompt. It printed DRAM: 8 GiB, read the environment in the flash, found its CRC bad and used its defaults; relocaddr 0xfff15000"
+step1_image_sha256 = "d0b9f2546267eb3fc1c52ece8005cc2404664e02bd834b29451dc872b69b90b1"
+step1 = "both partitions said they were up. The kernel reported a vm fault for each of b's five reads of a's pages, and user exception 0x2 for each of its 32 counter reads, time's among them. No line says a counter was read"
+time_read_stopped = true
+step1_check = "cargo xtask board-check step1 debug accepted the recording"
