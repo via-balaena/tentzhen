@@ -506,7 +506,7 @@ To find out, before the stage that needs it:
     `lab/records/2026-12-26-vf2-recorded-firmware.toml`). The board's flash still holds the
     firmware it arrived with, under which the read returns. Whether such firmware, written to
     the flash, stops it there is not tried (`board-counters-stopped`, `riscv-computer/steps.toml`).
-    The guard's outside program is expected to fare as step 1's did.
+    The guard's outside program is expected to fare as step 1's did: not run.
   - On QEMU it is the machine's Goldfish clock (`google,goldfish-rtc` at 0x101000, in the device
     tree QEMU 11.1.3 gives seL4's build on the Mac). Its driver is written
     (`riscv-computer/goldfish-rtc`), and the pump side timed its silences by it on QEMU ("Stage 1
@@ -518,15 +518,17 @@ To find out, before the stage that needs it:
   - sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, `drivers/timer/jh7110` and
     `drivers/timer/goldfish`, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.
 
-  The board's firmware leaves that timer's five clocks on and its five resets released, with its
-  channels stopped; and channel 0, once its enable is written, counts down at about 24 MHz by the
-  Mac's clock, and stops when the enable is cleared (`measured`,
-  `lab/records/2026-12-25-vf2-timer-clocked.toml`, at U-Boot's prompt). So the guard needs neither
-  the clock controller nor the reset controller, which stage 1's Policy keeps from it, and which
-  sDDF's driver doesn't touch either. Still `unknown`: whether the clocks are still on once seL4
-  has started. The Policy check is also to show that only the pump side holds the timer. How long
-  the watch's patience should be on a real line is not chosen: the QEMU runs use 500 ms, picked
-  for them. And the outside program can still tell time as coarsely as the page's count changes.
+  The firmware the board arrived with leaves that timer's five clocks on and its five resets
+  released, with its channels stopped; and channel 0, once its enable is written, counts down at
+  about 24 MHz by the Mac's clock, and stops when the enable is cleared (`measured`,
+  `lab/records/2026-12-25-vf2-timer-clocked.toml`, at U-Boot's prompt). So under that firmware the
+  guard needs neither the clock controller nor the reset controller, which stage 1's Policy keeps
+  from it, and which sDDF's driver doesn't touch either. Still `unknown`: what the firmware built
+  from source, the only one under which `time`'s read is stopped, leaves of those clocks and resets;
+  whether the clocks are still on once seL4 has started. The Policy check is also to show that only
+  the pump side holds the timer. How long the watch's patience should be on a real line is not
+  chosen: the QEMU runs use 500 ms, picked for them. And the outside program can still tell time as
+  coarsely as the page's count changes.
 - **The gap between frames (stage 1).** Modbus over a serial line asks for a silence of at least
   3.5 characters between frames, and above 19200 baud recommends 1.750 ms (the serial line guide,
   2.5.1.1 and its remark). The watch now keeps a gap before each frame it sends ("What is

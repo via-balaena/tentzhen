@@ -3044,6 +3044,23 @@ fn the_boards_firmware_builds_to_the_recorded_bytes() {
         "the second stage, part by part:\n  {parts}"
     );
     assert!(firmware::holds(&second_stage, &file(&built.opensbi)));
+    // The OpenSBI built is of the source with our change to its tables' script. Where awk walks
+    // a list in its order the bytes are these with the change or without, as on the Quality
+    // Gate's runner (run 51817535248), so the bytes alone do not show the change was made.
+    let script = env
+        .out
+        .join("src")
+        .join("opensbi")
+        .join(firmware::OPENSBI_TABLES_PATH);
+    let script =
+        fs::read_to_string(&script).unwrap_or_else(|e| panic!("{}: {e}", script.display()));
+    assert_eq!(
+        script
+            .matches("for (v = 1; v <= VAR_COUNT; v++) {\n")
+            .count(),
+        2
+    );
+    assert_eq!(script.matches("    for (v in VAR_LIST) {\n").count(), 0);
 }
 
 /// A device tree's header, saying it is `size` bytes, and that many bytes in all.
@@ -3086,8 +3103,19 @@ fn the_first_stage_s_device_tree_is_to_start_at_its_end_symbol() {
     for offset in [0x47f, 0x478, 0x480, u64::MAX] {
         assert!(firmware::tree_at(&image, offset).is_err(), "{offset:#x}");
     }
-    // Only the header is read: one that says it is the header alone is taken as it is said.
-    assert!(firmware::tree_at(&tree(8), 0).is_ok());
+    // Only the header's first two words are read: a tree that says it is its 40-byte header
+    // alone is taken as it is said, and one that says it is less is not.
+    assert!(firmware::tree_at(&tree(40), 0).is_ok());
+    for size in [0, 8, 39] {
+        let mut short = tree(40);
+        short[4..8].copy_from_slice(&(size as u32).to_be_bytes());
+        assert_eq!(
+            firmware::tree_at(&short, 0),
+            Err(format!(
+                "the device tree at 0x0 says it is {size:#x} bytes, less than its header"
+            ))
+        );
+    }
     assert!(firmware::tree_at(&[0xd0, 0x0d, 0xfe, 0xed, 0, 0, 0], 0).is_err());
 }
 
@@ -3103,8 +3131,8 @@ fn opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them() {
         "BEGIN {\n      VAR_COUNT = split(VARLIST,VAR_LIST,\" \")\n}\nEND {\n\tfor (v in VAR_LIST) {\n\t    print \"VAR_LIST \" v  \" = \" VAR_LIST[v] > \"/dev/stderr\"\n\t}\n    for (v = 1; v <= VAR_COUNT; v++) {\n\tprintf(\"extern %s;\\n\", VAR_LIST[v])\n    }\n    for (v = 1; v <= VAR_COUNT; v++) {\n\tprintf(\"\\t&%s,\\n\", VAR_LIST[v])\n    }\n}\n"
     );
     // Run by this computer's awk on a list of twelve, the changed lines write both tables in
-    // the list's order. What the unchanged ones write is each awk's own: macOS's gives the
-    // second to the twelfth, then the first.
+    // the list's order. What the unchanged ones write is each awk's own, and is not asserted
+    // here: on the Mac, awk 20200816 was seen to give the second to the last, then the first.
     let names: Vec<String> = (1..=12).map(|n| format!("driver_{n}")).collect();
     let awk = Command::new("awk")
         .arg("-v")
@@ -3153,7 +3181,7 @@ fn opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them() {
 fn flat_tree(tokens: &[u8], strings: &[u8]) -> Vec<u8> {
     let mut tree = vec![0xd0, 0x0d, 0xfe, 0xed];
     let total = 40 + tokens.len() + strings.len();
-    // Its size, where its tokens and its strings start, and seven words the listing does not read.
+    // Its size, where its tokens and its strings start, and six words the listing does not read.
     for word in [total, 40, 40 + tokens.len(), 0, 17, 16, 0, 0, 0] {
         tree.extend((word as u32).to_be_bytes());
     }
@@ -3280,16 +3308,73 @@ fn the_second_stage_s_parts_are_listed_each_with_its_hash() {
         b"data",
     );
     assert!(firmware::tree_lines(&endless).is_err());
-    // A node ended that was never begun, and a token that starts nothing.
+    // A node ended that was never begun, and a token that starts nothing: each named where it
+    // is, the tokens starting at 0x28.
     let unopened = flat_tree(&[NODE_END.to_vec(), TREE_END.to_vec()].concat(), strings);
     assert_eq!(
         firmware::tree_lines(&unopened),
-        Err("the device tree ends a node at 0x2c with none open".to_string())
+        Err("the device tree ends a node at 0x28 with none open".to_string())
     );
     let unknown = flat_tree(&[node(""), vec![0, 0, 0, 7]].concat(), strings);
     assert_eq!(
         firmware::tree_lines(&unknown),
         Err("the device tree has 0x7 at 0x30, which starts nothing".to_string())
+    );
+    // Nodes that do not nest under one root: the tree ended with a node open, a property in no
+    // node, and a second root.
+    let open = flat_tree(
+        &[
+            node(""),
+            node("images"),
+            NODE_END.to_vec(),
+            TREE_END.to_vec(),
+        ]
+        .concat(),
+        strings,
+    );
+    assert_eq!(
+        firmware::tree_lines(&open),
+        Err("the device tree ends at 0x40 with a node open".to_string())
+    );
+    let homeless = flat_tree(&[property(data, &[1]), TREE_END.to_vec()].concat(), strings);
+    assert_eq!(
+        firmware::tree_lines(&homeless),
+        Err("the device tree has a property at 0x28 in no node".to_string())
+    );
+    let two_roots = flat_tree(
+        &[
+            node(""),
+            NODE_END.to_vec(),
+            node("x"),
+            NODE_END.to_vec(),
+            TREE_END.to_vec(),
+        ]
+        .concat(),
+        strings,
+    );
+    assert_eq!(
+        firmware::tree_lines(&two_roots),
+        Err("the device tree begins a second root at 0x34".to_string())
+    );
+    // A node's name that is no UTF-8 is listed with U+FFFD for each such byte, and what follows
+    // it is read from where its bytes end, not from where that text would.
+    let mut named = node("ab");
+    named[4..6].copy_from_slice(&[0xff, 0xfe]);
+    let odd = flat_tree(
+        &[
+            node(""),
+            named,
+            property(data, &[1, 2, 3, 4]),
+            NODE_END.to_vec(),
+            NODE_END.to_vec(),
+            TREE_END.to_vec(),
+        ]
+        .concat(),
+        strings,
+    );
+    assert_eq!(
+        firmware::tree_lines(&odd),
+        Ok(vec!["/\u{fffd}\u{fffd} data: 01020304".to_string()])
     );
 }
 
@@ -3313,12 +3398,21 @@ fn a_symbol_s_address_is_read_from_nm_s_lines() {
 }
 
 #[test]
-fn u_boot_s_build_needs_gnu_make_4() {
-    assert_eq!(firmware::make_major("GNU Make 4.4.1"), Some(4));
-    assert_eq!(firmware::make_major("GNU Make 3.81"), Some(3));
-    assert_eq!(firmware::make_major("GNU Make 10.0"), Some(10));
-    assert_eq!(firmware::make_major("bmake 4.4"), None);
-    assert_eq!(firmware::make_major(""), None);
+fn the_firmware_s_builds_are_run_with_gnu_make_4_or_later() {
+    for (first_line, taken) in [
+        ("GNU Make 4.4.1", true),
+        ("GNU Make 4.0", true),
+        ("GNU Make 10.0", true),
+        // macOS's own.
+        ("GNU Make 3.81", false),
+        ("GNU Make 3.99", false),
+        ("bmake 4.4", false),
+        ("GNU Make", false),
+        ("GNU Make x.4", false),
+        ("", false),
+    ] {
+        assert_eq!(firmware::is_gnu_make_4(first_line), taken, "{first_line:?}");
+    }
 }
 
 #[test]
@@ -3404,18 +3498,28 @@ fn the_firmware_s_files_are_held_to_the_recorded_bytes() {
 }
 
 /// Runs the linker wrapper as GCC runs it, with a stand-in linker that prints each argument it
-/// is given on a line of its own.
+/// is given on a line of its own. `{dir}` in an argument is the folder the stand-ins are in:
+/// `{dir}/linker.sh`, and `{dir}/mycollect2`, which prints its arguments as `mine: `.
 fn ld_wrapper(args: &[&str]) -> String {
     use std::os::unix::fs::PermissionsExt;
     let dir = env::temp_dir().join(format!("tentzhen-xtask-ld-wrapper-{}", std::process::id()));
     fs::create_dir_all(&dir).unwrap();
     let (wrapper, linker) = (dir.join("ld-wrapper.sh"), dir.join("linker.sh"));
     fs::write(&wrapper, firmware::LD_WRAPPER).unwrap();
-    fs::write(&linker, "#!/bin/sh\nfor a; do echo \"linker: $a\"; done\n").unwrap();
-    fs::set_permissions(&linker, fs::Permissions::from_mode(0o755)).unwrap();
+    for (file, says) in [(&linker, "linker"), (&dir.join("mycollect2"), "mine")] {
+        fs::write(
+            file,
+            format!("#!/bin/sh\nfor a; do echo \"{says}: $a\"; done\n"),
+        )
+        .unwrap();
+        fs::set_permissions(file, fs::Permissions::from_mode(0o755)).unwrap();
+    }
     let out = Command::new("sh")
         .arg(&wrapper)
-        .args(args)
+        .args(
+            args.iter()
+                .map(|a| a.replace("{dir}", &dir.to_string_lossy())),
+        )
         .env("TENTZHEN_PIE_LD", &linker)
         .output()
         .unwrap();
@@ -3444,12 +3548,36 @@ fn the_linker_wrapper_runs_our_linker_in_place_of_gcc_s_and_nothing_else() {
         ]),
         "linker: -pie\nlinker: -T\nlinker: fw dynamic.ld\nlinker: a.o\nlinker: -o\nlinker: out.elf\n"
     );
-    // Any other subprogram runs as it is, with its arguments as they are: one given `-plugin`,
-    // and one given `collect2` as an argument. A subprogram whose own name only starts with
-    // collect2 is not tried here.
+    // The plugin is whatever follows `-plugin`, by any name; a file elsewhere whose path has the
+    // plugin's name in it is the linker's to read; and a `-plugin` that ends the arguments takes
+    // nothing with it.
     assert_eq!(
-        ld_wrapper(&["/bin/echo", "-plugin", "-fuse-ld=bfd", "a.o"]),
-        "-plugin -fuse-ld=bfd a.o\n"
+        ld_wrapper(&[
+            "/gcc/libexec/collect2",
+            "-plugin",
+            "/gcc/libexec/another.so",
+            "/build/liblto_plugin test/a.o",
+            "-plugin-opt=x",
+            "b.o",
+            "-plugin",
+        ]),
+        "linker: /build/liblto_plugin test/a.o\nlinker: b.o\n"
+    );
+    // Any other subprogram runs as it is, with its arguments as they are, one with a space in
+    // it still one: a subprogram given `-plugin` and collect2's own arguments, whose own name
+    // only ends as collect2's does, and one given `collect2` as an argument.
+    assert_eq!(
+        ld_wrapper(&[
+            "{dir}/mycollect2",
+            "-plugin",
+            "x.so",
+            "-fuse-ld=bfd",
+            "-plugin-opt=x",
+            "a b.o",
+        ]),
+        "mine: -plugin\nmine: x.so\nmine: -fuse-ld=bfd\nmine: -plugin-opt=x\nmine: a b.o\n"
     );
     assert_eq!(ld_wrapper(&["echo", "collect2"]), "collect2\n");
+    let dir = env::temp_dir().join(format!("tentzhen-xtask-ld-wrapper-{}", std::process::id()));
+    fs::remove_dir_all(&dir).unwrap();
 }

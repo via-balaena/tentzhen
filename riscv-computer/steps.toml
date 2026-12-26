@@ -456,12 +456,12 @@ record = "2026-12-25-vf2-newer-firmware"
 
 [[step.claim]]
 id = "board-firmware-build"
-says = "The build tool builds firmware from OpenSBI at 74434f25, with its change to OpenSBI's table script, and U-Boot at 55084065, with GCC and one linker, GNU ld built from an archive it checks, and at a fixed time, and its two files are the bytes recorded in it: on the Mac, and on Linux in the Quality Gate, which runs this test."
+says = "The two files the build tool's firmware build makes are the bytes recorded in it, the second holds the OpenSBI built, and the script of OpenSBI's that writes its tables is as our change leaves it: on the Mac, and on Linux in the Quality Gate, which runs this test, and whose run 51833630064 made these bytes before the test read the script. What it builds from and with, OpenSBI at 74434f25 and U-Boot at 55084065, GCC and one GNU ld built from an archive it checks, is its code's, read and not tested (`riscv-computer-build`)."
 test = "xtask the_boards_firmware_builds_to_the_recorded_bytes"
 
 [[step.claim]]
 id = "board-firmware-tables"
-says = "The build tool's change to OpenSBI's `scripts/carray.sh` has it write each table in the order its makefile lists the entries, whatever awk runs it, and refuses a script in which the lines it changes are not found as often as at 74434f25."
+says = "The build tool's change to OpenSBI's `scripts/carray.sh` has its two loops that write a table count through the list they are given, and the changed lines, run by the awk of the computer the test runs on, write a list of twelve in its order; it refuses a script in which the lines it changes are not found as often as at 74434f25."
 test = "xtask opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them"
 
 [[step.claim]]
@@ -471,12 +471,12 @@ test = "xtask the_firmware_s_files_are_held_to_the_recorded_bytes"
 
 [[step.claim]]
 id = "board-firmware-parts"
-says = "The build tool lists the second stage's parts, each with its hash, so that two builds' lists show which part differs; a file that is no device tree, or is cut short, it refuses."
+says = "The build tool lists the second stage's parts, each of more than 32 bytes with its length and hash and a shorter one as its bytes, so that two builds' lists show which part differs; a file that is no device tree, is cut short, or whose nodes do not nest under one root, it refuses."
 test = "xtask the_second_stage_s_parts_are_listed_each_with_its_hash"
 
 [[step.claim]]
 id = "board-firmware-tree"
-says = "The build tool's check of U-Boot's first stage refuses one whose device tree does not start at the offset it is given, as in the first stage that printed nothing on the board, where the tree was 568 bytes further on. The build gives it the image's end, `_image_binary_end`, where the first stage looks."
+says = "The build tool's check of U-Boot's first stage refuses one whose device tree does not start at the offset it is given, as in the first stage that printed nothing on the board, where the tree was 568 bytes further on. That the build gives it the image's end, `_image_binary_end`, where the first stage looks, is its code's, read and not tested (`riscv-computer-build`)."
 test = "xtask the_first_stage_s_device_tree_is_to_start_at_its_end_symbol"
 
 [[step.claim]]

@@ -210,10 +210,11 @@ counted here, and is not built into the build tool) \
 own; and builds the board's firmware (firmware.rs, board-firmware): fetches OpenSBI and U-Boot at \
 the commits it pins and the linker's source archive, which it checks against a sha256, changes \
 the script that writes OpenSBI's tables so that their order is its makefile's, builds \
-them, holds U-Boot's first stage to its device tree's place, U-Boot's configuration to the two \
+them with the environment it was started in, holds U-Boot's first stage to its device tree's \
+place and to holding the image that tree was checked in, U-Boot's configuration to the two \
 options it changes and the second stage to holding the OpenSBI built, and holds the two files to \
-the bytes recorded in it (no test sees that it calls any of these four; the test that builds \
-compares the two files with the recorded bytes itself)."""
+the bytes recorded in it (no test sees that it calls any of these five; the test that builds \
+compares the two files with the recorded bytes itself, and reads the script it changed)."""
 code = [
     "crates/well/src/controller.rs",
     "crates/well/src/levels.rs",
@@ -225,7 +226,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 3367
+lines = 3397
 
 [[entry]]
 id = "board-firmware"

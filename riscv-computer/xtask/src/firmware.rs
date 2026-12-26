@@ -1,9 +1,10 @@
 //! The board's firmware, built from source (`cargo xtask firmware`): OpenSBI at
 //! [`OPENSBI_COMMIT`], with one change of ours to a script of its build
-//! ([`change_tables_script`]), and U-Boot at [`U_BOOT_COMMIT`] for the VisionFive 2, as the two files its
-//! boot ROM's serial loader and U-Boot's first stage take (`doc/board/starfive/jh7110_common.rst`
-//! in U-Boot): the first stage, `spl/u-boot-spl.bin.normal.out`, and the second, `u-boot.itb`,
-//! which holds OpenSBI, U-Boot and the boards' device trees. It loads nothing.
+//! ([`change_tables_script`]), and U-Boot at [`U_BOOT_COMMIT`] for the VisionFive 2, as the two
+//! files its boot ROM's serial loader and U-Boot's first stage take
+//! (`doc/board/starfive/jh7110_common.rst` in U-Boot): the first stage,
+//! `spl/u-boot-spl.bin.normal.out`, and the second, `u-boot.itb`, which holds OpenSBI, U-Boot and
+//! the boards' device trees. It loads nothing.
 //!
 //! Why newer firmware: under the OpenSBI the board arrived with, a partition's read of `time`
 //! returns, and under v1.8.1 it is stopped (`docs/riscv-computer.md`, "Step 2 has begun").
@@ -20,11 +21,17 @@
 //! with the tree there, ran (`lab/records/2026-12-25-vf2-newer-firmware.toml`); that the tree's
 //! place is why was not isolated. [`tree_at`] holds every build to the tree's place.
 //!
-//! The build's time is fixed ([`SOURCE_DATE_EPOCH`]), and the files it makes are held to the
-//! bytes recorded here ([`FIRST_STAGE_SHA256`], [`SECOND_STAGE_SHA256`]). Before
-//! [`change_tables_script`] the Mac and the Quality Gate's Linux runner made the same first
-//! stage and two second stages (run 51817535248, 2026-12-25). [`tree_lines`] showed the part
-//! that differed, OpenSBI (run 51822759708), and says which if two builds differ again.
+//! The time U-Boot's build stamps is fixed ([`SOURCE_DATE_EPOCH`]), and the files the build
+//! makes are held to the bytes recorded here ([`FIRST_STAGE_SHA256`], [`SECOND_STAGE_SHA256`]).
+//! Before [`change_tables_script`] the Mac and the Quality Gate's Linux runner made the same
+//! first stage and two second stages (run 51817535248, 2026-12-25). [`tree_lines`] showed the
+//! part that differed, OpenSBI (run 51822759708), and says which if two builds differ again.
+//! With the change the runner made the recorded bytes (run 51833630064).
+//!
+//! The two builds are given this process's environment whole, and their makefiles read more of
+//! it than is set here (OpenSBI's `BUILD_INFO` and `REPRODUCIBLE`, U-Boot's `KCFLAGS`, among
+//! others). What each does to the files was not tried: the recorded bytes are what refuses a
+//! build they changed.
 
 use std::ffi::OsString;
 use std::fs;
@@ -44,13 +51,13 @@ pub const OPENSBI_TABLES_PATH: &str = "scripts/carray.sh";
 /// OpenSBI's `scripts/carray.sh` with each table written in the order its makefile lists the
 /// entries. As OpenSBI has it, an awk loop, `for (v in VAR_LIST)`, writes them in the order awk
 /// walks an array, which awk leaves to each awk. macOS's gives the second entry to the last and
-/// then the first, for a list of 2 to 17, the longest here (seen on the Mac, awk 20200816), and
-/// the Quality Gate's Linux runner gave the list's own order: so the Mac's
-/// build and the gate's made two OpenSBIs, 107 bytes apart, and with this change a copy of the
-/// source built on the Mac the bytes the gate had built (2026-12-25). `split` gives the number
-/// of entries, and the two loops that write a table count to it. A third loop like them, which
-/// prints to the error stream when `CARRAY_DEBUG` is set, is left. Refuses a file in which
-/// either place is not found as often as that.
+/// then the first, for a list of 2 to 17, the longest here (seen on the Mac, awk 20200816; no
+/// test holds it). The Mac's build and the Quality Gate's made two OpenSBIs of one length (runs
+/// 51817535248 and 51822759708), and with this change the Mac builds the bytes the gate had
+/// built, and the gate builds them still (run 51833630064): the test that builds holds both.
+/// `split` gives the number of entries, and the two loops that write a table count to it. A
+/// third loop like them, which prints to the error stream when `CARRAY_DEBUG` is set, is left.
+/// Refuses a file in which either place is not found as often as that.
 pub fn change_tables_script(source: &str) -> Result<String> {
     let places = [
         (
@@ -95,7 +102,8 @@ pub const OPENSBI_COMMIT: &str = "74434f255873d74e56cc50aa762d1caf24c099f8";
 /// [`OPENSBI_COMMIT`] (`git ls-remote`, 2026-12-25). Untold, the banner says v1.8.
 pub const OPENSBI_VERSION: &str = "v1.8.1";
 pub const U_BOOT_REPO: &str = "https://github.com/u-boot/u-boot";
-/// U-Boot v2026.10.
+/// U-Boot v2026.10. Its banner says `2026.10-g5508406582f6`: the one commit fetched has no tag,
+/// so its build names the commit too.
 pub const U_BOOT_COMMIT: &str = "5508406582f6f7120dce0c4b3059819a41788db2";
 /// U-Boot's configuration for the board.
 pub const U_BOOT_CONFIG: &str = "starfive_visionfive2_defconfig";
@@ -121,14 +129,17 @@ pub const BINUTILS_URLS: [&str; 2] = [
 pub const BINUTILS_SHA256: &str =
     "154ab23b60070e8f27013c22977f1129425d67d1e8acd6e13010e617811e4cff";
 
-/// The time both builds stamp into what they make: U-Boot's commit's, 2026-10-05T21:35:33Z.
+/// The time U-Boot's build stamps into what it makes: its commit's, 2026-10-05T21:35:33Z.
+/// OpenSBI's build is given it too, and reads it only when told `BUILD_INFO=y` (its `Makefile`),
+/// which this does not tell it.
 pub const SOURCE_DATE_EPOCH: u64 = 1_791_236_133;
 
 /// What the build is to make, as it did on the Mac on 2026-12-25. The second stage is also what
-/// the Quality Gate's Linux runner made before [`change_tables_script`] (run 51817535248). It
-/// is not the second stage that ran on the board that day, b8a2a501, which the Mac made before
-/// that change (`lab/records/2026-12-25-vf2-build-tool-firmware.toml`). These two ran on it
-/// once since (`lab/records/2026-12-26-vf2-recorded-firmware.toml`).
+/// the Quality Gate's Linux runner made before [`change_tables_script`] (run 51817535248) and
+/// with it (run 51833630064). It is not the second stage that ran on the board that day,
+/// b8a2a501, which the Mac made before that change
+/// (`lab/records/2026-12-25-vf2-build-tool-firmware.toml`). These two ran on it once since
+/// (`lab/records/2026-12-26-vf2-recorded-firmware.toml`).
 pub const FIRST_STAGE_SHA256: &str =
     "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f";
 pub const SECOND_STAGE_SHA256: &str =
@@ -152,29 +163,23 @@ pub fn sha256(bytes: &[u8]) -> String {
         .collect()
 }
 
-/// The major version in the first line `make --version` prints, if it is GNU make's.
-pub fn make_major(first_line: &str) -> Option<u32> {
+/// Whether the first line `make --version` prints is GNU make's, at version 4 or later.
+pub fn is_gnu_make_4(first_line: &str) -> bool {
     first_line
-        .strip_prefix("GNU Make ")?
-        .split('.')
-        .next()?
-        .parse()
-        .ok()
+        .strip_prefix("GNU Make ")
+        .and_then(|version| version.split('.').next()?.parse::<u32>().ok())
+        .is_some_and(|major| major >= 4)
 }
 
-/// GNU make 4 or later, which U-Boot's build needs: macOS's own `make` is 3.81.
+/// GNU make 4 or later, `gmake` before `make`: what the two builds were made with, 4.4.1 on the
+/// Mac. macOS's own `make` is 3.81, which was not tried on them.
 fn make() -> Result<String> {
     ["gmake", "make"]
         .into_iter()
-        .find(|m| {
-            tool_version(m, "--version")
-                .ok()
-                .and_then(|v| make_major(&v))
-                .is_some_and(|major| major >= 4)
-        })
+        .find(|m| tool_version(m, "--version").is_ok_and(|v| is_gnu_make_4(&v)))
         .map(String::from)
         .ok_or_else(|| {
-            "U-Boot's build needs GNU make 4 or later, as gmake or make (on macOS: brew install make)"
+            "the firmware's builds are run with GNU make 4 or later, as gmake or make: none found"
                 .to_string()
         })
 }
@@ -194,6 +199,9 @@ pub fn symbol(nm: &str, name: &str) -> Result<u64> {
 
 /// A flattened device tree's first four bytes.
 const TREE_MAGIC: [u8; 4] = [0xd0, 0x0d, 0xfe, 0xed];
+
+/// A flattened device tree's header, in bytes.
+const TREE_HEADER: usize = 40;
 
 /// Whether a device tree starts at `offset` of `image` and ends within it. U-Boot's first stage
 /// looks for its tree at its `_image_binary_end`, and its build appends the tree to whatever the
@@ -218,6 +226,11 @@ pub fn tree_at(image: &[u8], offset: u64) -> Result<()> {
         return Err(format!("no device tree at {offset:#x}: {found}"));
     }
     let size = u32::from_be_bytes(header[4..8].try_into().unwrap()) as usize;
+    if size < TREE_HEADER {
+        return Err(format!(
+            "the device tree at {offset:#x} says it is {size:#x} bytes, less than its header"
+        ));
+    }
     if at.checked_add(size).is_none_or(|end| end > image.len()) {
         return Err(format!(
             "the device tree at {offset:#x} says it is {size:#x} bytes, past the image's {:#x}",
@@ -246,6 +259,7 @@ pub fn holds(whole: &[u8], part: &[u8]) -> bool {
 /// its name, and its value, or for a value of more than 32 bytes its length and hash. Held
 /// beside another build's lines, they say which part of the second stage that build made
 /// otherwise: U-Boot, OpenSBI, one of the boards' device trees, or what is written about them.
+/// Refuses what stops short, and a tree whose nodes do not nest under one root.
 pub fn tree_lines(tree: &[u8]) -> Result<Vec<String>> {
     let bytes = |at: usize, len: usize| {
         at.checked_add(len)
@@ -256,40 +270,55 @@ pub fn tree_lines(tree: &[u8]) -> Result<Vec<String>> {
             ))
     };
     let word = |at: usize| bytes(at, 4).map(|b| u32::from_be_bytes(b.try_into().unwrap()) as usize);
+    // A text ended by a zero, and how many bytes it is: a byte that is no UTF-8 is listed as
+    // U+FFFD, which is three.
     let text = |at: usize| {
         let rest = tree.get(at..).unwrap_or_default();
         let end = rest
             .iter()
             .position(|&b| b == 0)
             .ok_or(format!("the device tree has no text that ends at {at:#x}"))?;
-        Ok::<_, String>(String::from_utf8_lossy(&rest[..end]).into_owned())
+        Ok::<_, String>((String::from_utf8_lossy(&rest[..end]).into_owned(), end))
     };
     if bytes(0, 4)? != TREE_MAGIC {
         return Err("the file does not start as a device tree".to_string());
     }
     let (mut at, strings) = (word(8)?, word(12)?);
     let mut path: Vec<String> = Vec::new();
+    let mut rooted = false;
     let mut lines = Vec::new();
     loop {
+        let token_at = at;
         let token = word(at)?;
         at += 4;
         match token {
             // A node begins: its name, ended by a zero and padded to four bytes.
             1 => {
-                let name = text(at)?;
-                at = (at + name.len() + 4) & !3;
+                if path.is_empty() && rooted {
+                    return Err(format!(
+                        "the device tree begins a second root at {token_at:#x}"
+                    ));
+                }
+                rooted = true;
+                let (name, len) = text(at)?;
+                at = (at + len + 4) & !3;
                 path.push(name);
             }
             // A node ends.
             2 => {
                 path.pop().ok_or(format!(
-                    "the device tree ends a node at {at:#x} with none open"
+                    "the device tree ends a node at {token_at:#x} with none open"
                 ))?;
             }
             // A property: its length, where its name is among the strings, and its value.
             3 => {
+                if path.is_empty() {
+                    return Err(format!(
+                        "the device tree has a property at {token_at:#x} in no node"
+                    ));
+                }
                 let len = word(at)?;
-                let name = text(strings + word(at + 4)?)?;
+                let (name, _) = text(strings + word(at + 4)?)?;
                 let value = bytes(at + 8, len)?;
                 at = (at + 8 + len + 3) & !3;
                 let node = match path.join("/") {
@@ -304,11 +333,15 @@ pub fn tree_lines(tree: &[u8]) -> Result<Vec<String>> {
                 });
             }
             4 => {}
-            9 => return Ok(lines),
+            9 if path.is_empty() => return Ok(lines),
+            9 => {
+                return Err(format!(
+                    "the device tree ends at {token_at:#x} with a node open"
+                ));
+            }
             other => {
                 return Err(format!(
-                    "the device tree has {other:#x} at {:#x}, which starts nothing",
-                    at - 4
+                    "the device tree has {other:#x} at {token_at:#x}, which starts nothing"
                 ));
             }
         }
@@ -362,7 +395,8 @@ fn jobs() -> String {
 }
 
 /// GNU ld for `riscv64-linux-gnu`, built from [`BINUTILS`]'s archive, whose hash is checked
-/// before it is unpacked. One already built under `target/xtask/tools/` is used as it is.
+/// before it is unpacked, with the computer's own `make`, whatever it is. One already built
+/// under `target/xtask/tools/` is used as it is.
 fn linker(env: &Env) -> Result<PathBuf> {
     let dir = env
         .out
@@ -443,8 +477,11 @@ fn linker(env: &Env) -> Result<PathBuf> {
 /// What U-Boot's build needs of the machine it runs on, beyond the tools on the PATH: its own
 /// Python packages first on the PATH, and on macOS GNU's `touch` and `date`, which its build
 /// calls once the time is fixed, OpenSSL 3's headers for its image tool, and two flags for its
-/// host programs (`-fcommon` for a variable its headers define in each, and
-/// `-undefined dynamic_lookup` for its Python module).
+/// host programs: `-fcommon`, without which Apple's linker refused two symbols it found in
+/// both `tools/gpimage.o` and `tools/gpimage-common.o`, and `-undefined dynamic_lookup`, with
+/// which its Python module linked (both on the Mac, 2026-12-25; what fails without the second
+/// was not kept). The PATH is OpenSBI's build's too, so on macOS both builds find every tool
+/// of Homebrew's coreutils before the system's own.
 struct Host {
     path: OsString,
     cflags: Option<String>,
@@ -500,8 +537,9 @@ pub fn build(env: &Env) -> Result<Firmware> {
     Ok(firmware)
 }
 
-/// Builds the firmware, holds the first stage's device tree to its place and the second stage to
-/// holding the OpenSBI built, and gives the two files' hashes.
+/// Builds the firmware, holds the first stage's device tree to its place, the first stage to
+/// holding the image that tree was checked in and the second stage to holding the OpenSBI
+/// built, and gives the two files' hashes.
 pub fn build_unrecorded(env: &Env) -> Result<(Firmware, String, String)> {
     let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
     let out = env.out.join("firmware");
@@ -617,12 +655,29 @@ pub fn build_unrecorded(env: &Env) -> Result<(Firmware, String, String)> {
         .arg(spl.join("u-boot-spl"))
         .output()
         .map_err(|e| format!("{gcc}nm: {e}"))?;
+    if !nm.status.success() {
+        return Err(format!(
+            "{gcc}nm: {}: {}",
+            nm.status,
+            String::from_utf8_lossy(&nm.stderr).trim()
+        ));
+    }
     let nm = String::from_utf8_lossy(&nm.stdout);
     let end = symbol(&nm, "_image_binary_end")?
         .checked_sub(symbol(&nm, "_start")?)
         .ok_or("the first stage's _image_binary_end is before its _start")?;
-    tree_at(&read(&spl.join("u-boot-spl.bin"))?, end)
+    // The image checked is U-Boot's, before its tool for this chip puts a header on it: the
+    // first stage is to hold that image whole.
+    let image = read(&spl.join("u-boot-spl.bin"))?;
+    tree_at(&image, end)
         .map_err(|e| format!("U-Boot's first stage, at its _image_binary_end: {e}"))?;
+    let first_stage = read(&firmware.first_stage)?;
+    if !holds(&first_stage, &image) {
+        return Err(format!(
+            "{} does not hold the image whose device tree was checked",
+            firmware.first_stage.display()
+        ));
+    }
     let second_stage = read(&firmware.second_stage)?;
     if !holds(&second_stage, &read(&firmware.opensbi)?) {
         return Err(format!(
@@ -630,6 +685,5 @@ pub fn build_unrecorded(env: &Env) -> Result<(Firmware, String, String)> {
             firmware.second_stage.display()
         ));
     }
-    let first = sha256(&read(&firmware.first_stage)?);
-    Ok((firmware, first, sha256(&second_stage)))
+    Ok((firmware, sha256(&first_stage), sha256(&second_stage)))
 }

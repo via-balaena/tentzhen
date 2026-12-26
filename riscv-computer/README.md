@@ -323,24 +323,30 @@ two it builds since did the same, in one load of each
   makes position-independent executables, and in the first stage it linked nothing is after
   `_image_binary_end`.
 - OpenSBI with `riscv64-elf-gcc`, with one change of ours (`change_tables_script`): its
-  `scripts/carray.sh` writes each table of drivers in the order its makefile lists them, where it
-  left the order to awk, and macOS's awk and the gate's gave two (`../docs/riscv-computer.md`, "Step
-  2 has begun"). Its build links through GCC, which runs the linker it was built with whatever it is
-  told, so GCC is given `board-firmware/ld-wrapper.sh` as its `-wrapper`, which runs that linker in
-  its place. The build is told its version, v1.8.1, the tag that names the commit: it would ask git,
-  and the one commit fetched has no tag, so its banner would say v1.8.
+  `scripts/carray.sh` writes each of its tables in the order its makefile lists the entries, where
+  it left the order to awk, and the Mac's build and the gate's made two OpenSBIs
+  (`../docs/riscv-computer.md`, "Step 2 has begun"). Its build links through GCC, which runs the
+  linker it was built with whatever it is told, so GCC is given `board-firmware/ld-wrapper.sh` as
+  its `-wrapper`, which runs that linker in its place. The build is told its version, v1.8.1, the
+  tag that names the commit: it would ask git, and the one commit fetched has no tag, so its banner
+  would say v1.8.
 - U-Boot with `riscv64-elf-gcc` and that linker, from `starfive_visionfive2_defconfig` with two
   options changed (`U_BOOT_OPTIONS`), and with the Python packages `board-firmware/` pins.
 
-The builds stamp one fixed time, U-Boot's commit's, and the build tool refuses files that are not
-the bytes it records (`FIRST_STAGE_SHA256`, `SECOND_STAGE_SHA256`); a refusal lists the second
-stage's parts, each with its hash. U-Boot writes the compiler's and the linker's own version lines
-into the second stage, so a GCC by another prefix makes other bytes. It needs, beyond the tools
-below: `awk` and `bash`, which OpenSBI's scripts run, at whatever version the computer has; GNU make
-4 or later, as `gmake` or `make` (the Mac's own `make` is 3.81; Homebrew's is `make`), at whatever
-version that is; on the Mac, Homebrew's `coreutils` and `openssl@3`; on Ubuntu, `bc`, `bison`,
-`flex` and `libssl-dev`. On the Mac, from an empty `target/xtask/firmware/`, with the sources
-fetched and the linker built, the test that builds it took 38 s in one run (2026-12-25).
+U-Boot's build stamps one fixed time, its commit's (OpenSBI's, as built here, reads none), and the
+build tool refuses files that are not the bytes it records (`FIRST_STAGE_SHA256`,
+`SECOND_STAGE_SHA256`); a refusal lists the second stage's parts, each with its hash. U-Boot writes
+the compiler's and the linker's own version lines into the second stage, so a GCC by another prefix
+makes other bytes. The builds are given the shell's environment, and their makefiles read more of it
+than the build tool sets; what that does was not tried. It needs, beyond the tools below: `awk` and
+`bash`, which OpenSBI's scripts run, and `bison` and `flex`, which U-Boot's build runs, at whatever
+version the computer has; GNU make 4 or later, found as `gmake` or `make`, at whatever version that
+is; on the Mac, Homebrew's `coreutils` and `openssl@3`; on Ubuntu, `libssl-dev`. The Mac's own
+`make` is 3.81, which was not tried: the builds here were run with GNU make 4.4.1, built from GNU's
+source archive and put on the `PATH` by hand (Homebrew's formula `make` is not installed here, and
+was not tried). On the Mac, from an empty `target/xtask/firmware/`, with the sources fetched and the
+linker built, the test that builds it took 36 s in one run (2026-12-26), and ran `awk` 15 times,
+`bison` and `flex` twice each and `bc` not at all, counted by stand-ins put first on the `PATH`.
 
 `image.elf`, beside each, is the same image as an ELF. In step 0's build of 2026-12-25, addresses
 physical:
@@ -409,7 +415,7 @@ its steps "Project #7's tools, built from their sources" and "Project #7's QEMU 
 binutils, GCC, dtc and QEMU from their makers' source archives at the versions above, unpacks
 CMake's, Ninja's and uv's own Linux builds, checks each archive against its sha256, and installs
 Ubuntu's `libxml2-utils` and LLVM 18's libclang, which `LIBCLANG_PATH` names, and for the
-firmware's build Ubuntu's `bc`, `bison`, `flex` and `libssl-dev`. It runs the host tests
+firmware's build Ubuntu's `bison`, `flex` and `libssl-dev`. It runs the host tests
 on every pull request, and the QEMU tests on main and on a pull request that changes this folder,
 `firmware/pump-guard/`, the root `Cargo.toml`, `.github/`, a `.cargo` folder at the root or
 `.gitattributes` (`../docs/architecture.md`, "Rules").

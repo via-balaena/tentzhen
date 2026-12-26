@@ -1,7 +1,8 @@
 # The Python packages U-Boot's build runs on the host, for the board's firmware (xtask's
-# firmware.rs): swig makes U-Boot's device-tree module for its image tool, binman, which imports
-# setuptools to build it and pyelftools to read the programs it packs. Nothing here is ours. Each
-# at the version the first build used (2026-12-25). uv reads this file; uv.lock beside it pins
+# firmware.rs): swig and setuptools build U-Boot's device-tree module
+# (`scripts/dtc/pylibfdt/setup.py`) for its image tool, binman, which imports pyelftools to read
+# the programs it packs. Nothing here is ours. Each at the version the first build used
+# (2026-12-25). uv reads this file; uv.lock beside it pins
 # every package, with hashes. xtask runs `uv sync --locked` on it.
 [project]
 name = "tentzhen-board-firmware-build"

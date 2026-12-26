@@ -826,15 +826,16 @@ loaded into RAM. Seven things are done:
   `each_system_is_built_for_the_board_as_an_image_u_boot_can_place`): `cargo xtask board` makes an
   image for `bootm`. It took a second way for the partition's driver to reach the port's registers,
   32 bits at a time and 4 bytes apart; a case in the policy check's reader ("The system"); and one
-  more change to rust-sel4's loader, whose list of platforms had no Star64 (`board-loader`). U-Boot
-  is linked at 0x40200000, where this kernel goes too, but has moved itself to 0xfff45000 by the time
-  it prompts (`relocaddr`, the same log's entry 32), so `bootm` can put the image just past the
-  kernel's place, and the loader can copy the kernel into it. On QEMU, which has no such board, the
-  image built for QEMU boots from the bytes such an image holds (`image-flat-boots`). Step 1's
-  description for the board has the two pages of a's that b reaches for elsewhere, in RAM the board
-  has: the IPC buffer at 0x60000000, in the gigabyte the kernel's image is in there, and the lowest
-  page of a's stack at 0x80000000, in the next. a's marks and b's reads are 32 bits wide, at byte 28
-  of each page, where the board's port has its scratch register (`board-places`).
+  more change to rust-sel4's loader, whose list of platforms had no Star64 (`board-loader`). The
+  U-Boot the board arrived with is linked at 0x40200000, where this kernel goes too, but has moved
+  itself to 0xfff45000 by the time it prompts (`relocaddr`, the same log's entry 32), so `bootm` can
+  put the image just past the kernel's place, and the loader can copy the kernel into it. On QEMU,
+  which has no such board, the image built for QEMU boots from the bytes such an image holds
+  (`image-flat-boots`). Step 1's description for the board has the two pages of a's that b reaches
+  for elsewhere, in RAM the board has: the IPC buffer at 0x60000000, in the gigabyte the kernel's
+  image is in there, and the lowest page of a's stack at 0x80000000, in the next. a's marks and b's
+  reads are 32 bits wide, at byte 28 of each page, where the board's port has its scratch register
+  (`board-places`).
 - **Step 0 runs on the board** (`measured`, `lab/records/2026-12-25-vf2-step0-boots.toml`): loaded
   into RAM over the serial line by the board's own U-Boot, with Jon's approval and nothing written to
   its flash, it printed the three lines it prints on QEMU, through the board's serial port, the last
@@ -891,47 +892,55 @@ loaded into RAM. Seven things are done:
   sha256. So nothing of LLVM's compiles or links the firmware's own code. The linker itself, and the
   programs U-Boot's build makes to put its files together, are compiled by the C compiler of the
   computer that builds, which on the Mac is Apple's clang (`trusted-base.toml`, `board-firmware`).
-  The time the builds stamp is fixed, at U-Boot's commit's. The build has three checks, each a
-  tested function: that the first stage's device tree starts where the first stage looks for it
+  The time U-Boot's build stamps is fixed, at its commit's; OpenSBI's, as it is built here, reads no
+  time (its `Makefile`, under `BUILD_INFO`). The build has four checks, each a tested function: that
+  the first stage's device tree starts where the first stage looks for it
   (`the_first_stage_s_device_tree_is_to_start_at_its_end_symbol`, which refuses the 568 bytes
-  above), that U-Boot's configuration kept the two options the build changes, and that the second
-  stage holds the OpenSBI it built. Last, the command refuses two files that are not the bytes it
-  records (`the_firmware_s_files_are_held_to_the_recorded_bytes`, `xtask/src/firmware.rs`). That the
-  build calls those four is `trusted` (`riscv-computer-build`); the test that builds compares the
-  two files with the recorded bytes itself. It passes on the Mac, from an empty output folder too
-  (2026-12-25), and the Quality Gate runs it on Linux (`qemu-in-ci`).
+  above); that U-Boot's configuration kept the two options the build changes
+  (`an_option_is_at_its_value_or_off_in_u_boot_s_configuration`); and that the first stage holds the
+  image that tree was checked in, and the second stage the OpenSBI built
+  (`the_second_stage_is_to_hold_the_opensbi_built_whole`). Last, the command refuses two files that
+  are not the bytes it records (`the_firmware_s_files_are_held_to_the_recorded_bytes`,
+  `xtask/src/firmware.rs`). That the build calls those five, and what it builds from and with, is
+  its code's, read and not tested (`trusted`, `riscv-computer-build`); the test that builds compares
+  the two files with the recorded bytes itself, and reads the script of OpenSBI's it built from for
+  our change. It passes on the Mac, from an empty output folder too (2026-12-26), with GNU make
+  4.4.1 built from GNU's source for it, the Mac having none at 4 or later; and on Linux in the
+  Quality Gate (run 51833630064; `qemu-in-ci`).
 
   The change to OpenSBI is to `scripts/carray.sh`, which writes its tables: of the drivers it tries
   on a device tree, of the SBI extensions it answers, and of the boards it has code for. It writes
-  each with an awk loop over an array, in whatever order that awk walks one. macOS's awk gives the
-  second entry to the last and then the first, for lists as long as these; the Quality Gate's Linux
-  runner gave the order OpenSBI's makefile lists them in. So the first build of this firmware on the
-  gate made the Mac's first stage and another second stage (run 51817535248), and a list of the
-  second stage part by part, each with its hash
-  (`the_second_stage_s_parts_are_listed_each_with_its_hash`), showed OpenSBI alone to differ, at the
-  same length (run 51822759708). With the two loops that write a table changed to count through the
-  list (`opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them`), the Mac builds the
-  second stage the gate had built, byte for byte, and those are the bytes now recorded. The two
-  OpenSBIs are 107 bytes apart, in those tables.
+  each with an awk loop over an array, in whatever order that awk walks one. On the Mac, awk
+  20200816 was seen to give the second entry to the last and then the first, for lists of 2 to 17,
+  the longest here; no test holds that. The first build of this firmware on the gate made the Mac's
+  first stage and another second stage (run 51817535248), and a list of the second stage part by
+  part (`the_second_stage_s_parts_are_listed_each_with_its_hash`) showed OpenSBI alone to differ, at
+  the same length (run 51822759708). With the two loops that write a table changed to count through
+  the list (`opensbi_s_tables_are_written_in_the_order_its_makefile_lists_them`), the Mac builds the
+  second stage the gate had built, byte for byte, and the gate builds it still (run 51833630064);
+  those are the bytes now recorded.
 
-  The two files the Mac built before that change, with each table's first entry last, started the
-  board from RAM, in one load (`measured`, `lab/records/2026-12-25-vf2-build-tool-firmware.toml`):
-  the first stage, OpenSBI v1.8.1 on hart 1, and U-Boot to its prompt, with Jon's approval and the
-  flash not written. Step 1's debug image, loaded under them once, ran as it did under the
-  hand-built firmware: the kernel reported each of b's 32 counter reads as an illegal instruction,
-  `time`'s among them, and `board-check` accepts the recording, each thread stopped at its own
-  counter's read. The verified kernel was not loaded under them.
+  The two files the Mac built before that change started the board from RAM, in one load
+  (`measured`, `lab/records/2026-12-25-vf2-build-tool-firmware.toml`): the first stage, OpenSBI
+  v1.8.1 on hart 1, and U-Boot to its prompt, with Jon's approval and the flash not written. Step
+  1's debug image, loaded under them once, ran as it did under the hand-built firmware: the kernel
+  reported each of b's 32 counter reads as an illegal instruction, `time`'s among them, and
+  `board-check` accepts the recording, each thread stopped at its own counter's read. The verified
+  kernel was not loaded under them.
 
   The two files the build tool builds now, the recorded bytes, started the board from RAM too, in
   one load (`measured`, `lab/records/2026-12-26-vf2-recorded-firmware.toml`), with Jon's approval
   and the flash not written. OpenSBI lists `time` first among its SBI extensions there, where the
-  build before listed it last: the tables' order, seen on the board. Step 1's debug image, loaded
-  under them once, ran with each of b's 32 counter reads stopped, and `board-check` accepts the
-  recording. OpenSBI started on hart 2 in this load, and on hart 1 in the two loads of firmware from
-  source before it. So the loader started on hart 2 and started hart 1 itself, which it had not done
-  in the six loads before; 887 of the 891 lines of the load before are here, in order. `unknown`:
-  whether the tables' order or chance moved the boot hart, in one load against two, and whether the
-  order changes anything else here. The verified kernel was not loaded under them.
+  build before listed it last. That is the table's order: `time` is the first extension its makefile
+  lists (`lib/sbi/objects.mk`), and it prints them in the order it took them from the table
+  (`lib/sbi/sbi_ecall.c`, at 74434f25). Step 1's debug image, loaded under them once, ran with each
+  of b's 32 counter reads stopped, and `board-check` accepts the recording. OpenSBI started on hart
+  2 in this load, and on hart 1 in the two loads before it in which firmware from source got as far
+  as OpenSBI. The loader started on hart 2 and printed that it started hart 1, neither of which it
+  had done in the six loads of a system before (lab log entries 35, 36, 40, 41, 44 and 46); 887 of
+  the 891 lines of the load before are here, in order. `unknown`: whether the tables' order or
+  chance moved the boot hart, in one load against two, and whether the order changes anything else
+  here. The verified kernel was not loaded under them.
 
 **Step 0's first load**, before the one that booted, went quiet: the loader ran and printed
 `Entering kernel`, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
