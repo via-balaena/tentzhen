@@ -89,8 +89,10 @@ of record. Each part exists on its own, and several were built in 2026.
   on it. Atmosphere is a kernel proved in Rust with Verus, on x86-64. TickTock proves a Tock fork's
   process isolation on 32-bit RISC-V microcontrollers, and Asterinas, a Rust kernel with 64-bit
   RISC-V support, is having its OS library, OSTD, verified with Verus. Qubes and Spectrum OS keep
-  programs apart in VMs, on x86. Plan 9's file trees and namespaces, built as parts kept apart on
-  seL4, are in nothing we found.
+  programs apart in VMs, on x86. Found 2026-12-25: Cohesix builds Plan 9's namespace on seL4, with
+  its 9P spoken on the host alone; TriOS and Glenda join Plan 9's namespaces to capability kernels
+  of their own, and erXos to Fiasco. Plan 9's namespaces built from parts that speak 9P to each
+  other on seL4, or on one of seL4's verified configurations, are in nothing we found.
 - **In Chinese,** there are many more open instruments, supplies and loads, several with one unit's
   accuracy measured and published, and agents on instruments from RIGOL and others. The pattern is
   the same: at most one unit's measurements behind some of the numbers, and every limit read in
@@ -800,6 +802,13 @@ and Asterinas, which the three run in this plan's review found. Not seen: seL4's
 Atmosphere's SMP repository, and sources not in English. What it can show is what these found, not
 that nothing closer exists.
 
+Searched again 2026-12-25, for the layer above the kernel (`riscv-computer.md`, "What was searched",
+which lists each query, commit and file): GitHub's repository search inside READMEs, which the
+search of 2026-12-02 did not use, and four web searches in Chinese. They found the last six rows
+below, each read in its own repository; the search of 2026-12-02 found none of them. Not read:
+TriOS's kernel's source, Glenda's `next` branch, erXos's code, and Cohesix's code on seL4. Not
+reached: Codeberg and Gitee.
+
 | work | closest part | different | source |
 |---|---|---|---|
 | seL4, with Microkit | a microkernel whose verified RISCV64 configurations have C-level functional correctness, integrity and confidentiality proved; MCS's functional correctness "completed on RISC-V" (2026-06-29); Microkit, a framework on it, with a board for the Star64, which has the JH-7110. Project #7 builds on its verified Star64 configuration | in C; verified RISCV64 configurations have "Floating point support: No"; Microkit "always uses the MCS configuration", for which seL4's proofs don't run the integrity or confidentiality proof (seL4/l4v's `rt` branch, `run_tests`); no VisionFive 2 board in Microkit; its pull-request guide says "Please do not use LLMs for pull requests or issue texts" | seL4/docs at 97021d2f, `projects/sel4/verified-configurations.md`; seL4/website at 99385895; seL4/microkit at eb16d479 |
@@ -812,14 +821,30 @@ that nothing closer exists.
 | Qubes OS | "security by compartmentalization": drivers in service qubes, a policy for each RPC between qubes, Split GPG, disposables, "unforgeable colored window borders" | VMs on Xen ("Qubes uses Xen’s PVH and HVM virtualization modes"), on a "64-bit Intel or AMD processor" | QubesOS/qubes-doc at a3a30a8e |
 | Genode's RISC-V support, from Genode Labs | board support for Genode on RISC-V, in a repository of its own | "Currently available boards: 'migv'", beside QEMU's `virt` | codeberg.org/genodelabs/genode-riscv at 05d10c42, `README`, `board/` |
 | 37eex9's port of seL4 | a `bsp-visionfive2-1.3b` branch of seL4, begun 2026-01-29 | not upstream; whether it boots is unknown | seL4/docs issue #320; 37eex9/seL4 and 37eex9/seL4_tools |
+| Cohesix (Apache-2.0) | on seL4, where "Plan 9 supplies the central design idea": control and state as "a role-visible tree of named control and state", with a namespace service of its own on seL4, `nine-door-runtime`, "a restricted passive child" | its 9P, "a bounded 9P2000.L subset" of seven requests, is spoken by a program on the host, which "is not a transport to this child"; its transport crate "does not currently implement in-process, seL4-endpoint, or TCP adapters"; "seL4 17.0.0 candidate on AArch64 with SMP+MCS", "not represented as tag-pinned verified seL4 configurations"; a control plane for AI workers, on QEMU and a Raspberry Pi 4 | lukeb-aidev/cohesix at d9a76f9b, `README.md`, `docs/SECURE9P.md`, `docs/ARCHITECTURE.md` |
+| TriOS (GPL-3.0-or-later) | "A small research microkernel for RISC-V 64, written in Rust, built to be proved correct", with capabilities in seL4's style and Plan 9's model above them (its ADR-0013): the kernel knows no files or names, every service speaks 9P2000, carried in the kernel's IPC, and "a process can use a server only if it holds a capability to that server's endpoint, so a namespace entry cannot grant authority". A 9P2000 codec (`no_std`, `forbid(unsafe_code)`, no heap), a namespace and a RAM file server are written, as libraries with tests | a kernel of its own, on QEMU's `virt` only; "Currently: nothing is proved", with proofs planned in Lean 4 through Aeneas; its roadmap, of phases 0 to 9, has servers that speak 9P in phase 6, and "Phase 4 (capabilities and IPC) has started"; a process's namespace is a library linked into it; GPL, which Tentzhen's licences can't take in, so it is read and not copied | Mahan-Rastegar/TriOS at 6711c82b, `README.md`, `ROADMAP.md`, `docs/adr/0003`, `0004` and `0013`, `docs/verification/claims.md`, `lib/ninep/src/lib.rs` |
+| Glenda (MIT) | a microkernel in Rust that joins seL4's capability design to Plan 9's "Everything is a file & Private Namespaces"; a router service, `nexus`, keeps views, one chosen for each caller from the badge on its endpoint: a table from paths to stacks of endpoint capabilities, onto which `mount` pushes one; a Plan 9 compatibility layer maps `bind`, `mount` and `unmount` onto it | a kernel of its own; no proof, and no plan for one in its README; no 9P: none of 9P's message names is in its kernel's repository or the eleven user-space repositories searched, whose services speak typed IPC protocols; its default branch holds a device tree for the VisionFive 2 v1.3B, the one file in that tree that names the board, so whether it runs there is unknown; its `next` branch's latest commits are Linux compatibility | Glenda-dev/Glenda at 01a53df1, `README.md` and its tree; Glenda-dev/nexus at 7282b3b5, `src/view.rs`, `src/server.rs`; Glenda-dev/9 at a485010b, `src/syscall/ns.rs` |
+| erXos (BSD-2-Clause) | a capability system whose domains each see files through "a private table from paths to the grants it holds at file servers", "with no global root": "A path is therefore the visible face of a capability", and "rearranging a namespace never adds authority" | runs on "A near-stock Fiasco", its own kernel being "host-built cores that do not boot"; seL4 is a peer in its benchmark; 9P2000.L "is spoken at the machine's edges, the host link and the network, by a bridge", and "Inside the machine a file request is one fixed record"; its runtime is Erlang | stass/erXos at 16930a57, `README.md`, `docs/design-files.md` (its first 45 lines) |
+| plan9-reborn (GPL-3.0) | an seL4 Microkit image for a Raspberry Pi 4 that takes from Plan 9 "per-process namespace views", "small inspectable services" and "9P-style control endpoints" | its demonstrator is two domains and a shared-memory ring; "9P itself, file-like service discovery, remote namespace composition" "remains future work"; six commits, 2026-08-26 to 2026-08-27 | Pumaka-BIM/plan9-reborn at 69da3f25, `README.md` |
+| GNU/seL4 | 9P spoken on seL4: `9pd`, a POSIX program on its Microkit system, "shares the GNU/seL4 file system with the Linux VM over 9P2000.L", the VM's monitor being a protection domain of its own | a shared folder for a guest, "what WSL2 does with /mnt/c", not a namespace: its parts are "separate seL4 protection domains that talk over IPC and shared queues (sDDF)"; on Microkit, so the MCS configuration (first row) | jgmr2/gnu-sel4 at b2b6ea18, `README.md`, `projects/gnu-sel4/apps/9pd/9pd.c` (its head) |
 
 seL4 is proved on 64-bit RISC-V, but not with floating point or on more than one core; it has a
 verified configuration for the Star64, which has the VisionFive 2's chip, and no VisionFive 2
 platform. Atmosphere shows a kernel proved in Rust, on x86-64; TickTock, isolation proved in Rust on
 32-bit RISC-V; Asterinas's OSTD is being proved, and its RISC-V is tested on QEMU only. Lightbulb
 proved a whole small stack on an ECP5 (`verification.md`), and Tillitis TKey does DICE-like measured
-boot on an FPGA (above). Plan 9's file trees and namespaces, built as parts kept apart on seL4, are
-in nothing we found.
+boot on an FPGA (above).
+
+Above the kernel, TriOS and erXos state this plan's rule in their own words, that a name grants
+nothing and the capability does, and Glenda's `nexus` is built that way: what it mounts is an
+endpoint capability. Cohesix is the one on seL4 with a namespace service, and it speaks no 9P there.
+GNU/seL4 speaks 9P on seL4, for one shared folder. Two more were read by their READMEs alone:
+Underlord, a hypervisor on seL4 for Unikraft unikernels, whose guest mounts "the host-shared export
+over 9P" (Moripaf/underlord at 648f6e4f), and NEXS, a kernel of its own that lists a 9P server and
+"Namespace bindings via 9P" (olmox001/base-nexs at a7cd8f4f). No proof of a 9P parser, a file server
+or a namespace was found in what was read of any of them. Plan 9's namespaces built from parts that
+speak 9P to each other on seL4, or on one of seL4's verified configurations, are in nothing we
+found.
 
 ## Guards for pump controls
 
@@ -993,6 +1018,7 @@ sparse Ising machine and of quantinfo's open Verilog.
 For project #7: seL4's, Microkit's and rust-sel4's authors, in Jon's own words, as seL4's guide
 asks; Atmosphere's authors at the University of Utah, TickTock's at UCSD and NYU, Asterinas's and
 its `vostd`'s, sDDF's and LionsOS's authors at UNSW, Spectrum's author, and 37eex9, who began a
-VisionFive 2 port of seL4.
+VisionFive 2 port of seL4; and, for the layer above the kernel, TriOS's author, Glenda's authors,
+erXos's author and Cohesix's.
 Kazumoto Kojima, whose i5ether carries no license, so we could build on it only once it has one. And
 the projects we build on, upstream first when we find a bug.

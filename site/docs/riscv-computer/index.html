@@ -53,9 +53,15 @@ restocked." And of this plan: "Plan 9's ideas with seL4's guarantees is what I'd
 qubes/baleens security concerns also baked in."</p>
 <p>Jon set a condition on building it: "I dont want to make this unless truly nobody else is trying to
 solve this problem". Of what was searched ("What was searched"), seL4 already solves the bottom of
-it: a proved kernel, with a verified configuration for a board that has this board's chip ("Built
-on seL4"). No project found builds Plan 9's file trees and namespaces as parts kept apart on seL4.
-That layer is this project's, in Rust.</p>
+it: a proved kernel, with a verified configuration for a board that has this board's chip ("Built on
+seL4"). For the layer above it, a second search, on 2026-12-25, found projects the first could not
+see (<a href="../prior-art/index.html"><code>prior-art.md</code></a>, "A verifiable RISC-V computer"). Two are nearest. Cohesix is on seL4 and takes
+Plan 9's namespace as its design; a program on the host speaks its 9P, its parts on seL4 don't, and
+it doesn't present its seL4 as a verified configuration. TriOS plans what this plan does, servers
+that speak 9P, held apart by capabilities, and then proofs, on a kernel of its own for RISC-V, with
+nothing proved yet. No project found builds Plan 9's namespaces from parts that speak 9P to each
+other on seL4, or builds them on one of seL4's verified configurations. That layer is this
+project's, in Rust. Whether TriOS's aim bears on the condition is Jon's to say ("Open").</p>
 <p>Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board. On the firmware the
 board arrived with, one probe is not stopped there: a partition can read a clock, seen in one load
 on the debug kernel. Under newer firmware, built from source and loaded into RAM, it is stopped, in
@@ -1055,6 +1061,10 @@ taken.</li>
 <h2 id="open">Open</h2>
 <p>For Jon:</p>
 <ul>
+<li>Whether TriOS bears on the condition at the top, "unless truly nobody else is trying to solve this
+problem". It plans Plan 9's model on a capability kernel, with proofs to follow, as this plan
+does; its kernel is its own and not seL4, it runs on QEMU alone, and it has proved nothing yet
+(<a href="../prior-art/index.html"><code>prior-art.md</code></a>, found 2026-12-25).</li>
 <li>The kernel configuration: seL4's verified configuration with a capDL system (proposed above), or
 Microkit's MCS build, whose tools and drivers are ready but whose integrity and confidentiality
 aren't proved ("Built on seL4").</li>
@@ -1194,12 +1204,50 @@ dtc 1.8.1, as installed on the Mac, for how each is configured; GCC 16.2.0's
 <code>contrib/download_prerequisites</code>, which fetches GMP, MPFR, MPC and gettext and checks them
 against the sha512s GCC's archive holds.</li>
 </ul>
+<p>On 2026-12-25, for the system layer again:</p>
+<ul>
+<li><strong>GitHub's repository search, inside READMEs.</strong> "9p sel4" finds no repository, as on 2026-12-02;
+"9p sel4 in:readme" finds 13, and the READMEs of all 13 were read for their lines on 9P and seL4.
+Also run with <code>in:readme</code>: "9p2000 sel4", ""plan 9" sel4", "9p microkit", "9p verus", "9p2000
+kani" (no repository), "9p genode", "9p2000 "formally verified"", "9p2000 riscv" and "9p2000
+no_std". Of what those returned, Glenda's, SMROS's, stick9p's and purgatorio's READMEs were read,
+and the rest were judged by their descriptions.</li>
+<li><strong>Web searches in Chinese, four:</strong> 9P in Rust for small systems; 9P on seL4 or a microkernel,
+which found Cohesix's page on its 9P; a proved 9P parser or server (none found); and 9P libraries
+on Gitee and in RT-Thread, OpenHarmony and openEuler (none found). One in English, for a 9P parser
+or server proved with Verus, Coq or Isabelle: none found.</li>
+<li><strong>Cohesix:</strong> lukeb-aidev/cohesix at d9a76f9b, through GitHub's API: <code>README.md</code>,
+<code>docs/SECURE9P.md</code>, sections 1.1 and 1.2 of <code>docs/ARCHITECTURE.md</code>, and its tree's paths.</li>
+<li><strong>TriOS:</strong> Mahan-Rastegar/TriOS at 6711c82b, cloned: <code>README.md</code>, <code>ROADMAP.md</code>, <code>CONTRIBUTION.md</code>,
+<code>docs/adr/0003</code>, <code>0004</code> and <code>0013</code>, <code>docs/verification/claims.md</code> and <code>index.md</code>, and the head and
+public items of <code>lib/ninep/src/lib.rs</code>.</li>
+<li><strong>Glenda:</strong> Glenda-dev/Glenda at 01a53df1, its default branch <code>microkernel</code>, cloned: <code>README.md</code>,
+<code>AGENTS.md</code>, the paths of <code>kernel/src</code> and <code>platform/</code>, and the whole tree searched for the
+board's name and for 9P's message names; Glenda-dev/nexus at 7282b3b5 (<code>src/view.rs</code>, and
+<code>src/server.rs</code>'s lines on views); Glenda-dev/9 at a485010b (<code>src/syscall/ns.rs</code>); and nine more
+of its organisation's repositories at their heads that day (libglenda-rs, warren, 9ball, factotum,
+fossil, unicorn, gopher, prism, march), searched for 9P's message names. Of its <code>next</code> branch, the
+paths and the eight latest commits' subjects.</li>
+<li><strong>erXos:</strong> stass/erXos at 16930a57, through GitHub's API: <code>README.md</code> and the first 45 lines of
+<code>docs/design-files.md</code>.</li>
+<li><strong>The rest:</strong> Pumaka-BIM/plan9-reborn at 69da3f25, cloned, <code>README.md</code>; jgmr2/gnu-sel4 at
+b2b6ea18, <code>README.md</code> and the head of <code>projects/gnu-sel4/apps/9pd/9pd.c</code>; Moripaf/underlord at
+648f6e4f and olmox001/base-nexs at a7cd8f4f, each its <code>README.md</code>.</li>
+<li><strong>Other forges, by name and description:</strong> GitLab's API ("9p2000", "plan9", "styx", "ninep") and
+sourcehut's project search ("9p", "9p2000", "plan9", "styx") list no project that names seL4. Not
+reached: Codeberg, whose search answered with HTTP 429 and then a check for robots, which was left
+alone; and Gitee, whose search API returned an empty list for each of four queries.</li>
+</ul>
 <p>Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
 beyond those above, and so what they assume beyond seL4's own pages on them, and why the MCS
 branch leaves out the integrity proof; SiFive's U74 manual and StarFive's JH-7110 manual;
 Atmosphere's SMP repository (created 2026-11-23); which newer RISC-V boards are in stock; sources
-not in English. The first searches missed TickTock and Asterinas, which a review's searches found.
-What it can show is what these found, not that nothing closer exists.</p>
+not in English, but for the four searches in Chinese of 2026-12-25; TriOS's kernel's source,
+Glenda's <code>next</code> branch beyond its paths, erXos's code, and Cohesix's code on seL4. The first
+searches missed TickTock and Asterinas, which a review's searches found, and Cohesix, Glenda,
+plan9-reborn and erXos, which were created before then and which the search inside READMEs found:
+the same words without <code>in:readme</code> find none of them. What it can show is what these found, not that
+nothing closer exists.</p>
 </div>
 <p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/riscv-computer.md">docs/riscv-computer.md</a>, on main; this page is made from it.</p>
 </main>
