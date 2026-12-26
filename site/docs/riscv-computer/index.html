@@ -1206,15 +1206,20 @@ against the sha512s GCC's archive holds.</li>
 </ul>
 <p>On 2026-12-25, for the system layer again:</p>
 <ul>
-<li><strong>GitHub's repository search, inside READMEs.</strong> "9p sel4" finds no repository, as on 2026-12-02;
-"9p sel4 in:readme" finds 13, and the READMEs of all 13 were read for their lines on 9P and seL4.
-Also run with <code>in:readme</code>: "9p2000 sel4", ""plan 9" sel4", "9p microkit", "9p verus", "9p2000
-kani" (no repository), "9p genode", "9p2000 "formally verified"", "9p2000 riscv" and "9p2000
-no_std". Of what those returned, Glenda's, SMROS's, stick9p's and purgatorio's READMEs were read,
-and the rest were judged by their descriptions.</li>
+<li><strong>GitHub's repository search, inside READMEs.</strong> <code>9p sel4</code> finds no repository, as <code>sel4 9p</code> found
+none on 2026-12-02; <code>9p sel4 in:readme</code> finds 13. Also run with <code>in:readme</code>: <code>9p2000 sel4</code> (3),
+<code>"plan 9" sel4</code> (95), <code>9p microkit</code> (3), <code>9p verus</code> (9), <code>9p2000 no_std</code> (11), <code>9p2000 kani</code>
+(none), <code>9p genode</code> (3), <code>9p2000 "formally verified"</code> (11), <code>9p2000 riscv</code> (22) and <code>styx inferno microcontroller</code> (8). The first reading listed twelve repositories a query and judged most of them
+by their descriptions. In this change's review each query was run again, with <code>in:readme</code> and
+without, and with them the three of 2026-12-02 (<code>sel4 9p</code> 13, <code>sel4 plan9</code> 16, <code>microkit 9p</code> 3),
+keeping every result: 167 repositories. The README of each was fetched, and its every line that
+names seL4 read; for the 29 that describe an operating system or a kernel, every line that names
+9P, Plan 9, a namespace or a mount. Without <code>in:readme</code> those searches find one of the table's
+seven projects, NEXS, by <code>"plan 9" sel4</code>. What this can't see: a project whose README doesn't name
+seL4 beside 9P or Plan 9, and anything that isn't on GitHub.</li>
 <li><strong>Web searches in Chinese, four:</strong> 9P in Rust for small systems; 9P on seL4 or a microkernel,
 which found Cohesix's page on its 9P; a proved 9P parser or server (none found); and 9P libraries
-on Gitee and in RT-Thread, OpenHarmony and openEuler (none found). One in English, for a 9P parser
+on Gitee and in RT-Thread, HarmonyOS and openEuler (none found). One in English, for a 9P parser
 or server proved with Verus, Coq or Isabelle: none found.</li>
 <li><strong>Cohesix:</strong> lukeb-aidev/cohesix at d9a76f9b, through GitHub's API: <code>README.md</code>,
 <code>docs/SECURE9P.md</code>, sections 1.1 and 1.2 of <code>docs/ARCHITECTURE.md</code>, and its tree's paths.</li>
@@ -1225,18 +1230,31 @@ public items of <code>lib/ninep/src/lib.rs</code>.</li>
 <code>AGENTS.md</code>, the paths of <code>kernel/src</code> and <code>platform/</code>, and the whole tree searched for the
 board's name and for 9P's message names; Glenda-dev/nexus at 7282b3b5 (<code>src/view.rs</code>, and
 <code>src/server.rs</code>'s lines on views); Glenda-dev/9 at a485010b (<code>src/syscall/ns.rs</code>); and nine more
-of its organisation's repositories at their heads that day (libglenda-rs, warren, 9ball, factotum,
-fossil, unicorn, gopher, prism, march), searched for 9P's message names. Of its <code>next</code> branch, the
-paths and the eight latest commits' subjects.</li>
+of its organisation's repositories, searched for 9P's message names: libglenda-rs at 1efbacd4
+(and the list of its <code>src/protocol</code>), warren at 527ca8f5, 9ball at 4cffa619, factotum at 5dc10a83,
+fossil at 4b5e90b8, unicorn at c1b1d764, gopher at 67aee86b, prism at 2162ddf3 and march at
+df2d3ef0. In review those twelve, and Glenda-Docs at 645517fb, were searched again in any case,
+and for <code>9p</code>, <code>ninep</code> and <code>styx</code> too: the one thing found is a link to Plan 9's site, in
+Glenda-Docs. Of its <code>next</code> branch, the paths and the eight latest commits' subjects.</li>
 <li><strong>erXos:</strong> stass/erXos at 16930a57, through GitHub's API: <code>README.md</code> and the first 45 lines of
 <code>docs/design-files.md</code>.</li>
 <li><strong>The rest:</strong> Pumaka-BIM/plan9-reborn at 69da3f25, cloned, <code>README.md</code>; jgmr2/gnu-sel4 at
 b2b6ea18, <code>README.md</code> and the head of <code>projects/gnu-sel4/apps/9pd/9pd.c</code>; Moripaf/underlord at
-648f6e4f and olmox001/base-nexs at a7cd8f4f, each its <code>README.md</code>.</li>
-<li><strong>Other forges, by name and description:</strong> GitLab's API ("9p2000", "plan9", "styx", "ninep") and
-sourcehut's project search ("9p", "9p2000", "plan9", "styx") list no project that names seL4. Not
-reached: Codeberg, whose search answered with HTTP 429 and then a check for robots, which was left
-alone; and Gitee, whose search API returned an empty list for each of four queries.</li>
+648f6e4f, its <code>README.md</code>.</li>
+<li><strong>NEXS, in review:</strong> olmox001/base-nexs at a7cd8f4f, <code>README.md</code> and <code>services/fs/p9_mnt.nx</code>; its
+<code>dev-wasm</code> branch at c61fa5fc, cloned: <code>hal/sel4/nexs_riscv64.system</code>,
+<code>hal/sel4/sel4_ipc_bridge.h</code>, <code>hal/sel4/sel4_pd_fs.c</code>, the head of <code>fs/9p.c</code>,
+<code>services/fs/p9_mnt.nx</code>, with <code>hal/sel4</code> searched for 9P's names and the whole tree for the 9P
+server's two functions; olmox001/nexs-kernel at 4bf40b8c, <code>README.md</code> and its <code>Makefile</code>'s lines
+on NEXS.</li>
+<li><strong>Six more kernels, in review,</strong> each by its <code>README.md</code> alone, at the commits <a href="../prior-art/index.html"><code>prior-art.md</code></a>
+gives: jos, Nitrox, Kosmos, Avalon Nine, anonymOS and nerve.</li>
+<li><strong>Other forges, by name and description:</strong> GitLab's API ("9p2000", "plan9", "styx", "ninep",
+"lib9p") and sourcehut's project search ("9p", "9p2000", "plan9", "styx", every page of results)
+list no project that names seL4. Not reached: Codeberg, whose search answered with HTTP 429 and
+then a check for robots, which was left alone; and Gitee, whose search API returned an empty list
+for each of four queries.</li>
+<li>None of these projects was built or run.</li>
 </ul>
 <p>Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
 beyond those above, and so what they assume beyond seL4's own pages on them, and why the MCS
@@ -1244,10 +1262,11 @@ branch leaves out the integrity proof; SiFive's U74 manual and StarFive's JH-711
 Atmosphere's SMP repository (created 2026-11-23); which newer RISC-V boards are in stock; sources
 not in English, but for the four searches in Chinese of 2026-12-25; TriOS's kernel's source,
 Glenda's <code>next</code> branch beyond its paths, erXos's code, and Cohesix's code on seL4. The first
-searches missed TickTock and Asterinas, which a review's searches found, and Cohesix, Glenda,
-plan9-reborn and erXos, which were created before then and which the search inside READMEs found:
-the same words without <code>in:readme</code> find none of them. What it can show is what these found, not that
-nothing closer exists.</p>
+searches missed TickTock and Asterinas, which a review's searches found. They found none of the
+seven projects in <a href="../prior-art/index.html"><code>prior-art.md</code></a>'s rows of 2026-12-25 either. GitHub dates each of those
+repositories before 2026-12-02; what each said then was not checked. The search inside READMEs
+finds all seven, and the same words without <code>in:readme</code> find NEXS alone. What it can show is what
+these found, not that nothing closer exists.</p>
 </div>
 <p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/riscv-computer.md">docs/riscv-computer.md</a>, on main; this page is made from it.</p>
 </main>

@@ -129,10 +129,11 @@ RISC-V, one of them for the Star64, a board with the VisionFive 2's chip, and pr
 on it. Atmosphere is a kernel proved in Rust with Verus, on x86-64. TickTock proves a Tock fork's
 process isolation on 32-bit RISC-V microcontrollers, and Asterinas, a Rust kernel with 64-bit
 RISC-V support, is having its OS library, OSTD, verified with Verus. Qubes and Spectrum OS keep
-programs apart in VMs, on x86. Found 2026-12-25: Cohesix builds Plan 9's namespace on seL4, with
-its 9P spoken on the host alone; TriOS and Glenda join Plan 9's namespaces to capability kernels
-of their own, and erXos to Fiasco. Plan 9's namespaces built from parts that speak 9P to each
-other on seL4, or on one of seL4's verified configurations, are in nothing we found.</li>
+programs apart in VMs, on x86. Found 2026-12-25: Cohesix takes Plan 9's namespace as its design
+on seL4, with its 9P spoken on the host alone; Glenda has namespaces on a capability kernel of
+its own, TriOS plans them on one, with proofs to follow, and erXos's design puts them on Fiasco.
+Plan 9's namespaces built from parts that speak 9P to each other on seL4, or on one of seL4's
+verified configurations, are in nothing we found.</li>
 <li><strong>In Chinese,</strong> there are many more open instruments, supplies and loads, several with one unit's
 accuracy measured and published, and agents on instruments from RIGOL and others. The pattern is
 the same: at most one unit's measurements behind some of the numbers, and every limit read in
@@ -763,10 +764,13 @@ Atmosphere's SMP repository, and sources not in English. What it can show is wha
 that nothing closer exists.</p>
 <p>Searched again 2026-12-25, for the layer above the kernel (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "What was searched",
 which lists each query, commit and file): GitHub's repository search inside READMEs, which the
-search of 2026-12-02 did not use, and four web searches in Chinese. They found the last six rows
-below, each read in its own repository; the search of 2026-12-02 found none of them. Not read:
-TriOS's kernel's source, Glenda's <code>next</code> branch, erXos's code, and Cohesix's code on seL4. Not
-reached: Codeberg and Gitee.</p>
+search of 2026-12-02 did not use, and four web searches in Chinese. They found the last seven rows
+below, each read in its own repository; the search of 2026-12-02 found none of them. The first
+reading of those results listed twelve repositories a query. This change's review listed them all,
+167 repositories, and read each README's lines on seL4; that is how NEXS's row and the six kernels
+named after the table were found. Not read: TriOS's kernel's source, Glenda's <code>next</code> branch, erXos's
+code, and Cohesix's code on seL4. Not reached: Codeberg and Gitee. None of these projects was built
+or run.</p>
 <table><thead><tr><th>work</th><th>closest part</th><th>different</th><th>source</th></tr></thead><tbody>
 <tr><td>seL4, with Microkit</td><td>a microkernel whose verified RISCV64 configurations have C-level functional correctness, integrity and confidentiality proved; MCS's functional correctness "completed on RISC-V" (2026-06-29); Microkit, a framework on it, with a board for the Star64, which has the JH-7110. Project #7 builds on its verified Star64 configuration</td><td>in C; verified RISCV64 configurations have "Floating point support: No"; Microkit "always uses the MCS configuration", for which seL4's proofs don't run the integrity or confidentiality proof (seL4/l4v's <code>rt</code> branch, <code>run_tests</code>); no VisionFive 2 board in Microkit; its pull-request guide says "Please do not use LLMs for pull requests or issue texts"</td><td>seL4/docs at 97021d2f, <code>projects/sel4/verified-configurations.md</code>; seL4/website at 99385895; seL4/microkit at eb16d479</td></tr>
 <tr><td>sDDF and libvmm, from UNSW</td><td>drivers for Microkit, among them the JH-7110's serial port, timer and Ethernet; Linux VMs on Microkit</td><td>libvmm's VMs run on 64-bit Arm boards and x86-64, not RISC-V</td><td>au-ts/sddf at 30e0a87, <code>docs/drivers.md</code>; au-ts/libvmm at 3a47c877, <code>README.md</code></td></tr>
@@ -778,12 +782,13 @@ reached: Codeberg and Gitee.</p>
 <tr><td>Qubes OS</td><td>"security by compartmentalization": drivers in service qubes, a policy for each RPC between qubes, Split GPG, disposables, "unforgeable colored window borders"</td><td>VMs on Xen ("Qubes uses Xen’s PVH and HVM virtualization modes"), on a "64-bit Intel or AMD processor"</td><td>QubesOS/qubes-doc at a3a30a8e</td></tr>
 <tr><td>Genode's RISC-V support, from Genode Labs</td><td>board support for Genode on RISC-V, in a repository of its own</td><td>"Currently available boards: 'migv'", beside QEMU's <code>virt</code></td><td>codeberg.org/genodelabs/genode-riscv at 05d10c42, <code>README</code>, <code>board/</code></td></tr>
 <tr><td>37eex9's port of seL4</td><td>a <code>bsp-visionfive2-1.3b</code> branch of seL4, begun 2026-01-29</td><td>not upstream; whether it boots is unknown</td><td>seL4/docs issue #320; 37eex9/seL4 and 37eex9/seL4_tools</td></tr>
-<tr><td>Cohesix (Apache-2.0)</td><td>on seL4, where "Plan 9 supplies the central design idea": control and state as "a role-visible tree of named control and state", with a namespace service of its own on seL4, <code>nine-door-runtime</code>, "a restricted passive child"</td><td>its 9P, "a bounded 9P2000.L subset" of seven requests, is spoken by a program on the host, which "is not a transport to this child"; its transport crate "does not currently implement in-process, seL4-endpoint, or TCP adapters"; "seL4 17.0.0 candidate on AArch64 with SMP+MCS", "not represented as tag-pinned verified seL4 configurations"; a control plane for AI workers, on QEMU and a Raspberry Pi 4</td><td>lukeb-aidev/cohesix at d9a76f9b, <code>README.md</code>, <code>docs/SECURE9P.md</code>, <code>docs/ARCHITECTURE.md</code></td></tr>
+<tr><td>Cohesix (Apache-2.0)</td><td>on seL4, where "Plan 9 supplies the central design idea": control and state as "a role-visible tree of named control and state", with a namespace service of its own on seL4, <code>nine-door-runtime</code>, "a restricted passive child"</td><td>its 9P, "a bounded 9P2000.L subset" of seven requests, is spoken by a program on the host, which "is not a transport to this child"; its transport crate "does not currently implement in-process, seL4-endpoint, or TCP adapters"; "seL4 17.0.0 candidate on AArch64 with SMP+MCS", "not represented as tag-pinned verified seL4 configurations"; "a research operating system for edge AI", on QEMU and a Raspberry Pi 4</td><td>lukeb-aidev/cohesix at d9a76f9b, <code>README.md</code>, <code>docs/SECURE9P.md</code>, <code>docs/ARCHITECTURE.md</code></td></tr>
 <tr><td>TriOS (GPL-3.0-or-later)</td><td>"A small research microkernel for RISC-V 64, written in Rust, built to be proved correct", with capabilities in seL4's style and Plan 9's model above them (its ADR-0013): the kernel knows no files or names, every service speaks 9P2000, carried in the kernel's IPC, and "a process can use a server only if it holds a capability to that server's endpoint, so a namespace entry cannot grant authority". A 9P2000 codec (<code>no_std</code>, <code>forbid(unsafe_code)</code>, no heap), a namespace and a RAM file server are written, as libraries with tests</td><td>a kernel of its own, on QEMU's <code>virt</code> only; "Currently: nothing is proved", with proofs planned in Lean 4 through Aeneas; its roadmap, of phases 0 to 9, has servers that speak 9P in phase 6, and "Phase 4 (capabilities and IPC) has started"; a process's namespace is a library linked into it; GPL, which Tentzhen's licences can't take in, so it is read and not copied</td><td>Mahan-Rastegar/TriOS at 6711c82b, <code>README.md</code>, <code>ROADMAP.md</code>, <code>docs/adr/0003</code>, <code>0004</code> and <code>0013</code>, <code>docs/verification/claims.md</code>, <code>lib/ninep/src/lib.rs</code></td></tr>
 <tr><td>Glenda (MIT)</td><td>a microkernel in Rust that joins seL4's capability design to Plan 9's "Everything is a file &amp; Private Namespaces"; a router service, <code>nexus</code>, keeps views, one chosen for each caller from the badge on its endpoint: a table from paths to stacks of endpoint capabilities, onto which <code>mount</code> pushes one; a Plan 9 compatibility layer maps <code>bind</code>, <code>mount</code> and <code>unmount</code> onto it</td><td>a kernel of its own; no proof, and no plan for one in its README; no 9P: none of 9P's message names is in its kernel's repository or the eleven user-space repositories searched, whose services speak typed IPC protocols; its default branch holds a device tree for the VisionFive 2 v1.3B, the one file in that tree that names the board, so whether it runs there is unknown; its <code>next</code> branch's latest commits are Linux compatibility</td><td>Glenda-dev/Glenda at 01a53df1, <code>README.md</code> and its tree; Glenda-dev/nexus at 7282b3b5, <code>src/view.rs</code>, <code>src/server.rs</code>; Glenda-dev/9 at a485010b, <code>src/syscall/ns.rs</code></td></tr>
 <tr><td>erXos (BSD-2-Clause)</td><td>a capability system whose domains each see files through "a private table from paths to the grants it holds at file servers", "with no global root": "A path is therefore the visible face of a capability", and "rearranging a namespace never adds authority"</td><td>runs on "A near-stock Fiasco", its own kernel being "host-built cores that do not boot"; seL4 is a peer in its benchmark; 9P2000.L "is spoken at the machine's edges, the host link and the network, by a bridge", and "Inside the machine a file request is one fixed record"; its runtime is Erlang</td><td>stass/erXos at 16930a57, <code>README.md</code>, <code>docs/design-files.md</code> (its first 45 lines)</td></tr>
 <tr><td>plan9-reborn (GPL-3.0)</td><td>an seL4 Microkit image for a Raspberry Pi 4 that takes from Plan 9 "per-process namespace views", "small inspectable services" and "9P-style control endpoints"</td><td>its demonstrator is two domains and a shared-memory ring; "9P itself, file-like service discovery, remote namespace composition" "remains future work"; six commits, 2026-08-26 to 2026-08-27</td><td>Pumaka-BIM/plan9-reborn at 69da3f25, <code>README.md</code></td></tr>
 <tr><td>GNU/seL4</td><td>9P spoken on seL4: <code>9pd</code>, a POSIX program on its Microkit system, "shares the GNU/seL4 file system with the Linux VM over 9P2000.L", the VM's monitor being a protection domain of its own</td><td>a shared folder for a guest, "what WSL2 does with /mnt/c", not a namespace: its parts are "separate seL4 protection domains that talk over IPC and shared queues (sDDF)"; on Microkit, so the MCS configuration (first row)</td><td>jgmr2/gnu-sel4 at b2b6ea18, <code>README.md</code>, <code>projects/gnu-sel4/apps/9pd/9pd.c</code> (its head)</td></tr>
+<tr><td>NEXS</td><td>a "Plan 9-inspired scripting language and micro-OS kernel" that also runs on seL4: its <code>dev-wasm</code> branch describes four Microkit protection domains (<code>nexs_root</code>, <code>nexs_fs</code>, <code>nexs_pm</code>, <code>nexs_tty</code>) for RISC-V, AArch64 and x86-64, and a second repository's makefile builds them and runs them under QEMU; a 9P2000 server of eight requests is in its source</td><td>the four domains pass its own serialised values through shared pages, and no file of its seL4 layer names 9P; nothing in that branch calls the 9P server; its "Namespace bindings via 9P" is a script that writes entries into its file tree; on Microkit, so the MCS configuration (first row)</td><td>olmox001/base-nexs at a7cd8f4f, <code>README.md</code>, <code>services/fs/p9_mnt.nx</code>; its <code>dev-wasm</code> branch at c61fa5fc, <code>hal/sel4/nexs_riscv64.system</code>, <code>hal/sel4/sel4_ipc_bridge.h</code>, <code>hal/sel4/sel4_pd_fs.c</code>, <code>fs/9p.c</code> (its head); olmox001/nexs-kernel at 4bf40b8c, <code>README.md</code>, <code>Makefile</code></td></tr>
 </tbody></table>
 <p>seL4 is proved on 64-bit RISC-V, but not with floating point or on more than one core; it has a
 verified configuration for the Star64, which has the VisionFive 2's chip, and no VisionFive 2
@@ -793,14 +798,19 @@ proved a whole small stack on an ECP5 (<a href="../verification/index.html"><cod
 boot on an FPGA (above).</p>
 <p>Above the kernel, TriOS and erXos state this plan's rule in their own words, that a name grants
 nothing and the capability does, and Glenda's <code>nexus</code> is built that way: what it mounts is an
-endpoint capability. Cohesix is the one on seL4 with a namespace service, and it speaks no 9P there.
-GNU/seL4 speaks 9P on seL4, for one shared folder. Two more were read by their READMEs alone:
-Underlord, a hypervisor on seL4 for Unikraft unikernels, whose guest mounts "the host-shared export
-over 9P" (Moripaf/underlord at 648f6e4f), and NEXS, a kernel of its own that lists a 9P server and
-"Namespace bindings via 9P" (olmox001/base-nexs at a7cd8f4f). No proof of a 9P parser, a file server
-or a namespace was found in what was read of any of them. Plan 9's namespaces built from parts that
-speak 9P to each other on seL4, or on one of seL4's verified configurations, are in nothing we
-found.</p>
+endpoint capability. Cohesix has a namespace service on seL4, and it speaks no 9P there. GNU/seL4
+speaks 9P on seL4, for one shared folder, and NEXS's four parts on seL4 pass messages of its own.
+Read by their READMEs alone: Underlord, a hypervisor on seL4 for Unikraft unikernels, whose guest
+mounts "the host-shared export over 9P" (Moripaf/underlord at 648f6e4f); and six more kernels of
+their own, none on seL4 and none naming 9P, whose READMEs name capabilities beside a namespace of
+its own for each process or identity, as built, as planned or as an influence: jos, in Rust,
+"reachable by Kani", its "Plan 9-style namespaces" marked "(future)" (hz2/jos at 51a2594c); Nitrox
+(kelby0320/nitrox at e69c3f33); Kosmos (dcibils-neuratek/kosmos at 833984bd); Avalon Nine, in Rust,
+whose hardware target is the VisionFive 2 (akses0/avalon-nine at 9e20dcc9); anonymOS
+(rocklobster217/anonymOS at 14891d03); and nerve (czxczx239/nerve at 7085e17c). No proof of a 9P
+parser, a file server or a namespace was found in what was read of any of these. Plan 9's namespaces
+built from parts that speak 9P to each other on seL4, or on one of seL4's verified configurations,
+are in nothing we found.</p>
 <h2 id="guards-for-pump-controls">Guards for pump controls</h2>
 <p>Searched 2026-12-24, for the guard project #7's board is for (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>): 16 web searches, in
 English, and four searches of GitHub's repositories. A source marked <strong>re-read</strong> was read in its
