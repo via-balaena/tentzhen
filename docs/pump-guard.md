@@ -2,8 +2,9 @@
 
 **Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed"). The
 guard is not built.** Of stage 1 there is the pump side's logic and the guard's two partitions,
-which run on QEMU and not on the board, and a simulated well that the build tool plays as their
-controller ("What is built"). Every other claim about the guard is `unknown` until a stage below
+which run on QEMU and have held stage 1's conversations on the board, each once ("Stage 1 for
+the board"), and a simulated well that the build tool plays as their controller on QEMU ("What
+is built"). Every other claim about the guard is `unknown` until a stage below
 earns it a grade (`verification.md`).
 
 The guard is what project #7's VisionFive 2 is for, and stays part of that project
@@ -120,7 +121,7 @@ for every load, as a measurement record.
 ## What is built
 
 **The pump side's logic,** of stage 1, in `firmware/pump-guard` (2026-12-25). The guard's pump-side
-partition runs it on QEMU ("Stage 1 on QEMU", below), and has run it on the board once
+partition runs it on QEMU ("Stage 1 on QEMU", below), and has run it on the board
 ("Stage 1 for the board").
 
 | what | grade | shown by |
@@ -154,15 +155,16 @@ What this leaves `unknown`:
   to its request, so a late reply to a read given up can be taken as the answer to the same read
   asked again.
 - **The watch's clock.** The watch counts its patience on a clock the partition is to give: a timer
-  of its own ("Open"). The driver for QEMU's is below; the board's has counted there in two runs
+  of its own ("Open"). The driver for QEMU's is below; the board's has counted there
   ("Stage 1 for the board"). How many ticks the patience should be is not chosen.
 - **The controller's side.** The unit, the two addresses and millimetres are choices made here. The
   simulated controller matches them, and a real one's are its own.
 
 **The two drivers the pump side's partition is to use on QEMU,** in `riscv-computer`
 (2026-12-25), each tested on the Mac against a model written from QEMU 11.1.3's source. The
-guard's pump-side partition holds both, and they run on QEMU ("Stage 1 on QEMU", below). Neither
-has run on the board.
+guard's pump-side partition holds both, and they run on QEMU ("Stage 1 on QEMU", below). On the
+board the pump side holds the serial driver, through the board's port, and a clock of the
+board's own ("Stage 1 for the board").
 
 | what | grade | shown by |
 |---|---|---|
@@ -429,8 +431,9 @@ What this leaves `unknown`:
 described for the board, with a policy for it; and the build tool's side of a run there. Started
 on the board on the debug kernel, the guard booted and its pump side asked nothing: the firmware
 built from source leaves the timer in reset. Started again, the same bytes, once the build tool
-had U-Boot take the timer out of reset, it held both conversations QEMU's guard is held to
-(2026-12-26, below; each once). The verified kernel and the Takeover have not run on the board.
+had U-Boot take the timer out of reset, it held both conversations QEMU's guard is held to,
+and on the verified kernel the one that kernel can show (2026-12-26, below; each once). The
+Takeover has not run on the board.
 
 | what | grade | shown by |
 |---|---|---|
@@ -446,6 +449,7 @@ had U-Boot take the timer out of reset, it held both conversations QEMU's guard 
 | Left running with no controller, the pump side asks the tank's level 120 times in 60 s by the Mac's clock: the patience, 500 ms as the clock made of the board's timer counts it, is 500 ms to within one read in 120 | `measured`, once, two and a half minutes after the start | the same record |
 | Nine minutes after that start the pump side still asks 120 times in 60 s; between the two counts it ran 799 rounds in 399 s, each time good to a second | `measured`, once | `lab/records/2026-12-26-vf2-guard1-page-on-the-board.toml` |
 | Started again the same way for the page's conversation, the outside program says the empty page, then each of two answered rounds with the level and the pump the controller answered, then the silent round, and no other line; the line carries the six reads and those four lines and no other byte. The tank is asked again 499.730 ms after the read no answer came to, as the Mac read the bytes | `measured`, once, on the debug kernel | the same record |
+| On the verified kernel, started the same way, the pump side holds the conversation with a controller that answers, is silent and answers wrongly: 15 reads, and after the loader's last line those reads and no other byte. The tank is asked again 499.533 ms after a silent tank's read and 499.449 ms after a silent pump's, as the Mac read the bytes, and 5 to 15 ms after a reply it refuses | `measured`, once | `lab/records/2026-12-26-vf2-guard1-verified-on-the-board.toml` |
 | Each run keeps, beside its log, when each read came | `tested` | `a_run_s_times_are_each_read_s_since_the_first`, `the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qemu_s_run`. Added after the board's first conversation, which kept none |
 
 The controller's line on the board is its first serial port, the one its firmware and a kernel
@@ -476,10 +480,10 @@ What this leaves `unknown`:
   timer (`drivers/timer/starfive-timer.c` at 55084065, not built in ours) turns the clock on
   and, as read, releases no reset.
 - **The stand-in is not the board.** It is U-Boot's prompt as the build tool expects it and the
-  pump side's own watch on the Mac's clock. On the board, in the one conversation, each answer
-  the build tool sent was heard, and the debug kernel put nothing else on the line once the
-  threads ran, in each of the two conversations. A longer run, a controller that sends faster,
-  and the verified kernel are not tried there.
+  pump side's own watch on the Mac's clock. On the board, in each of the three conversations,
+  every answer the build tool sent was heard, and nothing but the guard's reads and the outside
+  program's page lines was on the line once the threads ran. A longer run and a controller that
+  sends faster are not tried there.
 - **What no test runs.** That the build tool opens the board's serial port and sets it
   (`Conversation::on`) takes a port; and the partition's program for the board is built, and
   not run, by the tests.
@@ -579,7 +583,7 @@ To find out, before the stage that needs it:
     `tools/dts/star64.dts` at 3338f802). Its counters are 32 bits, so one comes round every 179 s,
     and the pump side reads it every turn. Its driver is written (`riscv-computer/jh7110-timer`,
     "Stage 1 for the board"); on the board the firmware built from source leaves the timer in
-    reset, and once the build tool has U-Boot release it the clock counts, in two runs.
+    reset, and once the build tool has U-Boot release it the clock counts.
   - sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, `drivers/timer/jh7110` and
     `drivers/timer/goldfish`, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.
 
