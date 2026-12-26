@@ -1,0 +1,68 @@
+# The pump guard's stage 1 policy, on the board (docs/pump-guard.md, "The stages", stage 1's
+# Policy): what each part may do to another, and the domain each part's threads run in. It is
+# guard1-policy.toml, QEMU's, but for the pump side's clock: there a clock it only reads, here the
+# chip's timer, which its driver sets and starts, so the pump side may write it too
+# (tentzhen-system's `the_board_s_policy_is_qemu_s_but_for_the_clock`). `policy::check`, in
+# system/src/policy.rs, holds the description to it as it holds step 1's to step1-policy.toml,
+# which says how to read this file.
+#
+# Two partitions, the pump side and the outside program, and three labels besides: the
+# controller's serial port, the pump side's clock, and the status page. The page is the one thing
+# both partitions reach: the pump side writes it and the outside program reads it. Nothing the
+# outside program is allowed changes any label but its own (`policy::changes`; tentzhen-system's
+# `guard1_keeps_to_its_policy_and_the_outside_program_changes_nothing_but_itself`).
+
+# The pump side: its thread, its CNode, its address space.
+[[label]]
+name = "pump"
+domain = 1
+objects = ["pump_*"]
+
+# The outside program: the same, in a domain of its own. It is assumed hacked.
+[[label]]
+name = "outside"
+domain = 2
+objects = ["outside_*"]
+
+# The controller's serial port's page: the board's first serial port, the one its firmware prints
+# through.
+[[label]]
+name = "serial"
+objects = ["uart"]
+devices = ["/soc/serial@10000000"]
+
+# The pump side's clock's page: the first page of the chip's timer, which holds the registers of
+# its four channels. No other label may hold it, so the outside program has no clock of its own.
+[[label]]
+name = "clock"
+objects = ["clock"]
+devices = ["/soc/timer@13050000"]
+
+# The status page: a page of RAM, a label of its own.
+[[label]]
+name = "status"
+objects = ["status_page"]
+
+# The pump side's driver reads and writes the controller's port.
+[[allow]]
+from = "pump"
+to = "serial"
+auth = ["Read", "Write"]
+
+# It sets its clock's channel and starts it, and reads the channel's count.
+[[allow]]
+from = "pump"
+to = "clock"
+auth = ["Read", "Write"]
+
+# It writes the status page, and reads the page's count back to raise it.
+[[allow]]
+from = "pump"
+to = "status"
+auth = ["Read", "Write"]
+
+# The outside program reads the status page. It is allowed nothing else.
+[[allow]]
+from = "outside"
+to = "status"
+auth = ["Read"]

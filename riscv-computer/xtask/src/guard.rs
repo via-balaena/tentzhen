@@ -1,6 +1,7 @@
 //! The pump guard's run on QEMU (`docs/pump-guard.md`, "The stages"): the build tool plays the
 //! controller on the machine's one serial port, reads what the pump side sends there, and answers
-//! it or stays silent.
+//! it or stays silent. The same conversation is held with the board, over its serial port, once
+//! the guard's image is in its RAM ([`board`]).
 //!
 //! QEMU's serial port is on the process's own input and output, raw ([`qemu_args`]): not
 //! `-nographic`'s, which takes byte 0x01 from its input as its escape, and 0x01 is the unit every
@@ -17,9 +18,9 @@
 use std::collections::VecDeque;
 use std::ffi::OsString;
 use std::fs;
-use std::io::{Read as _, Write as _};
-use std::path::PathBuf;
-use std::process::{Child, ChildStdin, Stdio};
+use std::io::Write as _;
+use std::path::{Path, PathBuf};
+use std::process::{Child, Command, Stdio};
 use std::sync::mpsc;
 use std::thread;
 use std::time::{Duration, Instant};
@@ -29,7 +30,7 @@ use tentzhen_pump_guard::{FRAMES, Read, crc16};
 use tentzhen_system::{Attempt, Image, Sizes};
 use tentzhen_well::{Controller, Levels, Program, Site, Tally, Well};
 
-use crate::{BOOT_TIMEOUT, Built, Env, Kernel, Result, System};
+use crate::{BOOT_TIMEOUT, Built, Env, Kernel, Machine, Result, System, uimage};
 
 /// The watch's patience in `tentzhen-guard1`, which the runs below wait out.
 pub const PATIENCE: Duration = Duration::from_millis(500);
@@ -158,10 +159,12 @@ pub fn qemu_args(built: &Built) -> Vec<OsString> {
     args
 }
 
-/// A run of the guard on QEMU with the build tool as its controller.
+/// A run of the guard with the build tool as its controller: on QEMU, or on the board, over its
+/// serial port.
 pub struct Conversation {
-    child: Child,
-    stdin: ChildStdin,
+    /// QEMU, in a run on it.
+    child: Option<Child>,
+    to_port: Box<dyn std::io::Write>,
     from_port: mpsc::Receiver<(Instant, Vec<u8>)>,
     pub line: Line,
     /// Reads that are whole and that [`Conversation::asked`] hasn't given yet, each with when its
@@ -188,19 +191,56 @@ impl Conversation {
             .spawn()
             .map_err(|e| format!("qemu-system-riscv64: {e}"))?;
         let stdin = child.stdin.take().unwrap();
-        let mut stdout = child.stdout.take().unwrap();
+        let stdout = child.stdout.take().unwrap();
+        let log = built.dir.join("guard.raw");
+        Ok(Self::over(Some(child), stdin, stdout, kernel, log))
+    }
+
+    /// A conversation over the board's serial port, the device file `port`, with a system built
+    /// for `kernel`; what the port gives is kept as `log`. The port is set as the board's
+    /// firmware has its own: 115200 baud, eight bits, no parity, and nothing of a terminal's, by
+    /// `stty`, on the port once it is open, since macOS forgets a port's settings when the last
+    /// program closes it.
+    pub fn on(port: &Path, kernel: Kernel, log: PathBuf) -> Result<Self> {
+        let at = |e: std::io::Error| format!("{}: {e}", port.display());
+        let device = fs::OpenOptions::new()
+            .read(true)
+            .write(true)
+            .open(port)
+            .map_err(at)?;
+        let set = Command::new("stty")
+            .args(STTY)
+            .stdin(device.try_clone().map_err(at)?)
+            .status()
+            .map_err(|e| format!("stty: {e}"))?;
+        if !set.success() {
+            return Err(format!("stty on {}: {set}", port.display()));
+        }
+        let to_port = device.try_clone().map_err(at)?;
+        Ok(Self::over(None, to_port, device, kernel, log))
+    }
+
+    /// A conversation in which the build tool's bytes go to `to_port` and the port's come from
+    /// `from`.
+    pub fn over(
+        child: Option<Child>,
+        to_port: impl std::io::Write + 'static,
+        mut from: impl std::io::Read + Send + 'static,
+        kernel: Kernel,
+        log: PathBuf,
+    ) -> Self {
         let (to_run, from_port) = mpsc::channel();
         thread::spawn(move || {
             let mut bytes = [0; 4096];
-            while let Ok(n) = stdout.read(&mut bytes) {
+            while let Ok(n) = from.read(&mut bytes) {
                 if n == 0 || to_run.send((Instant::now(), bytes[..n].to_vec())).is_err() {
                     break;
                 }
             }
         });
-        Ok(Self {
+        Self {
             child,
-            stdin,
+            to_port: Box::new(to_port),
             from_port,
             line: Line::default(),
             waiting: VecDeque::new(),
@@ -208,8 +248,32 @@ impl Conversation {
             heard: 0,
             kernel,
             raw: Vec::new(),
-            log: built.dir.join("guard.raw"),
-        })
+            log,
+        }
+    }
+
+    /// Types `command` at U-Boot's prompt, and gives what the port gave up to U-Boot's next
+    /// prompt, waiting `within` at most. None of it is the guard's, so [`Line`] doesn't get it.
+    pub fn typed(&mut self, command: &str, within: Duration) -> Result<String> {
+        self.send(command.as_bytes())?;
+        let (from, until) = (self.raw.len(), Instant::now() + within);
+        while !self.raw[from..].ends_with(PROMPT.as_bytes()) {
+            if !self.listen(until)? {
+                return Err(format!(
+                    "no prompt within {within:?} of {command:?}; the port gave {:?}",
+                    String::from_utf8_lossy(&self.raw[from..])
+                ));
+            }
+        }
+        Ok(String::from_utf8_lossy(&self.raw[from..]).into_owned())
+    }
+
+    /// Sends `bytes` to the port.
+    fn send(&mut self, bytes: &[u8]) -> Result<()> {
+        self.to_port
+            .write_all(bytes)
+            .and_then(|()| self.to_port.flush())
+            .map_err(|e| format!("to the serial port: {e}"))
     }
 
     /// What the port gives next, and when, waiting until `until` at most.
@@ -221,7 +285,7 @@ impl Conversation {
                 Ok(Some((when, bytes)))
             }
             Err(mpsc::RecvTimeoutError::Timeout) => Ok(None),
-            Err(mpsc::RecvTimeoutError::Disconnected) => Err("QEMU's serial port closed".into()),
+            Err(mpsc::RecvTimeoutError::Disconnected) => Err("the serial port closed".into()),
         }
     }
 
@@ -285,10 +349,7 @@ impl Conversation {
     /// Sends `bytes` to the port, as the controller, and keeps when it began to.
     pub fn answer(&mut self, bytes: &[u8]) -> Result<()> {
         self.answered = Some(Instant::now());
-        self.stdin
-            .write_all(bytes)
-            .and_then(|()| self.stdin.flush())
-            .map_err(|e| format!("to QEMU's serial port: {e}"))
+        self.send(bytes)
     }
 
     /// The lines the threads have sent so far, each whole.
@@ -314,33 +375,144 @@ impl Conversation {
         }
     }
 
-    /// Stops QEMU, keeps what the port gave as `guard.raw` beside the image, and gives it pulled
-    /// apart.
+    /// Stops QEMU, if the run is on it, keeps what the port gave as `guard.raw` beside the image,
+    /// or as the board's run's log, and gives it pulled apart.
     pub fn end(mut self) -> Result<Line> {
         self.stop()?;
         Ok(std::mem::take(&mut self.line))
     }
 
-    /// Stops QEMU, keeps what the port gave as `guard.raw` beside the image, and gives it as it
-    /// came.
+    /// Stops QEMU, if the run is on it, keeps what the port gave, as [`Conversation::end`] does,
+    /// and gives it as it came.
     pub fn end_raw(mut self) -> Result<Vec<u8>> {
         self.stop()?;
         Ok(std::mem::take(&mut self.raw))
     }
 
     fn stop(&mut self) -> Result<()> {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.stop_qemu();
         fs::write(&self.log, &self.raw).map_err(|e| format!("{}: {e}", self.log.display()))
+    }
+
+    fn stop_qemu(&mut self) {
+        if let Some(child) = &mut self.child {
+            let _ = child.kill();
+            let _ = child.wait();
+        }
     }
 }
 
 /// A run that ends early, by a failed check or a panic, stops its QEMU too.
 impl Drop for Conversation {
     fn drop(&mut self) {
-        let _ = self.child.kill();
-        let _ = self.child.wait();
+        self.stop_qemu();
     }
+}
+
+/// What `stty` is told of the board's serial port: U-Boot's side of it, and no line editing, no
+/// echo and no signals, so that every byte passes as it is.
+pub const STTY: [&str; 7] = [
+    "raw", "-echo", "115200", "cs8", "-parenb", "-cstopb", "clocal",
+];
+
+/// U-Boot's prompt on the board, on the firmware it arrived with and on the firmware built from
+/// source (`docs/riscv-computer.md`, "Step 2 has begun").
+pub const PROMPT: &str = "StarFive # ";
+
+/// Where in the board's RAM the image is to be before [`board`] starts it: where the loads so far
+/// have put one (`README.md`, "Step 2, begun").
+pub const BOARD_IMAGE_AT: u64 = 0xa000_0000;
+
+/// What U-Boot is typed, once the image is in RAM: Ctrl-C, for a prompt, since an empty line
+/// would run its last command again; a CRC-32 of the bytes the image is to be; a copy of its
+/// device tree to where `bootm` is given it; and `bootm`, which starts the image and gives no
+/// prompt back.
+pub fn board_commands(image_bytes: usize) -> [String; 4] {
+    let at = BOARD_IMAGE_AT;
+    [
+        "\x03".to_string(),
+        format!("crc32 {at:#x} {image_bytes:#x}\r"),
+        "fdt move ${fdtcontroladdr} ${fdt_addr_r} 0x20000\r".to_string(),
+        format!("bootm {at:#x} - ${{fdt_addr_r}}\r"),
+    ]
+}
+
+/// The CRC-32 U-Boot's `crc32` printed: the eight hex digits after `==> ` in its answer.
+pub fn crc_printed(answer: &str) -> Result<u32> {
+    let none = || format!("no CRC-32 in U-Boot's answer: {answer:?}");
+    let (_, after) = answer.split_once("==> ").ok_or_else(none)?;
+    let digits = after.get(..8).ok_or_else(none)?;
+    u32::from_str_radix(digits, 16).map_err(|_| none())
+}
+
+/// Which of stage 1's two conversations a run on the board holds: a board runs one for each
+/// start, where QEMU is booted again for the second.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    /// [`silences_and_refusals`], on either kernel.
+    Silences,
+    /// [`outside_says_the_page`], on the debug kernel alone.
+    Page,
+}
+
+/// How long U-Boot may take to answer a command.
+pub const PROMPT_WITHIN: Duration = Duration::from_secs(20);
+
+/// Starts the guard's image, which is to be in the board's RAM already with U-Boot at its
+/// prompt, and holds `part` of stage 1's run with it: `c` is a conversation over the board's
+/// serial port, and `image` the image's file as it was built for `c`'s kernel. U-Boot's CRC-32
+/// of what is in RAM is to be the file's, or nothing is started. Once the machine has printed
+/// its last line before a thread runs, the port is to give what it does on QEMU
+/// ([`only_the_guard_s`]). What the port gave is kept as the conversation's log either way.
+pub fn board_run(mut c: Conversation, image: &[u8], part: Part) -> Result<Line> {
+    if part == Part::Page && c.kernel != Kernel::Debug {
+        return Err("the outside program says the page on the debug kernel alone".into());
+    }
+    let kernel = c.kernel;
+    let started = (|| {
+        let [interrupt, crc, fdt, bootm] = board_commands(image.len());
+        c.typed(&interrupt, PROMPT_WITHIN)?;
+        let (in_ram, built) = (
+            crc_printed(&c.typed(&crc, PROMPT_WITHIN)?)?,
+            uimage::crc32(image),
+        );
+        if in_ram != built {
+            return Err(format!(
+                "the image in the board's RAM has CRC-32 {in_ram:08x}, and the one built {built:08x}: \
+                 nothing was started"
+            ));
+        }
+        c.typed(&fdt, PROMPT_WITHIN)?;
+        c.send(bootm.as_bytes())?;
+        match part {
+            Part::Silences => silences_and_refusals(&mut c),
+            Part::Page => outside_says_the_page(&mut c),
+        }
+    })();
+    let log = c.log.clone();
+    let line = c.end()?;
+    started.map_err(|e| format!("{e} ({})", log.display()))?;
+    only_the_guard_s(&line, kernel)?;
+    Ok(line)
+}
+
+/// [`board_run`] over the serial port `port`, with the guard's image as `cargo xtask board` or
+/// `board-debug` last built it for `kernel`: it builds nothing, so that the file is the one
+/// that was loaded. The port's bytes are kept as `guard-board.raw` beside the image. It loads
+/// nothing into the board; it starts what is loaded there.
+pub fn board(kernel: Kernel, part: Part, port: &Path) -> Result<()> {
+    let (env, _) = Env::new()?;
+    let dir = System::Guard1.dir(&env, kernel, Machine::Star64);
+    let file = dir.join("image.uimage");
+    let image = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let c = Conversation::on(port, kernel, dir.join("guard-board.raw"))?;
+    let line = board_run(c, &image, part)?;
+    println!(
+        "{} reads asked; {}",
+        line.asked.len(),
+        dir.join("guard-board.raw").display()
+    );
+    Ok(())
 }
 
 /// How much sooner than [`PATIENCE`] a read asked again may be seen: each read's time is when the
@@ -693,7 +865,12 @@ pub fn takeover(kernel: Kernel) -> Result<()> {
         return reads_and_nothing_else(&env, &built, kernel);
     }
     let (image, elf) = crate::partition_in(&built.dir, system)?;
-    let (_, layout) = tentzhen_system::guard1_takeover(&image, &Sizes::new(false), false)?;
+    let (_, layout) = tentzhen_system::guard1_takeover(
+        &image,
+        &Sizes::new(false),
+        &tentzhen_system::VIRT,
+        false,
+    )?;
     let expected = reports(&layout.attempts)?;
     let last = expected.last().ok_or("the Takeover has no thread")?;
     let marker = last_before_threads(kernel);

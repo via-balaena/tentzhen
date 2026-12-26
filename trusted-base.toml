@@ -153,9 +153,11 @@ id = "riscv-computer-partition"
 assumes = """
 Project #7's code in its partitions, ours, which nothing proves: step 0's partition \
 (riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), for \
-QEMU's port and the board's, the pump guard's stage 1 partitions for QEMU (riscv-computer/guard1), \
-with the threads its Takeover swaps in, \
-the reader of QEMU's clock that its pump side uses (goldfish-rtc), the pump side's own code, \
+QEMU's port and the board's, the pump guard's stage 1 partitions, for QEMU and for the board \
+(riscv-computer/guard1), with the threads its Takeover swaps in, \
+the reader of QEMU's clock that its pump side uses there (goldfish-rtc), the clock its pump side \
+makes of the board's timer, which has not run on the board (jh7110-timer), the pump side's \
+own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
 file), and what \
@@ -165,11 +167,12 @@ code = [
     "riscv-computer/step1/src/main.rs",
     "riscv-computer/guard1/src/main.rs",
     "riscv-computer/goldfish-rtc/src/lib.rs",
+    "riscv-computer/jh7110-timer/src/lib.rs",
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
     "firmware/pump-guard/src/lib.rs",
 ]
-lines = 1313
+lines = 1403
 
 [[entry]]
 id = "riscv-computer-description"
@@ -186,7 +189,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 1905
+lines = 1926
 
 [[entry]]
 id = "riscv-computer-build"
@@ -201,6 +204,9 @@ builds the systems for the board, holds their kernel to its checks of the option
 and writes each as an image for U-Boot, once its check of where U-Boot is to put it passes, \
 and checks each QEMU run's output, or a recording of the board's, and where each counter thread stopped, with System::check_run, \
 and for the pump guard plays its controller on QEMU's serial port and checks what the port gives, \
+and does the same over the board's serial port, set by the computer's `stty`, once U-Boot's CRC-32 \
+of the image in its RAM is the built one's, where it types U-Boot the commands that start it \
+(tested against a stand-in for the board, not on it), \
 and for its Takeover what the debug kernel reports of each thread (guard.rs), \
 and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
 with the controller part of the way through a frame (crates/well: its tank, its controller, its \
@@ -226,7 +232,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 3397
+lines = 3559
 
 [[entry]]
 id = "board-firmware"

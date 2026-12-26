@@ -259,12 +259,14 @@ impl System {
         }
     }
 
-    fn policy(self) -> &'static str {
-        match self {
-            System::Step0 => policy::STEP0,
-            System::Step1 => policy::STEP1,
-            System::Guard1 | System::Guard1Takeover => policy::GUARD1,
-            System::Guard1Breached => policy::GUARD1_BREACHED,
+    /// Its policy on `machine`: the pump guard's differs on the board in its clock.
+    fn policy(self, machine: Machine) -> &'static str {
+        match (self, machine) {
+            (System::Step0, _) => policy::STEP0,
+            (System::Step1, _) => policy::STEP1,
+            (System::Guard1 | System::Guard1Takeover, Machine::Virt) => policy::GUARD1,
+            (System::Guard1 | System::Guard1Takeover, Machine::Star64) => policy::GUARD1_STAR64,
+            (System::Guard1Breached, _) => policy::GUARD1_BREACHED,
         }
     }
 
@@ -282,16 +284,18 @@ impl System {
             }
             System::Step1 => tentzhen_system::step1(image, sizes, machine.places())
                 .map(|(spec, layout)| (spec, layout.probes.to_vec(), layout.counters.to_vec())),
-            _ if machine != Machine::Virt => {
-                Err("the pump guard's stage 1 is described for QEMU alone".into())
+            System::Guard1 => tentzhen_system::guard1(image, sizes, machine.places())
+                .map(|(spec, _)| (spec, vec![], vec![])),
+            System::Guard1Breached if machine != Machine::Virt => {
+                Err("the Takeover's control is described for QEMU alone".into())
             }
-            System::Guard1 => {
-                tentzhen_system::guard1(image, sizes).map(|(spec, _)| (spec, vec![], vec![]))
-            }
-            System::Guard1Takeover | System::Guard1Breached => {
-                tentzhen_system::guard1_takeover(image, sizes, self == System::Guard1Breached)
-                    .map(|(spec, _)| (spec, vec![], vec![]))
-            }
+            System::Guard1Takeover | System::Guard1Breached => tentzhen_system::guard1_takeover(
+                image,
+                sizes,
+                machine.places(),
+                self == System::Guard1Breached,
+            )
+            .map(|(spec, _)| (spec, vec![], vec![])),
         }
     }
 
@@ -560,7 +564,8 @@ impl Machine {
         }
     }
 
-    /// Where step 1's description has what it puts at a fixed address on it.
+    /// Where step 1's description, and the pump guard's, have what they put at a fixed address
+    /// on it.
     pub fn places(self) -> &'static Places {
         match self {
             Machine::Virt => &tentzhen_system::VIRT,
@@ -1438,7 +1443,7 @@ fn assemble(
         system.describe(&image, &Sizes::new(kernel == Kernel::WithFpu), machine)?;
     // The description the initializer gets keeps to its system's policy, on the platform the
     // kernel is built for, or nothing is built.
-    let policy = policy::load(system.policy())?;
+    let policy = policy::load(system.policy(machine))?;
     policy::check(&spec, &policy, &platform(&kernel_dir)?).map_err(|e| format!("policy: {e}"))?;
     let spec_path = dir.join("spec.json");
     fs::write(&spec_path, tentzhen_system::to_json(&spec)).map_err(|e| e.to_string())?;

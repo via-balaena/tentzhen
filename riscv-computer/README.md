@@ -7,15 +7,16 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | directory | what it is | runs on |
 |---|---|---|
 | `goldfish-rtc/` | a reader of the Goldfish clock, QEMU `virt`'s real-time clock: the time in nanoseconds, by two reads and no write. For the pump guard (`../docs/pump-guard.md`), whose pump side holds it | seL4, in a partition; its tests on the host |
+| `jh7110-timer/` | a clock made of channel 0 of the JH7110's timer, the board's chip: a count of the timer's ticks, 24 million a second, read by polling, that goes on past the 32-bit counter's own round. For the pump guard on the board, whose pump side holds it. It has not run on the board | seL4, in a partition; its tests on the host |
 | `ns16550/` | a polled driver for the 16550 UART, QEMU `virt`'s serial port, and for the board's, whose registers are 32 bits wide and 4 bytes apart. It sends, and takes what has come in a byte at a time; step 0's and step 1's partitions only send; the pump guard's pump side also reads | seL4, in a partition; its tests on the host |
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
-| `guard1/` | the pump guard's stage 1 partitions, for QEMU (`../docs/pump-guard.md`): the pump side runs the guard's watch (`../firmware/pump-guard`) over the serial port, the clock and the status page, and prints no text; the outside program reads the page, and says what it reads on a kernel that prints | seL4 |
+| `guard1/` | the pump guard's stage 1 partitions, for QEMU and for the board (`../docs/pump-guard.md`): the pump side runs the guard's watch (`../firmware/pump-guard`) over the serial port, the clock (QEMU's, or one made of the board's timer) and the status page, and prints no text; the outside program reads the page, and says what it reads on a kernel that prints | seL4 |
 | `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
-| `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`); and the pump guard's stage 1 system for QEMU, held to `system/guard1-policy.toml` the same way (`../docs/pump-guard.md`) | the host |
+| `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`); and the pump guard's stage 1 system, for QEMU and for the board, held to `system/guard1-policy.toml` and `system/guard1-star64-policy.toml` the same way (`../docs/pump-guard.md`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
 | `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps"), which on the board, under the firmware it arrived with, `time`'s read does not ("Step 2, begun"); the build tool also adds the Star64 to the loader's list of platforms, and sets the accessed and dirty bits in the page tables it enters seL4 with | the loader, before seL4, which the build tool puts it in |
-| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images U-Boot starts; builds the board's firmware from source (`xtask/src/firmware.rs`); and checks a recording of the board's serial port as it checks a QEMU run; for the pump guard it plays the controller on QEMU's serial port (`xtask/src/guard.rs`) | the host |
+| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images U-Boot starts; builds the board's firmware from source (`xtask/src/firmware.rs`); and checks a recording of the board's serial port as it checks a QEMU run; for the pump guard it plays the controller on QEMU's serial port, and over the board's once the guard's image is in its RAM (`xtask/src/guard.rs`) | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `board-firmware/` | for the build of the board's firmware (`cargo xtask firmware`): the Python packages U-Boot's build runs, pinned with uv, and the script that has GCC run our linker | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
@@ -35,7 +36,9 @@ cargo test -p xtask -- --ignored    # the QEMU runs, step 0's four, step 1's two
                                     # guard's eight, as tests, the three kernels' whole
                                     # configurations compared, the
                                     # board's kernel against seL4's own for the Star64, step
-                                    # 0's image for the board, and the board's firmware
+                                    # 0's, step 1's and the guard's images for the board, the
+                                    # board's platform as the policy check reads it, and the
+                                    # board's firmware
 ```
 
 `cargo xtask test` fetches seL4 (3338f802) and rust-sel4 (f631577e) with git, makes our changes to
@@ -257,8 +260,14 @@ cargo xtask guard-off               # a line for each stop: each tank's lowest a
 ```
 cargo xtask board                   # step 0's: target/xtask/star64/verified/image.uimage
 cargo xtask board step1             # step 1's: target/xtask/star64/verified/step1/image.uimage
-cargo xtask board-debug [step1]     # the same on the debug kernel, which prints, under star64/debug
+cargo xtask board guard1            # the pump guard's:
+                                    # target/xtask/star64/verified/guard1/image.uimage
+cargo xtask board-debug [step1 | guard1]
+                                    # the same on the debug kernel, which prints, under star64/debug
 cargo xtask board-check <system> <verified | debug> <file>
+cargo xtask board-guard guard1 <verified | debug> <silences | page> <serial port>
+                                    # with the guard's image in the board's RAM and U-Boot at
+                                    # its prompt: start it and play its controller over the port
 cargo xtask firmware                # the board's firmware, OpenSBI and U-Boot, from source:
                                     # target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out
                                     # and target/xtask/firmware/u-boot/u-boot.itb; it loads nothing

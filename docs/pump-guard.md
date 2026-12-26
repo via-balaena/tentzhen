@@ -153,8 +153,8 @@ What this leaves `unknown`:
   to its request, so a late reply to a read given up can be taken as the answer to the same read
   asked again.
 - **The watch's clock.** The watch counts its patience on a clock the partition is to give: a timer
-  of its own ("Open"). The driver for QEMU's is below; the board's is not written. How many ticks
-  the patience should be is not chosen.
+  of its own ("Open"). The driver for QEMU's is below; the board's is written and has not run there
+  ("Stage 1 for the board"). How many ticks the patience should be is not chosen.
 - **The controller's side.** The unit, the two addresses and millimetres are choices made here. The
   simulated controller matches them, and a real one's are its own.
 
@@ -200,7 +200,7 @@ What this leaves `unknown`:
   where. The check that the description confers what the policy allows is the one step 1 has
   (`riscv-computer.md`, "The system").
 - **The board.** Stage 1's Policy also asks that no label holds the chip's pin, clock or reset
-  controllers. QEMU's machine has none, and the board's system is not described.
+  controllers. QEMU's machine has none; the board's policy names none ("Stage 1 for the board").
 - **Time.** What the capabilities allow says nothing of how long a partition takes, which the
   outside program can watch.
 
@@ -424,6 +424,46 @@ What this leaves `unknown`:
   Nothing of that is here.
 - **On the gate's runner** the test has passed once, in the run named under "Stage 1 on QEMU".
 
+**Stage 1 for the board** (2026-12-25): a clock made of the board's timer; the guard's system
+described for the board, with a policy for it; and the build tool's side of a run there. None of
+it has run on the board.
+
+| what | grade | shown by |
+|---|---|---|
+| The clock (`riscv-computer/jh7110-timer`) stops channel 0 of the chip's timer, sets it to run on from 0xffffffff with its interrupt masked, and starts it; it reads the counter's value and writes those four registers and no other. Its count goes up by what the counter fell since the read before, on through the counter's own round, and starts at nothing wherever the counter starts. Read less often than the counter comes round, every 179 s, it loses whole rounds and never goes back | `tested`, against a model of the timer | `starting_stops_the_channel_sets_it_and_enables_it_last`, `the_count_goes_up_as_the_counter_goes_down`, `the_count_starts_at_nothing_wherever_the_counter_starts`, `the_count_goes_on_past_the_counter_s_round`, `a_clock_read_too_seldom_loses_whole_rounds_and_never_goes_back`, `a_counter_that_stands_still_gives_a_clock_that_does`, `a_millisecond_is_twenty_four_thousand_ticks`, `the_mapped_registers_are_words_at_their_offsets`, `the_mapped_registers_refuse_every_other_read_and_write` |
+| For the board the guard's description is QEMU's but for its clock: the clock's frame is the first page of the chip's timer, and the pump side maps it to write as well as read. The Takeover's differs the same way, and its two threads that try the clock through the kernel's window are told the timer's address there | `tested` | `for_the_board_the_guard_s_description_changes_its_clock_alone` |
+| The board's policy (`guard1-star64-policy.toml`) is QEMU's but for the clock's device, the timer, and the pump side's write to it. The description keeps to it on the Star64's platform, and the outside program is still allowed nothing but to read the page. The policy names two devices, the port and the timer, so no label holds the chip's pin, clock or reset controllers: a description whose clock's frame is the clock controller's page is refused | `tested` | `the_board_s_policy_is_qemu_s_but_for_the_clock`, on a platform written out in the test, which `the_check_reads_the_board_s_platform_from_sel4_s_build` holds to seL4's build for the Star64 |
+| The build tool builds the guard and its Takeover for the board, each as an image U-Boot can place, held to that policy on the platform seL4's build lists | `tested` | `the_guard_is_built_for_the_board_under_the_board_s_policy` |
+| For a run on the board (`cargo xtask board-guard`) the build tool types U-Boot the command that starts the image only once U-Boot's CRC-32 of what is in RAM is the built image's; then it plays the controller over the board's serial port and holds the port to the conversation and the check QEMU's run is held to. Text on the line that is no page's line fails the run | `tested`, against a stand-in for the board | `the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qemu_s_run`, `the_board_s_guard_is_held_to_both_conversations_on_the_debug_kernel`, `the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries_other_text`, `u_boot_s_crc_is_the_eight_digits_after_its_arrow` |
+
+The controller's line on the board is its first serial port, the one its firmware and a kernel
+that prints use too, as on QEMU; so there too the outside program's status goes out only on a
+debug kernel. Each rule in the clock's code was broken on purpose, 22 ways, and each in the
+description's change, the board's policy and the build tool's run, 29 ways, and a test failed for
+each (2026-12-25).
+
+What this leaves `unknown`:
+
+- **The timer itself.** What each register is comes from sDDF's driver, not the chip's manual,
+  and the model is a reading of that and of one measurement
+  (`lab/records/2026-12-25-vf2-timer-clocked.toml`). Not measured: that the counter goes on from
+  0xffffffff at zero, so that its round is 2^32 ticks; that a read of the value while it runs
+  gives one moment's value; what the enable does to a counter that has run before.
+- **The timer's clocks.** The clock touches neither the clock controller nor the reset
+  controller. Under the firmware the board arrived with, the timer's clocks were on and its
+  resets released ("Open", "Time"). Under the firmware built from source that is not measured,
+  nor is either once seL4 has started. With them off the clock stands still, and the watch,
+  which sends only once its clock has gone on by the gap, sends nothing.
+- **The stand-in is not the board.** It is U-Boot's prompt as the build tool expects it and the
+  pump side's own watch on the Mac's clock. What the board's port keeps between the pump side's
+  turns, and whether a kernel that prints puts anything else on the line there, it can't say.
+- **What no test runs.** That the build tool opens the board's serial port and sets it
+  (`Conversation::on`) takes a port; and the partition's program for the board is built, and
+  not run, by the tests.
+- **The other three channels.** The page the pump side maps holds the registers of all four of
+  the timer's channels. Its driver writes the first's alone; nothing but that code keeps the
+  partition from the rest.
+
 ## What CortenForge lacks for this
 
 Jon, 2026-12-25, on simulating the well: "i'd also like to use this as a way to develop the
@@ -514,7 +554,8 @@ To find out, before the stage that needs it:
     watch ends a round whose clock went back.
   - On the board it is the chip's timer (`starfive,jh7110-timers` at 0x13050000, 24 MHz,
     `tools/dts/star64.dts` at 3338f802). Its counters are 32 bits, so one comes round every 179 s,
-    and the pump side reads it every turn. Its driver is not written.
+    and the pump side reads it every turn. Its driver is written (`riscv-computer/jh7110-timer`,
+    "Stage 1 for the board") and has not run on the board.
   - sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, `drivers/timer/jh7110` and
     `drivers/timer/goldfish`, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.
 
