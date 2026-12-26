@@ -499,9 +499,10 @@ and rest time, which were to keep time from the outside program, is not worked o
 whether step 1 with that read returning is the "step 1 running on the board" that stage 1
 needs.</li>
 <li>Under OpenSBI v1.8.1, built from source and loaded into the board's RAM, step 1's read is
-refused, in one load on the debug kernel under each of two builds
+refused, in one load on the debug kernel under each of three builds
 (<code>lab/records/2026-12-25-vf2-newer-firmware.toml</code>,
-<code>lab/records/2026-12-25-vf2-build-tool-firmware.toml</code>). The board's flash still holds the
+<code>lab/records/2026-12-25-vf2-build-tool-firmware.toml</code>,
+<code>lab/records/2026-12-26-vf2-recorded-firmware.toml</code>). The board's flash still holds the
 firmware it arrived with, under which the read returns. Whether such firmware, written to
 the flash, stops it there is not tried (<code>board-counters-stopped</code>, <code>riscv-computer/steps.toml</code>).
 The guard's outside program is expected to fare as step 1's did.</li>

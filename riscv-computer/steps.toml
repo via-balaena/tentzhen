@@ -486,7 +486,8 @@ record = "2026-12-25-vf2-build-tool-firmware"
 
 [[step.claim]]
 id = "board-firmware-recorded-runs"
-says = "The firmware the build tool builds now, the bytes recorded in it, starts the board, and under it each of b's 32 counter reads is stopped."
+says = "The firmware the build tool builds now, the bytes recorded in it, starts the board from RAM: its first stage, OpenSBI v1.8.1, on hart 2 that once, and U-Boot to its prompt. Under it step 1's system runs with each of b's 32 counter reads stopped, `time`'s among them, each at its own counter's read. That is one load of the firmware and one of step 1, on the debug kernel."
+record = "2026-12-26-vf2-recorded-firmware"
 
 [[step.claim]]
 id = "board-cpu"

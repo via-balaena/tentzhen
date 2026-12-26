@@ -308,14 +308,15 @@ hand on the Mac, before the build tool built its own:
   image (`_image_binary_end`, at `_end`), where the first stage looks for its device tree, and a
   first stage linked that way printed nothing on the board.
 
-`cargo xtask firmware` builds the same two sources (`xtask/src/firmware.rs`). One compiler and
-one linker, neither LLVM's, make the firmware's own code; the linker itself and U-Boot's build
-programs are compiled by the computer's own `cc`, on the Mac Apple's clang. Its files are other
-bytes than the hand-built ones. The two the Mac built on 2026-12-25, before the change to
-OpenSBI's script below, started the board from RAM once, and under them step 1's debug image,
-loaded once, ran with each of b's 32 counter reads stopped
-(`../lab/records/2026-12-25-vf2-build-tool-firmware.toml`). The second stage it builds since has
-not been loaded. It fetches OpenSBI (74434f25) and U-Boot (55084065), and builds:
+`cargo xtask firmware` builds the same two sources (`xtask/src/firmware.rs`). One compiler and one
+linker, neither LLVM's, make the firmware's own code; the linker itself and U-Boot's build programs
+are compiled by the computer's own `cc`, on the Mac Apple's clang. Its files are other bytes than
+the hand-built ones. The two the Mac built on 2026-12-25, before the change to OpenSBI's script
+below, started the board from RAM once, and under them step 1's debug image, loaded once, ran with
+each of b's 32 counter reads stopped (`../lab/records/2026-12-25-vf2-build-tool-firmware.toml`). The
+two it builds since did the same, in one load of each
+(`../lab/records/2026-12-26-vf2-recorded-firmware.toml`). It fetches OpenSBI (74434f25) and U-Boot
+(55084065), and builds:
 
 - A linker, GNU ld for `riscv64-linux-gnu`, from binutils 2.47's source archive, fetched with
   `curl`, checked against its sha256 and unpacked with `tar`, under `target/xtask/tools/`. It

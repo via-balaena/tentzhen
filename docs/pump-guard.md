@@ -500,9 +500,10 @@ To find out, before the stage that needs it:
     whether step 1 with that read returning is the "step 1 running on the board" that stage 1
     needs.
   - Under OpenSBI v1.8.1, built from source and loaded into the board's RAM, step 1's read is
-    refused, in one load on the debug kernel under each of two builds
+    refused, in one load on the debug kernel under each of three builds
     (`lab/records/2026-12-25-vf2-newer-firmware.toml`,
-    `lab/records/2026-12-25-vf2-build-tool-firmware.toml`). The board's flash still holds the
+    `lab/records/2026-12-25-vf2-build-tool-firmware.toml`,
+    `lab/records/2026-12-26-vf2-recorded-firmware.toml`). The board's flash still holds the
     firmware it arrived with, under which the read returns. Whether such firmware, written to
     the flash, stops it there is not tried (`board-counters-stopped`, `riscv-computer/steps.toml`).
     The guard's outside program is expected to fare as step 1's did.

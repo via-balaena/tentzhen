@@ -127,7 +127,8 @@ pub const SOURCE_DATE_EPOCH: u64 = 1_791_236_133;
 /// What the build is to make, as it did on the Mac on 2026-12-25. The second stage is also what
 /// the Quality Gate's Linux runner made before [`change_tables_script`] (run 51817535248). It
 /// is not the second stage that ran on the board that day, b8a2a501, which the Mac made before
-/// that change (`lab/records/2026-12-25-vf2-build-tool-firmware.toml`).
+/// that change (`lab/records/2026-12-25-vf2-build-tool-firmware.toml`). These two ran on it
+/// once since (`lab/records/2026-12-26-vf2-recorded-firmware.toml`).
 pub const FIRST_STAGE_SHA256: &str =
     "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f";
 pub const SECOND_STAGE_SHA256: &str =

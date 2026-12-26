@@ -19,7 +19,7 @@ That layer is this project's, in Rust.
 Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board. On the firmware the
 board arrived with, one probe is not stopped there: a partition can read a clock, seen in one load
 on the debug kernel. Under newer firmware, built from source and loaded into RAM, it is stopped, in
-one load under each of two builds of it ("Step 2 has begun"). What the board is for first is a
+one load under each of three builds of it ("Step 2 has begun"). What the board is for first is a
 guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim
 here about the computer itself is `unknown` until a step below earns it a grade
 (`verification.md`).
@@ -920,9 +920,18 @@ loaded into RAM. Seven things are done:
   flash not written. Step 1's debug image, loaded under them once, ran as it did under the
   hand-built firmware: the kernel reported each of b's 32 counter reads as an illegal instruction,
   `time`'s among them, and `board-check` accepts the recording, each thread stopped at its own
-  counter's read. The verified kernel was not loaded under them. `unknown`: whether the tables'
-  order changes anything on this board, and what the second stage built now does there, which has
-  not been loaded.
+  counter's read. The verified kernel was not loaded under them.
+
+  The two files the build tool builds now, the recorded bytes, started the board from RAM too, in
+  one load (`measured`, `lab/records/2026-12-26-vf2-recorded-firmware.toml`), with Jon's approval
+  and the flash not written. OpenSBI lists `time` first among its SBI extensions there, where the
+  build before listed it last: the tables' order, seen on the board. Step 1's debug image, loaded
+  under them once, ran with each of b's 32 counter reads stopped, and `board-check` accepts the
+  recording. OpenSBI started on hart 2 in this load, and on hart 1 in the two loads of firmware from
+  source before it. So the loader started on hart 2 and started hart 1 itself, which it had not done
+  in the six loads before; 887 of the 891 lines of the load before are here, in order. `unknown`:
+  whether the tables' order or chance moved the boot hart, in one load against two, and whether the
+  order changes anything else here. The verified kernel was not loaded under them.
 
 **Step 0's first load**, before the one that booted, went quiet: the loader ran and printed
 `Entering kernel`, and nothing came in the 15 s after. QEMU's build went quiet at the same line once
@@ -935,10 +944,10 @@ quiet too, `cargo xtask board-debug` makes the same system on the kernel that pr
 The commands, and where each part goes in memory, are in `riscv-computer/README.md` ("Step 2,
 begun"). What is `unknown`: whether either system, or the firmware from source, starts every time;
 what step 1 does on the verified kernel under firmware from source, the hand-built or the build
-tool's; what the second stage the build tool builds now does on the board; what b's reads do on the
-verified kernel on the board, where nothing prints them; why `time`'s read returns on the firmware
-the board arrived with, and what that firmware leaves in `scounteren`; what the debug kernel's 28
-lines left out; and whether the board's cores have all that QEMU's CPU lists (`board-cpu`).
+tool's; what b's reads do on the verified kernel on the board, where nothing prints them; why
+`time`'s read returns on the firmware the board arrived with, and what that firmware leaves in
+`scounteren`; what the debug kernel's 28 lines left out; and whether the board's cores have all that
+QEMU's CPU lists (`board-cpu`).
 
 ## How it is reviewed
 
