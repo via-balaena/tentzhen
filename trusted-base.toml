@@ -156,7 +156,7 @@ Project #7's code in its partitions, ours, which nothing proves: step 0's partit
 QEMU's port and the board's, the pump guard's stage 1 partitions, for QEMU and for the board \
 (riscv-computer/guard1), with the threads its Takeover swaps in, \
 the reader of QEMU's clock that its pump side uses there (goldfish-rtc), the clock its pump side \
-makes of the board's timer, which has counted there in one run (jh7110-timer), the pump side's \
+makes of the board's timer, which has counted there in two runs (jh7110-timer), the pump side's \
 own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
@@ -207,8 +207,9 @@ and for the pump guard plays its controller on QEMU's serial port and checks wha
 and does the same over the board's serial port, set by the computer's `stty`, once U-Boot's CRC-32 \
 of the image in its RAM is the built one's, where it types U-Boot the commands that take the \
 timer out of reset, a write to the chip's reset controller, and start the image \
-(tested against a stand-in for the board; on the board each has run once, on the debug \
-kernel), and keeps when each read came beside each run's log, \
+(tested against a stand-in for the board; on the board the start has run three times, on \
+the debug kernel, two of them with that write), and keeps when each read came beside each \
+run's log, \
 and for its Takeover what the debug kernel reports of each thread (guard.rs), \
 and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
 with the controller part of the way through a frame (crates/well: its tank, its controller, its \

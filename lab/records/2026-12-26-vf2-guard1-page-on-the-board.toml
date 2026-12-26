@@ -1,0 +1,23 @@
+measures = "Whether, on the VisionFive 2 on the debug kernel, the pump guard's outside program says on the status page what the controller answered the pump side, and nothing else; how long the pump side waits at a silent controller, by the Mac's clock; and whether the guard of 2026-12-26-vf2-guard1-asks-on-the-board still asked at its patience nine minutes on"
+setup = "First, the board of 2026-12-26-vf2-guard1-asks-on-the-board, still running that record's guard with no controller, nine minutes after its start: the loader script listened to the line for 60 s by the Mac's clock and sent nothing (lab log seq 57). Then, after Jon's reset, the same firmware files and the same guard image, the same bytes, loaded into RAM the same way (seq 58 and 59), and cargo xtask board-guard guard1 debug page at e0effcb: it released the timer's two resets as there, started the image, and played the controller for the page's conversation, two rounds answered and then silence, keeping when each read came (seq 60). Once, with Jon's approval of the loads, the write and the start. The recordings are on Jon's Mac, kept off the public repo."
+log = { first = "48692fecdff3da4c0ac4027695a728bdd85a401aaf6fb9949aac8e6cef45526d", last = "6983f0d2b6188e98b73f844ca95aa43f26735b2f81a3dc721a1d6ff0d371aaed" }
+toolchain = { tentzhen = "e0effcb", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+guard_image_sha256 = "58e4b5b4ef8808f59ed2c65f95e1de024d2a0b674df1532ba176093a7518eafd"
+nine_minutes_on = "120 whole reads of the tank's level in the 60 s, none of the pump's, and 120 lines, page 2206 silent to page 2444 silent, the count two higher each time, and nothing else"
+between_the_listens = "the first page said is 1598 higher than the first said in the listen of 2026-12-26-vf2-guard1-asks-on-the-board, 799 rounds, and the two listens began 399 s apart by the script's whole-second times: 0.499 s a round, each time good to a second"
+reset_status_word_after = "20606000 at 0x13020314 after the build tool's write of 1f9f9fff to 0x13020304, as in 2026-12-26-vf2-guard1-asks-on-the-board"
+reads_asked = "6: tank, pump, tank, pump, tank, and the tank again"
+outside_program = "page 0 silent; page 2 tank 1234 mm, pump on; page 4 tank 900 mm, pump off; page 6 silent: the four lines the conversation wants, in order, and no other line"
+check = "the build tool accepted the run: after the last line before a thread runs, the line carried those reads and those four lines and no other byte"
+read_times = "from the first read's last byte, as the Mac read them from the Debug Probe: 17.644 ms, 23.069 ms, 37.821 ms, 44.542 ms and 544.272 ms"
+silent_wait = "the tank was asked again 499.730 ms after the read no answer came to, with a patience of 500 ms. How late the Debug Probe and the Mac give a byte is in that number and was not measured"
+not_tried = "the verified kernel; the Takeover; a controller that answers late or sends faster; a run longer than ten minutes"
