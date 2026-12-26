@@ -3674,8 +3674,9 @@ fn the_takeover_swaps_the_outside_program_s_thread_for_eleven_and_nothing_else()
 /// board's: what its threads are given is what the outside program is. The control differs from
 /// it by one thing, the controller's port, which its outside partition maps where the pump side
 /// does, to read and write, and its threads are told where; the guard's policy refuses it, and
-/// it keeps to the control's. The Takeover's system doesn't keep to the control's policy, which
-/// allows what it doesn't confer. Neither platform's control keeps to the other's policy.
+/// it keeps to the control's, on each platform. The Takeover's system doesn't keep to the
+/// control's policy, which allows what it doesn't confer. Neither platform's control keeps to
+/// the other's policy.
 #[test]
 fn the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not() {
     let (spec, layout) = takeover_spec(false);
@@ -3717,43 +3718,36 @@ fn the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not() {
     );
     assert!(policy::check(&board_control, &breached, &star64()).is_err());
     assert!(policy::check(&control, &board_breached, &qemu()).is_err());
-    assert_eq!(board_control_layout.attempts, board_layout.attempts);
-    assert_eq!(board_control_layout.uart, board_layout.uart);
-    let board_port = &mappings_of(&board_control, "outside_vspace")[&board_layout.uart];
-    assert_eq!(
-        (
-            board_port.object,
-            board_port.rights.read,
-            board_port.rights.write
-        ),
-        (id_of(&board_control, "uart"), true, true)
-    );
-
-    assert_eq!(control_layout.attempts, layout.attempts);
-    assert_eq!(control_layout.uart, layout.uart);
-    let outside = mappings_of(&control, "outside_vspace");
-    let port = &outside[&layout.uart];
-    assert_eq!(
-        (port.object, port.rights.read, port.rights.write),
-        (id_of(&control, "uart"), true, true)
-    );
-    let mut without = outside.clone();
-    without.remove(&layout.uart);
-    assert_eq!(
-        format!("{without:?}"),
-        format!("{:?}", mappings_of(&spec, "outside_vspace")),
-        "the control's outside partition maps something else besides"
-    );
-    for attempt in &layout.attempts {
-        let told = |spec: &InputSpec| {
-            let Object::Tcb(tcb) = named(spec, &attempt.tcb) else {
-                panic!()
+    for (spec, layout, control, control_layout) in [
+        (&spec, &layout, &control, &control_layout),
+        (&board, &board_layout, &board_control, &board_control_layout),
+    ] {
+        assert_eq!(control_layout.attempts, layout.attempts);
+        assert_eq!(control_layout.uart, layout.uart);
+        let outside = mappings_of(control, "outside_vspace");
+        let port = &outside[&layout.uart];
+        assert_eq!(
+            (port.object, port.rights.read, port.rights.write),
+            (id_of(control, "uart"), true, true)
+        );
+        let mut without = outside.clone();
+        without.remove(&layout.uart);
+        assert_eq!(
+            format!("{without:?}"),
+            format!("{:?}", mappings_of(spec, "outside_vspace")),
+            "the control's outside partition maps something else besides"
+        );
+        for attempt in &layout.attempts {
+            let told = |spec: &InputSpec| {
+                let Object::Tcb(tcb) = named(spec, &attempt.tcb) else {
+                    panic!()
+                };
+                tcb.extra.gprs.iter().map(|w| w.0).collect::<Vec<u64>>()
             };
-            tcb.extra.gprs.iter().map(|w| w.0).collect::<Vec<u64>>()
-        };
-        let mut with_port = told(&spec);
-        with_port[abi::ARG_UART] = layout.uart;
-        assert_eq!(told(&control), with_port, "{}", attempt.tcb);
+            let mut with_port = told(spec);
+            with_port[abi::ARG_UART] = layout.uart;
+            assert_eq!(told(control), with_port, "{}", attempt.tcb);
+        }
     }
 }
 

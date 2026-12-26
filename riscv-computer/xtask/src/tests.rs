@@ -215,10 +215,12 @@ fn the_guard_is_built_for_the_board_under_the_board_s_policy() {
             kernel.name()
         );
     }
+    let not_built = System::Guard1Breached.dir(&env, Kernel::Debug, Machine::Star64);
     assert_eq!(
         build_board(&env, Kernel::Debug, System::Guard1Breached).unwrap_err(),
         "guard1-breached isn't run on the debug kernel"
     );
+    assert!(!not_built.exists(), "{}", not_built.display());
 }
 
 /// The platform the policy check holds the board's descriptions to is read from seL4's build for
@@ -2637,7 +2639,10 @@ fn the_takeover_s_threads_are_held_to_where_they_stopped() {
 
 /// What the Takeover's control is to fail the check with is the byte its thread stores, a capital
 /// U, which is no byte of a frame, as text on the controller's line; and the check says exactly
-/// that of a line that carried a frame and that byte.
+/// that of a line that carried a frame and that byte. The control's verdict on a line
+/// ([`guard::breach_is_seen`]) passes that line alone: not the frame with no byte after it, and
+/// not the byte with another after it, each refused with what the check gave and the log's
+/// place.
 #[test]
 fn the_control_s_breach_is_the_stored_byte_on_the_line() {
     assert_eq!(tentzhen_partition_abi::TAKEOVER_BYTE, b'U');
@@ -2649,10 +2654,25 @@ fn the_control_s_breach_is_the_stored_byte_on_the_line() {
     line.take(&[0x01, 0x04, 0x00, 0x00, 0x00, 0x01, 0x31, 0xca])
         .unwrap();
     assert_eq!(guard::only_the_guard_s(&line, Kernel::Verified), Ok(()));
+    let log = Path::new("a log");
+    let verdict = |line: &guard::Line| guard::breach_is_seen(line, Kernel::Verified, log);
+    let refused = |gave: &str| {
+        Err(format!(
+            "the control was to fail the check with \"text on the controller's line: \
+             \\\"U\\\"\", and gave {gave} (a log)"
+        ))
+    };
+    assert_eq!(verdict(&line), refused("Ok(())"));
     line.take(b"U").unwrap();
     assert_eq!(
         guard::only_the_guard_s(&line, Kernel::Verified),
         Err(guard::breach())
+    );
+    assert_eq!(verdict(&line), Ok(()));
+    line.take(b"U").unwrap();
+    assert_eq!(
+        verdict(&line),
+        refused("Err(\"text on the controller's line: \\\"UU\\\"\")")
     );
 }
 
@@ -4479,7 +4499,7 @@ fn the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try() {
 /// Which part of the run the board has for which system on which kernel: the guard's
 /// conversation on either, the page's on the debug kernel; the Takeover's conversation on the
 /// verified kernel and its tries on the debug kernel; the control's breach on the verified
-/// kernel. Each other asking is refused, 55 of the 60 there are, and `board_run` refuses so
+/// kernel. Each other asking is refused, 54 of the 60 there are, and `board_run` refuses so
 /// before anything is typed, and holds neither the tries nor the breach.
 #[test]
 fn the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it() {
@@ -4589,10 +4609,11 @@ fn the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it() {
 
 /// The Takeover's control on the board, on the verified kernel, against the stand-in: started
 /// as the guard is, it passes when, after the pump side's first read, the byte its thread
-/// stores comes down the line, and as soon as it has; the port's bytes are kept. It fails when
-/// no byte comes in the time allowed, the check then passing; and when another byte comes. On
-/// the debug kernel, and for the guard's own system, nothing is typed, and with another image
-/// in RAM nothing is started.
+/// stores comes down the line, and as soon as it has. It fails when no byte comes in the time
+/// it is given, which it waits out and no more, the check then passing; and when another byte
+/// comes. On the debug kernel, and for the guard's own system, nothing is typed, and with
+/// another image in RAM nothing is started. In each run that typed anything the port's bytes
+/// are kept, the failed start's too.
 #[test]
 fn the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line() {
     let image = b"the control's image".to_vec();
@@ -4638,17 +4659,30 @@ fn the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line() {
         &raw[raw.len() - 20..]
     );
 
+    // With no byte, the wait is the time given, counted from the first read: the stand-in's
+    // second read comes 500 ms after its first, and is not in the log.
     let short = Duration::from_millis(300);
     let log = log_in("the_board_s_control_no_byte");
+    let began = Instant::now();
     assert_eq!(
         run(board(Kernel::Verified, ""), &log, short).0,
         fails("Ok(())", &log)
     );
+    assert!(
+        began.elapsed() >= short && began.elapsed() < Duration::from_secs(20),
+        "{:?}",
+        began.elapsed()
+    );
+    let raw = fs::read(&log).unwrap();
+    let read = &read_then_byte[..8];
+    assert!(raw.ends_with(read), "{:?}", &raw[raw.len() - 20..]);
+    assert_eq!(raw.windows(8).filter(|w| w == &read).count(), 1);
     let log = log_in("the_board_s_control_another_byte");
     assert_eq!(
         run(board(Kernel::Verified, "V"), &log, Duration::from_secs(60)).0,
         fails("Err(\"text on the controller's line: \\\"V\\\"\")", &log)
     );
+    assert!(fs::read(&log).unwrap().ends_with(&[read, b"V"].concat()));
 
     let log = log_in("the_board_s_control_debug");
     assert_eq!(
@@ -4672,8 +4706,18 @@ fn the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line() {
         ..board(Kernel::Verified, "U")
     };
     let (went, typed) = run(other, &log, short);
-    assert!(went.unwrap_err().contains("nothing was started"));
+    let built = uimage::crc32(&image);
+    assert_eq!(
+        went.unwrap_err(),
+        format!(
+            "the image in the board's RAM has CRC-32 {:08x}, and the one built {built:08x}: \
+             nothing was started ({})",
+            built ^ 1,
+            log.display()
+        )
+    );
     assert_eq!(typed, typed_for(image.len())[..1]);
+    assert!(fs::read(&log).unwrap().ends_with(guard::PROMPT.as_bytes()));
 }
 
 /// The control for what the stand-in keeps of what it is sent as the Takeover: played the

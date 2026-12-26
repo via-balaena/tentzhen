@@ -19,8 +19,9 @@ const USAGE: &str =
            guard1-takeover, the same with the outside program swapped for threads that each
            try one thing it is not allowed: the port is to carry what it does with the honest
            one; on debug, the kernel is to report each try stopped
-           guard1-breached, test alone: the Takeover's control, whose outside partition holds
-           the port; it passes when the port carries the byte its thread stores
+           guard1-breached, on the verified kernel alone: the Takeover's control, whose
+           outside partition holds the port; it passes when the port carries the byte its
+           thread stores
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
@@ -42,7 +43,8 @@ const USAGE: &str =
            target/xtask/star64/verified/guard1-takeover/image.uimage; the Takeover's
            control's: target/xtask/star64/verified/guard1-breached/image.uimage); it loads
            nothing
-  board-debug  the same on the debug kernel (under target/xtask/star64/debug)
+  board-debug  the same on the debug kernel (under target/xtask/star64/debug), but for the
+           Takeover's control, which is not built for it
   board-check <system> <verified | debug> <file>
            hold what a recording of the board's serial port has after U-Boot last started an
            image to what test, or debug, holds a QEMU run to

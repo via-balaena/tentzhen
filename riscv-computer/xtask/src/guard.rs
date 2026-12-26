@@ -737,10 +737,12 @@ pub fn board_takeover_tries(dir: &Path) -> Result<(Vec<Attempt>, Image, Vec<u8>)
     Ok((layout.attempts, partition, elf))
 }
 
-/// [`board_run`], or for the Takeover's tries [`board_tries`], over the serial port `port`,
-/// with the image of `system`, the guard or its Takeover, as `cargo xtask board` or
-/// `board-debug` last built it for `kernel`: it builds nothing, so that the file is the one
-/// that was loaded. Which `part` is run on which kernel is [`board_part`]'s, by those two.
+/// [`board_run`], or for the Takeover's tries [`board_tries`], or for its control's breach
+/// [`board_breach`], which is given [`LATE`] to wait for the byte, over the serial port `port`,
+/// with the image of `system`, the guard, its Takeover or the Takeover's control, as `cargo
+/// xtask board` or `board-debug` last built it for `kernel`: it builds nothing, so that the
+/// file is the one that was loaded. Which `part` is run on which kernel is [`board_part`]'s,
+/// by those three.
 /// The port's bytes are kept as `guard-board.raw` beside the image, and when each read of a
 /// conversation came as `guard-board.times`. It loads nothing into the board. It writes one
 /// word of the chip's reset controller there, if the timer is in reset

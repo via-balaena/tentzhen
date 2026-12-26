@@ -240,7 +240,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 3795
+lines = 3797
 
 [[entry]]
 id = "board-firmware"
