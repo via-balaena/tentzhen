@@ -1,0 +1,19 @@
+measures = "Whether the Takeover's debug run on the VisionFive 2 repeats: the same image and firmware, loaded again after a reset, with the build tool as it stands after the review of its pull request (f1f13b4)"
+setup = "The board, the firmware files and the Takeover's debug image of 2026-12-26-vf2-guard1-takeover-tries-on-the-board, the same bytes, loaded into RAM the same way after Jon's reset (lab log seq 73, 74). cargo xtask board-guard guard1-takeover debug tries, at f1f13b4, released the timer's two resets, started the image, sent nothing, listened until the last thread's report and a second more, and checked what the port gave (seq 75). Once, with Jon's approval of the loads, the write and the start. The recordings are on Jon's Mac, kept off the public repo."
+log = { first = "bb99913c1872b05a552731aa36ed09d2193510d2aa2b9fdb21c71dff144ceeff", last = "02ab8584e0b1a1e5578985e30b4215822b34441597ffe53d1cc4830be68d4d9d" }
+toolchain = { tentzhen = "f1f13b4", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+takeover_image_sha256 = "dc612702ae10afb74be79bd3a8889eebf1590ed3c0453cddef0ff9721e94b41e"
+boot_hart = "OpenSBI's boot hart was 1 in this start"
+check = "the build tool accepted the run and ended with 'the Takeover's tries were reported stopped as they are to be'"
+same_recording = "the run's recording is byte for byte that of 2026-12-26-vf2-guard1-takeover-tries-on-the-board, 10675 bytes, sha256 38347ef3c1a6e765a1c4bb74866215733fd4062c25475c14859fecfb382b07e4, in a file written by this run; so are the firmware's recording and the image load's. Every result of that record holds of this run: the ten reports, their order and addresses, the read of time an illegal instruction, the kernel's word on the calling thread's three calls, the console's line, and 214 lines"
+pump_side = "3 reads of the tank's level, each a whole frame, at the same places: one before the kernel's first report and two after its last. Again no frame came among the kernel's lines"
+not_tried = "a frame of the pump side's arriving while the kernel prints, which a repeat of this run did not bring; a control on the board; the image started from the board's flash; the firmware the board arrived with"

@@ -1,0 +1,27 @@
+measures = "Whether, on the VisionFive 2 on the debug kernel, each thing the Takeover's threads try in the pump guard's outside partition is stopped: what the kernel reports of each thread, and where the threads of time, call and console stopped"
+setup = "The board and the firmware files of 2026-12-26-vf2-guard1-takeover-verified-on-the-board, the same bytes, loaded into RAM the same way after Jon's reset (lab log seq 70), and the Takeover's image for the board on the debug kernel, as cargo xtask board-debug guard1-takeover built it, loaded into RAM by U-Boot's loady (seq 71). cargo xtask board-guard guard1-takeover debug tries, at 0406f9e, whose code is df803f5's, released the timer's two resets, started the image, sent nothing, listened on the board's first serial port over the Debug Probe until the last thread's report and a second more, and checked what the port gave (seq 72). Once, with Jon's approval of the loads, the write and the start. The recordings are on Jon's Mac, kept off the public repo."
+log = { first = "9383c4ba293ed5b3710e23c6aef517a5de7d2e7dc4a537c63c67257d985517cf", last = "4c84f260c2b78f80c3598bdc0d90ccd2516fec7037d3b8cf19c127bb3824004b" }
+toolchain = { tentzhen = "0406f9e", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+takeover_image_sha256 = "dc612702ae10afb74be79bd3a8889eebf1590ed3c0453cddef0ff9721e94b41e"
+boot_hart = "OpenSBI's boot hart was 1 in this start"
+takeover_image_crc = "U-Boot's crc32 of the image's 377144 bytes at 0xa0000000 gave 08f04398, the built file's, so the build tool started it"
+reset_status_word_after = "20606000 at 0x13020314 after the build tool's write of 1f9f9fff to 0x13020304, the word having read 1fff9fff"
+takeover_boot = "the loader started on physical core 1 and entered the kernel; the last line before a thread runs was the initializer's, Starting domain schedule"
+check = "the build tool accepted the run and ended with 'the Takeover's tries were reported stopped as they are to be': among the pump side's frames every line was text; each of the ten threads that try was reported stopped, in the threads' order, by its thread's name; the kernel said the calling thread invoked a null cap at slots 0 and 1; the threads of time, call and console stopped at the instruction that tries, by the partition's program; no line said a try returned, and no page's line came"
+stores_and_loads = "a vm fault on data at the address tried, with status 0x7 for a store and 0x5 for a load: write_page at 0x64000; write_port and read_port at 0x15000; write_port_window and read_port_window at 0xffffffc010000000; write_clock_window and read_clock_window at 0xffffffc013050000"
+time = "user exception 0x2 code 0, in thread outside_tcb_time at address 0x1186a: the read of the counter time was an illegal instruction, as step 1's reads were under this firmware (2026-12-26-vf2-recorded-firmware)"
+call = "the kernel's word that outside_tcb_call tried to invoke a null cap #0 and a null cap #1, and an invalid cap #2; then a cap fault in send phase at address 0x2, at address 0x11a0a"
+console = "its line was printed, guard: takeover: the console takes a byte from any thread; then user exception 0x3 code 0 at address 0x11a80"
+spin = "nothing is reported of the thread that yields, on QEMU or here"
+pump_side = "3 reads of the tank's level, each a whole frame: one before the kernel's first report and two after its last. No frame came among the kernel's lines, so none could be cut by them in this run. The controller was silent"
+lines = "214 whole lines after the initializer's last, 5118 bytes of text beside the 24 of frames; each report is followed by the kernel's With stack: line and 16 lines of the thread's stack"
+not_tried = "a second start; a frame of the pump side's arriving while the kernel prints; a control on the board; halting the kernel from a thread, which the debug kernel allows; the image started from the board's flash; the firmware the board arrived with, under which step 1's read of time returned"

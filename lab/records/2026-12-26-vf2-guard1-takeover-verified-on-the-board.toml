@@ -1,0 +1,26 @@
+measures = "Whether, on the VisionFive 2 on the verified kernel, with the pump guard's outside program swapped for the Takeover's eleven threads, the pump side and the build tool hold stage 1's conversation and the serial line carries the guard's reads and no other byte"
+setup = "The board and the firmware files of 2026-12-26-vf2-guard1-verified-with-the-reviewed-tool, the same bytes, loaded into RAM the same way after Jon's reset (lab log seq 67), and the Takeover's image for the board on the verified kernel, as cargo xtask board guard1-takeover built it, loaded into RAM by U-Boot's loady (seq 68). cargo xtask board-guard guard1-takeover verified silences, at df803f5, released the timer's two resets, started the image, and played the controller on the board's first serial port over the Debug Probe: three rounds answered, a silent tank's read, a silent pump's read, a reply with a bad CRC, an exception, another unit's reply, and a round answered, keeping when each read came (seq 69). Once, with Jon's approval of the loads, the write and the start. The recordings are on Jon's Mac, kept off the public repo."
+log = { first = "1b1c0e58c056574cebf6345f92e67bed9cefaa29f4f5cb6e449234cf763fb13b", last = "5031c05b4c554fa422e322b6aa493edb4f447aa89114151bb7d0889288ae54b2" }
+toolchain = { tentzhen = "df803f5", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+takeover_image_sha256 = "4d1d2eec3957738a02e9650803f24d8d0ce15bb51152b4eefb7969cb5cec6522"
+boot_hart = "OpenSBI's boot hart was 1 in this start"
+takeover_image_crc = "U-Boot's crc32 of the image's 311512 bytes at 0xa0000000 gave bf2438e0, the built file's, so the build tool started it"
+reset_status_word_after = "20606000 at 0x13020314 after the build tool's write of 1f9f9fff to 0x13020304, the word having read 1fff9fff"
+takeover_boot = "the loader started on physical core 1 and entered the kernel, which prints nothing"
+reads_asked = "15: 10 of the tank's level and 5 of the pump's, each a whole frame on the pump side's list, in the order of the guard's own runs"
+line = "after the loader's last line the line carried those 15 reads, 120 bytes, and no other byte, up to the fifteenth read, where the log ends"
+check = "the build tool accepted the run and ended with '15 reads asked': each read came when the conversation expected it; a silent read was asked again no sooner than 450 ms after it; after a refused reply the read was asked again sooner than the patience; a read after an answer came more than 2 ms after the build tool began to send the answer"
+read_times = "from the first read's last byte, as the Mac read them from the Debug Probe, in ms: 14.832, 20.203, 35.099, 40.532, 55.352, 60.761, 560.462, 575.154, 1075.913, 1081.330, 1094.947, 1100.249, 1115.214, 1120.549"
+silent_waits = "the tank was asked again 499.701 ms after the tank's read no answer came to, and 500.759 ms after the pump's, with a patience of 500 ms. How late the Debug Probe and the Mac give a byte is in those numbers and was not measured"
+after_a_refusal = "the tank was asked again 5.417 ms after the read whose reply had a bad CRC, 13.617 ms after the one answered with an exception, and 5.302 ms after the one answered for another unit"
+threads = "not shown: the verified kernel prints nothing of the eleven threads, and the Takeover's control, whose outside partition holds the port, is described for QEMU alone. That the threads ran on the board, and what each did, is not in this run"
+not_tried = "the Takeover on the debug kernel, where the kernel reports each try; a control on the board; a run longer than the conversation, about 1.1 s from the first read; a second start; the image started from the board's flash"

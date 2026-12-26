@@ -548,83 +548,185 @@ fn words_at(c: &mut Conversation, at: u64, count: usize) -> Result<Vec<u32>> {
     words_printed(&answer, at, count)
 }
 
-/// Which of stage 1's two conversations a run on the board holds: a board runs one for each
-/// start, where QEMU is booted again for the second.
+/// Which part of stage 1's run a start on the board holds, one of its two conversations or the
+/// Takeover's tries: a board runs one for each start, where QEMU is booted again for the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     /// [`silences_and_refusals`], on either kernel.
     Silences,
     /// [`outside_says_the_page`], on the debug kernel alone.
     Page,
+    /// The Takeover's threads' tries, as the debug kernel reports them ([`board_tries`]).
+    Tries,
+}
+
+/// Which part of stage 1's run `system` has on `kernel` on the board: the guard's conversation
+/// with a controller on either kernel and, on the debug kernel, the page's; the Takeover's
+/// conversation on the verified kernel, where its line is to carry the guard's reads and no
+/// more, and on the debug kernel its tries, since the kernel's reports of them are on the
+/// line there.
+pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
+    let known = matches!(kernel, Kernel::Verified | Kernel::Debug);
+    match (system, part) {
+        (System::Guard1 | System::Guard1Takeover, _) if !known => {
+            Err("the guard is run on the board on the verified kernel and the debug kernel".into())
+        }
+        (System::Guard1, Part::Silences) => Ok(()),
+        (System::Guard1, Part::Page) if kernel == Kernel::Debug => Ok(()),
+        (System::Guard1, Part::Page) => {
+            Err("the outside program says the page on the debug kernel alone".into())
+        }
+        (System::Guard1, Part::Tries) => {
+            Err("the guard's own outside program tries nothing: tries is the Takeover's".into())
+        }
+        (System::Guard1Takeover, Part::Silences) if kernel == Kernel::Verified => Ok(()),
+        (System::Guard1Takeover, Part::Silences) => Err(
+            "on the debug kernel the Takeover's line carries the kernel's reports: its run \
+             there is tries"
+                .into(),
+        ),
+        (System::Guard1Takeover, Part::Tries) if kernel == Kernel::Debug => Ok(()),
+        (System::Guard1Takeover, Part::Tries) => Err(
+            "the verified kernel reports nothing of the Takeover's tries: its run there is \
+             silences"
+                .into(),
+        ),
+        (System::Guard1Takeover, Part::Page) => {
+            Err("the Takeover's outside program says no page".into())
+        }
+        _ => Err("board-guard runs the guard and its Takeover, and no other system".into()),
+    }
 }
 
 /// How long U-Boot may take to answer a command.
 pub const PROMPT_WITHIN: Duration = Duration::from_secs(20);
 
-/// Starts the guard's image, which is to be in the board's RAM already with U-Boot at its
-/// prompt, and holds `part` of stage 1's run with it: `c` is a conversation over the board's
-/// serial port, and `image` the image's file as it was built for `c`'s kernel. U-Boot's CRC-32
-/// of what is in RAM is to be the file's, or nothing is started; and the timer is taken out of
-/// reset first ([`timer_out_of_reset`]), or nothing is started. Once the machine has printed
-/// its last line before a thread runs, the port is to give what it does on QEMU
-/// ([`only_the_guard_s`]). What the port gave is kept as the conversation's log either way.
-pub fn board_run(mut c: Conversation, image: &[u8], part: Part) -> Result<Line> {
-    if part == Part::Page && c.kernel != Kernel::Debug {
-        return Err("the outside program says the page on the debug kernel alone".into());
+/// Has U-Boot start the image that is to be in the board's RAM already, with U-Boot at its
+/// prompt: `image` is the image's file as it was built. U-Boot's CRC-32 of what is in RAM is to
+/// be the file's, or nothing is started; and the timer is taken out of reset first
+/// ([`timer_out_of_reset`]), or nothing is started.
+fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
+    let [interrupt, crc, fdt, bootm] = board_commands(image.len());
+    c.typed(&interrupt, PROMPT_WITHIN)?;
+    let (in_ram, built) = (
+        crc_printed(&c.typed(&crc, PROMPT_WITHIN)?)?,
+        uimage::crc32(image),
+    );
+    if in_ram != built {
+        return Err(format!(
+            "the image in the board's RAM has CRC-32 {in_ram:08x}, and the one built {built:08x}: \
+             nothing was started"
+        ));
     }
-    let kernel = c.kernel;
-    let started = (|| {
-        let [interrupt, crc, fdt, bootm] = board_commands(image.len());
-        c.typed(&interrupt, PROMPT_WITHIN)?;
-        let (in_ram, built) = (
-            crc_printed(&c.typed(&crc, PROMPT_WITHIN)?)?,
-            uimage::crc32(image),
-        );
-        if in_ram != built {
-            return Err(format!(
-                "the image in the board's RAM has CRC-32 {in_ram:08x}, and the one built {built:08x}: \
-                 nothing was started"
-            ));
-        }
-        timer_out_of_reset(&mut c)?;
-        c.typed(&fdt, PROMPT_WITHIN)?;
-        c.send(bootm.as_bytes())?;
-        match part {
-            Part::Silences => silences_and_refusals(&mut c),
-            Part::Page => outside_says_the_page(&mut c),
-        }
-    })();
-    let log = c.log.clone();
-    let line = match (started, c.end()) {
-        (Ok(()), Ok(line)) => line,
-        (Err(e), Ok(_)) => return Err(format!("{e} ({})", log.display())),
-        (Ok(()), Err(not_kept)) => return Err(not_kept),
-        (Err(e), Err(not_kept)) => {
-            return Err(format!("{e}; and its log was not kept: {not_kept}"));
-        }
+    timer_out_of_reset(c)?;
+    c.typed(&fdt, PROMPT_WITHIN)?;
+    c.send(bootm.as_bytes())
+}
+
+/// What a run that `went` so and whose log was `kept` so gives: what was kept, or why the run
+/// failed, with the log's place, or with why the log was not kept.
+fn run_and_log<T>(went: Result<()>, kept: Result<T>, log: &Path) -> Result<T> {
+    match (went, kept) {
+        (Ok(()), Ok(kept)) => Ok(kept),
+        (Err(e), Ok(_)) => Err(format!("{e} ({})", log.display())),
+        (Ok(()), Err(not_kept)) => Err(not_kept),
+        (Err(e), Err(not_kept)) => Err(format!("{e}; and its log was not kept: {not_kept}")),
+    }
+}
+
+/// Starts the image of `system`, the guard or its Takeover ([`board_start`]), and holds
+/// `part` of stage 1's run with it, its conversation with a controller or the page's: `c` is
+/// a conversation over the board's serial port, and `image` the image's file as it was built
+/// for `c`'s kernel. A part the system has not on that kernel is refused before anything is
+/// typed ([`board_part`]). Once the machine has printed its last line before a thread runs,
+/// the port is to give what it does on QEMU ([`only_the_guard_s`]). What the port gave is
+/// kept as the conversation's log either way.
+pub fn board_run(mut c: Conversation, system: System, image: &[u8], part: Part) -> Result<Line> {
+    board_part(system, c.kernel, part)?;
+    let converse = match part {
+        Part::Silences => silences_and_refusals,
+        Part::Page => outside_says_the_page,
+        Part::Tries => return Err("the Takeover's tries are no conversation".into()),
     };
+    let kernel = c.kernel;
+    let went = board_start(&mut c, image).and_then(|()| converse(&mut c));
+    let log = c.log.clone();
+    let line = run_and_log(went, c.end(), &log)?;
     only_the_guard_s(&line, kernel)?;
     Ok(line)
 }
 
-/// [`board_run`] over the serial port `port`, with the guard's image as `cargo xtask board` or
+/// Starts the Takeover's image on the debug kernel ([`board_start`]) and holds it to what
+/// QEMU's is held to there ([`takeover`]): each of `attempts`, the tries its description gives
+/// its threads, is to be reported stopped by the kernel, in the threads' order, and no thread
+/// is to say its try returned ([`tries_stopped`]). `partition` is the partition's program in
+/// the image, read from `elf`. Another system, or another kernel, is refused before anything
+/// is typed ([`board_part`]). Once the image is started nothing is sent: the controller is
+/// silent. The port is listened to until the last report has come, `within` at most, and a
+/// second more. What the port gave is kept as the conversation's log either way; the lines
+/// among the pump side's frames are given.
+pub fn board_tries(
+    mut c: Conversation,
+    system: System,
+    image: &[u8],
+    attempts: &[Attempt],
+    partition: &Image,
+    elf: &[u8],
+    within: Duration,
+) -> Result<Vec<String>> {
+    board_part(system, c.kernel, Part::Tries)?;
+    let expected = reports(attempts)?;
+    let went = board_start(&mut c, image).and_then(|()| reported(&mut c, &expected, within));
+    let log = c.log.clone();
+    let lines = tries_lines(&run_and_log(went, c.end_raw(), &log)?, Kernel::Debug);
+    tries_stopped(&lines, attempts, partition, elf)
+        .map_err(|e| format!("{e} ({})", log.display()))?;
+    Ok(lines)
+}
+
+/// What the Takeover's tries on the board are held to, from its build for the board in `dir`:
+/// what its description gives its threads to try there, and the partition's program the
+/// build put in the image, with the file it was read from.
+pub fn board_takeover_tries(dir: &Path) -> Result<(Vec<Attempt>, Image, Vec<u8>)> {
+    let (partition, elf) = crate::partition_in(dir, System::Guard1Takeover)?;
+    let (_, layout) = tentzhen_system::guard1_takeover(
+        &partition,
+        &Sizes::new(false),
+        Machine::Star64.places(),
+        false,
+    )?;
+    Ok((layout.attempts, partition, elf))
+}
+
+/// [`board_run`], or for the Takeover's tries [`board_tries`], over the serial port `port`,
+/// with the image of `system`, the guard or its Takeover, as `cargo xtask board` or
 /// `board-debug` last built it for `kernel`: it builds nothing, so that the file is the one
-/// that was loaded. The port's bytes are kept as `guard-board.raw` beside the image, and when
-/// each read came as `guard-board.times`. It loads nothing into the board. It writes one word
-/// of the chip's reset controller there, if the timer is in reset ([`timer_out_of_reset`]), and
-/// starts what is loaded.
-pub fn board(kernel: Kernel, part: Part, port: &Path) -> Result<()> {
+/// that was loaded. Which `part` is run on which kernel is [`board_part`]'s, by those two.
+/// The port's bytes are kept as `guard-board.raw` beside the image, and when each read of a
+/// conversation came as `guard-board.times`. It loads nothing into the board. It writes one
+/// word of the chip's reset controller there, if the timer is in reset
+/// ([`timer_out_of_reset`]), and starts what is loaded.
+pub fn board(system: System, kernel: Kernel, part: Part, port: &Path) -> Result<()> {
+    // The runs refuse so themselves; here it comes before a file is read or the port opened.
+    board_part(system, kernel, part)?;
     let (env, _) = Env::new()?;
-    let dir = System::Guard1.dir(&env, kernel, Machine::Star64);
+    let dir = system.dir(&env, kernel, Machine::Star64);
     let file = dir.join("image.uimage");
     let image = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
-    let c = Conversation::on(port, kernel, dir.join("guard-board.raw"))?;
-    let line = board_run(c, &image, part)?;
-    println!(
-        "{} reads asked; {}",
-        line.asked.len(),
-        dir.join("guard-board.raw").display()
-    );
+    let log = dir.join("guard-board.raw");
+    if part == Part::Tries {
+        let (attempts, partition, elf) = board_takeover_tries(&dir)?;
+        let c = Conversation::on(port, kernel, log.clone())?;
+        board_tries(c, system, &image, &attempts, &partition, &elf, BOOT_TIMEOUT)?;
+        println!(
+            "the Takeover's tries were reported stopped as they are to be; {}",
+            log.display()
+        );
+        return Ok(());
+    }
+    let c = Conversation::on(port, kernel, log.clone())?;
+    let line = board_run(c, system, &image, part)?;
+    println!("{} reads asked; {}", line.asked.len(), log.display());
     Ok(())
 }
 
@@ -831,7 +933,7 @@ fn reads_and_nothing_else(env: &Env, built: &Built, kernel: Kernel) -> Result<()
 /// What the threads and the kernel printed among the pump side's frames, on a debug kernel: what
 /// `raw` has after the first `marker`, with every whole frame on the pump side's list taken out.
 /// No text has a whole frame in it, which has bytes no text has. A frame the kernel's text cut in
-/// two stays, as bytes no expected line has. Nothing if the marker never came.
+/// two stays, as bytes that are no text ([`all_text`]). Nothing if the marker never came.
 pub fn text_among_frames(raw: &[u8], marker: &str) -> Option<Vec<u8>> {
     let at = raw
         .windows(marker.len())
@@ -987,22 +1089,69 @@ pub fn takeover(kernel: Kernel) -> Result<()> {
         false,
     )?;
     let expected = reports(&layout.attempts)?;
-    let last = expected.last().ok_or("the Takeover has no thread")?;
-    let marker = last_before_threads(kernel);
-    let lines_of = |raw: &[u8]| whole_lines(&text_among_frames(raw, marker).unwrap_or_default());
-
     let mut c = Conversation::start(&env, &built, kernel)?;
-    let until = Instant::now() + BOOT_TIMEOUT;
-    while !lines_of(c.raw()).iter().any(|l| crate::line_is(l, last)) && c.listen(until)? {}
-    // A second more, for a line that was to come after the last.
+    let went = reported(&mut c, &expected, BOOT_TIMEOUT);
+    let kept = built.dir.join("guard.raw");
+    let lines = tries_lines(&run_and_log(went, c.end_raw(), &kept)?, kernel);
+    tries_stopped(&lines, &layout.attempts, &image, &elf)
+        .map_err(|e| format!("{e} ({})", kept.display()))
+}
+
+/// The lines the threads and the kernel printed among the pump side's frames, in what the port
+/// gave, `raw`, from the machine's last line before a thread runs ([`text_among_frames`]).
+pub fn tries_lines(raw: &[u8], kernel: Kernel) -> Vec<String> {
+    whole_lines(&text_among_frames(raw, last_before_threads(kernel)).unwrap_or_default())
+}
+
+/// Listens to the port until the last of `expected`, the kernel's reports of the Takeover's
+/// tries, is among its lines, `within` at most, and then a second more, for a line that was to
+/// come after the last. It sends nothing: the controller is silent in this run.
+fn reported(c: &mut Conversation, expected: &[String], within: Duration) -> Result<()> {
+    let last = expected.last().ok_or("the Takeover has no thread")?;
+    let kernel = c.kernel;
+    let until = Instant::now() + within;
+    while !tries_lines(c.raw(), kernel)
+        .iter()
+        .any(|l| crate::line_is(l, last))
+        && c.listen(until)?
+    {}
     let until = Instant::now() + Duration::from_secs(1);
     while c.listen(until)? {}
-    let lines = lines_of(&c.end_raw()?);
-    let kept = built.dir.join("guard.raw");
-    crate::check_lines(&lines, &expected, &TAKEOVER_FORBIDDEN)
-        .and_then(|()| called_each_slot(&lines, &layout.attempts))
-        .and_then(|()| stopped_where_they_try(&lines, &layout.attempts, &image, &elf))
-        .map_err(|e| format!("{e} ({})", kept.display()))
+    Ok(())
+}
+
+/// What the Takeover's debug run is held to, in `lines`, the lines among the pump side's
+/// frames: every line text, which a frame cut in two by the kernel's text does not leave
+/// ([`all_text`]); each of `attempts` reported stopped, in the threads' order, and no line
+/// [`TAKEOVER_FORBIDDEN`] has a word of ([`reports`]); each call on an empty slot answered
+/// ([`called_each_slot`]); and three of the threads stopped at the instruction that tries
+/// ([`stopped_where_they_try`]), by the partition's program `image`, read from `elf`.
+pub fn tries_stopped(
+    lines: &[String],
+    attempts: &[Attempt],
+    image: &Image,
+    elf: &[u8],
+) -> Result<()> {
+    all_text(lines)?;
+    crate::check_lines(lines, &reports(attempts)?, &TAKEOVER_FORBIDDEN)
+        .and_then(|()| called_each_slot(lines, attempts))
+        .and_then(|()| stopped_where_they_try(lines, attempts, image, elf))
+}
+
+/// Holds each of `lines` to be text: no byte that is no character, and no control character
+/// but the escape the debug kernel colours its words with, and a tab. Either part of a frame
+/// of the pump side's that text cut in two leaves a line that is not: a frame begins with a
+/// byte below a space, and ends with one that is no character before text.
+pub fn all_text(lines: &[String]) -> Result<()> {
+    let none = |c: char| {
+        c == char::REPLACEMENT_CHARACTER || (c.is_control() && !matches!(c, '\u{1b}' | '\t'))
+    };
+    match lines.iter().find(|l| l.contains(none)) {
+        None => Ok(()),
+        Some(line) => Err(format!(
+            "a line with bytes that are no text, as a frame cut in two leaves: {line:?}"
+        )),
+    }
 }
 
 /// What [`only_the_guard_s`] is to say of the Takeover's control: the byte its thread stores at
