@@ -2,8 +2,9 @@
 //! in two scheduler domains, started by rust-sel4's capDL initializer from the description in
 //! `tentzhen-system` (`guard1`). Both threads run this program; the role register says which.
 //!
-//! - The pump side holds the controller's serial port and a clock, and maps the status page to
-//!   write. It runs the pump side's watch (`tentzhen-pump-guard`), a turn after another, for as
+//! - The pump side holds the controller's serial port and a clock ([`Milliseconds`]), and maps
+//!   the status page to write. It runs the pump side's watch (`tentzhen-pump-guard`), a turn
+//!   after another, for as
 //!   long as the system runs: the watch asks the controller for the tank's level and whether the
 //!   pump runs, in the two frames on its list, and writes what it heard, or that it heard
 //!   nothing, on the page. Everything this partition sends to its port goes through the watch:
@@ -30,12 +31,20 @@
 //! The watch's patience is [`PATIENCE_MS`], a number chosen here, and the quiet it keeps before
 //! each frame is [`GAP_MS`]. Its clock counts whole milliseconds.
 //!
-//! Only QEMU's `virt` has the two devices this program is written for; for any other platform
-//! there is no `Port`, and it doesn't compile.
+//! It is written for two platforms' devices: QEMU's `virt`, with its serial port's registers a
+//! byte apart and its Goldfish clock, and the board, as seL4's Star64 platform has it, with its
+//! serial port's registers four bytes apart and channel 0 of its chip's timer. For any other
+//! platform there is no `Port` and no `Milliseconds`, and it doesn't compile. On the board the
+//! controller's port is the one the firmware and a kernel that prints use too, as on QEMU.
 #![no_std]
 #![no_main]
 
-use tentzhen_goldfish_rtc as goldfish;
+// A platform's build uses one of the two clocks' drivers. The other is named here, so that the
+// build counts neither as a dependency nothing uses.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+use tentzhen_goldfish_rtc as _;
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+use tentzhen_jh7110_timer as _;
 use tentzhen_ns16550::Uart;
 use tentzhen_partition_abi as abi;
 use tentzhen_pump_guard::{Clock, Damaged, Port as Line, WORDS, Watch, Words};
@@ -43,6 +52,8 @@ use tentzhen_pump_guard::{Clock, Damaged, Port as Line, WORDS, Watch, Words};
 sel4::sel4_cfg_if! {
     if #[sel4_cfg(PLAT_QEMU_RISCV_VIRT)] {
         type Port = tentzhen_ns16550::Mmio;
+    } else if #[sel4_cfg(PLAT_STAR64)] {
+        type Port = tentzhen_ns16550::Mmio32;
     }
 }
 
@@ -113,12 +124,54 @@ impl Line for Controller {
     }
 }
 
-/// The pump side's clock, in milliseconds.
-struct Milliseconds(goldfish::Clock<goldfish::Mmio>);
+/// The pump side's clock, in milliseconds: on QEMU, the machine's Goldfish clock, which the
+/// partition only reads.
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+struct Milliseconds(tentzhen_goldfish_rtc::Clock<tentzhen_goldfish_rtc::Mmio>);
 
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+impl Milliseconds {
+    /// # Safety
+    ///
+    /// The description maps the clock's registers at `clock`, to be read, in this partition
+    /// alone, for its life.
+    unsafe fn at(clock: u64) -> Self {
+        // SAFETY: the caller's.
+        let registers = unsafe { tentzhen_goldfish_rtc::Mmio::new(clock as *const u8) };
+        Self(tentzhen_goldfish_rtc::Clock::new(registers))
+    }
+}
+
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
 impl Clock for Milliseconds {
     fn now(&mut self) -> u64 {
         self.0.nanoseconds() / 1_000_000
+    }
+}
+
+/// The pump side's clock, in milliseconds: on the board, channel 0 of the chip's timer, which
+/// the partition sets and starts here, and then reads. The watch reads it every turn, far more
+/// often than its counter comes round (`tentzhen-jh7110-timer`).
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct Milliseconds(tentzhen_jh7110_timer::Clock<tentzhen_jh7110_timer::Mmio>);
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl Milliseconds {
+    /// # Safety
+    ///
+    /// The description maps the timer's first page at `clock`, to be read and written, in this
+    /// partition alone, for its life.
+    unsafe fn at(clock: u64) -> Self {
+        // SAFETY: the caller's; channel 0's registers are the page's first.
+        let registers = unsafe { tentzhen_jh7110_timer::Mmio::new(clock as *mut u8) };
+        Self(tentzhen_jh7110_timer::Clock::start(registers))
+    }
+}
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl Clock for Milliseconds {
+    fn now(&mut self) -> u64 {
+        self.0.milliseconds()
     }
 }
 
@@ -145,11 +198,9 @@ fn pump_side(uart: u64, page: u64, clock: u64) -> ! {
     // SAFETY: the description maps the serial port's registers here, in this partition alone, for
     // its life, and the partition has one thread.
     let controller = Controller(Uart::new(unsafe { Port::new(uart as *mut u8) }));
-    // SAFETY: the description maps the clock's registers here, to be read, in this partition
-    // alone, for its life.
-    let clock = Milliseconds(goldfish::Clock::new(unsafe {
-        goldfish::Mmio::new(clock as *const u8)
-    }));
+    // SAFETY: the description maps the clock's registers here, in this partition alone, for its
+    // life: to be read on QEMU, and on the board to be written too.
+    let clock = unsafe { Milliseconds::at(clock) };
     let mut page = Page(page as *mut u32);
     let mut watch = Watch::new(controller, clock, PATIENCE_MS, GAP_MS);
     loop {

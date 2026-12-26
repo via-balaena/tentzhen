@@ -37,11 +37,22 @@ const USAGE: &str =
            depend on the guard are to lose it; whatever system is named
   board    build the system for the board, on seL4's Star64 platform with 4 GB of RAM, as an
            image its U-Boot is to start (step 0's: target/xtask/star64/verified/image.uimage;
-           step 1's: target/xtask/star64/verified/step1/image.uimage); it loads nothing
+           step 1's: target/xtask/star64/verified/step1/image.uimage; the guard's:
+           target/xtask/star64/verified/guard1/image.uimage); it loads nothing
   board-debug  the same on the debug kernel (under target/xtask/star64/debug)
   board-check <system> <verified | debug> <file>
            hold what a recording of the board's serial port has after U-Boot last started an
            image to what test, or debug, holds a QEMU run to
+  board-guard guard1 <verified | debug> <silences | page> <serial port>
+           with the guard's image for that kernel, as board or board-debug last built it, in
+           the board's RAM at 0xa0000000 and U-Boot at its prompt: start it, and play its
+           controller over the board's serial port, as test and debug do on QEMU; silences is
+           the run with a controller that answers, is silent and answers wrongly, and page,
+           on debug alone, the one in which the outside program says the page. It loads
+           nothing. Before the start it has U-Boot write one word of the chip's reset
+           controller, at 0x13020304, if the timer's bus or its channel 0 is held in reset. It
+           starts nothing if what is in RAM is not the image built, if the timer's bus clock
+           or channel 0's is off, or if either reset is not then reported released
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
            boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
            recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and
@@ -112,6 +123,33 @@ fn main() -> ExitCode {
             xtask::build_board(&env, Kernel::Debug, system)
                 .map(|dir| println!("{}", dir.join("image.uimage").display()))
         }),
+        "board-guard" => {
+            let kernel = match args.next().as_deref() {
+                Some("verified") => Kernel::Verified,
+                Some("debug") => Kernel::Debug,
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            let part = match args.next().as_deref() {
+                Some("silences") => xtask::guard::Part::Silences,
+                Some("page") => xtask::guard::Part::Page,
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            match (system, args.next()) {
+                (System::Guard1, Some(port)) => {
+                    xtask::guard::board(kernel, part, std::path::Path::new(&port))
+                }
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         "board-check" => {
             let kernel = match args.next().as_deref() {
                 Some("verified") => Kernel::Verified,

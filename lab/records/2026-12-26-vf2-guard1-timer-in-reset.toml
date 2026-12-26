@@ -1,0 +1,29 @@
+measures = "Whether the firmware project #7's build tool builds leaves the JH7110's timer, at 0x13050000, with its clocks on and out of reset at U-Boot's prompt, as the firmware the board arrived with did (2026-12-25-vf2-timer-clocked); and whether the pump guard's stage 1 system, started on the board under that firmware on the debug kernel, asks its controller the two reads"
+setup = "The board of 2026-12-25-vf2-arrival-firmware, wired as there, with both boot switches at H and its boot ROM asking on the serial line. Its flash was not written and still holds the firmware it arrived with. The firmware is the two files of 2026-12-26-vf2-recorded-firmware, the bytes xtask/src/firmware.rs records, built again by cargo xtask firmware at 2f3a583 and loaded into RAM by the Python script of 2026-12-25-vf2-newer-firmware (lab log seq 50). A second script typed five md.l commands at U-Boot's prompt, reads only (seq 51). The guard's image is cargo xtask board-debug guard1 at 2f3a583, loaded by U-Boot's loady at 0xa0000000 and checked by iminfo; then cargo xtask board-guard guard1 debug silences, at 2f3a583, typed crc32, fdt move and bootm, and waited for the pump side's reads as its controller, on the board's first serial port over the Debug Probe (seq 52). Each once, with Jon's approval. The recordings are on Jon's Mac, kept off the public repo."
+log = { first = "af8a3ebe37ecf6d39d41a2d214fb46a049e6cbd302cf7c2dadb573e8ddaeeaf9", last = "5b224d321dc14c098f0304ced13bf43bea75f80c39759da874d908f3c3a523a1" }
+toolchain = { tentzhen = "2f3a583", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+firmware = "U-Boot 2026.10-g5508406582f6 reached its prompt under OpenSBI v1.8.1, boot hart 1"
+uart0_clocks = "0x80000000 and 0x80000000 at 0x13020244: ids 145 and 146, both enabled, as in 2026-12-25-vf2-timer-clocked"
+timer_clocks = "0x80000000 0x80000000 0x80000000 0x00000000 0x00000000 at 0x130201f0: ids 124, 125 and 126, the timer's bus clock and those of its channels 0 and 1, enabled; ids 127 and 128, channels 2 and 3, not. All five were enabled there"
+reset_assert_words = "00600000 07e7fe00 ffe5efcc 1fff9fff"
+reset_status_words = "ff9fffff f80001ff 001a1033 20006000"
+timer_resets = "ids 117 to 121 are bits 21 to 25 of the fourth word: all five asserted, and none reported released. None was asserted there"
+other_resets = "bits 13 and 14 of the fourth word, ids 109 and 110, the watchdog's by U-Boot's dt-bindings/reset/starfive,jh7110-crg.h at 55084065, are not asserted here and were there"
+timer_channel_0 = "every word of 0x13050000 to 0x1305003c read 0, on two reads: the load and the interrupt mask too, which read 0xffffffff and 1 there"
+timer_out_of_reset = false
+guard_image_sha256 = "58e4b5b4ef8808f59ed2c65f95e1de024d2a0b674df1532ba176093a7518eafd"
+guard_image_crc = "U-Boot's crc32 of the image's 365720 bytes at 0xa0000000 gave 21d9ffe2, the built file's, so the build tool started it"
+guard_boot = "the loader started on physical core 1 and entered the kernel; the kernel printed 'Kernel init: Too many untyped regions for boot info' 25 times; the initializer started the threads"
+outside_program = "it said 'guard: page 0: silent' once, the last text on the line"
+pump_side = "no read asked in 120 s, and no byte on the line after the outside program's line. The debug kernel reported no fault. The build tool ended with: no read asked within 120s, after 0"
+why_no_read = "not isolated. The timer was in reset before the start, and the clock the pump side makes of a counter that stands still stands still (a_counter_that_stands_still_gives_a_clock_that_does, on the host); the pump side's watch, run on the host in the build tool's stand-in with a clock that stands still, asks nothing (the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset). What the counter read once seL4 ran was not measured"
+not_tried = "the same with the timer's two resets released before the start; the verified kernel; the page's conversation"

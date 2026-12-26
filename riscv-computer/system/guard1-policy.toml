@@ -31,7 +31,7 @@ devices = ["/soc/serial@10000000"]
 # program has no clock of its own.
 [[label]]
 name = "clock"
-objects = ["rtc"]
+objects = ["clock"]
 devices = ["/soc/rtc@101000"]
 
 # The status page: a page of RAM, a label of its own.

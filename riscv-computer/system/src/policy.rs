@@ -163,8 +163,11 @@ pub const STEP0: &str = include_str!("../step0-policy.toml");
 /// Step 1's policy.
 pub const STEP1: &str = include_str!("../step1-policy.toml");
 
-/// The pump guard's stage 1 policy.
+/// The pump guard's stage 1 policy, on QEMU.
 pub const GUARD1: &str = include_str!("../guard1-policy.toml");
+/// The pump guard's stage 1 policy, on the board: [`GUARD1`]'s, but for the clock, which is the
+/// chip's timer, and which the pump side may write too.
+pub const GUARD1_STAR64: &str = include_str!("../guard1-star64-policy.toml");
 /// The policy of the control for the pump guard's Takeover: [`GUARD1`]'s, and the outside program
 /// allowed to read and write the controller's port. Nothing is to be built to it but that control.
 pub const GUARD1_BREACHED: &str = include_str!("../guard1-breached-policy.toml");

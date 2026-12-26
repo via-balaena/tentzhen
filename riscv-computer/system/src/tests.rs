@@ -2271,6 +2271,36 @@ fn qemu() -> Platform {
 /// The first virtio device's address, the page after the serial port's.
 const VIRTIO: u64 = UART_PADDR + PAGE;
 
+/// The board's memory and devices as seL4's build for the Star64 lists them, with 4 GB of RAM
+/// (read 2026-12-25), and of its tree's nodes the two the pump guard's policy names, the serial
+/// port and the timer, and the clock controller, which it doesn't, each of whose registers are
+/// 64 KiB. xtask's
+/// `the_check_reads_the_board_s_platform_from_sel4_s_build` holds the build to these values.
+fn star64() -> Platform {
+    let node = |path: &str, at: &[u64]| {
+        let regs = at.iter().map(|&start| start..start + 0x1_0000);
+        (path.to_string(), regs.collect())
+    };
+    Platform {
+        memory: vec![0x4020_0000..0xc011_0000, 0xc020_0000..0x1_4000_0000],
+        devices: vec![
+            0..0x200_0000,
+            0x220_0000..0xc00_0000,
+            0x1000_0000..0x4020_0000,
+            0xc011_0000..0xc020_0000,
+            0x1_4000_0000..0x80_0000_0000,
+        ],
+        nodes: BTreeMap::from([
+            node("/soc/serial@10000000", &[UART_PADDR]),
+            node(
+                "/soc/clock-controller",
+                &[0x1302_0000, 0x1023_0000, 0x1700_0000],
+            ),
+            node("/soc/timer@13050000", &[TIMER_PADDR]),
+        ]),
+    }
+}
+
 /// A frame at `paddr`, of `2^size_bits` bytes.
 fn frame_at(paddr: u64, size_bits: u8) -> Object<Data> {
     Object::Frame(obj::Frame {
@@ -2877,7 +2907,7 @@ fn the_platform_is_read_where_the_device_tree_s_addresses_are_physical() {
 }
 
 fn guard1_spec() -> (InputSpec, Guard1Layout) {
-    guard1(&image(), &Sizes::new(false)).unwrap()
+    guard1(&image(), &Sizes::new(false), &VIRT).unwrap()
 }
 
 fn guard1_policy() -> policy::Policy {
@@ -2899,7 +2929,7 @@ fn the_guard_is_two_partitions_and_one_page_the_outside_program_only_reads() {
         .iter()
         .filter_map(|o| Some((o.name.as_deref()?, o.object.paddr()?.0)))
         .collect();
-    assert_eq!(fixed, [("rtc", RTC_PADDR), ("uart", UART_PADDR)]);
+    assert_eq!(fixed, [("clock", RTC_PADDR), ("uart", UART_PADDR)]);
 
     let pump = mappings_of(&spec, "pump_vspace");
     let outside = mappings_of(&spec, "outside_vspace");
@@ -2927,7 +2957,7 @@ fn the_guard_is_two_partitions_and_one_page_the_outside_program_only_reads() {
     );
     assert_eq!(
         shown(&pump, layout.clock),
-        (id_of(&spec, "rtc"), true, false, false)
+        (id_of(&spec, "clock"), true, false, false)
     );
     assert!(!pump[&layout.uart].cached && !pump[&layout.clock].cached);
     assert!(pump[&layout.pump_page].cached && outside[&layout.outside_page].cached);
@@ -3132,6 +3162,325 @@ fn guard1_keeps_to_its_policy_and_the_outside_program_changes_nothing_but_itself
     );
 }
 
+/// Each object of `spec` by its name, shown with each capability's object's name in the place of
+/// its number in the list, which differs between two descriptions whose objects are in another
+/// order.
+fn by_name(spec: &InputSpec) -> BTreeMap<String, String> {
+    let shown = |object: &Object<Data>| {
+        let text = format!("{object:?}");
+        let mut parts = text.split("ObjectId(");
+        let mut out = parts.next().unwrap().to_string();
+        for part in parts {
+            let (id, rest) = part.split_once(')').unwrap();
+            let id: usize = id.parse().unwrap();
+            out += spec.objects[id].name.as_deref().unwrap();
+            out += rest;
+        }
+        out
+    };
+    let all: BTreeMap<String, String> = spec
+        .objects
+        .iter()
+        .map(|o| (o.name.clone().unwrap(), shown(&o.object)))
+        .collect();
+    assert_eq!(all.len(), spec.objects.len(), "two objects with one name");
+    all
+}
+
+/// For the board, the guard's description is QEMU's but for its clock: the clock's frame is the
+/// first page of the chip's timer, and the pump side maps it to write as well as read, where it
+/// maps QEMU's clock to read alone. Nothing else differs: every other object, each thread's
+/// registers, the clock's place in the pump side's address space, and the schedule. The same
+/// holds of the Takeover's, whose two threads that try the clock in the kernel's window are told
+/// the timer's address there.
+#[test]
+fn for_the_board_the_guard_s_description_changes_its_clock_alone() {
+    let (qemu, on_qemu) = guard1_spec();
+    let (board, on_board) = guard1(&image(), &Sizes::new(false), &STAR64).unwrap();
+    assert_eq!(
+        (
+            STAR64.clock,
+            STAR64.clock_written,
+            VIRT.clock,
+            VIRT.clock_written
+        ),
+        (TIMER_PADDR, true, RTC_PADDR, false)
+    );
+    assert_eq!(TIMER_PADDR, 0x1305_0000);
+    let fixed = |spec: &InputSpec| -> Vec<(String, u64)> {
+        spec.objects
+            .iter()
+            .filter_map(|o| Some((o.name.clone()?, o.object.paddr()?.0)))
+            .collect()
+    };
+    assert_eq!(
+        fixed(&board),
+        [
+            ("uart".to_string(), UART_PADDR),
+            ("clock".to_string(), TIMER_PADDR)
+        ]
+    );
+    assert_eq!(
+        (
+            on_board.uart,
+            on_board.clock,
+            on_board.pump_page,
+            on_board.outside_page
+        ),
+        (
+            on_qemu.uart,
+            on_qemu.clock,
+            on_qemu.pump_page,
+            on_qemu.outside_page
+        )
+    );
+    let pump = mappings_of(&board, "pump_vspace");
+    let clock = &pump[&on_board.clock];
+    assert_eq!(
+        (
+            clock.object,
+            clock.rights.read,
+            clock.rights.write,
+            clock.executable,
+            clock.cached
+        ),
+        (id_of(&board, "clock"), true, true, false, false)
+    );
+    let outside = mappings_of(&board, "outside_vspace");
+    assert!(
+        outside
+            .values()
+            .all(|f| object(&board, f.object).object.paddr().is_none())
+    );
+
+    // What differs, object by object: the clock's frame, and the one page table of the pump
+    // side's that holds its mapping.
+    let differing = |there: &InputSpec, here: &InputSpec| -> Vec<(String, String, String)> {
+        let (there, here) = (by_name(there), by_name(here));
+        assert_eq!(
+            there.keys().collect::<Vec<_>>(),
+            here.keys().collect::<Vec<_>>()
+        );
+        there
+            .into_iter()
+            .filter(|(name, shown)| here[name] != *shown)
+            .map(|(name, shown)| {
+                let other = here[&name].clone();
+                (name, shown, other)
+            })
+            .collect()
+    };
+    let moved = |there: &str, here: &str| {
+        assert_eq!(
+            there.replace(
+                &format!("paddr: Some(Word({RTC_PADDR}))"),
+                &format!("paddr: Some(Word({TIMER_PADDR}))")
+            ),
+            here
+        );
+        assert_ne!(there, here);
+    };
+    let differs = differing(&qemu, &board);
+    let names: Vec<&str> = differs.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(names.len(), 2, "{names:?}");
+    assert_eq!(names[0], "clock");
+    assert!(names[1].starts_with("pump_pt_"), "{names:?}");
+    moved(&differs[0].1, &differs[0].2);
+    // The page table's one difference is the clock's mapping's write right.
+    let written = |there: &str, here: &str| {
+        let (before, after) = here.split_once("object: clock, rights: Rights {").unwrap();
+        assert!(after.starts_with(" read: true, write: true,"), "{after}");
+        assert_eq!(
+            there,
+            format!(
+                "{before}object: clock, rights: Rights {{{}",
+                after.replacen("write: true", "write: false", 1)
+            )
+        );
+    };
+    written(&differs[1].1, &differs[1].2);
+    assert_eq!(qemu.domain_schedule, board.domain_schedule);
+
+    let (qemu, on_qemu) = takeover_spec(false);
+    let (board, on_board) = guard1_takeover(&image(), &Sizes::new(false), &STAR64, false).unwrap();
+    let differs = differing(&qemu, &board);
+    let names: Vec<&str> = differs.iter().map(|(n, _, _)| n.as_str()).collect();
+    assert_eq!(names.len(), 4, "{names:?}");
+    assert_eq!(names[0], "clock");
+    assert_eq!(
+        names[1..3],
+        [
+            "outside_tcb_read_clock_window",
+            "outside_tcb_write_clock_window"
+        ]
+    );
+    assert!(names[3].starts_with("pump_pt_"), "{names:?}");
+    moved(&differs[0].1, &differs[0].2);
+    written(&differs[3].1, &differs[3].2);
+    for (_, there, here) in &differs[1..3] {
+        assert_eq!(
+            there.replace(
+                &format!("Word({})", KERNEL_WINDOW + RTC_PADDR),
+                &format!("Word({})", KERNEL_WINDOW + TIMER_PADDR)
+            ),
+            *here
+        );
+        assert_ne!(there, here);
+    }
+    let aimed = |layout: &TakeoverLayout| -> Vec<(String, u64)> {
+        layout
+            .attempts
+            .iter()
+            .filter(|a| a.tcb.contains("clock"))
+            .map(|a| (a.tcb.clone(), a.at))
+            .collect()
+    };
+    for (layout, clock) in [(&on_qemu, RTC_PADDR), (&on_board, TIMER_PADDR)] {
+        assert_eq!(
+            aimed(layout),
+            [
+                (
+                    "outside_tcb_write_clock_window".to_string(),
+                    KERNEL_WINDOW + clock
+                ),
+                (
+                    "outside_tcb_read_clock_window".to_string(),
+                    KERNEL_WINDOW + clock
+                )
+            ]
+        );
+    }
+    let others = |layout: &TakeoverLayout| -> Vec<Attempt> {
+        layout
+            .attempts
+            .iter()
+            .filter(|a| !a.tcb.contains("clock"))
+            .cloned()
+            .collect()
+    };
+    assert_eq!(others(&on_qemu), others(&on_board));
+    assert_eq!(on_qemu.attempts.len(), on_board.attempts.len());
+}
+
+/// The board's policy for the guard is QEMU's but for the clock: its device is the chip's timer,
+/// and the pump side may write it as well as read it. The board's description keeps to it,
+/// exactly, on the board's platform, and so does the Takeover's. The outside program is still
+/// allowed nothing but to read the status page, so what it does changes no label but its own.
+///
+/// Refused there: QEMU's description, whose pump side doesn't write its clock, which the policy
+/// has and nothing then uses; the board's description under QEMU's policy, on either platform,
+/// which doesn't allow that write; a description in which the outside program maps the timer, or
+/// the port, or the page to write; and one whose clock's frame is the clock controller's page,
+/// or the page past the timer's registers, neither of which the policy's label for the clock
+/// names.
+#[test]
+fn the_board_s_policy_is_qemu_s_but_for_the_clock() {
+    let policy = policy::load(policy::GUARD1_STAR64).unwrap();
+    let on_qemu = guard1_policy();
+    let shown = |p: &policy::Policy| {
+        let labels: Vec<String> = p.label.iter().map(|l| format!("{l:?}")).collect();
+        let allows: Vec<String> = p.allow.iter().map(|a| format!("{a:?}")).collect();
+        (labels, allows)
+    };
+    let (labels, allows) = shown(&policy);
+    let (qemu_labels, qemu_allows) = shown(&on_qemu);
+    let differing = |here: &[String], there: &[String]| -> Vec<usize> {
+        assert_eq!(here.len(), there.len());
+        (0..here.len()).filter(|&i| here[i] != there[i]).collect()
+    };
+    assert_eq!(differing(&labels, &qemu_labels), [3]);
+    assert_eq!(differing(&allows, &qemu_allows), [1]);
+    assert_eq!(
+        labels[3],
+        qemu_labels[3].replace("/soc/rtc@101000", "/soc/timer@13050000")
+    );
+    use policy::Auth::{Read, Write};
+    let clock = &policy.allow[1];
+    assert_eq!(
+        (
+            clock.from.as_str(),
+            clock.to.as_str(),
+            clock.auth.as_slice()
+        ),
+        ("pump", "clock", &[Read, Write][..])
+    );
+    assert_eq!(on_qemu.allow[1].auth, [Read]);
+    assert_eq!(policy.label[3].devices, ["/soc/timer@13050000"]);
+
+    let (spec, layout) = guard1(&image(), &Sizes::new(false), &STAR64).unwrap();
+    policy::check(&spec, &policy, &star64()).unwrap();
+    let (takeover, _) = guard1_takeover(&image(), &Sizes::new(false), &STAR64, false).unwrap();
+    policy::check(&takeover, &policy, &star64()).unwrap();
+    assert_eq!(
+        policy::changes(&policy, "outside").unwrap(),
+        BTreeSet::from(["outside"])
+    );
+    assert_eq!(
+        policy::changes(&policy, "pump").unwrap(),
+        BTreeSet::from(["clock", "outside", "pump", "serial", "status"])
+    );
+
+    let (qemu_s, _) = guard1_spec();
+    let unused = r#"{"in the policy, used by nothing": [("pump", Write, "clock")]}"#;
+    assert_eq!(
+        policy::check(&qemu_s, &policy, &star64()),
+        Err(unused.to_string())
+    );
+    let unlisted = r#"{"not in the policy": [("pump", Write, "clock")]}"#;
+    for platform in [qemu(), star64()] {
+        assert_eq!(
+            policy::check(&spec, &on_qemu, &platform),
+            Err(unlisted.to_string())
+        );
+    }
+
+    let pump = mappings_of(&spec, "pump_vspace");
+    let free = layout.outside_page + 2 * PAGE;
+    let mut writable = pump[&layout.pump_page].clone();
+    writable.rights.write = true;
+    for (changed, says) in [
+        (
+            mapped_in(&spec, "outside_", free, pump[&layout.clock].clone()),
+            r#"{"not in the policy": [("outside", Write, "clock"), ("outside", Read, "clock")]}"#,
+        ),
+        (
+            mapped_in(&spec, "outside_", free, pump[&layout.uart].clone()),
+            r#"{"not in the policy": [("outside", Write, "serial"), ("outside", Read, "serial")]}"#,
+        ),
+        (
+            mapped_in(&spec, "outside_", free, writable),
+            r#"{"not in the policy": [("outside", Write, "status")]}"#,
+        ),
+    ] {
+        assert_eq!(
+            policy::check(&changed, &policy, &star64()),
+            Err(says.to_string())
+        );
+    }
+
+    for (paddr, says) in [
+        (
+            0x1302_0000,
+            "clock: at 0x13020000..0x13021000, outside RAM and the devices clock names",
+        ),
+        (
+            TIMER_PADDR + 0x1_0000,
+            "clock: at 0x13060000..0x13061000, outside RAM and the devices clock names",
+        ),
+    ] {
+        let mut elsewhere = spec.clone();
+        let at = id_of(&elsewhere, "clock");
+        let Object::Frame(frame) = &mut elsewhere.objects[usize::from(at)].object else {
+            panic!()
+        };
+        frame.paddr = Some(Word(paddr));
+        assert_eq!(
+            policy::check(&elsewhere, &policy, &star64()),
+            Err(says.to_string())
+        );
+    }
+}
+
 /// `policy::changes` follows a write from its holder to what is written and a read from what is
 /// read to its reader, through any number of labels, and never the other way; a label no chain
 /// leads to is not in it, nor is one a policy doesn't name; and it refuses a policy that allows
@@ -3177,7 +3526,7 @@ fn changes_follow_writes_forward_and_reads_back() {
 }
 
 fn takeover_spec(holds_the_port: bool) -> (InputSpec, TakeoverLayout) {
-    guard1_takeover(&image(), &Sizes::new(false), holds_the_port).unwrap()
+    guard1_takeover(&image(), &Sizes::new(false), &VIRT, holds_the_port).unwrap()
 }
 
 /// The pump guard's Takeover swaps the outside program and nothing else (`guard1_takeover`'s
@@ -3212,7 +3561,7 @@ fn the_takeover_swaps_the_outside_program_s_thread_for_eleven_and_nothing_else()
             .iter()
             .filter_map(|o| {
                 let name = o.name.as_deref()?;
-                (name.starts_with("pump_") || ["uart", "rtc", "status_page"].contains(&name))
+                (name.starts_with("pump_") || ["uart", "clock", "status_page"].contains(&name))
                     .then(|| (name.to_string(), shown(&o.object)))
             })
             .collect()

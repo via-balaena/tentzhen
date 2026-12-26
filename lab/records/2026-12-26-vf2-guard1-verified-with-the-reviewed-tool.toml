@@ -1,0 +1,25 @@
+measures = "Whether the build tool as it stands after the review of its board run (f435ae7) still starts the pump guard's stage 1 system on the verified kernel on the VisionFive 2 and accepts its conversation, the image and the firmware being the bytes of 2026-12-26-vf2-guard1-verified-on-the-board"
+setup = "The board, the firmware files and the guard's verified image of 2026-12-26-vf2-guard1-verified-on-the-board, the same bytes, loaded into RAM the same way after Jon's reset (lab log seq 64, 65). cargo xtask board-guard guard1 verified silences, at f435ae7, released the timer's two resets, started the image, and played the controller on the board's first serial port over the Debug Probe: three rounds answered, a silent tank's read, a silent pump's read, a reply with a bad CRC, an exception, another unit's reply, and a round answered, keeping when each read came (seq 66). Once, with Jon's approval of the loads, the write and the start. The recordings are on Jon's Mac, kept off the public repo."
+log = { first = "2bacb0242265acc4839f6cb4302d6c122731b56becf37205db91a9e0bf48b063", last = "a710f6c381849dd0554f5db929db2384b9e44ead5e787689070eed72563942c6" }
+toolchain = { tentzhen = "f435ae7", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+guard_image_sha256 = "f71b5117128cb7a986f7fb9025c107c4e671e34204011fa825afd0c06f158aba"
+boot_hart = "OpenSBI's boot hart was 2 in this start, where it was 1 in each of the day's four starts before; the boot's recording is theirs but for that number on three lines. What chooses it was not looked into"
+guard_image_crc = "U-Boot's crc32 of the image's 300088 bytes at 0xa0000000 gave 896063d5, the built file's, so the build tool started it"
+reset_status_word_after = "20606000 at 0x13020314 after the build tool's write of 1f9f9fff to 0x13020304, the word having read 1fff9fff"
+guard_boot = "the loader started on physical core 2, printed three lines the earlier run's did not, of starting core physical #1 and its coming up, and entered the kernel, which prints nothing"
+reads_asked = "15: 10 of the tank's level and 5 of the pump's, each a whole frame on the pump side's list, in the earlier run's order"
+line = "after the loader's last line the line carried those 15 reads, 120 bytes, and no other byte, up to the fifteenth read, where the log ends"
+check = "the build tool accepted the run and ended with '15 reads asked': each read came when the conversation expected it; a silent read was asked again no sooner than 450 ms after it; after a refused reply the read was asked again sooner than the patience; a read after an answer came more than 2 ms after the build tool began to send the answer"
+read_times = "from the first read's last byte, as the Mac read them from the Debug Probe, in ms: 14.864, 20.312, 36.464, 41.881, 55.381, 62.097, 562.157, 576.450, 1076.028, 1081.345, 1096.233, 1102.931, 1119.101, 1124.540"
+silent_waits = "the tank was asked again 500.060 ms after the tank's read no answer came to, and 499.578 ms after the pump's, with a patience of 500 ms. How late the Debug Probe and the Mac give a byte is in those numbers and was not measured"
+after_a_refusal = "the tank was asked again 5.317 ms after the read whose reply had a bad CRC, 14.888 ms after the one answered with an exception, and 6.698 ms after the one answered for another unit"
+not_tried = "the debug kernel and the page's conversation with the build tool at f435ae7; the Takeover; a controller that answers late or sends faster; a run longer than the conversation; the image started from the board's flash; a second start with boot hart 2"

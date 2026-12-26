@@ -62,8 +62,13 @@ pub const PAGE: u64 = 1 << PAGE_BITS;
 /// Star64 (`tools/dts/star64.dts`, at 3338f802).
 pub const UART_PADDR: u64 = 0x1000_0000;
 /// Where QEMU's `virt` has its Goldfish clock (`rtc@101000`, in the device tree QEMU 11.1.3 gives
-/// seL4's build): the pump guard's pump side's time (`tentzhen-goldfish-rtc`).
+/// seL4's build): the pump guard's pump side's time there (`tentzhen-goldfish-rtc`).
 pub const RTC_PADDR: u64 = 0x10_1000;
+/// Where the board's chip has its timer (`timer@13050000`, `reg = <0x00 0x13050000 0x00 0x10000>`,
+/// in seL4's tree for the Star64, `tools/dts/star64.dts`, at 3338f802), whose first page holds the
+/// registers of its four channels, 0x40 bytes apart: the pump guard's pump side's time there, by
+/// channel 0 (`tentzhen-jh7110-timer`).
+pub const TIMER_PADDR: u64 = 0x1305_0000;
 
 /// Where seL4 maps physical address 0, and from there all of physical memory, for itself: its
 /// window onto memory, on 64-bit RISC-V with three levels of page table (`PPTR_BASE`, with
@@ -88,7 +93,8 @@ pub const KERNEL_WINDOW: u64 = 0xffff_ffc0_0000_0000;
 /// at each build (`check_kernel_windows`).
 pub const KERNEL_IMAGE_WINDOW: u64 = 0xffff_ffff_8000_0000;
 
-/// What step 1's description takes from the machine it is for ([`VIRT`], [`STAR64`]).
+/// What step 1's description, and the pump guard's, take from the machine they are for
+/// ([`VIRT`], [`STAR64`]).
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Places {
     /// The gigabyte [`KERNEL_IMAGE_WINDOW`] maps, which seL4's image starts in: its physical
@@ -106,6 +112,12 @@ pub struct Places {
     /// How far into its page the serial port's scratch register is, where a writes the mark in all
     /// three of its pages, and b's threads read.
     pub scratch: u64,
+    /// The physical address of the page that holds the registers of the pump guard's pump side's
+    /// clock, a device no other partition is given.
+    pub clock: u64,
+    /// Whether the pump side maps that page to be written as well as read: whether its driver
+    /// for the clock writes a register.
+    pub clock_written: bool,
 }
 
 impl Places {
@@ -113,6 +125,7 @@ impl Places {
     const fn checked(self) -> Self {
         assert!(self.kernel_image_gib.is_multiple_of(1 << 30));
         assert!(self.a_page.is_multiple_of(PAGE) && self.a_stack.is_multiple_of(PAGE));
+        assert!(self.clock.is_multiple_of(PAGE) && self.clock != UART_PADDR);
         assert!(self.a_page >> 30 == self.kernel_image_gib >> 30);
         assert!(self.a_stack >> 30 != self.kernel_image_gib >> 30);
         // The description lists the two in address order.
@@ -131,6 +144,9 @@ pub const VIRT: Places = Places {
     a_page: 0xa000_0000,
     a_stack: 0xc000_0000,
     scratch: tentzhen_ns16550::Mmio::at(tentzhen_ns16550::SCR) as u64,
+    // The Goldfish clock, whose driver reads two registers and writes none.
+    clock: RTC_PADDR,
+    clock_written: false,
 }
 .checked();
 
@@ -143,6 +159,9 @@ pub const STAR64: Places = Places {
     a_page: 0x6000_0000,
     a_stack: 0x8000_0000,
     scratch: tentzhen_ns16550::Mmio32::at(tentzhen_ns16550::SCR) as u64,
+    // The chip's timer, whose driver sets channel 0 and starts it.
+    clock: TIMER_PADDR,
+    clock_written: true,
 }
 .checked();
 
@@ -1092,19 +1111,25 @@ pub fn step1(
     Ok((spec, layout))
 }
 
-/// The pump guard's stage 1 system on QEMU's `virt` (`docs/pump-guard.md`, "The stages"), for the
-/// partition image `image`: two partitions, each its own address space, both from `image`, each
-/// with one thread, which the role register tells apart. The pump side, `pump_`, holds the
-/// controller's serial port, to read and write, and its clock, mapped to be read alone, which is
-/// all its driver does; the outside program, `outside_`, holds no device. One page of RAM, the
+/// The pump guard's stage 1 system (`docs/pump-guard.md`, "The stages"), for the partition image
+/// `image`, on the machine whose `places` these are: two partitions, each its own address space,
+/// both from `image`, each with one thread, which the role register tells apart. The pump side,
+/// `pump_`, holds the controller's serial port, to read and write, and its clock
+/// ([`Places::clock`]): on QEMU mapped to be read alone, which is all its driver does there, and
+/// on the board to be written too, since its driver there sets the timer's channel and starts
+/// it. The outside program, `outside_`, holds no device. One page of RAM, the
 /// status page, is in both: the pump side maps it to read and write, and the outside program to
 /// read. Each thread is told where its partition maps the page, and the pump side's where the
 /// port and the clock are. The pump side's thread runs in [`GUARD1_PUMP_DOMAIN`], the outside
 /// program's in [`GUARD1_OUTSIDE_DOMAIN`], and the domain schedule runs the two in turn, the pump
 /// side first. No thread has a capability in its CNode, nor a fault endpoint: a fault stops it.
-pub fn guard1(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Guard1Layout), String> {
+pub fn guard1(
+    image: &Image,
+    sizes: &Sizes,
+    places: &Places,
+) -> Result<(InputSpec, Guard1Layout), String> {
     let (spec, pump, uart, pump_extras, outside, outside_page) =
-        guard1_with(image, sizes, Outside::Honest)?;
+        guard1_with(image, sizes, places, Outside::Honest)?;
     let layout = Guard1Layout {
         pump,
         outside: outside[0],
@@ -1146,12 +1171,12 @@ const TAKEOVER: [(&str, u64, Tries); 11] = [
     (
         "write_clock_window",
         abi::ROLE_TAKEOVER_STORE,
-        Tries::Window(RTC_PADDR),
+        Tries::ClockWindow,
     ),
     (
         "read_clock_window",
         abi::ROLE_TAKEOVER_LOAD,
-        Tries::Window(RTC_PADDR),
+        Tries::ClockWindow,
     ),
     ("time", abi::ROLE_TAKEOVER_TIME, Tries::Nowhere),
     ("call", abi::ROLE_TAKEOVER_CALL, Tries::Nowhere),
@@ -1171,6 +1196,8 @@ enum Tries {
     Port,
     /// A device's physical address in the kernel's window onto memory ([`KERNEL_WINDOW`]).
     Window(u64),
+    /// The pump side's clock's physical address ([`Places::clock`]) in that window.
+    ClockWindow,
     /// It neither stores nor loads.
     Nowhere,
 }
@@ -1189,6 +1216,7 @@ enum Tries {
 pub fn guard1_takeover(
     image: &Image,
     sizes: &Sizes,
+    places: &Places,
     holds_the_port: bool,
 ) -> Result<(InputSpec, TakeoverLayout), String> {
     let outside = if holds_the_port {
@@ -1196,7 +1224,7 @@ pub fn guard1_takeover(
     } else {
         Outside::Swapped
     };
-    let (spec, _, uart, _, _, outside_page) = guard1_with(image, sizes, outside)?;
+    let (spec, _, uart, _, _, outside_page) = guard1_with(image, sizes, places, outside)?;
     let attempts = TAKEOVER
         .iter()
         .map(|&(name, role, tries)| Attempt {
@@ -1206,6 +1234,7 @@ pub fn guard1_takeover(
                 Tries::Page => outside_page,
                 Tries::Port => uart,
                 Tries::Window(paddr) => KERNEL_WINDOW + paddr,
+                Tries::ClockWindow => KERNEL_WINDOW + places.clock,
                 Tries::Nowhere => 0,
             },
         })
@@ -1226,6 +1255,7 @@ pub fn guard1_takeover(
 fn guard1_with(
     image: &Image,
     sizes: &Sizes,
+    places: &Places,
     outside: Outside,
 ) -> Result<
     (
@@ -1242,7 +1272,7 @@ fn guard1_with(
         objects: Vec::new(),
     };
     let uart = b.frame("uart", Some(UART_PADDR), no_fill());
-    let rtc = b.frame("rtc", Some(RTC_PADDR), no_fill());
+    let clock = b.frame("clock", Some(places.clock), no_fill());
     let status = b.frame("status_page", None, no_fill());
     let thread = |name, role, priority, page, clock| Thread {
         name,
@@ -1276,8 +1306,8 @@ fn guard1_with(
                 cached: true,
             },
             Extra {
-                frame: rtc,
-                write: false,
+                frame: clock,
+                write: places.clock_written,
                 cached: false,
             },
         ],
@@ -1304,6 +1334,10 @@ fn guard1_with(
                     },
                     Tries::Window(paddr) => Thread {
                         probe: KERNEL_WINDOW + paddr,
+                        ..thread(name, role, priority, None, None)
+                    },
+                    Tries::ClockWindow => Thread {
+                        probe: KERNEL_WINDOW + places.clock,
                         ..thread(name, role, priority, None, None)
                     },
                     Tries::Nowhere => thread(name, role, priority, None, None),

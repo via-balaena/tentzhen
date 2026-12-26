@@ -16,6 +16,7 @@ bench = false
 [dependencies]
 sel4 = { workspace = true }
 tentzhen-goldfish-rtc = { path = "../goldfish-rtc" }
+tentzhen-jh7110-timer = { path = "../jh7110-timer" }
 tentzhen-ns16550 = { path = "../ns16550" }
 tentzhen-partition-abi = { path = "../partition-abi" }
 # The pump side's logic, which the repo's workspace tests and checks with Kani.

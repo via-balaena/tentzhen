@@ -582,10 +582,15 @@ version = "0.0.0"
 dependencies = [
  "sel4",
  "tentzhen-goldfish-rtc",
+ "tentzhen-jh7110-timer",
  "tentzhen-ns16550",
  "tentzhen-partition-abi",
  "tentzhen-pump-guard",
 ]
+
+[[package]]
+name = "tentzhen-jh7110-timer"
+version = "0.0.0"
 
 [[package]]
 name = "tentzhen-ns16550"
