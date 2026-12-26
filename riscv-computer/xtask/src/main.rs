@@ -49,7 +49,10 @@ const USAGE: &str =
            controller over the board's serial port, as test and debug do on QEMU; silences is
            the run with a controller that answers, is silent and answers wrongly, and page,
            on debug alone, the one in which the outside program says the page. It loads
-           nothing, and starts nothing if what is in RAM is not the image built
+           nothing. Before the start it has U-Boot write one word of the chip's reset
+           controller, at 0x13020304, if the timer's bus or its channel 0 is held in reset. It
+           starts nothing if what is in RAM is not the image built, if either of those two
+           clocks is off, or if either reset is not then reported released
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
            boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
            recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and

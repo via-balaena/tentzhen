@@ -3287,16 +3287,18 @@ fn for_the_board_the_guard_s_description_changes_its_clock_alone() {
     assert!(names[1].starts_with("pump_pt_"), "{names:?}");
     moved(&differs[0].1, &differs[0].2);
     // The page table's one difference is the clock's mapping's write right.
-    let (there, here) = (&differs[1].1, &differs[1].2);
-    let (before, after) = here.split_once("object: clock, rights: Rights {").unwrap();
-    assert!(after.starts_with(" read: true, write: true,"), "{after}");
-    assert_eq!(
-        *there,
-        format!(
-            "{before}object: clock, rights: Rights {{{}",
-            after.replacen("write: true", "write: false", 1)
-        )
-    );
+    let written = |there: &str, here: &str| {
+        let (before, after) = here.split_once("object: clock, rights: Rights {").unwrap();
+        assert!(after.starts_with(" read: true, write: true,"), "{after}");
+        assert_eq!(
+            there,
+            format!(
+                "{before}object: clock, rights: Rights {{{}",
+                after.replacen("write: true", "write: false", 1)
+            )
+        );
+    };
+    written(&differs[1].1, &differs[1].2);
     assert_eq!(qemu.domain_schedule, board.domain_schedule);
 
     let (qemu, on_qemu) = takeover_spec(false);
@@ -3314,6 +3316,7 @@ fn for_the_board_the_guard_s_description_changes_its_clock_alone() {
     );
     assert!(names[3].starts_with("pump_pt_"), "{names:?}");
     moved(&differs[0].1, &differs[0].2);
+    written(&differs[3].1, &differs[3].2);
     for (_, there, here) in &differs[1..3] {
         assert_eq!(
             there.replace(

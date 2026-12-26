@@ -3980,7 +3980,7 @@ fn the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qem
     let (c, typed) = board.start(&log);
     let line = guard::board_run(c, &image, guard::Part::Silences).unwrap();
     assert_eq!(*typed.lock().unwrap(), typed_for(image.len()));
-    assert!(line.asked.len() >= 14, "{}", line.asked.len());
+    assert_eq!(line.asked.len(), 15);
     assert_eq!(line.text, b"");
     let kept = fs::read(&log).unwrap();
     let kept = String::from_utf8_lossy(&kept);
@@ -4134,6 +4134,51 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
     }
 }
 
+/// A run that fails and whose log can't be kept says both: why it failed, and that the log was
+/// not kept. Here the log's folder is gone, and RAM holds another image.
+#[test]
+fn a_run_that_fails_and_can_t_keep_its_log_says_both() {
+    let image = b"the image built".to_vec();
+    let log = log_in("a_run_that_can_t_keep_its_log")
+        .with_file_name("gone")
+        .join("guard-board.raw");
+    let board = StandIn {
+        kernel: Kernel::Verified,
+        crc_in_ram: uimage::crc32(&image) ^ 1,
+        stray: "",
+        timer: Timer::IN_RESET,
+    };
+    let (c, _) = board.start(&log);
+    let e = guard::board_run(c, &image, guard::Part::Silences).unwrap_err();
+    let (failed, not_kept) = e.split_once("; and its log was not kept: ").expect(&e);
+    assert!(failed.ends_with("nothing was started"), "{failed}");
+    assert!(
+        not_kept.starts_with(&format!("{}: ", log.display())),
+        "{not_kept}"
+    );
+}
+
+/// A run taken as it comes, not pulled apart into reads, keeps its log and no times; one pulled
+/// apart keeps both, the times empty when no read came.
+#[test]
+fn a_run_taken_as_it_comes_keeps_no_times() {
+    let conversation = |log: &Path| {
+        let (from_tool, to_board) = std::io::pipe().unwrap();
+        let (from_board, to_tool) = std::io::pipe().unwrap();
+        drop((from_tool, to_tool));
+        guard::Conversation::over(None, to_board, from_board, Kernel::Debug, log.into())
+    };
+    let log = log_in("a_run_taken_as_it_comes");
+    assert_eq!(conversation(&log).end_raw(), Ok(vec![]));
+    assert_eq!(fs::read(&log).unwrap(), b"");
+    assert!(!log.with_extension("times").exists());
+
+    let log = log_in("a_run_pulled_apart");
+    assert!(conversation(&log).end().unwrap().asked.is_empty());
+    assert_eq!(fs::read(&log).unwrap(), b"");
+    assert_eq!(fs::read(log.with_extension("times")).unwrap(), b"");
+}
+
 /// A board that echoes the first nine bytes it is typed and then says nothing.
 fn board_that_is_silent() -> (guard::Conversation, std::thread::JoinHandle<()>) {
     use std::io::{Read as _, Write as _};
@@ -4178,7 +4223,7 @@ fn the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started() {
 
     let (c, typed) = board(Timer::AS_IT_ARRIVED).start(&log_in("the_board_s_timer_as_it_arrived"));
     let line = guard::board_run(c, &image, guard::Part::Silences).unwrap();
-    assert!(line.asked.len() >= 14, "{}", line.asked.len());
+    assert_eq!(line.asked.len(), 15);
     let without_the_write: Vec<String> = all
         .iter()
         .filter(|command| !command.starts_with("mw.l"))
@@ -4242,6 +4287,55 @@ fn the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started() {
     }
 }
 
+/// The stand-in's guard, started with its timer in reset, asks nothing: its clock stands still,
+/// and a watch whose clock stands still never finds the line quiet for its gap. With the timer
+/// as the board arrived, the same start is asked the tank's level. So the stand-in's runs that
+/// are accepted are of a guard that would have asked nothing had the build tool released
+/// nothing. The build tool's own run can't show it: it starts nothing with a reset held.
+#[test]
+fn the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset() {
+    let image = b"an image for a board started by hand".to_vec();
+    let [prompt, _, _, bootm] = guard::board_commands(image.len());
+    let started = |timer, log: &str| {
+        let stand_in = StandIn {
+            kernel: Kernel::Verified,
+            crc_in_ram: uimage::crc32(&image),
+            stray: "",
+            timer,
+        };
+        let (mut c, _) = stand_in.start(&log_in(log));
+        c.typed(&prompt, guard::PROMPT_WITHIN).unwrap();
+        c.send(bootm.as_bytes()).unwrap();
+        let asked = c.asked(Duration::from_millis(400)).map(|(_, read)| read);
+        c.end().unwrap();
+        asked
+    };
+    assert_eq!(
+        started(Timer::IN_RESET, "the_stand_in_started_in_reset"),
+        Err("no read asked within 400ms, after 0".to_string())
+    );
+    assert_eq!(
+        started(Timer::AS_IT_ARRIVED, "the_stand_in_started_as_it_arrived"),
+        Ok(tentzhen_pump_guard::Read::TankLevel)
+    );
+    let one_clock_off = Timer {
+        clocks: [0x8000_0000, 0],
+        ..Timer::AS_IT_ARRIVED
+    };
+    assert_eq!(
+        started(one_clock_off, "the_stand_in_started_with_a_clock_off"),
+        Err("no read asked within 400ms, after 0".to_string())
+    );
+    let one_reset_held = Timer {
+        released: 0x23a0_0000,
+        ..Timer::AS_IT_ARRIVED
+    };
+    assert_eq!(
+        started(one_reset_held, "the_stand_in_started_with_one_reset_held"),
+        Err("no read asked within 400ms, after 0".to_string())
+    );
+}
+
 /// U-Boot's `md.l` prints the address, a colon, and the words in hex, eight digits each, up to
 /// four on a line, as the board's did (the lab log's entry 51). The words are read from the
 /// line that starts with the address asked; an answer without that line, or with fewer words
@@ -4273,6 +4367,7 @@ fn u_boot_s_words_are_the_hex_after_the_address() {
         ),
         ("130201f0: 8000000g 80000000\r\n", 0x1302_01f0, 1),
         ("130201f0: 800000 80000000\r\n", 0x1302_01f0, 1),
+        ("130201f0: +8000000 80000000\r\n", 0x1302_01f0, 1),
         (" 130201f0: 80000000\r\n", 0x1302_01f0, 1),
         ("", 0x1302_01f0, 1),
     ] {
@@ -4297,6 +4392,7 @@ fn u_boot_s_crc_is_the_eight_digits_after_its_arrow() {
         "crc32 0xa0000000 0x10\r\nUnknown command 'crc32' - try 'help'\r\nStarFive # ",
         "crc32 for a0000000 ... a000000f ==> 0badf0",
         "crc32 for a0000000 ... a000000f ==> 0badf00g\r\n",
+        "crc32 for a0000000 ... a000000f ==> +badf00d\r\n",
         "",
     ] {
         assert_eq!(

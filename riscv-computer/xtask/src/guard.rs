@@ -201,8 +201,8 @@ impl Conversation {
     /// A conversation over the board's serial port, the device file `port`, with a system built
     /// for `kernel`; what the port gives is kept as `log`. The port is set as the board's
     /// firmware has its own: 115200 baud, eight bits, no parity, and nothing of a terminal's, by
-    /// `stty`, on the port once it is open, since macOS forgets a port's settings when the last
-    /// program closes it.
+    /// `stty`, on the port once it is open, so that the settings are made on the file this
+    /// conversation reads.
     pub fn on(port: &Path, kernel: Kernel, log: PathBuf) -> Result<Self> {
         let at = |e: std::io::Error| format!("{}: {e}", port.display());
         let device = fs::OpenOptions::new()
@@ -272,7 +272,7 @@ impl Conversation {
     }
 
     /// Sends `bytes` to the port.
-    fn send(&mut self, bytes: &[u8]) -> Result<()> {
+    pub fn send(&mut self, bytes: &[u8]) -> Result<()> {
         self.to_port
             .write_all(bytes)
             .and_then(|()| self.to_port.flush())
@@ -380,26 +380,29 @@ impl Conversation {
     }
 
     /// Stops QEMU, if the run is on it, keeps what the port gave as `guard.raw` beside the image,
-    /// or as the board's run's log, and gives it pulled apart.
+    /// or as the board's run's log, and gives it pulled apart. Beside the log, with `times` for
+    /// its extension, it keeps when each read came ([`times_text`]). The log, and what is
+    /// given, end at the last bytes the run waited for: what the port gave after is not in them.
     pub fn end(mut self) -> Result<Line> {
         self.stop()?;
+        let times = self.log.with_extension("times");
+        fs::write(&times, times_text(&self.times))
+            .map_err(|e| format!("{}: {e}", times.display()))?;
         Ok(std::mem::take(&mut self.line))
     }
 
     /// Stops QEMU, if the run is on it, keeps what the port gave, as [`Conversation::end`] does,
-    /// and gives it as it came.
+    /// and gives it as it came. A run taken so is not pulled apart into reads, so no times are
+    /// kept for it.
     pub fn end_raw(mut self) -> Result<Vec<u8>> {
         self.stop()?;
         Ok(std::mem::take(&mut self.raw))
     }
 
-    /// Keeps what the port gave as the log, and beside it, with `times` for the log's
-    /// extension, when each read came ([`times_text`]).
+    /// Stops QEMU, if the run is on it, and keeps what the port gave as the log.
     fn stop(&mut self) -> Result<()> {
         self.stop_qemu();
-        let times = self.log.with_extension("times");
-        fs::write(&self.log, &self.raw).map_err(|e| format!("{}: {e}", self.log.display()))?;
-        fs::write(&times, times_text(&self.times)).map_err(|e| format!("{}: {e}", times.display()))
+        fs::write(&self.log, &self.raw).map_err(|e| format!("{}: {e}", self.log.display()))
     }
 
     fn stop_qemu(&mut self) {
@@ -460,8 +463,14 @@ pub fn board_commands(image_bytes: usize) -> [String; 4] {
 pub fn crc_printed(answer: &str) -> Result<u32> {
     let none = || format!("no CRC-32 in U-Boot's answer: {answer:?}");
     let (_, after) = answer.split_once("==> ").ok_or_else(none)?;
-    let digits = after.get(..8).ok_or_else(none)?;
-    u32::from_str_radix(digits, 16).map_err(|_| none())
+    after.get(..8).and_then(hex_word).ok_or_else(none)
+}
+
+/// The word eight hex digits are, and nothing for any other text: `from_str_radix` alone would
+/// take a sign.
+fn hex_word(digits: &str) -> Option<u32> {
+    let hex = digits.len() == 8 && digits.bytes().all(|b| b.is_ascii_hexdigit());
+    u32::from_str_radix(digits, 16).ok().filter(|_| hex)
 }
 
 /// Where the chip's clock and reset controller keeps the timer's two clocks the guard's clock
@@ -494,14 +503,7 @@ pub fn words_printed(answer: &str, at: u64, count: usize) -> Result<Vec<u32>> {
         .lines()
         .find_map(|line| line.strip_prefix(&start))
         .ok_or_else(none)?;
-    let words: Vec<u32> = line
-        .split(' ')
-        .take(count)
-        .map_while(|word| match word.len() {
-            8 => u32::from_str_radix(word, 16).ok(),
-            _ => None,
-        })
-        .collect();
+    let words: Vec<u32> = line.split(' ').take(count).map_while(hex_word).collect();
     if words.len() != count {
         return Err(none());
     }
@@ -594,16 +596,24 @@ pub fn board_run(mut c: Conversation, image: &[u8], part: Part) -> Result<Line> 
         }
     })();
     let log = c.log.clone();
-    let line = c.end()?;
-    started.map_err(|e| format!("{e} ({})", log.display()))?;
+    let line = match (started, c.end()) {
+        (Ok(()), Ok(line)) => line,
+        (Err(e), Ok(_)) => return Err(format!("{e} ({})", log.display())),
+        (Ok(()), Err(not_kept)) => return Err(not_kept),
+        (Err(e), Err(not_kept)) => {
+            return Err(format!("{e}; and its log was not kept: {not_kept}"));
+        }
+    };
     only_the_guard_s(&line, kernel)?;
     Ok(line)
 }
 
 /// [`board_run`] over the serial port `port`, with the guard's image as `cargo xtask board` or
 /// `board-debug` last built it for `kernel`: it builds nothing, so that the file is the one
-/// that was loaded. The port's bytes are kept as `guard-board.raw` beside the image. It loads
-/// nothing into the board; it starts what is loaded there.
+/// that was loaded. The port's bytes are kept as `guard-board.raw` beside the image, and when
+/// each read came as `guard-board.times`. It loads nothing into the board. It writes one word
+/// of the chip's reset controller there, if the timer is in reset ([`timer_out_of_reset`]), and
+/// starts what is loaded.
 pub fn board(kernel: Kernel, part: Part, port: &Path) -> Result<()> {
     let (env, _) = Env::new()?;
     let dir = System::Guard1.dir(&env, kernel, Machine::Star64);
@@ -620,7 +630,8 @@ pub fn board(kernel: Kernel, part: Part, port: &Path) -> Result<()> {
 }
 
 /// How much sooner than [`PATIENCE`] a read asked again may be seen: each read's time is when the
-/// build tool read it from QEMU, which may lag the first more than the second.
+/// build tool read it from QEMU, or from the board's port, which may lag the first more than
+/// the second.
 pub const SLACK: Duration = Duration::from_millis(50);
 /// How long past [`PATIENCE`] a read asked again may take, and how long any other read may: a
 /// bound on a loaded machine, not a measurement of the guard.
@@ -642,9 +653,10 @@ pub fn waited_out(earlier: Instant, later: Instant, what: &str) -> Result<()> {
 /// `answered`, to send the answer before it. The watch takes an answer's last byte no sooner than
 /// the build tool began to send it, counts its quiet from its clock's reading in a later turn,
 /// and sends when that clock reads [`GAP`] more; the build tool sees the read later still. QEMU's
-/// clock and the build tool's are the same machine's. So a read seen sooner was sent on a line
-/// that had not been quiet for the gap. One seen later says nothing of how long the line was
-/// quiet: the time also holds QEMU's and the build tool's own delays.
+/// clock and the build tool's are the same machine's. So on QEMU a read seen sooner was sent on
+/// a line that had not been quiet for the gap. One seen later says nothing of how long the line
+/// was quiet: the time also holds QEMU's and the build tool's own delays. On the board the two
+/// clocks are two machines', and the check is of what the build tool saw and no more.
 pub fn rested(answered: Instant, read: Instant, what: &str) -> Result<()> {
     let after = read.saturating_duration_since(answered);
     if after <= QUIET {

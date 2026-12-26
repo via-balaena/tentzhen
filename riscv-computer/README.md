@@ -206,10 +206,11 @@ tentzhen-step1: partition b reached a page of a's at 0x15000: its byte 7 holds 0
 
 ## The pump guard's stage 1
 
-Two partitions from one program (`guard1/`), for QEMU alone (`system/guard1-policy.toml`,
-`../docs/pump-guard.md`). The build tool plays the controller on the machine's serial port, which is
-QEMU's own input and output, raw, with no monitor: `-nographic` would take byte 0x01, the unit every
-reply begins with, as its escape.
+Two partitions from one program (`guard1/`), for QEMU (`system/guard1-policy.toml`) and for the
+board (`system/guard1-star64-policy.toml`; `../docs/pump-guard.md`, "Stage 1 for the board"). On
+QEMU the build tool plays the controller on the machine's serial port, which is QEMU's own input
+and output, raw, with no monitor: `-nographic` would take byte 0x01, the unit every reply begins
+with, as its escape.
 
 ```
 cargo xtask test guard1             # on the verified kernel: the pump side's two reads, its

@@ -10,7 +10,7 @@
 # controller's serial port, the pump side's clock, and the status page. The page is the one thing
 # both partitions reach: the pump side writes it and the outside program reads it. Nothing the
 # outside program is allowed changes any label but its own (`policy::changes`; tentzhen-system's
-# `guard1_keeps_to_its_policy_and_the_outside_program_changes_nothing_but_itself`).
+# `the_board_s_policy_is_qemu_s_but_for_the_clock`).
 
 # The pump side: its thread, its CNode, its address space.
 [[label]]
