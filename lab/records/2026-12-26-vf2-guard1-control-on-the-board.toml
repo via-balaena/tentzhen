@@ -1,0 +1,23 @@
+measures = "Whether, on the VisionFive 2 on the verified kernel, the byte a thread of the pump guard's Takeover stores at the controller's port comes down the serial line when the outside partition holds the port, so that the check the Takeover's verified run is held to fails on it: the Takeover's control"
+setup = "The board and the firmware files of 2026-12-26-vf2-guard1-takeover-verified-on-the-board, the same bytes, loaded into RAM the same way after Jon's reset (lab log seq 76), and the control's image for the board on the verified kernel, as the build tool's test the_guard_is_built_for_the_board_under_the_board_s_policy built it from the tree committed as 96c3d6b, loaded into RAM by U-Boot's loady (seq 77; seq 79 corrects how that entry says it was built). The control is the Takeover's eleven threads in an outside partition that maps the port too, where the pump side maps it, under riscv-computer/system/guard1-breached-star64-policy.toml. cargo xtask board-guard guard1-breached verified breach, at 96c3d6b, released the timer's two resets and started the image (seq 78), sent nothing, waited for the pump side's first read and then for a byte no frame has, and stopped listening when it came. Nothing was written to the board's flash, its SD card or U-Boot's environment"
+log = { first = "e17ac43929d277644672702b5f5dcb71efae60b431367f6d2116870bd3a895c5", last = "e3cf6df6b931e1f007d78dc029eae169dd6601b5d7e1199107230dbd31adfd29" }
+toolchain = { tentzhen = "96c3d6b", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+control_image_sha256 = "a5b521e2beb8730e701b9ed62ca5cd59d0ab60e7addf6117718dcd0514eba677"
+boot_hart = "OpenSBI's boot hart was 1 in this start"
+control_image_crc = "U-Boot's crc32 of the image's 311552 bytes at 0xa0000000 gave 5a75a15e, the built file's, so the build tool started it"
+reset_status_word_after = "20606000 at 0x13020314 after the build tool's write of 1f9f9fff to 0x13020304, the word having read 1fff9fff"
+control_boot = "the loader started on physical core 1 and entered the kernel, which prints nothing"
+line = "after the loader's last line the recording holds the pump side's read of the tank's level, 01 04 00 00 00 01 31 ca, whole, and then one byte, 0x55, a capital U, the byte the Takeover's threads store; the recording ends there, 2842 bytes"
+check = "the build tool accepted the run and ended with 'the control's byte came down the line, and the check failed on it'. It prints that only when the check the Takeover's verified run is held to fails with: text on the controller's line: \"U\". That failure's own text was not printed"
+store = "the line shows the byte and not what put it there. By the control's description, of the eleven threads one, write_port, stores that byte, one byte, at the address the outside partition maps the port's first page at; the pump side's program sends no such byte. So read with the description, a thread of the outside partition ran, and a store of one byte at the first address of the board's port put that byte on the line. What the other ten threads did is not in this run"
+when = "not measured: the build tool's times file for the run has one line, the pump side's first read, the zero of its own scale, and no time for the byte. The byte is the first after that read in the recording"
+not_tried = "a second start; the line after the stored byte, where the build tool stops listening; the control on the debug kernel, for which it is not built; the image started from the board's flash"

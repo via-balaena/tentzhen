@@ -214,7 +214,8 @@ and for its Takeover what the debug kernel reports of each thread, on QEMU and o
 board's serial port (tested against the stand-in; what ran on the board is in \
 docs/pump-guard.md, "Stage 1's Takeover for the board"), \
 and for the Takeover's control the byte its thread stores at the port, on QEMU and over the \
-board's serial port (tested against the stand-in; not run on the board) (guard.rs), \
+board's serial port (tested against the stand-in; what ran on the board is in the same \
+section) (guard.rs), \
 and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
 with the controller part of the way through a frame (crates/well: its tank, its controller, its \
 Modbus answers and its serial line a byte at a time; levels.rs, its search for settings through CortenForge, is in the crate and is \

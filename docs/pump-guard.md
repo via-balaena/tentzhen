@@ -2,12 +2,12 @@
 
 **Draft, 2026-12-24, revised the same day after an independent review ("How it was reviewed"). The
 guard is not built.** Of stage 1 there is the pump side's logic and the guard's two partitions,
-which run on QEMU and have held stage 1's conversations on the board, the verified kernel's
-twice and each other once ("Stage 1 for the board"); the stage's Takeover, run on QEMU and once
-on the board on the verified kernel and twice on the debug kernel ("Stage 1's Takeover for the
-board"); and a simulated well that the build tool plays as their controller on QEMU ("What is
-built"). Every other claim about the guard is `unknown` until a stage below earns it a grade
-(`verification.md`).
+which run on QEMU and have held stage 1's conversations on the board, the verified kernel's twice
+and each other once ("Stage 1 for the board"); the stage's Takeover, run on QEMU and once on the
+board on the verified kernel and twice on the debug kernel, and its control, run on QEMU and once on
+the board ("Stage 1's Takeover for the board"); and a simulated well that the build tool plays as
+their controller on QEMU ("What is built"). Every other claim about the guard is `unknown` until a
+stage below earns it a grade (`verification.md`).
 
 The guard is what project #7's VisionFive 2 is for, and stays part of that project
 (`riscv-computer.md`; Jon, 2026-12-24). It sits between the internet and a pump's controller, and it
@@ -512,7 +512,7 @@ controller, and the line to carry the pump side's reads and no other byte. `carg
 board-guard guard1-takeover debug tries` starts the image the same way, sends nothing, and holds
 the line to the debug kernel's report of each thread's try, as QEMU's debug run is held.
 
-The Takeover's control is described and built for the board too, and has not run there. Its
+The Takeover's control is described and built for the board too, and ran there once. Its
 policy is the board's guard's and one allowance more, the outside program's to read and write
 the port (`riscv-computer/system/guard1-breached-star64-policy.toml`). `cargo xtask board-guard
 guard1-breached verified breach` starts its image as the guard's is started, sends nothing, and
@@ -527,6 +527,7 @@ control's thread stores at the port, as QEMU's control does.
 | The control for the board is the board's Takeover with the port mapped in the outside partition too, where the pump side maps it, to read and write. It keeps to its own policy, which is the board's guard's word for word and that one allowance; the board's guard's policy refuses it, and QEMU's control's does. It is built for the board on the verified kernel, an image U-Boot can place, and refused for the debug kernel before anything is built | `tested`, on the Mac; the build in the gate's QEMU step | `the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not`, `the_control_s_policy_is_the_guard_s_and_the_port_for_the_outside_program`; `the_guard_is_built_for_the_board_under_the_board_s_policy` |
 | For the control the build tool starts the image as it starts the guard's and sends nothing. It waits for the pump side's first read, of the tank, and then for a byte on the line that no frame has, 5 s at most, and no longer than that byte takes. It passes only when the Takeover's check then fails with a capital U on the line: it fails when no byte comes, the check passing, and when another byte comes; either way what the port gave is kept. It is refused on the debug kernel and for the guard's other systems before anything is typed, and starts nothing when RAM holds another image | `tested`, against a stand-in for the board | `the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line` |
 | On the board, on the verified kernel, with the outside program swapped for the Takeover's eleven threads, the pump side held the guard's conversation with the build tool: 15 reads, the silent ones asked again 499.7 and 500.8 ms after, and from the loader's last line the line carried those reads, 120 bytes, and no other byte, up to the fifteenth read, where the run ends, about 1.1 s after the first. Once, under the firmware built from source, loaded into RAM, with the timer taken out of reset by the build tool. What the threads did is not in it | `measured` | `lab/records/2026-12-26-vf2-guard1-takeover-verified-on-the-board.toml` |
+| On the board, on the verified kernel, the control's line carried, after the loader's last line, the pump side's read of the tank, whole, and then a capital U, the byte the Takeover's threads store, where the build tool stopped listening; and the check the Takeover's verified run is held to failed on it. The line shows the byte and not what put it there: by the control's description one thread, `write_port`, stores that byte where the outside partition maps the port, and the pump side sends none such. Read so, in this run a thread of the outside partition ran on the verified kernel, its store of one byte at the port's first address sent the byte, and the check saw it. Once, under the firmware built from source, loaded into RAM, with the timer taken out of reset by the build tool | `measured` | `lab/records/2026-12-26-vf2-guard1-control-on-the-board.toml` |
 | On the board, on the debug kernel, each of the ten threads that try was reported stopped, in the threads' order and by its name, as the table of "Stage 1's Takeover on QEMU" says: the store at the page, and the stores and loads at the port, at the port's window and at the clock's window, each a fault on data at the address tried, the port's window at 0xffffffc010000000 and the clock's at 0xffffffc013050000; the read of `time` an illegal instruction, at that read; the calls the kernel's word on each empty slot and a capability fault at the pointer; the console's thread at its breakpoint, its line printed. No thread said its try returned. The pump side asked for the tank three times, each frame whole. Twice, under the firmware built from source, loaded into RAM, the second run's recording byte for byte the first's | `measured` | `lab/records/2026-12-26-vf2-guard1-takeover-tries-on-the-board.toml`, `lab/records/2026-12-26-vf2-guard1-takeover-tries-again.toml` |
 
 Each rule in this was broken on purpose, 37 ways, and a test failed for each (2026-12-26); the
@@ -537,19 +538,15 @@ the same waiting and the same verdict.
 
 What this leaves `unknown`:
 
-- **How often.** The verified run was made on the board once, and the debug run twice.
-- **The control has not run on the board.** On QEMU a Takeover whose outside partition holds
-  the port shows that the threads run on the verified kernel and that a store that reaches the
-  port fails the check ("Stage 1's Takeover on QEMU"). The board's control is built and has not
-  run. Until it has, the board's verified run says the line carried the guard's reads and no
-  more, and nothing of what the threads did, nor that they ran. It ended at the conversation's
-  fifteenth read, about 1.1 s after the first: whether each thread had had its turn by then is
-  not shown either.
-- **Whether the control's store sends a byte there.** The thread stores one byte at the port's
-  first address. The board's port has its registers four bytes apart and is read and written 32
-  bits at a time by its driver (`riscv-computer/ns16550`); QEMU's takes a byte. What the board's
-  port does with a store of one byte is not known. A control that fails for that reason would
-  say nothing of the threads.
+- **How often.** The verified run was made on the board once, the debug run twice, and the
+  control's once.
+- **What the control doesn't show.** It is another image than the Takeover's, and its run shows
+  one thread's store. What the other ten threads did on the verified kernel on the board is in
+  no run: the Takeover's verified run says the line carried the guard's reads and no more, and
+  ended at the conversation's fifteenth read, about 1.1 s after the first; whether each thread
+  had had its turn by then is not shown. When the control's byte came is not measured: the
+  build tool keeps a time for each whole read and none for that byte, and stops listening at
+  it, so what the line carried after is in no recording.
 - **The `time` read under other firmware.** The Takeover's read of `time` was refused under the
   firmware built from source, loaded into RAM. Under the firmware in the board's flash step 1's
   read returned ("Open", below), and the Takeover has not run under it.
