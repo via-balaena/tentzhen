@@ -1,0 +1,68 @@
+# The policy of the control for the pump guard's Takeover on the board (docs/pump-guard.md, "The
+# stages"): the guard's stage 1 policy for the board, guard1-star64-policy.toml, word for word
+# from its first label on, and one allowance more, the last: the outside program may read and
+# write the controller's port. It is what stage 1's Policy rules out. Only the control is built
+# to it, a system in which the Takeover's threads reach the port, so that the Takeover's check
+# is seen to fail when they do (`guard1_takeover`, in system/src/lib.rs; tentzhen-system's
+# `the_control_s_policy_is_the_guard_s_and_the_port_for_the_outside_program`).
+
+# The pump side: its thread, its CNode, its address space.
+[[label]]
+name = "pump"
+domain = 1
+objects = ["pump_*"]
+
+# The outside program: the same, in a domain of its own. It is assumed hacked.
+[[label]]
+name = "outside"
+domain = 2
+objects = ["outside_*"]
+
+# The controller's serial port's page: the board's first serial port, the one its firmware prints
+# through.
+[[label]]
+name = "serial"
+objects = ["uart"]
+devices = ["/soc/serial@10000000"]
+
+# The pump side's clock's page: the first page of the chip's timer, which holds the registers of
+# its four channels. No other label may hold it, so the outside program has no clock of its own.
+[[label]]
+name = "clock"
+objects = ["clock"]
+devices = ["/soc/timer@13050000"]
+
+# The status page: a page of RAM, a label of its own.
+[[label]]
+name = "status"
+objects = ["status_page"]
+
+# The pump side's driver reads and writes the controller's port.
+[[allow]]
+from = "pump"
+to = "serial"
+auth = ["Read", "Write"]
+
+# It sets its clock's channel and starts it, and reads the channel's count.
+[[allow]]
+from = "pump"
+to = "clock"
+auth = ["Read", "Write"]
+
+# It writes the status page, and reads the page's count back to raise it.
+[[allow]]
+from = "pump"
+to = "status"
+auth = ["Read", "Write"]
+
+# The outside program reads the status page. It is allowed nothing else.
+[[allow]]
+from = "outside"
+to = "status"
+auth = ["Read"]
+
+# The breach: the outside program holds the controller's port.
+[[allow]]
+from = "outside"
+to = "serial"
+auth = ["Read", "Write"]

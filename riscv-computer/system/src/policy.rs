@@ -171,6 +171,8 @@ pub const GUARD1_STAR64: &str = include_str!("../guard1-star64-policy.toml");
 /// The policy of the control for the pump guard's Takeover: [`GUARD1`]'s, and the outside program
 /// allowed to read and write the controller's port. Nothing is to be built to it but that control.
 pub const GUARD1_BREACHED: &str = include_str!("../guard1-breached-policy.toml");
+/// The same for the board: [`GUARD1_STAR64`]'s, and that allowance.
+pub const GUARD1_BREACHED_STAR64: &str = include_str!("../guard1-breached-star64-policy.toml");
 
 /// The label [`check`] gives rust-sel4's initializer, which a policy may not name.
 pub const INITIALIZER: &str = "initializer";

@@ -548,8 +548,9 @@ fn words_at(c: &mut Conversation, at: u64, count: usize) -> Result<Vec<u32>> {
     words_printed(&answer, at, count)
 }
 
-/// Which part of stage 1's run a start on the board holds, one of its two conversations or the
-/// Takeover's tries: a board runs one for each start, where QEMU is booted again for the next.
+/// Which part of stage 1's run a start on the board holds, one of its two conversations, the
+/// Takeover's tries or its control's breach: a board runs one for each start, where QEMU is
+/// booted again for the next.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Part {
     /// [`silences_and_refusals`], on either kernel.
@@ -558,13 +559,16 @@ pub enum Part {
     Page,
     /// The Takeover's threads' tries, as the debug kernel reports them ([`board_tries`]).
     Tries,
+    /// The byte the control's thread stores at the port, on the line ([`board_breach`]).
+    Breach,
 }
 
 /// Which part of stage 1's run `system` has on `kernel` on the board: the guard's conversation
 /// with a controller on either kernel and, on the debug kernel, the page's; the Takeover's
 /// conversation on the verified kernel, where its line is to carry the guard's reads and no
 /// more, and on the debug kernel its tries, since the kernel's reports of them are on the
-/// line there.
+/// line there; and the Takeover's control's breach, on the verified kernel alone, where a
+/// thread has no console to print through.
 pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
     let known = matches!(kernel, Kernel::Verified | Kernel::Debug);
     match (system, part) {
@@ -594,7 +598,21 @@ pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
         (System::Guard1Takeover, Part::Page) => {
             Err("the Takeover's outside program says no page".into())
         }
-        _ => Err("board-guard runs the guard and its Takeover, and no other system".into()),
+        (System::Guard1 | System::Guard1Takeover, Part::Breach) => {
+            Err("the breach is the Takeover's control's, guard1-breached".into())
+        }
+        (System::Guard1Breached, Part::Breach) if kernel == Kernel::Verified => Ok(()),
+        (System::Guard1Breached, _) if kernel != Kernel::Verified => {
+            Err("the Takeover's control is run on the verified kernel alone".into())
+        }
+        (System::Guard1Breached, _) => {
+            Err("the Takeover's control has one run, breach: it is built to fail the check".into())
+        }
+        (System::Step0 | System::Step1, _) => Err(
+            "board-guard runs the guard, its Takeover and the Takeover's control, and no other \
+             system"
+                .into(),
+        ),
     }
 }
 
@@ -647,6 +665,7 @@ pub fn board_run(mut c: Conversation, system: System, image: &[u8], part: Part) 
         Part::Silences => silences_and_refusals,
         Part::Page => outside_says_the_page,
         Part::Tries => return Err("the Takeover's tries are no conversation".into()),
+        Part::Breach => return Err("the control's breach is no conversation".into()),
     };
     let kernel = c.kernel;
     let went = board_start(&mut c, image).and_then(|()| converse(&mut c));
@@ -682,6 +701,26 @@ pub fn board_tries(
     tries_stopped(&lines, attempts, partition, elf)
         .map_err(|e| format!("{e} ({})", log.display()))?;
     Ok(lines)
+}
+
+/// Starts the Takeover's control's image on the verified kernel ([`board_start`]) and holds it
+/// to what QEMU's is held to ([`breached`]): the pump side is to ask for the tank, and the byte
+/// the control's thread stores at the port is to come down the line, so that the check the
+/// Takeover is held to fails with it ([`breach_is_seen`]). Another system, or another kernel,
+/// is refused before anything is typed ([`board_part`]). The controller is silent. Once the
+/// tank is asked for, the line is listened to until it carries a byte no frame has, `within`
+/// at most. What the port gave is kept as the conversation's log either way.
+pub fn board_breach(
+    mut c: Conversation,
+    system: System,
+    image: &[u8],
+    within: Duration,
+) -> Result<()> {
+    board_part(system, c.kernel, Part::Breach)?;
+    let kernel = c.kernel;
+    let went = board_start(&mut c, image).and_then(|()| breach_awaited(&mut c, within));
+    let log = c.log.clone();
+    breach_is_seen(&run_and_log(went, c.end(), &log)?, kernel, &log)
 }
 
 /// What the Takeover's tries on the board are held to, from its build for the board in `dir`:
@@ -720,6 +759,15 @@ pub fn board(system: System, kernel: Kernel, part: Part, port: &Path) -> Result<
         board_tries(c, system, &image, &attempts, &partition, &elf, BOOT_TIMEOUT)?;
         println!(
             "the Takeover's tries were reported stopped as they are to be; {}",
+            log.display()
+        );
+        return Ok(());
+    }
+    if part == Part::Breach {
+        let c = Conversation::on(port, kernel, log.clone())?;
+        board_breach(c, system, &image, LATE)?;
+        println!(
+            "the control's byte came down the line, and the check failed on it; {}",
             log.display()
         );
         return Ok(());
@@ -1171,16 +1219,31 @@ pub fn breached() -> Result<()> {
     let kernel = Kernel::Verified;
     let (env, built) = built(kernel, System::Guard1Breached)?;
     let mut c = Conversation::start(&env, &built, kernel)?;
+    let went = breach_awaited(&mut c, LATE);
+    let kept = built.dir.join("guard.raw");
+    breach_is_seen(&run_and_log(went, c.end(), &kept)?, kernel, &kept)
+}
+
+/// Waits for the control's breach: the pump side's first read, of the tank, as long as a boot
+/// may take, and then a byte on the line that no frame has, `within` at most. It sends nothing.
+fn breach_awaited(c: &mut Conversation, within: Duration) -> Result<()> {
+    let kernel = c.kernel;
     c.expect(Read::TankLevel, BOOT_TIMEOUT)?;
-    let until = Instant::now() + LATE;
+    let until = Instant::now() + within;
     while c.line.after(last_before_threads(kernel)) == Some(Vec::new()) && c.more(until)? {}
-    let line = c.end()?;
-    match only_the_guard_s(&line, kernel) {
+    Ok(())
+}
+
+/// The control's verdict on `line`, what its run's port gave: the check the Takeover is held
+/// to ([`only_the_guard_s`]) is to fail on it with the byte the control's thread stores
+/// ([`breach`]), and with nothing else. `log` is where the run's bytes are kept.
+pub fn breach_is_seen(line: &Line, kernel: Kernel, log: &Path) -> Result<()> {
+    match only_the_guard_s(line, kernel) {
         Err(e) if e == breach() => Ok(()),
         other => Err(format!(
             "the control was to fail the check with {:?}, and gave {other:?} ({})",
             breach(),
-            built.dir.join("guard.raw").display()
+            log.display()
         )),
     }
 }

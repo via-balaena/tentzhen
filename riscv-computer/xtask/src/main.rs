@@ -39,21 +39,26 @@ const USAGE: &str =
            image its U-Boot is to start (step 0's: target/xtask/star64/verified/image.uimage;
            step 1's: target/xtask/star64/verified/step1/image.uimage; the guard's:
            target/xtask/star64/verified/guard1/image.uimage; its Takeover's:
-           target/xtask/star64/verified/guard1-takeover/image.uimage); it loads nothing
+           target/xtask/star64/verified/guard1-takeover/image.uimage; the Takeover's
+           control's: target/xtask/star64/verified/guard1-breached/image.uimage); it loads
+           nothing
   board-debug  the same on the debug kernel (under target/xtask/star64/debug)
   board-check <system> <verified | debug> <file>
            hold what a recording of the board's serial port has after U-Boot last started an
            image to what test, or debug, holds a QEMU run to
-  board-guard <guard1 | guard1-takeover> <verified | debug> <silences | page | tries>
-           <serial port>
-           with the guard's image for that kernel, or its Takeover's, as board or board-debug
-           last built it, in the board's RAM at 0xa0000000 and U-Boot at its prompt: start it,
-           and play its controller over the board's serial port, as test and debug do on QEMU;
+  board-guard <guard1 | guard1-takeover | guard1-breached> <verified | debug>
+           <silences | page | tries | breach> <serial port>
+           with the guard's image for that kernel, its Takeover's or the Takeover's control's,
+           as board or board-debug last built it, in the board's RAM at 0xa0000000 and U-Boot
+           at its prompt: start it, and play its controller over the board's serial port, as
+           test and debug do on QEMU;
            silences is the run with a controller that answers, is silent and answers wrongly,
            the guard's on either kernel and the Takeover's on verified; page, the guard's on
-           debug alone, the one in which the outside program says the page; and tries, the
+           debug alone, the one in which the outside program says the page; tries, the
            Takeover's on debug alone, the one in which the kernel reports each thread's try
-           stopped, with a controller that is silent. It loads nothing. Before the start it
+           stopped, with a controller that is silent; and breach, the control's on verified
+           alone, which passes when the byte its thread stores at the port comes down the
+           line. It loads nothing. Before the start it
            has U-Boot write one word of the chip's reset controller, at 0x13020304, if the
            timer's bus or its channel 0 is held in reset. It starts nothing if what is in RAM
            is not the image built, if the timer's bus clock or channel 0's is off, or if
@@ -141,6 +146,7 @@ fn main() -> ExitCode {
                 Some("silences") => xtask::guard::Part::Silences,
                 Some("page") => xtask::guard::Part::Page,
                 Some("tries") => xtask::guard::Part::Tries,
+                Some("breach") => xtask::guard::Part::Breach,
                 _ => {
                     eprintln!("{USAGE}");
                     return ExitCode::FAILURE;

@@ -224,7 +224,8 @@ Each run's bytes, as the port gave them, are kept as `target/xtask/<kernel>/guar
 
 The stage's Takeover is the same system with the outside program's thread swapped for eleven that
 each try one thing it is not allowed, under the same policy; and a control, whose outside partition
-holds the port (`system/guard1-breached-policy.toml`):
+holds the port (`system/guard1-breached-policy.toml`; for the board,
+`system/guard1-breached-star64-policy.toml`):
 
 ```
 cargo xtask test guard1-takeover    # on the verified kernel: the same conversation, and no other
@@ -265,6 +266,8 @@ cargo xtask board guard1            # the pump guard's:
                                     # target/xtask/star64/verified/guard1/image.uimage
 cargo xtask board guard1-takeover   # its Takeover's:
                                     # target/xtask/star64/verified/guard1-takeover/image.uimage
+cargo xtask board guard1-breached   # the Takeover's control's, on the verified kernel alone:
+                                    # target/xtask/star64/verified/guard1-breached/image.uimage
 cargo xtask board-debug [step1 | guard1 | guard1-takeover]
                                     # the same on the debug kernel, which prints, under star64/debug
 cargo xtask board-check <system> <verified | debug> <file>
@@ -277,6 +280,9 @@ cargo xtask board-guard guard1-takeover verified silences <serial port>
 cargo xtask board-guard guard1-takeover debug tries <serial port>
                                     # on the debug kernel: start the Takeover's image and hold
                                     # the port to the kernel's report of each thread's try
+cargo xtask board-guard guard1-breached verified breach <serial port>
+                                    # the control: start its image, and pass when the byte its
+                                    # thread stores at the port comes down the line
 cargo xtask firmware                # the board's firmware, OpenSBI and U-Boot, from source:
                                     # target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out
                                     # and target/xtask/firmware/u-boot/u-boot.itb; it loads nothing

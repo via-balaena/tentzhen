@@ -512,27 +512,44 @@ controller, and the line to carry the pump side's reads and no other byte. `carg
 board-guard guard1-takeover debug tries` starts the image the same way, sends nothing, and holds
 the line to the debug kernel's report of each thread's try, as QEMU's debug run is held.
 
+The Takeover's control is described and built for the board too, and has not run there. Its
+policy is the board's guard's and one allowance more, the outside program's to read and write
+the port (`riscv-computer/system/guard1-breached-star64-policy.toml`). `cargo xtask board-guard
+guard1-breached verified breach` starts its image as the guard's is started, sends nothing, and
+passes only when the check the Takeover's verified run is held to fails on the byte the
+control's thread stores at the port, as QEMU's control does.
+
 | what | grade | shown by |
 |---|---|---|
-| The board has each part of the run on the kernel that can show it: the guard's conversation on either kernel and the page's on the debug kernel; the Takeover's conversation on the verified kernel and its tries on the debug kernel. Every other asking is refused by the function that would run it, before anything is typed | `tested` | `the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it`; for the tries, `the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try` |
+| The board has each part of the run on the kernel that can show it: the guard's conversation on either kernel and the page's on the debug kernel; the Takeover's conversation on the verified kernel and its tries on the debug kernel; the control's breach on the verified kernel. Every other asking is refused by the function that would run it, before anything is typed | `tested` | `the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it`; for the tries, `the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try`; for the breach, `the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line` |
 | For the Takeover's tries the build tool starts the image as it starts the guard's, the CRC-32 checked and the timer taken out of reset first, and then sends nothing; listens until the last thread's report has come, for the time allowed at most, and a second more; takes the pump side's whole frames out of the line; holds every line left to be text, which neither part of a frame cut in two is; and holds the lines to what QEMU's debug run is held to: each try reported stopped, the kernel's word on each empty slot, three threads stopped at the instruction that tries, and no thread saying its try returned, nor a page's line. The port's bytes are kept, and no times | `tested`, against the stand-in for the board, whose reports are written after what QEMU's kernel printed, each with its stack. Of the listening the test holds this much: a report 1.5 s late is waited for, a line 300 ms after the last report is seen, and a run allowed 300 ms is over in under 8 s. That the reports come in the threads' order has no case here: it is `check_lines`' rule | `the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try`, `a_frame_cut_in_two_by_text_is_no_text`; that the stand-in would show a byte sent, by `the_stand_in_s_takeover_lists_each_byte_it_is_sent`; the order by `the_expected_lines_must_all_come_in_order` |
 | The Takeover is built for the board on both kernels, each an image U-Boot can place, its description holding the port and the timer and no other device | `tested` | `the_guard_is_built_for_the_board_under_the_board_s_policy` |
+| The control for the board is the board's Takeover with the port mapped in the outside partition too, where the pump side maps it, to read and write. It keeps to its own policy, which is the board's guard's word for word and that one allowance; the board's guard's policy refuses it, and QEMU's control's does. It is built for the board on the verified kernel, an image U-Boot can place, and refused for the debug kernel before anything is built | `tested`, on the Mac; the build in the gate's QEMU step | `the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not`, `the_control_s_policy_is_the_guard_s_and_the_port_for_the_outside_program`; `the_guard_is_built_for_the_board_under_the_board_s_policy` |
+| For the control the build tool starts the image as it starts the guard's and sends nothing. It waits for the pump side's first read, of the tank, and then for a byte on the line that no frame has, 5 s at most, and no longer than that byte takes. It passes only when the Takeover's check then fails with a capital U on the line: it fails when no byte comes, the check passing, and when another byte comes; either way what the port gave is kept. It is refused on the debug kernel and for the guard's other systems before anything is typed, and starts nothing when RAM holds another image | `tested`, against a stand-in for the board | `the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line` |
 | On the board, on the verified kernel, with the outside program swapped for the Takeover's eleven threads, the pump side held the guard's conversation with the build tool: 15 reads, the silent ones asked again 499.7 and 500.8 ms after, and from the loader's last line the line carried those reads, 120 bytes, and no other byte, up to the fifteenth read, where the run ends, about 1.1 s after the first. Once, under the firmware built from source, loaded into RAM, with the timer taken out of reset by the build tool. What the threads did is not in it | `measured` | `lab/records/2026-12-26-vf2-guard1-takeover-verified-on-the-board.toml` |
 | On the board, on the debug kernel, each of the ten threads that try was reported stopped, in the threads' order and by its name, as the table of "Stage 1's Takeover on QEMU" says: the store at the page, and the stores and loads at the port, at the port's window and at the clock's window, each a fault on data at the address tried, the port's window at 0xffffffc010000000 and the clock's at 0xffffffc013050000; the read of `time` an illegal instruction, at that read; the calls the kernel's word on each empty slot and a capability fault at the pointer; the console's thread at its breakpoint, its line printed. No thread said its try returned. The pump side asked for the tank three times, each frame whole. Twice, under the firmware built from source, loaded into RAM, the second run's recording byte for byte the first's | `measured` | `lab/records/2026-12-26-vf2-guard1-takeover-tries-on-the-board.toml`, `lab/records/2026-12-26-vf2-guard1-takeover-tries-again.toml` |
 
 Each rule in this was broken on purpose, 37 ways, and a test failed for each (2026-12-26); the
 list of them is not kept in the repo. QEMU's debug run goes through the same listening and the
-same checks, which were its own code before. That every line is text is new to both.
+same checks, which were its own code before. That every line is text is new to both. The
+control's run was broken 13 ways more, and a test failed for each; QEMU's control goes through
+the same waiting and the same verdict.
 
 What this leaves `unknown`:
 
 - **How often.** The verified run was made on the board once, and the debug run twice.
-- **No control on the board.** On QEMU a Takeover whose outside partition holds the port shows
-  that the threads run on the verified kernel and that a store that reaches the port fails the
-  check ("Stage 1's Takeover on QEMU"). That control is described for QEMU alone. So the board's
-  verified run says the line carried the guard's reads and no more, and nothing of what the
-  threads did, nor that they ran. It ended at the conversation's fifteenth read, about 1.1 s
-  after the first: whether each thread had had its turn by then is not shown either.
+- **The control has not run on the board.** On QEMU a Takeover whose outside partition holds
+  the port shows that the threads run on the verified kernel and that a store that reaches the
+  port fails the check ("Stage 1's Takeover on QEMU"). The board's control is built and has not
+  run. Until it has, the board's verified run says the line carried the guard's reads and no
+  more, and nothing of what the threads did, nor that they ran. It ended at the conversation's
+  fifteenth read, about 1.1 s after the first: whether each thread had had its turn by then is
+  not shown either.
+- **Whether the control's store sends a byte there.** The thread stores one byte at the port's
+  first address. The board's port has its registers four bytes apart and is read and written 32
+  bits at a time by its driver (`riscv-computer/ns16550`); QEMU's takes a byte. What the board's
+  port does with a store of one byte is not known. A control that fails for that reason would
+  say nothing of the threads.
 - **The `time` read under other firmware.** The Takeover's read of `time` was refused under the
   firmware built from source, loaded into RAM. Under the firmware in the board's flash step 1's
   read returned ("Open", below), and the Takeover has not run under it.
