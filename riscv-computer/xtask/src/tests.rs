@@ -4149,12 +4149,16 @@ fn a_run_that_fails_and_can_t_keep_its_log_says_both() {
         timer: Timer::IN_RESET,
     };
     let (c, _) = board.start(&log);
-    let e = guard::board_run(c, &image, guard::Part::Silences).unwrap_err();
-    let (failed, not_kept) = e.split_once("; and its log was not kept: ").expect(&e);
-    assert!(failed.ends_with("nothing was started"), "{failed}");
-    assert!(
-        not_kept.starts_with(&format!("{}: ", log.display())),
-        "{not_kept}"
+    let no_folder = fs::write(&log, b"").unwrap_err();
+    assert_eq!(
+        guard::board_run(c, &image, guard::Part::Silences).unwrap_err(),
+        format!(
+            "the image in the board's RAM has CRC-32 {:08x}, and the one built {:08x}: \
+             nothing was started; and its log was not kept: {}: {no_folder}",
+            uimage::crc32(&image) ^ 1,
+            uimage::crc32(&image),
+            log.display()
+        )
     );
 }
 
@@ -4296,7 +4300,7 @@ fn the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started() {
 fn the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset() {
     let image = b"an image for a board started by hand".to_vec();
     let [prompt, _, _, bootm] = guard::board_commands(image.len());
-    let started = |timer, log: &str| {
+    let started = |timer, log: &str, within: Duration| {
         let stand_in = StandIn {
             kernel: Kernel::Verified,
             crc_in_ram: uimage::crc32(&image),
@@ -4306,16 +4310,23 @@ fn the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset() {
         let (mut c, _) = stand_in.start(&log_in(log));
         c.typed(&prompt, guard::PROMPT_WITHIN).unwrap();
         c.send(bootm.as_bytes()).unwrap();
-        let asked = c.asked(Duration::from_millis(400)).map(|(_, read)| read);
+        let asked = c.asked(within).map(|(_, read)| read);
         c.end().unwrap();
         asked
     };
+    // A guard that asks does so a few milliseconds after its start: 400 ms with no read is
+    // one that does not. The one that is to ask is given the time a loaded machine may take.
+    let short = Duration::from_millis(400);
     assert_eq!(
-        started(Timer::IN_RESET, "the_stand_in_started_in_reset"),
+        started(Timer::IN_RESET, "the_stand_in_started_in_reset", short),
         Err("no read asked within 400ms, after 0".to_string())
     );
     assert_eq!(
-        started(Timer::AS_IT_ARRIVED, "the_stand_in_started_as_it_arrived"),
+        started(
+            Timer::AS_IT_ARRIVED,
+            "the_stand_in_started_as_it_arrived",
+            guard::LATE
+        ),
         Ok(tentzhen_pump_guard::Read::TankLevel)
     );
     let one_clock_off = Timer {
@@ -4323,7 +4334,11 @@ fn the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset() {
         ..Timer::AS_IT_ARRIVED
     };
     assert_eq!(
-        started(one_clock_off, "the_stand_in_started_with_a_clock_off"),
+        started(
+            one_clock_off,
+            "the_stand_in_started_with_a_clock_off",
+            short
+        ),
         Err("no read asked within 400ms, after 0".to_string())
     );
     let one_reset_held = Timer {
@@ -4331,7 +4346,11 @@ fn the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset() {
         ..Timer::AS_IT_ARRIVED
     };
     assert_eq!(
-        started(one_reset_held, "the_stand_in_started_with_one_reset_held"),
+        started(
+            one_reset_held,
+            "the_stand_in_started_with_one_reset_held",
+            short
+        ),
         Err("no read asked within 400ms, after 0".to_string())
     );
 }

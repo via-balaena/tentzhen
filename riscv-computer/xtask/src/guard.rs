@@ -201,8 +201,7 @@ impl Conversation {
     /// A conversation over the board's serial port, the device file `port`, with a system built
     /// for `kernel`; what the port gives is kept as `log`. The port is set as the board's
     /// firmware has its own: 115200 baud, eight bits, no parity, and nothing of a terminal's, by
-    /// `stty`, on the port once it is open, so that the settings are made on the file this
-    /// conversation reads.
+    /// `stty`, run on the port once this conversation has it open.
     pub fn on(port: &Path, kernel: Kernel, log: PathBuf) -> Result<Self> {
         let at = |e: std::io::Error| format!("{}: {e}", port.display());
         let device = fs::OpenOptions::new()

@@ -483,14 +483,14 @@ What this leaves `unknown`:
 - **The stand-in is not the board.** It is U-Boot's prompt as the build tool expects it and the
   pump side's own watch on the Mac's clock. On the board, in each of the three conversations,
   every answer the build tool sent was heard, and nothing but the guard's reads and the outside
-  program's page lines was on the line once the threads ran, up to the last read the build tool
+  program's page lines was on the line once the threads ran, up to the last bytes the build tool
   waited for: a run's log ends there, and what the port gave after is in none. A longer run and
   a controller that sends faster are not tried there.
 - **What no test runs.** That the build tool opens the board's serial port and sets it
   (`Conversation::on`) takes a port. What picks the image's file, the log's name and the
   conversation from the command's words (`guard::board`, `main.rs`) has no test. The
-  partition's program for the board is built by a test and run by none. The board's runs above
-  went through all three, each once.
+  partition's program for the board is built by a test and run by none. Each of the board's
+  four starts above went through all three.
 - **The other three channels.** The page the pump side maps holds the registers of all four of
   the timer's channels. Its driver writes the first's alone; nothing but that code keeps the
   partition from the rest.
