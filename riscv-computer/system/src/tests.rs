@@ -3670,68 +3670,92 @@ fn the_takeover_swaps_the_outside_program_s_thread_for_eleven_and_nothing_else()
     );
 }
 
-/// The Takeover's system keeps to the guard's own policy, exactly, on QEMU's platform: what its
-/// threads are given is what the outside program is. The control differs from it by one thing,
-/// the controller's port, which its outside partition maps where the pump side does, to read and
-/// write, and its threads are told where; the guard's policy refuses it, and it keeps to the
-/// control's. The Takeover's system doesn't keep to the control's policy, which allows what it
-/// doesn't confer.
+/// The Takeover's system keeps to the guard's own policy, exactly, on QEMU's platform and on the
+/// board's: what its threads are given is what the outside program is. The control differs from
+/// it by one thing, the controller's port, which its outside partition maps where the pump side
+/// does, to read and write, and its threads are told where; the guard's policy refuses it, and
+/// it keeps to the control's, on each platform. The Takeover's system doesn't keep to the
+/// control's policy, which allows what it doesn't confer. Neither platform's control keeps to
+/// the other's policy.
 #[test]
 fn the_takeover_keeps_to_the_guard_s_policy_and_its_control_does_not() {
     let (spec, layout) = takeover_spec(false);
     let (control, control_layout) = takeover_spec(true);
     let guard = guard1_policy();
     let breached = policy::load(policy::GUARD1_BREACHED).unwrap();
+    let not_in_it = Err(
+        "{\"not in the policy\": [(\"outside\", Write, \"serial\"), \
+         (\"outside\", Read, \"serial\")]}"
+            .to_string(),
+    );
+    let used_by_nothing = Err(
+        "{\"in the policy, used by nothing\": [(\"outside\", Write, \"serial\"), \
+         (\"outside\", Read, \"serial\")]}"
+            .to_string(),
+    );
     assert_eq!(policy::check(&spec, &guard, &qemu()), Ok(()));
     assert_eq!(policy::check(&control, &breached, &qemu()), Ok(()));
-    assert_eq!(
-        policy::check(&control, &guard, &qemu()),
-        Err(
-            "{\"not in the policy\": [(\"outside\", Write, \"serial\"), \
-             (\"outside\", Read, \"serial\")]}"
-                .to_string()
-        )
-    );
-    assert_eq!(
-        policy::check(&spec, &breached, &qemu()),
-        Err(
-            "{\"in the policy, used by nothing\": [(\"outside\", Write, \"serial\"), \
-             (\"outside\", Read, \"serial\")]}"
-                .to_string()
-        )
-    );
+    assert_eq!(policy::check(&control, &guard, &qemu()), not_in_it);
+    assert_eq!(policy::check(&spec, &breached, &qemu()), used_by_nothing);
 
-    assert_eq!(control_layout.attempts, layout.attempts);
-    assert_eq!(control_layout.uart, layout.uart);
-    let outside = mappings_of(&control, "outside_vspace");
-    let port = &outside[&layout.uart];
+    let on_board = |holds| guard1_takeover(&image(), &Sizes::new(false), &STAR64, holds).unwrap();
+    let ((board, board_layout), (board_control, board_control_layout)) =
+        (on_board(false), on_board(true));
+    let board_guard = policy::load(policy::GUARD1_STAR64).unwrap();
+    let board_breached = policy::load(policy::GUARD1_BREACHED_STAR64).unwrap();
+    assert_eq!(policy::check(&board, &board_guard, &star64()), Ok(()));
     assert_eq!(
-        (port.object, port.rights.read, port.rights.write),
-        (id_of(&control, "uart"), true, true)
+        policy::check(&board_control, &board_breached, &star64()),
+        Ok(())
     );
-    let mut without = outside.clone();
-    without.remove(&layout.uart);
     assert_eq!(
-        format!("{without:?}"),
-        format!("{:?}", mappings_of(&spec, "outside_vspace")),
-        "the control's outside partition maps something else besides"
+        policy::check(&board_control, &board_guard, &star64()),
+        not_in_it
     );
-    for attempt in &layout.attempts {
-        let told = |spec: &InputSpec| {
-            let Object::Tcb(tcb) = named(spec, &attempt.tcb) else {
-                panic!()
+    assert_eq!(
+        policy::check(&board, &board_breached, &star64()),
+        used_by_nothing
+    );
+    assert!(policy::check(&board_control, &breached, &star64()).is_err());
+    assert!(policy::check(&control, &board_breached, &qemu()).is_err());
+    for (spec, layout, control, control_layout) in [
+        (&spec, &layout, &control, &control_layout),
+        (&board, &board_layout, &board_control, &board_control_layout),
+    ] {
+        assert_eq!(control_layout.attempts, layout.attempts);
+        assert_eq!(control_layout.uart, layout.uart);
+        let outside = mappings_of(control, "outside_vspace");
+        let port = &outside[&layout.uart];
+        assert_eq!(
+            (port.object, port.rights.read, port.rights.write),
+            (id_of(control, "uart"), true, true)
+        );
+        let mut without = outside.clone();
+        without.remove(&layout.uart);
+        assert_eq!(
+            format!("{without:?}"),
+            format!("{:?}", mappings_of(spec, "outside_vspace")),
+            "the control's outside partition maps something else besides"
+        );
+        for attempt in &layout.attempts {
+            let told = |spec: &InputSpec| {
+                let Object::Tcb(tcb) = named(spec, &attempt.tcb) else {
+                    panic!()
+                };
+                tcb.extra.gprs.iter().map(|w| w.0).collect::<Vec<u64>>()
             };
-            tcb.extra.gprs.iter().map(|w| w.0).collect::<Vec<u64>>()
-        };
-        let mut with_port = told(&spec);
-        with_port[abi::ARG_UART] = layout.uart;
-        assert_eq!(told(&control), with_port, "{}", attempt.tcb);
+            let mut with_port = told(spec);
+            with_port[abi::ARG_UART] = layout.uart;
+            assert_eq!(told(control), with_port, "{}", attempt.tcb);
+        }
     }
 }
 
 /// The control's policy is the guard's and one allowance more, the outside program's to read and
-/// write the controller's port: word for word from the first label on, and then that allowance.
-/// By it, what the outside program does reaches the port, and through it the pump side.
+/// write the controller's port: word for word from the first label on, and then that allowance;
+/// the board's control's is the board's guard's so. By either, what the outside program does
+/// reaches the port, and through it the pump side; on the board, through the pump side, the
+/// clock too, which the pump side writes there.
 #[test]
 fn the_control_s_policy_is_the_guard_s_and_the_port_for_the_outside_program() {
     let first_label = "# The pump side: its thread, its CNode, its address space.\n[[label]]\n";
@@ -3739,18 +3763,27 @@ fn the_control_s_policy_is_the_guard_s_and_the_port_for_the_outside_program() {
         let (_, rest) = text.split_once(first_label).unwrap();
         rest
     };
-    assert_eq!(
-        from_labels(policy::GUARD1_BREACHED),
-        format!(
-            "{}\n# The breach: the outside program holds the controller's port.\n[[allow]]\n\
-             from = \"outside\"\nto = \"serial\"\nauth = [\"Read\", \"Write\"]\n",
-            from_labels(policy::GUARD1)
-        )
-    );
-    let breached = policy::load(policy::GUARD1_BREACHED).unwrap();
-    let reached = policy::changes(&breached, "outside").unwrap();
-    assert_eq!(
-        reached,
-        BTreeSet::from(["outside", "pump", "serial", "status"])
-    );
+    let on_qemu = BTreeSet::from(["outside", "pump", "serial", "status"]);
+    let mut on_board = on_qemu.clone();
+    on_board.insert("clock");
+    for (control, guard, reaches) in [
+        (policy::GUARD1_BREACHED, policy::GUARD1, on_qemu),
+        (
+            policy::GUARD1_BREACHED_STAR64,
+            policy::GUARD1_STAR64,
+            on_board,
+        ),
+    ] {
+        assert_eq!(
+            from_labels(control),
+            format!(
+                "{}\n# The breach: the outside program holds the controller's port.\n[[allow]]\n\
+                 from = \"outside\"\nto = \"serial\"\nauth = [\"Read\", \"Write\"]\n",
+                from_labels(guard)
+            )
+        );
+        let breached = policy::load(control).unwrap();
+        assert_eq!(policy::changes(&breached, "outside").unwrap(), reaches);
+    }
+    assert_ne!(policy::GUARD1_BREACHED, policy::GUARD1_BREACHED_STAR64);
 }

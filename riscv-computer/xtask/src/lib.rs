@@ -266,7 +266,8 @@ impl System {
             (System::Step1, _) => policy::STEP1,
             (System::Guard1 | System::Guard1Takeover, Machine::Virt) => policy::GUARD1,
             (System::Guard1 | System::Guard1Takeover, Machine::Star64) => policy::GUARD1_STAR64,
-            (System::Guard1Breached, _) => policy::GUARD1_BREACHED,
+            (System::Guard1Breached, Machine::Virt) => policy::GUARD1_BREACHED,
+            (System::Guard1Breached, Machine::Star64) => policy::GUARD1_BREACHED_STAR64,
         }
     }
 
@@ -286,9 +287,6 @@ impl System {
                 .map(|(spec, layout)| (spec, layout.probes.to_vec(), layout.counters.to_vec())),
             System::Guard1 => tentzhen_system::guard1(image, sizes, machine.places())
                 .map(|(spec, _)| (spec, vec![], vec![])),
-            System::Guard1Breached if machine != Machine::Virt => {
-                Err("the Takeover's control is described for QEMU alone".into())
-            }
             System::Guard1Takeover | System::Guard1Breached => tentzhen_system::guard1_takeover(
                 image,
                 sizes,
@@ -1380,8 +1378,16 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
 
 /// Builds `system`'s image for the board's `kernel`, seL4 for its Star64 platform, naming no RAM
 /// past the first 4 GB; returns the folder it is in, where `image.elf` is the loader's and
-/// `image.uimage` the same for U-Boot ([`uimage`]). It loads nothing.
+/// `image.uimage` the same for U-Boot ([`uimage`]). A system that isn't run on `kernel` is
+/// refused before anything is built ([`System::runs_on`]). It loads nothing.
 pub fn build_board(env: &Env, kernel: Kernel, system: System) -> Result<PathBuf> {
+    if !system.runs_on(kernel) {
+        return Err(format!(
+            "{} isn't run on the {} kernel",
+            system.name(),
+            kernel.name()
+        ));
+    }
     let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
     let machine = Machine::Star64;
     let (path, _, _) = assemble(env, kernel, machine, system)?;
