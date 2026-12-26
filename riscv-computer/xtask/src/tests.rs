@@ -3989,6 +3989,46 @@ fn the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qem
         "{kept:?}"
     );
     assert!(kept.contains("Entering kernel\r\n\u{1}\u{4}"), "{kept:?}");
+
+    // Beside the log, when each read came: the fourth round's tank read is asked again once
+    // the patience has run out, and the round's two reads before it come sooner than that.
+    let times = fs::read_to_string(log.with_extension("times")).unwrap();
+    let times: Vec<(f64, &str)> = times
+        .lines()
+        .map(|line| {
+            let (milliseconds, read) = line.split_once(" ms ").unwrap();
+            (milliseconds.parse().unwrap(), read)
+        })
+        .collect();
+    assert_eq!(times.len(), line.asked.len());
+    assert_eq!(times[0], (0.0, "TankLevel"));
+    assert_eq!((times[6].1, times[7].1), ("TankLevel", "TankLevel"));
+    let patience = guard::PATIENCE.as_secs_f64() * 1000.0;
+    assert!(times[7].0 - times[6].0 >= patience - 50.0, "{times:?}");
+    assert!(times[6].0 - times[5].0 < patience, "{times:?}");
+}
+
+/// The times kept beside a run's log are each read's, from the first: milliseconds to a
+/// thousandth, then the read. With no read there is no line.
+#[test]
+fn a_run_s_times_are_each_read_s_since_the_first() {
+    let first = Instant::now();
+    let times = [
+        (first, tentzhen_pump_guard::Read::TankLevel),
+        (
+            first + Duration::from_micros(3_250),
+            tentzhen_pump_guard::Read::PumpRunning,
+        ),
+        (
+            first + Duration::from_micros(503_251),
+            tentzhen_pump_guard::Read::TankLevel,
+        ),
+    ];
+    assert_eq!(
+        guard::times_text(&times),
+        "0.000 ms TankLevel\n3.250 ms PumpRunning\n503.251 ms TankLevel\n"
+    );
+    assert_eq!(guard::times_text(&[]), "");
 }
 
 /// On the debug kernel the stand-in's outside program says each page, and both of stage 1's

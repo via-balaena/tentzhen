@@ -147,7 +147,7 @@ stage 3's commands have no way in ("Open"). Then each stage runs on the board, w
 for every load, as a measurement record.</p>
 <h2 id="what-is-built">What is built</h2>
 <p><strong>The pump side's logic,</strong> of stage 1, in <code>firmware/pump-guard</code> (2026-12-25). The guard's pump-side
-partition runs it on QEMU ("Stage 1 on QEMU", below). On the board it has asked nothing yet
+partition runs it on QEMU ("Stage 1 on QEMU", below), and has run it on the board once
 ("Stage 1 for the board").</p>
 <table><thead><tr><th>what</th><th>grade</th><th>shown by</th></tr></thead><tbody>
 <tr><td>Its <code>Line</code> puts on the controller's line only one of two frames: Modbus function 04 for input register 0, the tank's level in millimetres, or function 02 for discrete input 0, the pump running, each to unit 1. It sends one only when nothing is waiting on its port; what is waiting it drops, and sends nothing</td><td><code>checked</code></td><td>Kani 0.68.0, <code>only_a_listed_read_goes_out</code>: one call on a line in any state, with any bytes coming in. The tests <code>a_line_with_anything_waiting_is_not_asked</code>, <code>a_report_is_dropped_as_a_byte_is</code>. <code>every_frame_is_a_read_on_the_list</code> holds the two frames to bytes written out by hand</td></tr>
@@ -178,8 +178,8 @@ waiting bytes are dropped before each read, 16 at most. A frame carries nothing 
 to its request, so a late reply to a read given up can be taken as the answer to the same read
 asked again.</li>
 <li><strong>The watch's clock.</strong> The watch counts its patience on a clock the partition is to give: a timer
-of its own ("Open"). The driver for QEMU's is below; the board's is written and has not counted
-there ("Stage 1 for the board"). How many ticks the patience should be is not chosen.</li>
+of its own ("Open"). The driver for QEMU's is below; the board's has counted there in one run
+("Stage 1 for the board"). How many ticks the patience should be is not chosen.</li>
 <li><strong>The controller's side.</strong> The unit, the two addresses and millimetres are choices made here. The
 simulated controller matches them, and a real one's are its own.</li>
 </ul>
@@ -425,9 +425,11 @@ Nothing of that is here.</li>
 </ul>
 <p><strong>Stage 1 for the board</strong> (2026-12-25): a clock made of the board's timer; the guard's system
 described for the board, with a policy for it; and the build tool's side of a run there. Started
-on the board once, on the debug kernel, the guard booted and its pump side asked nothing: the
-firmware built from source leaves the timer in reset (2026-12-26, below). The build tool now has
-U-Boot take it out of reset before the start, which has not run on the board.</p>
+on the board on the debug kernel, the guard booted and its pump side asked nothing: the firmware
+built from source leaves the timer in reset. Started again, the same bytes, once the build tool
+had U-Boot take the timer out of reset, it held the conversation QEMU's guard is held to
+(2026-12-26, below; each once). The verified kernel, the page's conversation and the Takeover
+have not run on the board.</p>
 <table><thead><tr><th>what</th><th>grade</th><th>shown by</th></tr></thead><tbody>
 <tr><td>The clock (<code>riscv-computer/jh7110-timer</code>) stops channel 0 of the chip's timer, sets it to run on from 0xffffffff with its interrupt masked, and starts it; it reads the counter's value and writes those four registers and no other. Its count goes up by what the counter fell since the read before, on through the counter's own round, and starts at nothing wherever the counter starts. Read less often than the counter comes round, every 179 s, it loses whole rounds and never goes back</td><td><code>tested</code>, against a model of the timer</td><td><code>starting_stops_the_channel_sets_it_and_enables_it_last</code>, <code>the_count_goes_up_as_the_counter_goes_down</code>, <code>the_count_starts_at_nothing_wherever_the_counter_starts</code>, <code>the_count_goes_on_past_the_counter_s_round</code>, <code>a_clock_read_too_seldom_loses_whole_rounds_and_never_goes_back</code>, <code>a_counter_that_stands_still_gives_a_clock_that_does</code>, <code>a_millisecond_is_twenty_four_thousand_ticks</code>, <code>the_mapped_registers_are_words_at_their_offsets</code>, <code>the_mapped_registers_refuse_every_other_read_and_write</code></td></tr>
 <tr><td>For the board the guard's description is QEMU's but for its clock: the clock's frame is the first page of the chip's timer, and the pump side maps it to write as well as read. The Takeover's differs the same way, and its two threads that try the clock through the kernel's window are told the timer's address there</td><td><code>tested</code></td><td><code>for_the_board_the_guard_s_description_changes_its_clock_alone</code></td></tr>
@@ -437,6 +439,9 @@ U-Boot take it out of reset before the start, which has not run on the board.</p
 <tr><td>Under the firmware built from source, at U-Boot's prompt, the timer's bus clock and channel 0's are on, and the timer is held in reset: its five resets are asserted, none is reported released, and every register of channel 0 reads 0. Under the firmware the board arrived with none was asserted</td><td><code>measured</code>, once</td><td><code>lab/records/2026-12-26-vf2-guard1-timer-in-reset.toml</code></td></tr>
 <tr><td>Started so on the board, on the debug kernel, the guard's image boots, the initializer starts its threads, and the outside program says <code>guard: page 0: silent</code>; the pump side asks no read in 120 s and puts no byte on the line, and the kernel reports no fault</td><td><code>measured</code>, once</td><td>the same record</td></tr>
 <tr><td>Before it starts the guard the build tool has U-Boot take the timer's bus and channel 0 out of reset: it reads the two clocks' words, the word that holds the resets and, after its write, the word that reports them. The write clears those two bits and keeps the rest of the word as read; a timer already out of reset is written nothing. With a clock off, or a reset not reported released, nothing is started</td><td><code>tested</code>, against the stand-in, whose guard's clock stands still with its timer in reset</td><td><code>the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started</code>, <code>u_boot_s_words_are_the_hex_after_the_address</code></td></tr>
+<tr><td>On the board, after that write, both resets are reported released, and the same image's pump side asks its reads: the build tool's check accepts the conversation with a controller that answers, is silent and answers wrongly, 15 reads, a silent read asked again no sooner than 450 ms after it and a refused one sooner than the patience; the outside program says what the controller answered; and the line carries those reads and its page lines and no other byte</td><td><code>measured</code>, once, on the debug kernel</td><td><code>lab/records/2026-12-26-vf2-guard1-asks-on-the-board.toml</code></td></tr>
+<tr><td>Left running with no controller, the pump side asks the tank's level 120 times in 60 s by the Mac's clock: the patience, 500 ms as the clock made of the board's timer counts it, is 500 ms to within one read in 120</td><td><code>measured</code>, once, two and a half minutes after the start</td><td>the same record</td></tr>
+<tr><td>Each run keeps, beside its log, when each read came</td><td><code>tested</code></td><td><code>a_run_s_times_are_each_read_s_since_the_first</code>, <code>the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qemu_s_run</code>. Added after the board's run, which kept none</td></tr>
 </tbody></table>
 <p>The controller's line on the board is its first serial port, the one its firmware and a kernel
 that prints use too, as on QEMU; so there too the outside program's status goes out only on a
@@ -449,21 +454,26 @@ each (2026-12-25); and each in what takes the timer out of reset, 23 ways, the s
 and the model is a reading of that and of one measurement
 (<code>lab/records/2026-12-25-vf2-timer-clocked.toml</code>). Not measured: that the counter goes on from
 0xffffffff at zero, so that its round is 2^32 ticks; that a read of the value while it runs
-gives one moment's value; what the enable does to a counter that has run before.</li>
-<li><strong>Why the pump side asked nothing.</strong> Not isolated. The timer was in reset before the start,
-and a clock made of a counter that stands still stands still, with which the watch, which
-sends only once its clock has gone on by the gap, sends nothing. What the counter read once
-seL4 ran was not measured; the run with the reset released is what would show it.</li>
+gives one moment's value; what the enable does to a counter that has run before. If the
+round is 2^32 ticks, one ended inside the 60 s in which the reads were counted on the board,
+and the count shows no gap; the moment was not looked at.</li>
+<li><strong>Why the pump side asked nothing</strong> in the first start. The two starts were of the same
+firmware files and the same image, and differ in the build tool's write that released the
+timer's reset, and in nothing else that was chosen. What the counter read under seL4 in the
+first was not measured.</li>
 <li><strong>Who sets the timer up.</strong> The pump side's clock touches neither the clock controller nor
 the reset controller, and its policy gives it neither. So the reset is released before seL4
-starts, here by a command the build tool types U-Boot. Whether the two clocks and the
-released reset stay so once seL4 runs is not measured. A board that starts from its flash
+starts, here by a command the build tool types U-Boot. The clock went on counting for the
+three and a half minutes the second start was watched; longer is not measured.
+A board that starts from its flash
 with nobody typing would need its firmware to do the same; U-Boot's own driver for this
 timer (<code>drivers/timer/starfive-timer.c</code> at 55084065, not built in ours) turns the clock on
 and, as read, releases no reset.</li>
 <li><strong>The stand-in is not the board.</strong> It is U-Boot's prompt as the build tool expects it and the
-pump side's own watch on the Mac's clock. What the board's port keeps between the pump side's
-turns, and whether a kernel that prints puts anything else on the line there, it can't say.</li>
+pump side's own watch on the Mac's clock. On the board, in the one conversation, each answer
+the build tool sent was heard, and the debug kernel put nothing else on the line once the
+threads ran. A longer run, a controller that sends faster, and the verified kernel are not
+tried there.</li>
 <li><strong>What no test runs.</strong> That the build tool opens the board's serial port and sets it
 (<code>Conversation::on</code>) takes a port; and the partition's program for the board is built, and
 not run, by the tests.</li>
@@ -563,8 +573,8 @@ watch ends a round whose clock went back.</li>
 <li>On the board it is the chip's timer (<code>starfive,jh7110-timers</code> at 0x13050000, 24 MHz,
 <code>tools/dts/star64.dts</code> at 3338f802). Its counters are 32 bits, so one comes round every 179 s,
 and the pump side reads it every turn. Its driver is written (<code>riscv-computer/jh7110-timer</code>,
-"Stage 1 for the board") and has not counted on the board, where the firmware built from
-source leaves the timer in reset.</li>
+"Stage 1 for the board"); on the board the firmware built from source leaves the timer in
+reset, and once the build tool has U-Boot release it the clock counts, in one run.</li>
 <li>sDDF has a driver for each to learn from (au-ts/sddf at 94cdb7e3e, <code>drivers/timer/jh7110</code> and
 <code>drivers/timer/goldfish</code>, both BSD-2-Clause, read 2026-12-25). Ours are to be in Rust.</li>
 </ul>

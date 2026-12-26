@@ -170,6 +170,8 @@ pub struct Conversation {
     /// Reads that are whole and that [`Conversation::asked`] hasn't given yet, each with when its
     /// last byte was read from the port.
     waiting: VecDeque<(Instant, Read)>,
+    /// Every read so far, with when its last byte was read from the port.
+    times: Vec<(Instant, Read)>,
     /// When the build tool began to send its last answer, if no read has been given since.
     answered: Option<Instant>,
     /// How many of the threads' lines [`Conversation::said`] has given.
@@ -244,6 +246,7 @@ impl Conversation {
             from_port,
             line: Line::default(),
             waiting: VecDeque::new(),
+            times: Vec::new(),
             answered: None,
             heard: 0,
             kernel,
@@ -296,6 +299,7 @@ impl Conversation {
         };
         for read in self.line.take(&bytes)? {
             self.waiting.push_back((when, read));
+            self.times.push((when, read));
         }
         Ok(true)
     }
@@ -389,9 +393,13 @@ impl Conversation {
         Ok(std::mem::take(&mut self.raw))
     }
 
+    /// Keeps what the port gave as the log, and beside it, with `times` for the log's
+    /// extension, when each read came ([`times_text`]).
     fn stop(&mut self) -> Result<()> {
         self.stop_qemu();
-        fs::write(&self.log, &self.raw).map_err(|e| format!("{}: {e}", self.log.display()))
+        let times = self.log.with_extension("times");
+        fs::write(&self.log, &self.raw).map_err(|e| format!("{}: {e}", self.log.display()))?;
+        fs::write(&times, times_text(&self.times)).map_err(|e| format!("{}: {e}", times.display()))
     }
 
     fn stop_qemu(&mut self) {
@@ -400,6 +408,17 @@ impl Conversation {
             let _ = child.wait();
         }
     }
+}
+
+/// When each read came, a line for each: the milliseconds, to a thousandth, from when the
+/// first read's last byte was read from the port to when this one's was, by this computer's
+/// clock, and the read.
+pub fn times_text(times: &[(Instant, Read)]) -> String {
+    let since = |when: &Instant| when.duration_since(times[0].0).as_secs_f64() * 1000.0;
+    times
+        .iter()
+        .map(|(when, read)| format!("{:.3} ms {read:?}\n", since(when)))
+        .collect()
 }
 
 /// A run that ends early, by a failed check or a panic, stops its QEMU too.

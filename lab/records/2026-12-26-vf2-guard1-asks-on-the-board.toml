@@ -1,0 +1,29 @@
+measures = "Whether the pump guard's stage 1 system, started on the VisionFive 2 on the debug kernel once the build tool has had U-Boot take the JH7110's timer out of reset, asks its controller the two reads and holds the conversation QEMU's guard is held to; and how often it asks with no controller answering"
+setup = "The board, the firmware files and the guard's image of 2026-12-26-vf2-guard1-timer-in-reset, the same bytes, loaded into RAM the same way after a reset (lab log seq 53 and 54). The one thing changed: cargo xtask board-guard guard1 debug silences, at 9207a75, read the timer's two clocks' words, wrote the word that holds resets 96 to 127, at 0x13020304, from 1fff9fff to 1f9f9fff, and read the word that reports them, before it typed fdt move and bootm; it then played the controller on the board's first serial port over the Debug Probe: three rounds answered, a silent tank's read, a silent pump's read, a reply with a bad CRC, an exception, another unit's reply, and a round answered (seq 55). The board was then left running with no controller, and two and a half minutes on the loader script listened to the line for 60 s by the Mac's clock and sent nothing (seq 56). Each once, with Jon's approval of the loads, the write and the start. The recordings are on Jon's Mac, kept off the public repo."
+log = { first = "99ea659653871a056d9930e165e127cc718a8bb2bbf02d354218f4c7f1325fd3", last = "c4d212a64d70b2d5310491992058686724b5bb10450ec15e2151b66e35ce7492" }
+toolchain = { tentzhen = "9207a75", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+guard_image_sha256 = "58e4b5b4ef8808f59ed2c65f95e1de024d2a0b674df1532ba176093a7518eafd"
+timer_clocks = "0x80000000 0x80000000 at 0x130201f0: the timer's bus clock and channel 0's, both on"
+reset_assert_word_before = "1fff9fff at 0x13020304"
+reset_write = "1f9f9fff: bits 21 and 22 cleared, the timer's bus reset and channel 0's (ids 117 and 118), every other bit as read"
+reset_status_word_after = "20606000 at 0x13020314, 20006000 in 2026-12-26-vf2-guard1-timer-in-reset: bits 21 and 22 set, both reported released"
+timer_out_of_reset = true
+guard_boot = "the loader started on physical core 1 and entered the kernel; the kernel printed 'Kernel init: Too many untyped regions for boot info' 25 times; the initializer started the threads"
+reads_asked = "15 in the conversation: 10 of the tank's level and 5 of the pump's, each a whole frame on the pump side's list"
+check = "the build tool accepted the run. Each read came when the conversation expected it. A silent read was asked again no sooner than 450 ms after it, by the Mac's clock, and within 5.5 s; after a refused reply the read was asked again sooner than the patience; a read after an answer came more than 2 ms after the build tool began to send the answer. The waits themselves were not kept"
+line = "after the last line before a thread runs, the line carried those reads and the outside program's page lines and no other byte"
+outside_program = "page 0 silent; page 2 tank 1234 mm, pump on; page 4 tank 900 mm, pump off; page 6 tank 5750 mm, pump on; page 8 silent; page 14 silent; page 16 silent: what the controller answered, in its order. It said no page 10 or 12"
+listened = "60 s by the Mac's clock, the loader script's wait for the boot ROM"
+reads_while_listening = "120 whole reads of the tank's level and none of the pump's, with no controller answering: one each 500 ms, the guard's patience, to within the one read a count of 120 can be off by"
+lines_while_listening = "120 lines, page 608 silent to page 846 silent, the count two higher each time; the recording is those reads and those lines and nothing else"
+counter_round = "if the counter's round is 2^32 ticks at 24 MHz it ended 179 s after the pump side started it, between 06:40:29Z and 06:40:32Z by the command's whole-second times, inside the 60 s listened to; the count of reads there shows no gap. The moment itself was not looked at"
+not_tried = "the verified kernel; the page's conversation; the Takeover; a run longer than three and a half minutes; what the counter read under seL4 in the run with the timer in reset"
