@@ -270,6 +270,11 @@ cargo xtask board-guard guard1 <verified | debug> <silences | page> <serial port
                                     # with the guard's image in the board's RAM and U-Boot at
                                     # its prompt: take the timer out of reset, start the image
                                     # and play its controller over the port
+cargo xtask board-guard guard1-takeover verified silences <serial port>
+                                    # the same with the Takeover's image, on the verified kernel
+cargo xtask board-guard guard1-takeover debug tries <serial port>
+                                    # on the debug kernel: start the Takeover's image and hold
+                                    # the port to the kernel's report of each thread's try
 cargo xtask firmware                # the board's firmware, OpenSBI and U-Boot, from source:
                                     # target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out
                                     # and target/xtask/firmware/u-boot/u-boot.itb; it loads nothing

@@ -175,7 +175,7 @@ fn each_system_is_built_for_the_board_as_an_image_u_boot_can_place() {
     }
 }
 
-/// The pump guard's stage 1 is built for the board, on both kernels, and its Takeover: each
+/// The pump guard's stage 1 is built for the board, on both kernels, and its Takeover on both: each
 /// description keeps to the guard's policy for the board, on the Star64's platform, whose timer
 /// is where the description puts the pump side's clock; and each image is one U-Boot can place.
 /// The Takeover's control is not described for the board. Nothing here runs on the board.
@@ -187,6 +187,7 @@ fn the_guard_is_built_for_the_board_under_the_board_s_policy() {
         (Kernel::Verified, System::Guard1),
         (Kernel::Debug, System::Guard1),
         (Kernel::Verified, System::Guard1Takeover),
+        (Kernel::Debug, System::Guard1Takeover),
     ] {
         let dir = build_board(&env, kernel, system).unwrap();
         is_an_image_u_boot_can_place(&dir, &env.kernel_dir(kernel, Machine::Star64));
@@ -2393,6 +2394,24 @@ fn attempt(name: &str, role: u64, at: u64) -> tentzhen_system::Attempt {
     }
 }
 
+/// [`partition_image`] with one more executable segment, at 0x14000: `ecall`, then `ebreak`.
+fn partition_image_with_calls() -> (Image, Vec<u8>) {
+    let (mut image, mut elf) = partition_image();
+    let at = elf.len() as u64;
+    elf.extend(guard::ECALL.to_le_bytes());
+    elf.extend(guard::EBREAK.to_le_bytes());
+    image.segments.push(tentzhen_system::Segment {
+        vaddr: 0x14000,
+        mem_size: 8,
+        offset: at,
+        file_size: 8,
+        read: true,
+        write: false,
+        execute: true,
+    });
+    (image, elf)
+}
+
 /// What the debug kernel is to print for the Takeover's threads, written out: for each thread, in
 /// the list's order, the four lines of a fault no handler takes, with the fault as seL4 prints it
 /// and the thread's name. A store's fault has status 7 and a load's 5, each at its address; the
@@ -2544,19 +2563,7 @@ fn the_calling_thread_is_held_to_the_kernel_s_word_on_each_slot() {
 fn the_takeover_s_threads_are_held_to_where_they_stopped() {
     // `csrr a1, cycle`, `csrr a1, time`, `csrr a1, instret`, `c.ebreak`, then, in a segment that
     // isn't executable, `csrr a1, cycle`.
-    let (mut image, mut elf) = partition_image();
-    let at = elf.len() as u64;
-    elf.extend(guard::ECALL.to_le_bytes());
-    elf.extend(guard::EBREAK.to_le_bytes());
-    image.segments.push(tentzhen_system::Segment {
-        vaddr: 0x14000,
-        mem_size: 8,
-        offset: at,
-        file_size: 8,
-        read: true,
-        write: false,
-        execute: true,
-    });
+    let (image, elf) = partition_image_with_calls();
     assert_eq!(
         (guard::ECALL, guard::EBREAK, guard::C_EBREAK),
         (0x73, 0x0010_0073, 0x9002)
@@ -3689,13 +3696,19 @@ fn the_linker_wrapper_runs_our_linker_in_place_of_gcc_s_and_nothing_else() {
 /// before a thread runs, and then becomes the guard: the pump side's own watch
 /// (`tentzhen-pump-guard`), with this computer's clock, the patience and the gap the partition
 /// gives it, and a page in memory; on the debug kernel, with the outside program's line for each
-/// page too. `stray` is text it sends with the first page, which no guard does. It is not the
-/// board: it shows what the build tool does with a board that behaves, or doesn't.
+/// page too. `stray` is text it sends with the first page, which no guard does. With `takeover`
+/// it is the Takeover on the debug kernel: it prints that, as the kernel's reports, and no page
+/// line. It is not the board: it shows what the build tool does with a board that behaves, or
+/// doesn't.
 struct StandIn {
     kernel: Kernel,
     crc_in_ram: u32,
     stray: &'static str,
     timer: Timer,
+    /// For the Takeover on the debug kernel: what the kernel prints once the threads run, in
+    /// place of the outside program's page lines, which the Takeover has none of. It comes in
+    /// these parts, each after its pause.
+    takeover: Option<Vec<(Duration, Vec<u8>)>>,
 }
 
 /// What the stand-in's U-Boot shows of the chip's timer: its two clocks' words, the word that
@@ -3888,6 +3901,13 @@ impl StandIn {
             );
             let mut page = Page([0; tentzhen_pump_guard::WORDS]);
             let (mut said, mut stray) = (None, self.stray);
+            let says_the_page = kernel == Kernel::Debug && self.takeover.is_none();
+            for (pause, part) in self.takeover.iter().flatten() {
+                std::thread::sleep(*pause);
+                if outside.write_all(part).is_err() {
+                    return;
+                }
+            }
             while !gone.get() {
                 watch.turn(&mut page);
                 if let Ok(seen) = tentzhen_pump_guard::seen(&page)
@@ -3902,7 +3922,7 @@ impl StandIn {
                         } => Some((tank_millimetres, pump_running)),
                     };
                     let mut text = std::mem::take(&mut stray).to_string();
-                    if kernel == Kernel::Debug {
+                    if says_the_page {
                         text += &format!("{}\r\n", guard::page_line(seen.count, heard));
                     }
                     if outside.write_all(text.as_bytes()).is_err() {
@@ -3976,6 +3996,7 @@ fn the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qem
         crc_in_ram: uimage::crc32(&image),
         stray: "",
         timer: Timer::IN_RESET,
+        takeover: None,
     };
     let (c, typed) = board.start(&log);
     let line = guard::board_run(c, &image, guard::Part::Silences).unwrap();
@@ -4046,6 +4067,7 @@ fn the_board_s_guard_is_held_to_both_conversations_on_the_debug_kernel() {
             crc_in_ram: uimage::crc32(&image),
             stray: "",
             timer: Timer::IN_RESET,
+            takeover: None,
         };
         let (c, typed) = board.start(&log_in(name));
         let line = guard::board_run(c, &image, part).unwrap();
@@ -4057,6 +4079,7 @@ fn the_board_s_guard_is_held_to_both_conversations_on_the_debug_kernel() {
         match part {
             guard::Part::Page => assert_eq!(text, format!("{said}guard: page 6: silent\r\n")),
             guard::Part::Silences => assert!(text.starts_with(said), "{text:?}"),
+            guard::Part::Tries => unreachable!(),
         }
     }
 }
@@ -4076,6 +4099,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
         crc_in_ram: built ^ 1,
         stray: "",
         timer: Timer::IN_RESET,
+        takeover: None,
     };
     let (c, typed) = board.start(&log);
     assert_eq!(
@@ -4095,6 +4119,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
         crc_in_ram: built,
         stray: "",
         timer: Timer::IN_RESET,
+        takeover: None,
     };
     let (c, typed) = board.start(&log_in("the_board_s_guard_is_refused_page"));
     assert_eq!(
@@ -4122,6 +4147,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
             crc_in_ram: built,
             stray: "hello\r\n",
             timer: Timer::IN_RESET,
+            takeover: None,
         };
         let (c, _) = board.start(&log);
         let e = guard::board_run(c, &image, guard::Part::Silences).unwrap_err();
@@ -4132,6 +4158,270 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
         assert_eq!(e, want, "{}", kernel.name());
         assert!(fs::read(&log).unwrap().len() > 100);
     }
+}
+
+/// What a debug kernel prints for the Takeover's threads `attempts`, as QEMU's did: for each
+/// thread but the one that spins, what [`guard::reports`] expects, with a TCB's address where
+/// the kernel prints one and, where it prints the thread's place, the place `stopped` gives the
+/// thread, or 0x13000; and before the calling thread's fault, the kernel's word on each call it
+/// made on an empty slot.
+fn kernel_says(attempts: &[tentzhen_system::Attempt], stopped: &[(&str, &str)]) -> Vec<String> {
+    use tentzhen_partition_abi as abi;
+    let mut lines = Vec::new();
+    for a in attempts {
+        if a.role == abi::ROLE_TAKEOVER_CALL {
+            lines.extend((0..abi::TAKEOVER_SLOTS).map(|slot| {
+                format!(
+                    "\u{1b}[0m\u{1b}[1m<<\u{1b}[0m\u{1b}[32mseL4(CPU 0)\u{1b}[0m\u{1b}[1m \
+                     [decodeInvocation/664 T0xffffffc080272600 \"{}\" @11e88]: Attempted to \
+                     invoke a null cap #{slot}.>>\u{1b}[0m",
+                    a.tcb
+                )
+            }));
+        }
+        let at = stopped
+            .iter()
+            .find(|(name, _)| a.tcb == format!("outside_tcb_{name}"))
+            .map_or("0x13000", |(_, at)| at);
+        let said = guard::reports(std::slice::from_ref(a)).unwrap();
+        lines.extend(said.iter().map(|line| {
+            line.replacen(HEX, "0xffffffc080272200", 1)
+                .replacen(HEX, at, 1)
+        }));
+    }
+    lines
+}
+
+/// The Takeover on the board, on the debug kernel, against the stand-in: started as the guard
+/// is, the timer taken out of reset first, it is held to the kernel's report of each thread's
+/// try, as QEMU's is, with the pump side's frames taken out of the line, one of them here
+/// among the kernel's lines. The port's bytes are kept, and no times. It fails when a thread
+/// says its try returned; when a report never comes, once the time allowed is up; when the
+/// kernel's word on an empty slot is missing; when a thread stopped somewhere other than at
+/// its try; and when the line carries a page's line, as the guard's own outside program's
+/// would. On the verified kernel nothing is typed, and with another image in RAM nothing is
+/// started.
+#[test]
+fn the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try() {
+    let image = b"the Takeover's image".to_vec();
+    let (partition, elf) = partition_image_with_calls();
+    let attempts = [
+        attempt("write_page", 8, 0x64000),
+        attempt("read_port_window", 9, 0xffff_ffc0_1000_0000),
+        attempt("spin", 13, 0),
+        attempt("time", 10, 0),
+        attempt("call", 11, 0),
+        attempt("console", 12, 0),
+    ];
+    let places = [
+        ("time", "0x11004"),
+        ("call", "0x14000"),
+        ("console", "0x1100c"),
+    ];
+    let printed = |lines: &[String]| {
+        let mut bytes = Vec::new();
+        for (i, line) in lines.iter().enumerate() {
+            bytes.extend(format!("{line}\r\n").as_bytes());
+            if i == 3 {
+                bytes.extend(tentzhen_pump_guard::FRAMES[0]);
+            }
+        }
+        vec![(Duration::ZERO, bytes)]
+    };
+    let after = |pause: u64, lines: &[String]| {
+        let text: String = lines.iter().map(|l| format!("{l}\r\n")).collect();
+        (Duration::from_millis(pause), text.into_bytes())
+    };
+    let board = |kernel, takeover: Option<Vec<(Duration, Vec<u8>)>>| StandIn {
+        kernel,
+        crc_in_ram: uimage::crc32(&image),
+        stray: "",
+        timer: Timer::IN_RESET,
+        takeover,
+    };
+    let run = |board: StandIn, log: &Path, within: Duration| {
+        let (c, typed) = board.start(log);
+        let lines = guard::board_tries(c, &image, &attempts, &partition, &elf, within);
+        (lines, typed.lock().unwrap().clone())
+    };
+    let refused = |what: &str, log: &Path| Err(format!("{what} ({})", log.display()));
+    let short = Duration::from_millis(300);
+
+    let good = kernel_says(&attempts, &places);
+    assert_eq!(good.len(), 4 * 5 + 2 + 1);
+    // The last thread's report comes a second and a half after the rest: the run waits for it.
+    let log = log_in("the_board_s_takeover");
+    let (early, late) = good.split_at(good.len() - 4);
+    let in_two = [printed(early), vec![after(1500, late)]].concat();
+    let (lines, typed) = run(
+        board(Kernel::Debug, Some(in_two)),
+        &log,
+        Duration::from_secs(60),
+    );
+    assert_eq!(lines, Ok(good.clone()));
+    assert_eq!(typed, typed_for(image.len()));
+    let raw = fs::read(&log).unwrap();
+    let frame = tentzhen_pump_guard::FRAMES[0];
+    assert!(raw.windows(frame.len()).filter(|w| *w == frame).count() >= 2);
+    assert!(!log.with_extension("times").exists());
+
+    // A thread says its try returned 300 ms after the last report: inside the second the run
+    // goes on listening.
+    let returned = ["tentzhen-guard1: takeover: outside_tcb_time returned".to_string()];
+    let with_a_return = [printed(&good), vec![after(300, &returned)]].concat();
+    let log = log_in("the_board_s_takeover_returned");
+    assert_eq!(
+        run(board(Kernel::Debug, Some(with_a_return)), &log, short).0,
+        refused(
+            "printed \"tentzhen-guard1: takeover: outside_tcb_time returned\"",
+            &log
+        )
+    );
+
+    let log = log_in("the_board_s_takeover_no_last_report");
+    let cut = &good[..good.len() - 4];
+    let began = Instant::now();
+    assert_eq!(
+        run(board(Kernel::Debug, Some(printed(cut))), &log, short).0,
+        refused(
+            "never printed \"Caught cap fault in send phase at address 0\", in order",
+            &log
+        )
+    );
+    // The time allowed and the second after it, and not the two minutes a boot may take.
+    assert!(
+        began.elapsed() < Duration::from_secs(30),
+        "{:?}",
+        began.elapsed()
+    );
+
+    let log = log_in("the_board_s_takeover_no_slot");
+    let no_slot: Vec<String> = good
+        .iter()
+        .filter(|l| !l.contains("null cap #1."))
+        .cloned()
+        .collect();
+    assert_eq!(no_slot.len(), good.len() - 1);
+    assert_eq!(
+        run(board(Kernel::Debug, Some(printed(&no_slot))), &log, short).0,
+        refused(
+            "the kernel never said outside_tcb_call called its empty slot 1",
+            &log
+        )
+    );
+
+    let log = log_in("the_board_s_takeover_elsewhere");
+    let elsewhere = kernel_says(
+        &attempts,
+        &[
+            ("time", "0x11000"),
+            ("call", "0x14000"),
+            ("console", "0x1100c"),
+        ],
+    );
+    assert_eq!(
+        run(board(Kernel::Debug, Some(printed(&elsewhere))), &log, short).0,
+        refused(
+            "outside_tcb_time stopped at 0x11000, at 0xc00025f3, not at its read of time",
+            &log
+        )
+    );
+
+    // The guard's own outside program, on the debug kernel, says its page.
+    let log = log_in("the_board_s_takeover_a_page");
+    assert_eq!(
+        run(board(Kernel::Debug, None), &log, short).0,
+        refused("printed \"guard: page 0: silent\"", &log)
+    );
+
+    let log = log_in("the_board_s_takeover_verified");
+    assert_eq!(
+        run(board(Kernel::Verified, None), &log, short),
+        (
+            Err("the kernel reports the Takeover's tries on the debug kernel alone".to_string()),
+            vec![]
+        )
+    );
+
+    let log = log_in("the_board_s_takeover_crc");
+    let other = StandIn {
+        crc_in_ram: uimage::crc32(&image) ^ 1,
+        ..board(Kernel::Debug, Some(printed(&good)))
+    };
+    let (lines, typed) = run(other, &log, short);
+    assert!(lines.unwrap_err().contains("nothing was started"));
+    assert_eq!(typed, typed_for(image.len())[..1]);
+}
+
+/// Which part of the run the board has for which system on which kernel: the guard's
+/// conversation on either, the page's on the debug kernel; the Takeover's conversation on the
+/// verified kernel and its tries on the debug kernel. Each other asking is refused, and
+/// `board_run` holds no tries.
+#[test]
+fn the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it() {
+    use guard::Part::{Page, Silences, Tries};
+    use {Kernel::Debug, Kernel::Verified, Kernel::WithFpu};
+    let part = guard::board_part;
+    for (system, kernel, which) in [
+        (System::Guard1, Verified, Silences),
+        (System::Guard1, Debug, Silences),
+        (System::Guard1, Debug, Page),
+        (System::Guard1Takeover, Verified, Silences),
+        (System::Guard1Takeover, Debug, Tries),
+    ] {
+        assert_eq!(part(system, kernel, which), Ok(()), "{system:?} {which:?}");
+    }
+    let no = |why: &str| Err(why.to_string());
+    assert_eq!(
+        part(System::Guard1, Verified, Page),
+        no("the outside program says the page on the debug kernel alone")
+    );
+    for kernel in [Verified, Debug] {
+        assert_eq!(
+            part(System::Guard1, kernel, Tries),
+            no("the guard's own outside program tries nothing: tries is the Takeover's")
+        );
+        assert_eq!(
+            part(System::Guard1Takeover, kernel, Page),
+            no("the Takeover's outside program says no page")
+        );
+        for system in [System::Step0, System::Step1, System::Guard1Breached] {
+            for which in [Silences, Page, Tries] {
+                assert_eq!(
+                    part(system, kernel, which),
+                    no("board-guard runs the guard and its Takeover, and no other system")
+                );
+            }
+        }
+    }
+    assert_eq!(
+        part(System::Guard1Takeover, Debug, Silences),
+        no(
+            "on the debug kernel the Takeover's line carries the kernel's reports: its run \
+            there is tries"
+        )
+    );
+    assert_eq!(
+        part(System::Guard1Takeover, Verified, Tries),
+        no(
+            "the verified kernel reports nothing of the Takeover's tries: its run there is \
+            silences"
+        )
+    );
+    for system in [System::Guard1, System::Guard1Takeover] {
+        for which in [Silences, Page, Tries] {
+            assert_eq!(
+                part(system, WithFpu, which),
+                no("the guard is run on the board on the verified kernel and the debug kernel")
+            );
+        }
+    }
+
+    let (c, _) = board_that_is_silent();
+    assert_eq!(
+        guard::board_run(c, b"an image", Tries).unwrap_err(),
+        "the Takeover's tries are no conversation"
+    );
 }
 
 /// A run that fails and whose log can't be kept says both: why it failed, and that the log was
@@ -4147,6 +4437,7 @@ fn a_run_that_fails_and_can_t_keep_its_log_says_both() {
         crc_in_ram: uimage::crc32(&image) ^ 1,
         stray: "",
         timer: Timer::IN_RESET,
+        takeover: None,
     };
     let (c, _) = board.start(&log);
     let no_folder = fs::write(&log, b"").unwrap_err();
@@ -4223,6 +4514,7 @@ fn the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started() {
         crc_in_ram: uimage::crc32(&image),
         stray: "",
         timer,
+        takeover: None,
     };
 
     let (c, typed) = board(Timer::AS_IT_ARRIVED).start(&log_in("the_board_s_timer_as_it_arrived"));
@@ -4306,6 +4598,7 @@ fn the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset() {
             crc_in_ram: uimage::crc32(&image),
             stray: "",
             timer,
+            takeover: None,
         };
         let (mut c, _) = stand_in.start(&log_in(log));
         c.typed(&prompt, guard::PROMPT_WITHIN).unwrap();

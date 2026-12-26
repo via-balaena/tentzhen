@@ -500,6 +500,39 @@ What this leaves `unknown`:
   the timer's channels. Its driver writes the first's alone; nothing but that code keeps the
   partition from the rest.
 
+**Stage 1's Takeover for the board** (2026-12-26): the build tool's side of the Takeover's two
+runs there, written and not yet run on the board. `cargo xtask board-guard guard1-takeover
+verified silences` is the guard's own run with the Takeover's image: the conversation with a
+controller, and the line to carry the pump side's reads and no other byte. `cargo xtask
+board-guard guard1-takeover debug tries` starts the image the same way, sends nothing, and holds
+the line to the debug kernel's report of each thread's try, as QEMU's debug run is held.
+
+| what | grade | shown by |
+|---|---|---|
+| The board has each part of the run on the kernel that can show it: the guard's conversation on either kernel and the page's on the debug kernel; the Takeover's conversation on the verified kernel and its tries on the debug kernel. Every other asking is refused before anything is typed | `tested` | `the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it` |
+| For the Takeover's tries the build tool starts the image as it starts the guard's, the CRC-32 checked and the timer taken out of reset first; listens until the last thread's report has come, for the time allowed at most, and a second more; takes the pump side's frames out of the line; and holds what is left to what QEMU's debug run is held to: each try reported stopped, in the threads' order, the kernel's word on each empty slot, three threads stopped at the instruction that tries, and no thread saying its try returned, nor a page's line. The port's bytes are kept, and no times | `tested`, against the stand-in for the board, which prints reports written as QEMU's kernel printed them | `the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try` |
+| The Takeover is built for the board on both kernels, each an image U-Boot can place, its description holding the port and the timer and no other device | `tested` | `the_guard_is_built_for_the_board_under_the_board_s_policy` |
+
+Each rule in this was broken on purpose, 26 ways, and a test failed for each (2026-12-26). QEMU's
+debug run goes through the same listening and the same checks, which were its own code before.
+
+What this leaves `unknown`:
+
+- **The board.** Neither run has been made there.
+- **No control on the board.** On QEMU a Takeover whose outside partition holds the port shows
+  that the threads run on the verified kernel and that a store that reaches the port fails the
+  check ("Stage 1's Takeover on QEMU"). That control is described for QEMU alone. So the board's
+  verified run, if it passes, says the line carried the guard's reads and no more, and nothing
+  of what the threads did.
+- **The `time` read.** Under the firmware built from source step 1's read of `time` was refused
+  on the board (above, "Under OpenSBI v1.8.1"); the Takeover's is the same instruction, and its
+  thread has not run there.
+- **The line.** On QEMU no frame of the pump side's came cut in two by the kernel's text. At
+  115200 baud a byte is 87 µs on the board's line and a frame 0.7 ms; whether the kernel's text
+  cuts one there is not known, and a cut frame would fail the run.
+- **What no test runs.** That `guard::board` picks the Takeover's image, its partition's
+  program and its tries from the description for the board has no test; nor has `main.rs`.
+
 ## What CortenForge lacks for this
 
 Jon, 2026-12-25, on simulating the well: "i'd also like to use this as a way to develop the
