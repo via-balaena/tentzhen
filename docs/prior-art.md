@@ -1018,7 +1018,6 @@ sparse Ising machine and of quantinfo's open Verilog.
 For project #7: seL4's, Microkit's and rust-sel4's authors, in Jon's own words, as seL4's guide
 asks; Atmosphere's authors at the University of Utah, TickTock's at UCSD and NYU, Asterinas's and
 its `vostd`'s, sDDF's and LionsOS's authors at UNSW, Spectrum's author, and 37eex9, who began a
-VisionFive 2 port of seL4; and, for the layer above the kernel, TriOS's author, Glenda's authors,
-erXos's author and Cohesix's.
+VisionFive 2 port of seL4.
 Kazumoto Kojima, whose i5ether carries no license, so we could build on it only once it has one. And
 the projects we build on, upstream first when we find a bug.
