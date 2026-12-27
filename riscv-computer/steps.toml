@@ -581,3 +581,159 @@ record = "2026-12-27-vf2-step3-turns-on-the-board"
 [[step.claim]]
 id = "delay-bound"
 says = "A bound on that delay on the board: over more runs than one, with a device interrupting or a partition calling the kernel while a measures, and on the debug kernel there."
+
+[[step]]
+step = 4
+closed = false
+shows = "9P between partitions: a server, clients, and a namespace for each partition fixed in the description; `pbit-fw-core` in a partition"
+
+[[step.claim]]
+id = "nine-p-frames"
+says = "9P2000's messages as bytes (firmware/ninep), with no allocation: thirty frames, one message of each of the twenty-seven kinds, a walk of no names and of sixteen, and a walk's reply of no qids, are each read as the fields and the tag the test holds beside them, and those fields are written as that frame and nothing past it. A message's number is its frame's fifth byte, and a request's is even."
+test = "tentzhen-ninep plan_9_s_frames_are_read_as_their_fields_and_written_back_the_same"
+
+[[step.claim]]
+id = "nine-p-plan-9"
+says = "Those thirty frames, and the two stats, are what Plan 9's own C writes (convS2M and convD2M of plan9foundation/plan9 at ed1a9c21, each file held to its git id there) for the fields a driver of ours gives it (firmware/ninep/plan9/driver.c), and Plan 9's own reader takes each frame back whole. Its writer refuses a walk of seventeen names, a reply of seventeen qids, and type 106. The fields are written once in C for Plan 9 and once in Rust for the tests, and only the bytes compare the two. The test fetches Plan 9's five files and builds them with the host's C compiler: the Quality Gate runs it in a step of its own."
+test = "tentzhen-ninep the_frames_are_what_plan_9_s_own_c_writes"
+
+[[step.claim]]
+id = "nine-p-frame-exact"
+says = "A frame is read only when its size field is its length and its fields are all of it. Each of those thirty frames is refused for its size with a size field one more or one less than its length, zero, or the largest there is, with a byte added to it, and with a byte cut from it where seven are left; with the size then put right, the cut frame is refused as ending before a field does, and the longer one as having a byte left over. Six bytes or fewer are refused as short, whatever their size field says."
+test = "tentzhen-ninep a_frame_is_refused_when_its_size_or_its_fields_are_not_its_length"
+
+[[step.claim]]
+id = "nine-p-kinds"
+says = "Of the 256 values a frame's type can have, a header alone is read as a message for the four kinds with no fields, refused as short for the other twenty-three kinds, and refused as no message for the remaining 229, 106 among them."
+test = "tentzhen-ninep no_other_type_is_a_message"
+
+[[step.claim]]
+id = "nine-p-sixteen"
+says = "A walk of sixteen names is read, and one of seventeen is refused though every name is there, and one of 65,535; and the same of a walk's reply and its qids."
+test = "tentzhen-ninep a_walk_has_sixteen_names_at_the_most_and_its_reply_sixteen_qids"
+
+[[step.claim]]
+id = "nine-p-counts"
+says = "A count is what follows it: with the count one more the frame is refused as short, and with it one less as having bytes left over, for the data of a read's reply and of a write, a walk's names, a reply's qids, a string, and the stat of a stat's reply."
+test = "tentzhen-ninep a_count_is_what_follows_it"
+
+[[step.claim]]
+id = "nine-p-room"
+says = "Each of those thirty messages is refused every room smaller than its frame, and is written into room of just its length."
+test = "tentzhen-ninep a_message_is_written_only_into_room_for_it"
+
+[[step.claim]]
+id = "nine-p-too-long"
+says = "What is too long for a two-byte count is not written: a string or a stat of 65,536 bytes in a message, a name of that length in a walk, and a stat whose own size would pass 65,535; each is written one byte shorter. A message or data past a four-byte count is not tried."
+test = "tentzhen-ninep what_is_too_long_for_its_count_is_not_written"
+
+[[step.claim]]
+id = "nine-p-size"
+says = "The size field gives a frame's length from its first four bytes, for a transport to cut the frame by: it is refused with fewer than four bytes, and when it says less than a header's seven."
+test = "tentzhen-ninep the_size_field_says_where_a_frame_ends"
+
+[[step.claim]]
+id = "nine-p-stats"
+says = "Two stats, one whose four strings each hold some bytes and one whose four are empty, which is 49 bytes, are each read as the fields the test holds beside them and written as those bytes, into room for them only; and the two one after the other, as a directory is read, are read one by one."
+test = "tentzhen-ninep plan_9_s_stats_are_read_as_their_fields_and_written_back_the_same"
+
+[[step.claim]]
+id = "nine-p-stat-exact"
+says = "A stat is read only when its own size field is its fields' length: a byte more or less in it is refused, a byte after it is the next stat's to the reader of a directory and too much to the reader of one stat, and a stat cut anywhere is refused as short."
+test = "tentzhen-ninep a_stat_is_refused_when_its_size_is_not_its_fields_length"
+
+[[step.claim]]
+id = "nine-p-walks"
+says = "A walk's names and its reply's qids come out one by one as they went in. They are packed sixteen at the most, and only into room for them."
+test = "tentzhen-ninep names_and_qids_are_packed_as_a_walk_carries_them"
+
+[[step.claim]]
+id = "nine-p-text"
+says = "A string is text when it is UTF-8 with no NUL in it. The reader takes a string that is neither: the check is a function of its own, for a server to make of the names it acts on."
+test = "tentzhen-ninep text_is_utf8_with_no_nul"
+
+[[step.claim]]
+id = "nine-p-alone"
+says = "firmware/ninep depends on no other crate, to build or to test."
+test = "tentzhen-repo the_9p_messages_depend_on_nothing"
+
+[[step.claim]]
+id = "nine-p-read-bound"
+says = "To a bound, by Kani: any frame of 40 bytes or fewer, whatever is in it, is read or refused without a panic. One that is read has the type its fifth byte says and the length its size field says, and is written back at that length; whether as the same bytes is not checked there."
+check = "tentzhen-ninep a_frame_is_read_or_refused; Kani 0.68.0; frames of 40 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-walk-bound"
+says = "To a bound, by Kani: any walk of 36 bytes or fewer, in which nine names can be, is read or refused without a panic, and one that is read gives its names one by one, as many as it says, they and their counts being all that follows its fixed fields. The harness reads the frame by the reader's own three steps with the walk's type given, not through the reader's entry, which the harness of any frame goes through for walks of 40 bytes or fewer."
+check = "tentzhen-ninep a_walk_is_read_or_refused_and_gives_its_names; Kani 0.68.0; walks of 36 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-reply-bound"
+says = "To a bound, by Kani: any reply to a walk of 232 bytes or fewer, in which sixteen qids can be, and seventeen, is read or refused without a panic, and one that is read gives as many qids as it says, which are all that follows their count. Read as the walk above is."
+check = "tentzhen-ninep a_walk_s_reply_is_read_or_refused_and_gives_its_qids; Kani 0.68.0; replies of 232 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-write-bound"
+says = "To a bound, by Kani: any message but a walk and its reply, with any fields and strings of four bytes or fewer, is as long as the manual's layout of it, is written into any room that long, and is refused any less, without a panic."
+check = "tentzhen-ninep a_message_is_written_into_room_for_it_or_refused; Kani 0.68.0; strings of 4 bytes or fewer, room of 27 bytes or less"
+
+[[step.claim]]
+id = "nine-p-back-bound"
+says = "To a bound, by Kani: any message but a walk and its reply, with any fields and strings of four bytes or fewer, is read back from what is written as that message and its tag. Read by the reader's three steps with the message's type given."
+check = "tentzhen-ninep a_message_that_is_written_is_read_back_the_same; Kani 0.68.0; strings of 4 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-names-bound"
+says = "To a bound, by Kani: three names or fewer, each of two bytes or fewer, are packed into any room for them and refused any less, and a walk of them is written into any room for it and refused any less."
+check = "tentzhen-ninep a_walk_s_names_are_packed_and_written_into_room_for_them_or_refused; Kani 0.68.0; 3 names or fewer, each of 2 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-names-back-bound"
+says = "To a bound, by Kani: a walk of three names or fewer, each of two bytes or fewer, is read back from what is written as a walk with its fids and its tag, and gives those names one by one as they went in."
+check = "tentzhen-ninep a_walk_that_is_written_is_read_back_with_its_names; Kani 0.68.0; 3 names or fewer, each of 2 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-qids-bound"
+says = "To a bound, by Kani: three qids or fewer are packed into any room for them and refused any less, and a walk's reply of them is written into any room for it and refused any less."
+check = "tentzhen-ninep a_walk_s_qids_are_packed_and_written_into_room_for_them_or_refused; Kani 0.68.0; 3 qids or fewer"
+
+[[step.claim]]
+id = "nine-p-qids-back-bound"
+says = "To a bound, by Kani: a walk's reply of three qids or fewer is read back from what is written as a reply with its tag, and gives those qids one by one as they went in."
+check = "tentzhen-ninep a_walk_s_reply_that_is_written_is_read_back_with_its_qids; Kani 0.68.0; 3 qids or fewer"
+
+[[step.claim]]
+id = "nine-p-stat-bound"
+says = "To a bound, by Kani: any 64 bytes or fewer are read as a stat and what follows it, or refused, without a panic. A stat that is read is as long as its size field says and two more, and is written back at that length; and it is the whole of the bytes to the reader of one stat when nothing follows it, and only then."
+check = "tentzhen-ninep a_stat_is_read_or_refused; Kani 0.68.0; 64 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-stat-write-bound"
+says = "To a bound, by Kani: a stat with any fields and four strings of two bytes or fewer is 49 bytes and its strings, is written into any room that long, and is refused any less."
+check = "tentzhen-ninep a_stat_is_written_into_room_for_it_or_refused; Kani 0.68.0; strings of 2 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-stat-back-bound"
+says = "To a bound, by Kani: a stat with any fields and four strings of two bytes or fewer is read back from what is written as that stat."
+check = "tentzhen-ninep a_stat_that_is_written_is_read_back_the_same; Kani 0.68.0; strings of 2 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-size-bound"
+says = "To a bound, by Kani: of any nine bytes or fewer, the size field is refused as short when fewer than four are there, refused when it says less than seven, and otherwise is the number its four bytes are, least byte first."
+check = "tentzhen-ninep the_size_field_is_a_frame_s_length_or_refused; Kani 0.68.0; 9 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-proved"
+says = "The reader of 9P's messages is proved, for a frame of any length: what it reads is the message the frame is, and every other frame is refused."
+
+[[step.claim]]
+id = "nine-p-between"
+says = "A server and a client, each a partition of its own, exchange 9P messages over memory they share and notifications, on QEMU and on the board."
+
+[[step.claim]]
+id = "namespace-fixed"
+says = "Each partition's namespace is fixed in the description, and a probe in which a partition opens what isn't in its namespace is stopped."
+
+[[step.claim]]
+id = "pbit-fw-core"
+says = "`pbit-fw-core` runs in a partition."

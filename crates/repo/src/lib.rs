@@ -2014,6 +2014,52 @@ mod tests {
         }
     }
 
+    /// 9P's messages go into partitions on seL4, so their crate depends on nothing at all.
+    #[test]
+    fn the_9p_messages_depend_on_nothing() {
+        for kind in ["dependencies", "build-dependencies", "dev-dependencies"] {
+            assert_eq!(
+                dependencies_of("firmware/ninep", kind),
+                Vec::<String>::new(),
+                "{kind}"
+            );
+        }
+    }
+
+    /// The Quality Gate's Kani step for 9P's messages counts a summary of satisfied covers for
+    /// each harness the crate has, so one that reaches none of its covers, or has none, fails
+    /// it. And the gate runs the crate's one ignored test, which holds the tests' frames to
+    /// Plan 9's own C, and fails unless one test ran.
+    #[test]
+    fn the_gate_runs_every_check_of_the_9p_messages() {
+        let source = fs::read_to_string(root().join("firmware/ninep/src/lib.rs")).unwrap();
+        let marked = |mark: &str| {
+            source
+                .lines()
+                .filter(|l| l.trim().starts_with(mark))
+                .count()
+        };
+        let harnesses = marked("#[kani::proof");
+        assert!(harnesses > 0);
+        assert_eq!(marked("#[ignore"), 1);
+        let gate = fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
+        let kani = format!(
+            "        run: |
+          set -o pipefail
+          cargo kani -p tentzhen-ninep | tee \"$RUNNER_TEMP/kani-ninep.txt\"
+          awk '/cover properties satisfied/ {{ n++; if ($2 != $4) bad = 1 }}
+               END {{ if (bad || n != {harnesses}) exit 1 }}' \"$RUNNER_TEMP/kani-ninep.txt\"
+"
+        );
+        assert!(gate.contains(&kani), "the gate lacks:\n{kani}");
+        let ignored = "        run: |
+          set -o pipefail
+          cargo test --locked -p tentzhen-ninep -- --ignored | tee \"$RUNNER_TEMP/ninep-plan9.txt\"
+          grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' \"$RUNNER_TEMP/ninep-plan9.txt\"
+";
+        assert!(gate.contains(ignored), "the gate lacks:\n{ignored}");
+    }
+
     /// The fab verifier's judge goes into the verifier's firmware on the Pico 2, so at run time it
     /// reads TPM structures, checks P-256 signatures and hashes with SHA-256, and nothing more.
     #[test]

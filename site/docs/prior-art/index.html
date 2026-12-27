@@ -811,6 +811,32 @@ whose hardware target is the VisionFive 2 (akses0/avalon-nine at 9e20dcc9); anon
 parser, a file server or a namespace was found in what was read of any of these. Plan 9's namespaces
 built from parts that speak 9P to each other on seL4, or on one of seL4's verified configurations,
 are in nothing we found.</p>
+<p>Searched 2026-12-25 and read again 2026-12-27, for the first piece of step 4, 9P's messages as
+bytes (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "What was searched", which lists each query, version and file):
+crates.io's search, GitHub's repository search, and seven web searches. The published crates
+below were downloaded and read by script, and the two repositories by their files; none was built
+or run, and no crate's tests were run. Not read: 9front's and plan9port's <code>lib9p</code>, and Inferno's
+<code>libstyx</code>.</p>
+<table><thead><tr><th>work</th><th>closest part</th><th>different</th><th>source</th></tr></thead><tbody>
+<tr><td>Plan 9's <code>convM2S</code>, <code>convS2M</code>, <code>convM2D</code> and <code>convD2M</code> (MIT)</td><td>the reference: 9P2000's messages and stats read from bytes and written to them, in Plan 9's own C library; with the manual's section 5 they are what <code>firmware/ninep</code> was written from, and its tests read and write the bytes these wrote</td><td>in C; <code>convM2S</code> takes a buffer with more after the message, and its comment says "no syntactic checks"</td><td>plan9foundation/plan9 at ed1a9c21, <code>sys/src/libc/9sys/</code>, <code>sys/include/fcall.h</code>, <code>sys/man/5/</code></td></tr>
+<tr><td>ninep-rs's <code>p9-wire</code> (MIT)</td><td>9P2000 in Rust with <code>#![no_std]</code> and no dependency: "<code>Request</code> covers all 13 base requests and <code>Reply</code> all 14 base replies", which "validate counts, UTF-8/NUL string rules, directions, exact consumption"</td><td>"owned base protocol records": it is "<code>#![no_std]</code> (requiring <code>alloc</code>)", and its <code>lib.rs</code> uses <code>alloc</code>'s <code>String</code> and <code>Vec</code>; GitHub dates the repository's creation and its last push both 2026-12-13; not on crates.io</td><td>silvertree-audio/ninep-rs at 19f9be81, <code>README.md</code>, <code>p9-wire/README.md</code>, <code>p9-wire/Cargo.toml</code> and the first 70 lines of <code>p9-wire/src/lib.rs</code></td></tr>
+<tr><td><code>ninep-proto</code> 0.4.0, from ZeroFS (AGPL-3.0)</td><td>a codec that "encodes into caller-owned buffers and decodes borrowed views without allocating" and, "With default features disabled", "requires only <code>core</code>"</td><td>"9P2000.L wire protocol", Linux's dialect, with "the ZeroFS-private <code>Trebind</code>/<code>Rrebind</code> reconnect extension"; AGPL-3.0</td><td>crates.io, <code>ninep-proto-0.4.0.crate</code>: <code>Cargo.toml</code> and the head of <code>src/lib.rs</code></td></tr>
+<tr><td><code>ldlt-arm9p</code> 0.1.3 (MIT OR GPL-2.0-only)</td><td>a "no_std 9P2000.u protocol engine", "a <em>pure state machine</em>": "bytes in (one 9P request frame) -&gt; bytes out (one 9P reply frame)", with no dependency</td><td>9P2000.u, Unix's dialect; a server's engine and not the messages alone; <code>extern crate alloc</code></td><td>crates.io, <code>ldlt-arm9p-0.1.3.crate</code>: <code>Cargo.toml</code> and the head of <code>src/lib.rs</code></td></tr>
+<tr><td><code>ninep</code> 0.6.0, by sminez (MIT)</td><td>plain 9P2000 (<code>VERSION: &amp;str = "9P2000"</code>), with a layer that does no input or output of its own (<code>src/sansio</code>), a client and a server</td><td>for a host: no <code>no_std</code> in it, and its dependencies are <code>bitflags</code>, <code>jiff</code>, <code>parking_lot</code>, <code>simple_coro</code>, <code>tokio</code> and <code>uzers</code></td><td>crates.io, <code>ninep-0.6.0.crate</code>: <code>Cargo.toml</code>, the head of <code>src/lib.rs</code>, the paths of <code>src/</code></td></tr>
+<tr><td><code>p9</code> 0.3.2, from Google (BSD-3-Clause)</td><td>"Server implementation of the 9p file system protocol"</td><td>9P2000.L (<code>src/server/mod.rs</code>); its dependencies are under <code>cfg(unix)</code></td><td>crates.io, <code>p9-0.3.2.crate</code>: <code>Cargo.toml</code> and <code>src/server/mod.rs</code>'s lines on the version</td></tr>
+<tr><td>c9 ("Public domain.")</td><td>9P in C, "targetting mainly low-resource MCUs": "zero external dependencies, no POSIX, just C", "no dynamic memory allocation", "no crashes due to incoming data"; <code>proto.[ch]</code> "contains nothing but (de)serealization of the protocol messages and tag (de)allocation"</td><td>in C; its README says its API "is getting completely revamped" (a note dated 2022-06-27), and doesn't say which dialect</td><td>git.sr.ht/~ft/c9 at 8a4304a4, <code>README.md</code> and <code>LICENSE</code></td></tr>
+</tbody></table>
+<p>Of these, the ones in Rust that need no allocation are <code>ninep-proto</code>'s codec, which is for
+9P2000.L and under the AGPL, and TriOS's <code>lib/ninep</code> (the table above), which is for plain 9P2000
+and under the GPL: neither is a licence this repo's code can take. <code>p9-wire</code> is plain 9P2000 under
+MIT, and allocates. No proof and no bounded check of a 9P reader was found: no file of the four
+crates downloaded names Kani or Verus (<code>ldlt-arm9p</code> has a test, <code>arbitrary_bytes_do_not_panic</code>),
+and what was read of ninep-rs and c9 names no proof. So the reader is ours (<code>firmware/ninep</code>):
+proving it is step 4's point, and it is written from Plan 9's manual and its C, with none of these
+crates' source copied. Of TriOS's <code>lib/ninep</code>, the head and the
+names of its public items were read on 2026-12-25 (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "What was searched"), and
+it was not opened while ours was written. sminez's <code>ninep</code> is the candidate for a client on the
+Mac, later.</p>
 <h2 id="guards-for-pump-controls">Guards for pump controls</h2>
 <p>Searched 2026-12-24, for the guard project #7's board is for (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>): 16 web searches, in
 English, and four searches of GitHub's repositories. A source marked <strong>re-read</strong> was read in its

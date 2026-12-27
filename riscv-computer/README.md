@@ -460,6 +460,22 @@ gaps inside a's turns from 0.001333 ms: 12001
 the measuring took 60.027 s by a's clock, and 60.032 s by this computer's
 ```
 
+## Step 4, begun: 9P's messages
+
+The first piece is on the host only, and is not in this workspace: `../firmware/ninep`, in the
+repo's own workspace, reads a 9P2000 message from a frame and writes one into a buffer, with no
+allocation (`../docs/riscv-computer.md`, "Step 4 has begun"). No partition here is built with it
+yet. From the repo's root:
+
+```
+cargo test -p tentzhen-ninep                 # its tests, on frames Plan 9's own C writes
+cargo test -p tentzhen-ninep -- --ignored    # fetches Plan 9's converters, builds them with cc
+                                             # around firmware/ninep/plan9/driver.c, and holds
+                                             # the tests' frames to what they write
+cargo kani -p tentzhen-ninep                 # Kani 0.68.0, to the bounds each harness says;
+                                             # it takes minutes, and gigabytes of memory
+```
+
 ## Tools
 
 On the Mac, from Homebrew: `brew install cmake ninja dtc uv riscv64-elf-gcc qemu`. Then

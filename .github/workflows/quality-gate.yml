@@ -127,6 +127,16 @@ jobs:
       - run: cargo test --workspace --locked
         env:
           MNIST_DIR: ${{ runner.temp }}/mnist
+      # The frames the tests of 9P's messages hold are to be Plan 9's own bytes. The one ignored
+      # test of firmware/ninep fetches five files of Plan 9's source at the commit it names, holds
+      # each to its git id, builds them with the runner's C compiler around
+      # firmware/ninep/plan9/driver.c, and compares what that prints with the tests' frames. The
+      # step fails unless one test ran and passed.
+      - name: 9P's test frames are what Plan 9's own C writes
+        run: |
+          set -o pipefail
+          cargo test --locked -p tentzhen-ninep -- --ignored | tee "$RUNNER_TEMP/ninep-plan9.txt"
+          grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/ninep-plan9.txt"
       # The gateware's cocotb tests, on Verilator, with OSS CAD Suite's Linux build of the same day
       # as the lab computer's. The archive is cached, and checked against its sha256 every run.
       # The full-network test has the golden model score MNIST's 10,000 test images, by `cargo
@@ -157,6 +167,10 @@ jobs:
       # bare-metal target the toolchain already has.
       - name: The pump guard's pump side builds with no standard library
         run: cargo build -p tentzhen-pump-guard --target thumbv8m.main-none-eabi --locked
+      # 9P's messages are for partitions on seL4 too, and no partition uses them yet: as above,
+      # this shows only that they need no standard library.
+      - name: 9P's messages build with no standard library
+        run: cargo build -p tentzhen-ninep --target thumbv8m.main-none-eabi --locked
       # Project #7's workspace (riscv-computer/), on rust-sel4's nightly compiler, which its own
       # rust-toolchain.toml pins: the serial driver, the system's description and the build tool,
       # on the host. Our changes to rust-sel4's initializer and loader are in no workspace: here
@@ -318,6 +332,17 @@ jobs:
           cargo kani -p tentzhen-pump-guard | tee "$RUNNER_TEMP/kani-pump-guard.txt"
           awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
                END { if (bad || n != 4) exit 1 }' "$RUNNER_TEMP/kani-pump-guard.txt"
+      - name: Kani checks the reader and the writer of 9P's messages
+        # As the two steps above: it fails on a cover that is never satisfied, and each of the
+        # thirteen harnesses has some. The thirteen took 264 s on an arm64 Mac, the largest of
+        # them 4.7 GB of memory (2026-12-27); what they take on the runner is not measured. A
+        # run past 45 minutes fails.
+        timeout-minutes: 45
+        run: |
+          set -o pipefail
+          cargo kani -p tentzhen-ninep | tee "$RUNNER_TEMP/kani-ninep.txt"
+          awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
+               END { if (bad || n != 13) exit 1 }' "$RUNNER_TEMP/kani-ninep.txt"
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.14.7'

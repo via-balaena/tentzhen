@@ -1,0 +1,14 @@
+[package]
+name = "tentzhen-ninep"
+version = "0.0.0"
+description = "9P2000's messages as bytes for Tentzhen: reading one from a frame and writing one into a buffer, with no allocation"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Nothing: it is to go into partitions on seL4, with no standard library.
+[dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)"] }

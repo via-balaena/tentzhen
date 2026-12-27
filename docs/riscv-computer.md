@@ -29,10 +29,12 @@ one load under each of three builds of it ("Step 2 has begun"). Step 3 runs on Q
 measures its own turns in the schedule, and each of three domains gets its turn in every round, for
 as long as the schedule says. On the board it ran once, on the verified kernel: in 3,000 rounds
 each domain got its turn, and the timekeeper's turns and waits were each within 5.2 µs of the
-schedule's 10 ms, by the chip's timer ("Step 3 has begun"). What the board is for first is a
-guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim
-here about the computer itself is `unknown` until a step below earns it a grade
-(`verification.md`).
+schedule's 10 ms, by the chip's timer ("Step 3 has begun"). Step 4's first piece is on the host
+only: 9P's messages as bytes, read and written with no allocation, tested on frames Plan 9's own
+C writes and checked by Kani to a bound. No partition speaks it yet ("Step 4 has begun"). What
+the board is for first is a guard for a small town's pump, on the bench only (`pump-guard.md`;
+Jon, 2026-12-24). Every claim here about the computer itself is `unknown` until a step below
+earns it a grade (`verification.md`).
 
 ## The goal, layer by layer
 
@@ -1069,6 +1071,61 @@ Step 3's own code is in the trusted base, as step 0's is: the partitions and the
 (`riscv-computer-partition`), the description and its check (`riscv-computer-description`), and
 the build tool (`riscv-computer-build`). None of it is proved.
 
+**Step 4 has begun.** Its first piece is on the host only: 9P's messages as bytes
+(`firmware/ninep`), a crate with no allocation, no `unsafe` and no dependency (`nine-p-alone`).
+It reads a 9P2000 message from a frame and writes one into a buffer, for the partitions whose
+services are to be 9P servers. No partition is built with it yet, and nothing of it has run on
+QEMU or on the board. No reader of plain 9P2000 in Rust that needs no allocation was found under
+a licence this repo can take (`prior-art.md`; "What was searched"), so this one is ours, written
+from Plan 9's manual and its C.
+
+- **What is read as a message** (`tested`). The format is the Plan 9 manual's, section 5: a
+  frame is `size[4] type[1] tag[2]` and then its type's fields. A frame is read only when its
+  size field is its length and its fields are all of it (`nine-p-frame-exact`, `nine-p-counts`),
+  its type is one of 9P2000's twenty-seven (`nine-p-kinds`), and a walk has sixteen names at the
+  most, or its reply sixteen qids (`nine-p-sixteen`). That is narrower than Plan 9's own reader,
+  which takes a buffer with more after the message (`convM2S.c`, read): here whatever carries
+  the frames is to cut them by the size field (`nine-p-size`). A message is written only into
+  room for it (`nine-p-room`), and nothing too long for its count is written
+  (`nine-p-too-long`). A walk's names and its reply's qids are packed, and come out, one by one
+  (`nine-p-walks`). A file's stat, which a stat's reply and a directory's data carry, has a
+  reader and a writer of its own (`nine-p-stats`, `nine-p-stat-exact`). A string is any bytes
+  to the reader. Whether it is text, UTF-8 with no NUL, is a check of its own, for a server to
+  make of the names it acts on (`nine-p-text`).
+- **The tests' frames are Plan 9's own bytes** (`tested`, `nine-p-frames`, `nine-p-plan-9`).
+  Thirty frames, one of each kind and three more walks, are read as their fields and written
+  back as their bytes. A test builds Plan 9's own converters (plan9foundation/plan9 at
+  ed1a9c21, each file held to its git id there) around a driver of ours
+  (`firmware/ninep/plan9/driver.c`), and holds those frames, and two stats, to what Plan 9
+  writes for the driver's fields. It fetches Plan 9's files and needs a C compiler, so
+  `cargo test` leaves it out, and the Quality Gate runs it in a step of its own. The fields are
+  written twice, in C for Plan 9 and in Rust for the tests, and only the bytes compare the two.
+- **Kani, to a bound** (`checked`, the thirteen claims named `nine-p-…-bound`). Any frame of 40
+  bytes or fewer, whatever is in it, is read or refused without a panic, and one that is read
+  is written back at its length. A walk of 36 bytes or fewer that is read gives the names it
+  says it has, one by one, and a reply to a walk of 232 or fewer its qids. Any message but a
+  walk and its reply, with strings of four bytes or fewer; a walk of three names or fewer, each
+  of two bytes or fewer; a walk's reply of three qids or fewer; and a stat with strings of two
+  bytes or fewer: each is written into any room for it, refused any less, and read back as what
+  was written. Any 64 bytes or fewer are read as a stat or refused, and any nine as a size
+  field. The thirteen harnesses took 264 s in each of two runs on an arm64 Mac, the largest of
+  them 4.7 GB of memory (2026-12-27). What they take on the gate's runner is not measured.
+- **What those bounds leave.** Longer frames, strings, walks and stats. Whether a frame that is
+  read is written back as the same bytes: only the tests' thirty frames show it. And the
+  harnesses that know their frame's type read it by the reader's own three steps with the type
+  given, not through its entry: down the entry Kani took 21 s over a frame whose type the
+  harness had set, and 1 s this way (each measured once; `read_as`, in the crate). Only the
+  harness of any frame goes through the entry.
+- **Not begun** (`unknown`). No proof of the reader: Verus, which the step's row names, is not
+  among this repo's tools yet (`nine-p-proved`). Two partitions exchanging messages
+  (`nine-p-between`), a namespace for each fixed in the description, with the probe that one
+  can't open what isn't in its own (`namespace-fixed`), and `pbit-fw-core` in a partition
+  (`pbit-fw-core`).
+
+`firmware/ninep` is in no entry of the trusted base. No partition is built with it, and the rule
+that lists a crate outside `riscv-computer/` there starts when a partition's manifest names it
+(`architecture.md`). None of it is proved.
+
 ## How it is reviewed
 
 Each layer is finished before the next is built on it (Jon, 2026-12-03: "I like to build via
@@ -1358,6 +1415,26 @@ On 2026-12-25, for the system layer again:
   then a check for robots, which was left alone; and Gitee, whose search API returned an empty list
   for each of four queries.
 - None of these projects was built or run.
+- **9P's messages as a library, for step 4's first piece,** searched 2026-12-25 and read again
+  2026-12-27. crates.io's search for `9p`, `9p2000`, `styx`, `plan 9` and `ninep`; GitHub's
+  repository search, nine queries; seven web searches. On 2026-12-25 the published files of
+  thirteen 9P crates were downloaded and read by a script, for each its licence, dependencies,
+  `no_std` line and counts of lines and tests; that script's output was not kept. Read again on
+  2026-12-27, from crates.io's index and each published `.crate` file: `ninep-proto` 0.4.0
+  (`Cargo.toml`, the first 30 lines of `src/lib.rs`), `ldlt-arm9p` 0.1.3 (`Cargo.toml`, the first
+  32 lines of `src/lib.rs`), `ninep` 0.6.0 (`Cargo.toml`, the first 25 lines of `src/lib.rs`, the
+  paths of `src/`, its lines that name 9P2000) and `p9` 0.3.2 (`Cargo.toml`, `src/server/mod.rs`'s
+  lines that name 9P2000); every file of those four searched for Kani and Verus by name, and for
+  fuzzing. From GitHub, silvertree-audio/ninep-rs at 19f9be81: its `README.md`, its paths, and of
+  `p9-wire` the `README.md`, `Cargo.toml` and the first 70 lines of `src/lib.rs`; `p9-wire` is not
+  a name on crates.io (its index answered 404). From sourcehut, ~ft/c9 at 8a4304a4: `README.md`
+  and `LICENSE`. And Plan 9's own, plan9foundation/plan9 at ed1a9c21, MIT by its `LICENSE`:
+  `sys/include/fcall.h` and, of `sys/man/5`, `0intro`, `attach`, `clunk`, `error`, `flush`,
+  `open`, `read` and `remove` whole and the descriptions in `stat`, `version` and `walk`; and
+  `convM2S.c`, `convS2M.c`, `convM2D.c` and `convD2M.c` of `sys/src/libc/9sys`, which were also
+  compiled on the Mac to write the bytes `firmware/ninep`'s tests hold. Not read: the nine crates
+  of the thirteen not named in `prior-art.md`, again; 9front's and plan9port's `lib9p`; Inferno's
+  `libstyx`. None of the crates was built or run.
 
 Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
 beyond those above, and so what they assume beyond seL4's own pages on them, and why the MCS
