@@ -1,0 +1,11 @@
+[package]
+name = "tentzhen-turns"
+version = "0.0.0"
+description = "A partition's measure of its own turns in seL4's domain schedule, by a clock it polls, and the lines it reports them in"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Nothing: it goes into a partition on seL4, with no standard library.
+[dependencies]

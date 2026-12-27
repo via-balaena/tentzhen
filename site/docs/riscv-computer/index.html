@@ -65,7 +65,11 @@ project's, in Rust. Whether TriOS's aim bears on the condition is Jon's to say (
 <p>Step 0 runs on QEMU and on the board. Step 1 runs on QEMU, and on the board. On the firmware the
 board arrived with, one probe is not stopped there: a partition can read a clock, seen in one load
 on the debug kernel. Under newer firmware, built from source and loaded into RAM, it is stopped, in
-one load under each of three builds of it ("Step 2 has begun"). What the board is for first is a
+one load under each of three builds of it ("Step 2 has begun"). Step 3 runs on QEMU: a partition
+measures its own turns in the schedule, and each of three domains gets its turn in every round, for
+as long as the schedule says. On the board it ran once, on the verified kernel: in 3,000 rounds
+each domain got its turn, and the timekeeper's turns and waits were each within 5.2 µs of the
+schedule's 10 ms, by the chip's timer ("Step 3 has begun"). What the board is for first is a
 guard for a small town's pump, on the bench only (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>; Jon, 2026-12-24). Every claim
 here about the computer itself is <code>unknown</code> until a step below earns it a grade
 (<a href="../verification/index.html"><code>verification.md</code></a>).</p>
@@ -438,7 +442,11 @@ must be a schedule, and started
 (<code>the_schedule_runs_each_label_s_domain_and_never_the_initializer_s</code>). seL4 runs only the current
 domain's threads (<code>chooseThread</code>), so a domain the schedule leaves out never runs its threads, and
 with a schedule that ran domain 0 too, the initializer ran again: on a debug kernel, it logged
-that it was done (2026-12-04). How long each domain runs is not checked. Step 0's threads run in
+that it was done (2026-12-04). How long each domain runs is checked where its label says how
+long, as step 3's do: the ticks its domain is to run in each round, at the least, and the most
+it is to wait between two turns
+(<code>step3_keeps_to_its_policy_and_each_domain_runs_and_waits_as_it_says</code>). For a label that says
+neither, as step 0's, step 1's and the pump guard's, it is not checked. Step 0's threads run in
 domain 1, which its schedule runs alone
 (<code>step0_s_threads_run_in_one_domain_and_its_schedule_runs_that_one_alone</code>).</p>
 <p>Step 1's system is two partitions, a and b, each its own address space, mapped from one image in
@@ -604,7 +612,8 @@ that translate their children's addresses have children, <code>/soc/e24@0</code>
 a register below it to translate, and the check refuses a tree in which such a node does
 (<code>platform-read</code>).</p>
 <p>Left out: interrupts, and of ASIDs all but the initializer's AAuth, which l4v's <code>pcs_refined</code> also
-covers (step 1's claim <code>policy-covers</code>); how long each domain of the schedule runs; and where an
+covers (step 1's claim <code>policy-covers</code>); how long a domain of the schedule runs, where its label
+doesn't say; and where an
 object with no fixed address is, which the initializer chooses, in RAM. The check reads the
 description: that rust-sel4's initializer builds what it says is trusted ("The proof bar").</p>
 </li>
@@ -657,7 +666,8 @@ honest record of what is and isn't proved, which its carry-forward says "cannot 
 retroactively". And its lessons, each with where it lands here:</p>
 <ul>
 <li>"It broke on time, not on space": each partition's domain has a fixed share of time from step 1,
-and its worst-case delay is measured on the board in step 3.</li>
+and the delay a partition's turns saw on the board was measured in step 3, in one run. A bound
+on it was not ("Step 3 has begun").</li>
 <li>"A safety invariant does not see liveness": step 3 checks that every domain gets its turn in
 every cycle of the schedule, not only that none breaks isolation.</li>
 <li>"The trusted layer grew larger than the verified one": the size of what is trusted is counted in
@@ -972,6 +982,99 @@ tool's; what b's reads do on the verified kernel on the board, where nothing pri
 <code>time</code>'s read returns on the firmware the board arrived with, and what that firmware leaves in
 <code>scounteren</code>; what the debug kernel's 28 lines left out; and whether the board's cores have all that
 QEMU's CPU lists (<code>board-cpu</code>).</p>
+<p><strong>Step 3 has begun.</strong> Its system is three partitions from one program (<code>riscv-computer/step3</code>),
+each in a domain of its own. Partition a, the timekeeper, holds the serial port and a clock. b and
+c hold no device, and each counts, for as long as it runs, in a page of its own that a maps to
+read (<code>three-partitions</code>). The schedule runs a's domain for 5 of the kernel's ticks, then b's for
+3, then c's for 2: 10 ms, 6 ms and 4 ms at the 2 ms tick the kernels here are built with, a round
+of 20 ms. The three lengths differ, so that a measure of one can't pass for another's.</p>
+<ul>
+<li><strong>The test over the schedule</strong> (<code>tested</code>, <code>schedule-held</code>). Step 3's policy says, for each
+partition's label, how many ticks its domain is to run in a round, at the least, and how many it
+is to wait between two turns, at the most: a 5 and 5, b 3 and 7, c 2 and 8. The policy check
+holds the description's schedule to that, read as seL4 runs it, round after round
+(<code>schedule-shares</code>), and refuses one a tick short for any of them, or with a wait a tick long.
+It reads the description. A kernel keeping the schedule is what a run shows.</li>
+<li><strong>A run measures the schedule from inside a partition</strong> (<code>riscv-computer/turns</code>, <code>measure</code>).
+a's thread reads its clock over and over, and prints nothing while it does. Two readings a
+millisecond or more apart are a wait: the end of one of its turns and the start of the next. For
+each turn it keeps how long the turn ran, how long the wait after it was, the longest it went
+between two readings inside the turn, and how far b's count and c's rose by the next turn; and it
+counts every gap between two readings inside a turn by its size, in powers of two. After its
+turns, 50 on QEMU and 3,000 on the board, it prints them. The build tool reads the report
+(<code>report-read</code>) and holds each turn to the schedule of the description the image was built
+from, by the tick in the kernel's own configuration (<code>held-from-build</code>, <code>run-held</code>): b's count
+rose and c's, so all three domains ran in that round; the turn ran, and the wait lasted, within
+half a tick of the schedule's ticks, nearer it than any schedule a tick off; and b's count rose
+over c's nearer 3 to 2 than a turn of either's a tick off would have it.</li>
+<li><strong>On QEMU it holds</strong> (<code>tested</code>, <code>turns-on-qemu</code>, <code>turns-on-qemu-debug</code>). On the verified
+kernel, on the Mac (2026-12-27), in 50 rounds a ran 10.000298 to 10.000456 ms a turn and waited
+10.002522 to 10.002922 ms, and b's count rose 1.4999 to 1.5002 times c's. The longest a went
+between two readings inside a turn was 814 ns, and 200 of those gaps were of 512 ns or more:
+four a turn, as many as the kernel's ticks that fall inside a turn of five. QEMU's time in these
+runs is its count of instructions run, a nanosecond each, and its clock reads that time
+(<code>-icount shift=0 -rtc clock=vm</code>): four runs printed the same lines. So they show the kernel
+keeping its schedule, and nothing of how long a real machine takes.</li>
+<li><strong>Two things it measured that nothing here explains.</strong> A round took 20.003106 ms on average,
+3.1 µs over the schedule's. seL4 sets each next tick 2 ms from the time it reads as it handles
+the last (<code>resetTimer</code>, <code>src/arch/riscv/machine/hardware.c</code>, read); whether that is the 3.1 µs
+was not isolated, and is <code>unknown</code>. And without those two options the timekeeper measured its
+turns of five ticks at 11.9 to 15.2 ms, in four runs, where the schedule's is 10 ms; with
+QEMU's clock on QEMU's own time but that time not its count of instructions, 12.2 to 15.2 ms,
+in two runs. Why is <code>unknown</code>. The test refuses such a run.</li>
+<li><strong>On the board it ran once</strong> (<code>measured</code>,
+<code>lab/records/2026-12-27-vf2-step3-turns-on-the-board.toml</code>, lab log 80 to 82;
+<code>turns-on-board</code>). There the clock is channel 0 of the chip's timer, 24 MHz, which a sets and
+starts, so a maps the timer's first page, with all four channels' registers, to write too,
+under a policy of the board's own (<code>board-built</code>, <code>board-description</code>). With the image in the
+board's RAM, under the firmware built from source, <code>cargo xtask board-turns</code> started it as
+<code>board-guard</code> starts the pump guard's, and held the report as above, and the time the
+measuring took by the timer to the time between its two lines by the Mac's clock
+(<code>board-run-tool</code> is that tool against a stand-in for the board, where it sends nothing after
+the start). On the verified kernel, in 3,000 rounds, a minute: b's count rose and c's in every
+round; a ran 10.000292 to 10.000750 ms a turn and waited 10.004792 to 10.005125 ms; b's count
+rose 1.4999 to 1.5002 times c's; and the measuring took 60.027 s by the timer, and its two
+lines came 60.032 s apart by the Mac's clock, which is not quite the same interval. That is
+one run, on one kernel: the debug kernel's image is built for the board and has not run
+there. A second reader checked the record and the log against the recordings and the source:
+no figure was wrong, and where the record said as seen what only the program's source says,
+it now says which (lab log 83).</li>
+<li><strong>The delay it measured there</strong> (<code>measured</code>, the same record; <code>worst-delay</code>). Of the 82,448,357
+gaps between two of a's readings inside its turns, all but 12,022 were of 8 to 15 of the
+timer's ticks, under 0.667 µs. The longest was 52 ticks, 2.167 µs, and in every one of the
+3,000 turns the longest was 49 to 52 ticks. 12,001 gaps were of 32 ticks or more, 1.333 µs:
+one more than four a turn, and four of the kernel's ticks fall inside a turn of five (the
+schedule, and seL4's <code>timerTick</code>). The count fits one such gap for each tick the kernel takes
+inside a's turn, the timer interrupt's path through OpenSBI and seL4 and back; nothing in the
+run says which gap is which. From the schedule's 10 ms, the furthest a turn of a's was is
+0.75 µs over, and the furthest a wait 5.125 µs over, each with its edges where the measure
+takes them, up to one gap between readings from the true ones; a round, which that doesn't
+touch, took 20.005501 ms on average, 5.5 µs over the schedule's. These are the largest of one
+run of a minute in which, by the description and the program, no device a partition holds
+interrupts and no partition calls the kernel. They are no bound, and what the delay is under
+either is <code>unknown</code> (<code>delay-bound</code>). So are why a round runs 5.5 µs over (on QEMU, 3.1), what
+the one gap over four a turn was, and what the 21 gaps of 16 to 31 ticks were.</li>
+<li><strong>Every build of a QEMU image differs in 32 bytes.</strong> seL4's build, which the build tool runs
+each time, has QEMU dump its device tree (<code>src/plat/qemu-riscv-virt/config.cmake</code>), the dump
+carries a random <code>rng-seed</code>, and the image holds the tree: two builds of step 0's image from
+one source differed in those 32 bytes and no other (2026-12-27). So a QEMU image's hash doesn't say whether a change reached
+it. Each system's description and its partition's program do, and the board's images, built
+from seL4's own tree for the Star64. Rebuilt with step 3's change, the board's images of step
+1, the pump guard, its Takeover and the Takeover's control are the bytes the lab's records hold
+from their runs on the board (<code>lab/records/</code>, 2026-12-25 and 2026-12-26), and every description
+and program built before the change came out the same bytes after it. A comment can change
+them: lines of comment added to the two clock drivers' files, which moved the code below them,
+changed the pump guard's images and step 3's, and with the comments kept to the lines they
+replaced the images were the recorded bytes again (2026-12-27). What in an image holds a
+line's place was not looked for.</li>
+</ul>
+<p>What a run doesn't show: b's and c's own turns and waits, which no clock of theirs measures (a
+count is how often a loop came round, and no time); what ran in a wait beyond the two counts; and
+a turn's length to better than the gap between two of a's readings. A stall inside a turn of a millisecond or more would be taken for a wait in which no
+count rose, and the run refused.</p>
+<p>Step 3's own code is in the trusted base, as step 0's is: the partitions and the measure
+(<code>riscv-computer-partition</code>), the description and its check (<code>riscv-computer-description</code>), and
+the build tool (<code>riscv-computer-build</code>). None of it is proved.</p>
 <h2 id="how-it-is-reviewed">How it is reviewed</h2>
 <p>Each layer is finished before the next is built on it (Jon, 2026-12-03: "I like to build via
 diamonding the foundational most layer, and build up by doing that"), and "the lower the level the

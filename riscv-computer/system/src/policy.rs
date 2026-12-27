@@ -38,8 +38,10 @@
 //! and never the initializer's ([`schedule`]). seL4 runs only the current domain's threads
 //! (`chooseThread`, `src/kernel/thread.c`), so a domain the schedule leaves out never runs its
 //! threads; and with a schedule that ran domain 0 too, the initializer, with its capabilities, ran
-//! again: on a debug kernel, it logged that it was done (2026-12-04). How long each domain runs is
-//! not checked.
+//! again: on a debug kernel, it logged that it was done (2026-12-04). How long each domain runs
+//! is checked for a label that says how long: `runs`, the kernel ticks its domain is to run in
+//! each round of the schedule, at the least, and `waits`, the most it is to wait between two of
+//! its turns ([`shares`]). For a label that says neither, it is not checked.
 //!
 //! rust-sel4's initializer is in the graph as a label of its own, [`INITIALIZER`], which holds no
 //! object of the description. It makes the objects, but for the frames `add-spec` embeds in its own
@@ -115,8 +117,8 @@ use std::collections::{BTreeMap, BTreeSet};
 use std::ops::Range;
 
 use sel4_capdl_initializer_types::{
-    Cap, CapSlot, CapTableEntry, DomainSchedDuration, InputSpec, Object, ObjectId, Rights, Word,
-    cap, object as obj,
+    Cap, CapSlot, CapTableEntry, DomainSchedDuration, DomainSchedEntry, InputSpec, Object,
+    ObjectId, Rights, Word, cap, object as obj,
 };
 use serde::Deserialize;
 
@@ -163,6 +165,12 @@ pub const STEP0: &str = include_str!("../step0-policy.toml");
 /// Step 1's policy.
 pub const STEP1: &str = include_str!("../step1-policy.toml");
 
+/// Step 3's policy, on QEMU: three partitions, each to run and to wait as it says.
+pub const STEP3: &str = include_str!("../step3-policy.toml");
+/// Step 3's policy on the board: [`STEP3`]'s, but for the clock, which is the chip's timer, and
+/// which the timekeeper may write too.
+pub const STEP3_STAR64: &str = include_str!("../step3-star64-policy.toml");
+
 /// The pump guard's stage 1 policy, on QEMU.
 pub const GUARD1: &str = include_str!("../guard1-policy.toml");
 /// The pump guard's stage 1 policy, on the board: [`GUARD1`]'s, but for the clock, which is the
@@ -204,6 +212,11 @@ pub struct Label {
     pub objects: Vec<String>,
     /// The scheduler domain its threads run in (`pasDomainAbs`, `Types.thy`): see [`domains`].
     pub domain: Option<u8>,
+    /// How many kernel ticks its domain is to run in each round of the schedule, at the least:
+    /// see [`schedule`]. The check's own; l4v's policy has no time.
+    pub runs: Option<u64>,
+    /// How many kernel ticks its domain is to wait between two of its turns, at the most.
+    pub waits: Option<u64>,
     /// The devices its objects may be at, by their paths in the kernel's device tree: see
     /// [`placed`].
     #[serde(default)]
@@ -234,8 +247,9 @@ pub const NUM_DOMAINS: u8 = 16;
 
 /// Reads a policy, and refuses one that names a label twice, in other than lowercase, or
 /// [`INITIALIZER`], or gives two labels one domain, or a label [`INITIALIZER_DOMAIN`] or one past
-/// [`NUM_DOMAINS`], or names a device twice, in one label or in two, or allows between labels it
-/// doesn't name, from a label to itself, or nothing.
+/// [`NUM_DOMAINS`], or says how long a label with no domain runs or waits, or names a device
+/// twice, in one label or in two, or allows between labels it doesn't name, from a label to
+/// itself, or nothing.
 pub fn load(text: &str) -> Result<Policy, String> {
     let policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
     let mut names = BTreeSet::new();
@@ -274,6 +288,12 @@ pub fn load(text: &str) -> Result<Policy, String> {
                     label.name
                 ));
             }
+        }
+        if label.domain.is_none() && (label.runs.is_some() || label.waits.is_some()) {
+            return Err(format!(
+                "label {}: how long it runs or waits, and no domain to",
+                label.name
+            ));
         }
         for device in &label.devices {
             if let Some(other) = devices.insert(device.as_str(), label.name.as_str()) {
@@ -772,29 +792,19 @@ pub fn domains(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
     Ok(())
 }
 
-/// Refuses a description whose domain schedule runs the initializer's domain, or never runs a
-/// domain the policy names; and, where the policy names one, a description with no schedule, or one
-/// the initializer never starts, under which only the initializer's domain runs (seL4's first
-/// schedule: `init_core_state`, `src/kernel/boot.c`). The schedule runs from its start entry to the
-/// first end marker, then from its start entry again (`nextDomain`, `src/kernel/thread.c`); an
-/// entry before the start or past that end marker never runs. A start that is no entry of the
-/// description, or is an end marker, is refused, and so is a shifted schedule, which no case here
-/// is written for. seL4 itself refuses a start past its own schedule's entries or at an end marker
+/// The entries of `spec`'s domain schedule that seL4 runs, in order, each a domain and how long
+/// its turn is: from the entry the schedule is started at to the first end marker, and then
+/// from that entry again (`nextDomain`, `src/kernel/thread.c`); an entry before the start or
+/// past that end marker never runs. Nothing for a description with no schedule. One the
+/// initializer never starts is refused, under which only the initializer's domain runs (seL4's
+/// first schedule: `init_core_state`, `src/kernel/boot.c`); and one started at no entry of the
+/// description, or at an end marker; and a shifted one, which no case here is written for. seL4
+/// itself refuses a start past its own schedule's entries or at an end marker
 /// (`decodeDomainScheduleSetStart`, `src/object/domain.c`), but not one at its own first entry,
 /// which runs domain 0, where the description has none.
-pub fn schedule(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
-    let named: BTreeMap<u8, &str> = policy
-        .label
-        .iter()
-        .filter_map(|l| l.domain.map(|d| (d, l.name.as_str())))
-        .collect();
+pub fn round(spec: &InputSpec) -> Result<Option<Vec<DomainSchedEntry>>, String> {
     let Some(entries) = &spec.domain_schedule else {
-        return match named.first_key_value() {
-            None => Ok(()),
-            Some((d, label)) => Err(format!(
-                "no domain schedule: domain {d}, {label}'s, never runs"
-            )),
-        };
+        return Ok(None);
     };
     if spec.domain_idx_shift.is_some() {
         return Err("a shifted domain schedule: no case written for it".to_string());
@@ -809,23 +819,118 @@ pub fn schedule(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
             "the schedule starts at entry {}, which it hasn't",
             start.0
         ))?;
-    let runs: Vec<u8> = entries[first..]
+    let runs: Vec<DomainSchedEntry> = entries[first..]
         .iter()
         .take_while(|e| e.duration != DomainSchedDuration::EndMarker)
-        .map(|e| e.domain)
+        .copied()
         .collect();
     if runs.is_empty() {
         return Err(format!(
             "the schedule starts at entry {first}, an end marker"
         ));
     }
-    if runs.contains(&INITIALIZER_DOMAIN) {
+    Ok(Some(runs))
+}
+
+/// What a domain gets of a round of the schedule, in kernel ticks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Share {
+    /// How many ticks it runs in a round, over all its turns.
+    pub runs: u64,
+    /// The most ticks between two of its turns, one round after another: nothing for a domain
+    /// that runs alone.
+    pub waits: u64,
+}
+
+/// What each domain `round` runs gets of it ([`Share`]), the round read as seL4 runs it, one
+/// after another: entries of one domain that follow each other are one turn, the round's last
+/// and its first among them. A turn whose length is in microseconds is refused: the initializer
+/// makes ticks of it by the kernel's own tick (`us_to_ticks`, `initialize.rs`), which no case
+/// here is written for.
+pub fn shares(round: &[DomainSchedEntry]) -> Result<BTreeMap<u8, Share>, String> {
+    let mut ticks = Vec::new();
+    for entry in round {
+        match entry.duration {
+            DomainSchedDuration::Ticks(n) => ticks.push((entry.domain, n.get())),
+            DomainSchedDuration::Us(_) => {
+                return Err(format!(
+                    "domain {}'s turn is in microseconds: no case written for it",
+                    entry.domain
+                ));
+            }
+            DomainSchedDuration::EndMarker => {
+                return Err("an end marker inside the round".to_string());
+            }
+        }
+    }
+    let mut shares = BTreeMap::new();
+    for &(domain, _) in &ticks {
+        if shares.contains_key(&domain) {
+            continue;
+        }
+        let runs = ticks.iter().filter(|t| t.0 == domain).map(|t| t.1).sum();
+        // From the end of one of its turns, round and round, to the start of its next.
+        let after = ticks.iter().rposition(|t| t.0 == domain).unwrap() + 1;
+        let (mut waits, mut waiting) = (0, 0);
+        for &(other, n) in ticks[after..].iter().chain(&ticks[..after]) {
+            waiting = if other == domain { 0 } else { waiting + n };
+            waits = waits.max(waiting);
+        }
+        shares.insert(domain, Share { runs, waits });
+    }
+    Ok(shares)
+}
+
+/// Refuses a description whose domain schedule ([`round`]) runs the initializer's domain, or
+/// never runs a domain the policy names; and, where the policy names one, a description with no
+/// schedule. Where a label says how long its domain is to run or wait, it refuses a schedule
+/// that runs it fewer ticks a round, or has it wait more between two turns ([`shares`]).
+pub fn schedule(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
+    let named: BTreeMap<u8, &str> = policy
+        .label
+        .iter()
+        .filter_map(|l| l.domain.map(|d| (d, l.name.as_str())))
+        .collect();
+    let Some(round) = round(spec)? else {
+        return match named.first_key_value() {
+            None => Ok(()),
+            Some((d, label)) => Err(format!(
+                "no domain schedule: domain {d}, {label}'s, never runs"
+            )),
+        };
+    };
+    if round.iter().any(|e| e.domain == INITIALIZER_DOMAIN) {
         return Err(format!(
             "the schedule runs domain {INITIALIZER_DOMAIN}, the initializer's"
         ));
     }
-    if let Some((d, label)) = named.iter().find(|(d, _)| !runs.contains(d)) {
+    if let Some((d, label)) = named
+        .iter()
+        .find(|(d, _)| !round.iter().any(|e| e.domain == **d))
+    {
         return Err(format!("the schedule never runs domain {d}, {label}'s"));
+    }
+    let timed = |l: &&Label| l.runs.is_some() || l.waits.is_some();
+    if policy.label.iter().any(|l| timed(&l)) {
+        let shares = shares(&round)?;
+        for label in policy.label.iter().filter(timed) {
+            // A label that says how long has a domain ([`load`]), and the schedule runs it.
+            let Some(share) = label.domain.and_then(|d| shares.get(&d)) else {
+                return Err(format!("label {}: no domain the schedule runs", label.name));
+            };
+            if let Some(runs) = label.runs.filter(|&runs| share.runs < runs) {
+                return Err(format!(
+                    "{}'s domain runs {} ticks a round, and is to run {runs}",
+                    label.name, share.runs
+                ));
+            }
+            if let Some(waits) = label.waits.filter(|&waits| share.waits > waits) {
+                return Err(format!(
+                    "{}'s domain waits {} ticks between two turns, and is to wait {waits} at the most",
+                    label.name, share.waits
+                ));
+            }
+        }
     }
     Ok(())
 }

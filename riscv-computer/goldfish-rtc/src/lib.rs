@@ -13,8 +13,8 @@
 //! 0x08 to 0x1c, are left alone, and a mapping that can't be written is enough for it.
 //!
 //! The device is reached through [`Registers`], so the driver is tested on the host against a
-//! model of it (the tests below) and is to run on seL4 against the mapped device ([`Mmio`]). That
-//! it tells the time on QEMU is `unknown`: no partition holds it yet.
+//! model of it (the tests below) and runs on seL4 against the mapped device ([`Mmio`]), in the
+//! pump guard's pump side and in step 3's timekeeper, whose runs give QEMU `-rtc clock=vm`.
 #![cfg_attr(not(test), no_std)]
 
 /// The low 32 bits of the time, read. The read keeps the high 32 for [`TIME_HIGH`].

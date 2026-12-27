@@ -24,6 +24,10 @@
 //! partition in a domain of its own, which the schedule runs in turn. Its rules are tests below
 //! too.
 //!
+//! Step 3's system ([`step3`]) is three partitions from one image: a, the timekeeper, which maps
+//! the serial port and a clock, and b and c, which each count in a page of its own that a maps to
+//! read; each in a domain of its own, with a turn of its own length ([`STEP3_TICKS`]).
+//!
 //! The initializer takes the objects in the order listed (`create_objects`, in
 //! `crates/sel4-capdl-initializer/src/initialize.rs`, rust-sel4 at f631577e): first those at a
 //! fixed physical address, in address order, then the rest from the largest to the smallest. It
@@ -247,6 +251,34 @@ pub const GUARD1_DOMAIN_TICKS: u64 = STEP1_DOMAIN_TICKS;
 /// The priority of each partition's one thread. It decides nothing: see [`STEP1_PRIORITY`].
 pub const GUARD1_PRIORITY: u8 = 100;
 
+/// The scheduler domains step 3's three partitions run in, a's, b's and c's, which its policy
+/// names for them: none the initializer's, and no two the same.
+pub const STEP3_A_DOMAIN: u8 = 1;
+pub const STEP3_B_DOMAIN: u8 = 2;
+pub const STEP3_C_DOMAIN: u8 = 3;
+const _: () = assert!(
+    STEP3_A_DOMAIN != policy::INITIALIZER_DOMAIN
+        && STEP3_B_DOMAIN != policy::INITIALIZER_DOMAIN
+        && STEP3_C_DOMAIN != policy::INITIALIZER_DOMAIN
+        && STEP3_A_DOMAIN != STEP3_B_DOMAIN
+        && STEP3_A_DOMAIN != STEP3_C_DOMAIN
+        && STEP3_B_DOMAIN != STEP3_C_DOMAIN
+);
+/// Step 3's domain schedule: each domain, in the order the schedule runs them, and how many
+/// kernel ticks its turn lasts. The three lengths differ, so that a measure of one can't pass
+/// for another's: a's 10 ms, b's 6 ms and c's 4 ms at the 2 ms tick the kernels here are built
+/// with ([`STEP1_DOMAIN_TICKS`]), a round of 20 ms.
+pub const STEP3_TICKS: [(u8, u64); 3] = [
+    (STEP3_A_DOMAIN, 5),
+    (STEP3_B_DOMAIN, 3),
+    (STEP3_C_DOMAIN, 2),
+];
+/// The priority of each partition's one thread. It decides nothing: see [`STEP1_PRIORITY`].
+pub const STEP3_PRIORITY: u8 = 100;
+// The timekeeper finds each next count page this far past the one before ([`partition`]).
+const _: () = assert!(abi::COUNT_STRIDE == 2 * PAGE);
+const _: () = assert!(abi::TURN_TAKERS == STEP3_TICKS.len() - 1);
+
 /// Each thread's CNode holds two slots: step 0's threads use slot [`abi::FAULT_ENDPOINT_SLOT`],
 /// and step 1's none.
 const CNODE_BITS: u8 = 1;
@@ -386,6 +418,23 @@ pub struct Guard1Layout {
     pub pump_page: u64,
     /// Where the outside program maps the status page, to read.
     pub outside_page: u64,
+}
+
+/// Where step 3's description puts each partition's thread's pieces, and where each partition
+/// maps what it holds or shares, for its tests.
+#[derive(Clone, Copy, Debug)]
+pub struct Step3Layout {
+    pub a: ThreadLayout,
+    /// b's thread's pieces, then c's.
+    pub takers: [ThreadLayout; abi::TURN_TAKERS],
+    /// Where a maps the serial port.
+    pub uart: u64,
+    /// Where a maps its clock.
+    pub clock: u64,
+    /// Where a maps b's count page, and then c's, each to read.
+    pub read_at: [u64; abi::TURN_TAKERS],
+    /// Where b maps its own count page, and c its own, each to read and write.
+    pub counted_at: [u64; abi::TURN_TAKERS],
 }
 
 /// One thing a thread tries in the pump guard's Takeover: the thread's TCB's name, which the debug
@@ -928,15 +977,15 @@ fn partition(
     Ok((layouts, uart_vaddr, extra_vaddrs))
 }
 
-/// A domain schedule that runs each of `domains` in turn, `ticks` kernel ticks a turn, from its
+/// A domain schedule that runs each of `turns`' domains in turn, for its kernel ticks, from its
 /// first entry. The initializer writes it, and starts it last (`init_domain_schedule`,
 /// `start_domain_schedule`); seL4 then switches to its first entry at once, and never back to the
 /// initializer's domain, which no schedule here runs.
-fn schedule(spec: &mut InputSpec, domains: &[u8], ticks: u64) {
+fn schedule(spec: &mut InputSpec, turns: &[(u8, u64)]) {
     spec.domain_schedule = Some(
-        domains
+        turns
             .iter()
-            .map(|&domain| DomainSchedEntry {
+            .map(|&(domain, ticks)| DomainSchedEntry {
                 domain,
                 duration: DomainSchedDuration::Ticks(NonZero::new(ticks).unwrap()),
             })
@@ -1009,7 +1058,7 @@ pub fn step0(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Layout), String
     };
     let mut spec = b.finish(sizes)?;
     // The schedule runs step 0's domain alone.
-    schedule(&mut spec, &[STEP0_DOMAIN], STEP0_DOMAIN_TICKS);
+    schedule(&mut spec, &[(STEP0_DOMAIN, STEP0_DOMAIN_TICKS)]);
     Ok((spec, layout))
 }
 
@@ -1105,8 +1154,10 @@ pub fn step1(
     let mut spec = b.finish(sizes)?;
     schedule(
         &mut spec,
-        &[STEP1_A_DOMAIN, STEP1_B_DOMAIN],
-        STEP1_DOMAIN_TICKS,
+        &[
+            (STEP1_A_DOMAIN, STEP1_DOMAIN_TICKS),
+            (STEP1_B_DOMAIN, STEP1_DOMAIN_TICKS),
+        ],
     );
     Ok((spec, layout))
 }
@@ -1361,8 +1412,10 @@ fn guard1_with(
     let mut spec = b.finish(sizes)?;
     schedule(
         &mut spec,
-        &[GUARD1_PUMP_DOMAIN, GUARD1_OUTSIDE_DOMAIN],
-        GUARD1_DOMAIN_TICKS,
+        &[
+            (GUARD1_PUMP_DOMAIN, GUARD1_DOMAIN_TICKS),
+            (GUARD1_OUTSIDE_DOMAIN, GUARD1_DOMAIN_TICKS),
+        ],
     );
     Ok((
         spec,
@@ -1372,6 +1425,103 @@ fn guard1_with(
         outside_threads,
         outside_extras[0],
     ))
+}
+
+/// Step 3's system (`docs/riscv-computer.md`, "The steps"), for the partition image `image`, on
+/// the machine whose `places` these are: three partitions, each its own address space, all from
+/// `image`, each with one thread, which the role register tells apart. Partition a, the
+/// timekeeper, holds the serial port, to read and write, and a clock ([`Places::clock`]): on
+/// QEMU mapped to be read alone, and on the board to be written too, since its driver there sets
+/// the timer's channel and starts it. Partitions b and c, the turn takers, hold no device. Two
+/// pages of RAM are each in two partitions: b's count page, which b maps to read and write and a
+/// to read, and c's, the same for c. Partition a maps b's and then c's
+/// [`abi::COUNT_STRIDE`] apart, and its thread is told where the first is; b's and c's are each
+/// told where its own is. Each partition's thread runs in a domain of its own, and the domain
+/// schedule runs them in turn, a's first, each for its own number of ticks ([`STEP3_TICKS`]).
+/// No thread has a capability in its CNode, nor a fault endpoint: a fault stops it.
+pub fn step3(
+    image: &Image,
+    sizes: &Sizes,
+    places: &Places,
+) -> Result<(InputSpec, Step3Layout), String> {
+    let mut b = Builder {
+        objects: Vec::new(),
+    };
+    let uart = b.frame("uart", Some(UART_PADDR), no_fill());
+    let clock = b.frame("clock", Some(places.clock), no_fill());
+    let counts = ["turns_b", "turns_c"].map(|name| b.frame(name, None, no_fill()));
+    let thread = |role, clock| Thread {
+        name: "main",
+        role,
+        priority: STEP3_PRIORITY,
+        caps: Vec::new(),
+        fault_endpoint: 0,
+        probe: 0,
+        counter: 0,
+        ipc_paddr: None,
+        stack_paddr: None,
+        page: Some(0),
+        clock,
+    };
+    // The count pages first, in the takers' order, so that the timekeeper's a3 is the first's
+    // address; then the clock.
+    let mut extras: Vec<Extra> = counts
+        .iter()
+        .map(|&frame| Extra {
+            frame,
+            write: false,
+            cached: true,
+        })
+        .collect();
+    extras.push(Extra {
+        frame: clock,
+        write: places.clock_written,
+        cached: false,
+    });
+    let (a, a_uart, a_extras) = partition(
+        &mut b,
+        "a_",
+        image,
+        vec![thread(abi::ROLE_TIMEKEEPER, Some(counts.len()))],
+        Some(uart),
+        &extras,
+        STEP3_A_DOMAIN,
+    )?;
+    let read_at: [u64; abi::TURN_TAKERS] = std::array::from_fn(|i| a_extras[i]);
+    if (0..)
+        .zip(read_at)
+        .any(|(i, at)| at != read_at[0] + i * abi::COUNT_STRIDE)
+    {
+        return Err(format!(
+            "a's count pages are at {read_at:#x?}, not {:#x} apart",
+            abi::COUNT_STRIDE
+        ));
+    }
+    let mut takers = Vec::new();
+    for (prefix, frame, domain) in [
+        ("b_", counts[0], STEP3_B_DOMAIN),
+        ("c_", counts[1], STEP3_C_DOMAIN),
+    ] {
+        let extra = Extra {
+            frame,
+            write: true,
+            cached: true,
+        };
+        let taker = vec![thread(abi::ROLE_TURN_TAKER, None)];
+        let (threads, _, at) = partition(&mut b, prefix, image, taker, None, &[extra], domain)?;
+        takers.push((threads[0], at[0]));
+    }
+    let layout = Step3Layout {
+        a: a[0],
+        takers: [takers[0].0, takers[1].0],
+        uart: a_uart,
+        clock: a_extras[counts.len()],
+        read_at,
+        counted_at: [takers[0].1, takers[1].1],
+    };
+    let mut spec = b.finish(sizes)?;
+    schedule(&mut spec, &STEP3_TICKS);
+    Ok((spec, layout))
 }
 
 /// The spec as `add-spec --spec-json` reads it.

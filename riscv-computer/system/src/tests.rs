@@ -3787,3 +3787,625 @@ fn the_control_s_policy_is_the_guard_s_and_the_port_for_the_outside_program() {
     }
     assert_ne!(policy::GUARD1_BREACHED, policy::GUARD1_BREACHED_STAR64);
 }
+
+fn step3_spec() -> (InputSpec, Step3Layout) {
+    step3(&image(), &Sizes::new(false), &VIRT).unwrap()
+}
+
+fn step3_policy() -> policy::Policy {
+    policy::load(policy::STEP3).unwrap()
+}
+
+/// A turn of `ticks` kernel ticks for `domain`.
+fn turn_of(domain: u8, ticks: u64) -> DomainSchedEntry {
+    DomainSchedEntry {
+        domain,
+        duration: DomainSchedDuration::Ticks(NonZero::new(ticks).unwrap()),
+    }
+}
+
+/// `spec` with these turns for its schedule, started at the first.
+fn with_turns(spec: &InputSpec, turns: &[(u8, u64)]) -> InputSpec {
+    let mut s = spec.clone();
+    s.domain_schedule = Some(turns.iter().map(|&(d, n)| turn_of(d, n)).collect());
+    s.domain_set_start = Some(Word(0));
+    s
+}
+
+fn share(runs: u64, waits: u64) -> policy::Share {
+    policy::Share { runs, waits }
+}
+
+/// Step 3's system is three partitions (`step3`'s doc), each its own address space and domain,
+/// each with one thread told its role and where its partition maps what it is to use. Two frames
+/// are each in two partitions: b's count page, which b maps to read and write and a to read, and
+/// c's, the same for c; b and c share none. Partition a alone maps a device: the serial port, to
+/// read and write, and its clock, to read. Partition a maps the two count pages
+/// [`abi::COUNT_STRIDE`] apart, b's first, and its thread is told where b's is. Each of the pages
+/// has an unmapped page on either side, in each partition. The schedule runs a's domain for 5
+/// ticks, then b's for 3, then c's for 2, and round again.
+#[test]
+fn step3_is_three_partitions_and_a_reads_the_counts_of_the_other_two() {
+    let (spec, layout) = step3_spec();
+    let fixed: Vec<(&str, u64)> = spec
+        .objects
+        .iter()
+        .filter_map(|o| Some((o.name.as_deref()?, o.object.paddr()?.0)))
+        .collect();
+    assert_eq!(fixed, [("clock", RTC_PADDR), ("uart", UART_PADDR)]);
+
+    let [a, b, c] = ["a_vspace", "b_vspace", "c_vspace"].map(|root| mappings_of(&spec, root));
+    let frames = |m: &BTreeMap<u64, cap::Frame>| -> BTreeSet<ObjectId> {
+        m.values().map(|f| f.object).collect()
+    };
+    let [turns_b, turns_c] = ["turns_b", "turns_c"].map(|name| id_of(&spec, name));
+    assert_ne!(turns_b, turns_c);
+    assert_eq!(&frames(&a) & &frames(&b), BTreeSet::from([turns_b]));
+    assert_eq!(&frames(&a) & &frames(&c), BTreeSet::from([turns_c]));
+    assert_eq!(&frames(&b) & &frames(&c), BTreeSet::new());
+
+    let shown = |m: &BTreeMap<u64, cap::Frame>, at: u64| {
+        let f = &m[&at];
+        (
+            f.object,
+            f.rights.read,
+            f.rights.write,
+            f.executable,
+            f.cached,
+        )
+    };
+    let [read_b, read_c] = layout.read_at;
+    let [counted_b, counted_c] = layout.counted_at;
+    assert_eq!(read_c, read_b + abi::COUNT_STRIDE);
+    assert_eq!(shown(&a, read_b), (turns_b, true, false, false, true));
+    assert_eq!(shown(&a, read_c), (turns_c, true, false, false, true));
+    assert_eq!(shown(&b, counted_b), (turns_b, true, true, false, true));
+    assert_eq!(shown(&c, counted_c), (turns_c, true, true, false, true));
+    assert_eq!(
+        shown(&a, layout.uart),
+        (id_of(&spec, "uart"), true, true, false, false)
+    );
+    assert_eq!(
+        shown(&a, layout.clock),
+        (id_of(&spec, "clock"), true, false, false, false)
+    );
+    // Each is mapped once where it is mapped, and b and c map no device.
+    let places = |m: &BTreeMap<u64, cap::Frame>, frame: ObjectId| -> Vec<u64> {
+        m.iter()
+            .filter(|(_, f)| f.object == frame)
+            .map(|(&v, _)| v)
+            .collect()
+    };
+    assert_eq!(places(&a, turns_b), [read_b]);
+    assert_eq!(places(&a, turns_c), [read_c]);
+    assert_eq!(places(&b, turns_b), [counted_b]);
+    assert_eq!(places(&c, turns_c), [counted_c]);
+    for maps in [&b, &c] {
+        assert!(
+            maps.values()
+                .all(|f| object(&spec, f.object).object.paddr().is_none())
+        );
+    }
+    for (maps, page) in [
+        (&a, layout.uart),
+        (&a, layout.clock),
+        (&a, read_b),
+        (&a, read_c),
+        (&b, counted_b),
+        (&c, counted_c),
+    ] {
+        assert!(!maps.contains_key(&(page - PAGE)), "{page:#x}");
+        assert!(!maps.contains_key(&(page + PAGE)), "{page:#x}");
+    }
+
+    let threads = [
+        (
+            "a",
+            abi::ROLE_TIMEKEEPER,
+            STEP3_A_DOMAIN,
+            layout.a,
+            layout.uart,
+            read_b,
+            layout.clock,
+        ),
+        (
+            "b",
+            abi::ROLE_TURN_TAKER,
+            STEP3_B_DOMAIN,
+            layout.takers[0],
+            0,
+            counted_b,
+            0,
+        ),
+        (
+            "c",
+            abi::ROLE_TURN_TAKER,
+            STEP3_C_DOMAIN,
+            layout.takers[1],
+            0,
+            counted_c,
+            0,
+        ),
+    ];
+    for (p, role, domain, t, uart, page, clock) in threads {
+        let name = format!("{p}_tcb_main");
+        let Object::Tcb(tcb) = named(&spec, &name) else {
+            panic!()
+        };
+        let x = &tcb.extra;
+        assert_eq!(x.domain, Some(domain), "{name}");
+        assert_eq!(x.gprs.len(), abi::ARGS, "{name}");
+        assert_eq!(x.gprs[abi::ARG_ROLE].0, role, "{name}");
+        assert_eq!(x.gprs[abi::ARG_IPC_BUFFER].0, t.ipc_buffer, "{name}");
+        assert_eq!(x.gprs[abi::ARG_UART].0, uart, "{name}");
+        assert_eq!(x.gprs[abi::ARG_PAGE].0, page, "{name}");
+        assert_eq!(x.gprs[abi::ARG_CLOCK].0, clock, "{name}");
+        assert_eq!((x.ip.0, x.sp.0), (image().entry, t.stack_top), "{name}");
+        assert_eq!((x.prio, x.max_prio), (STEP3_PRIORITY, 0), "{name}");
+        assert_eq!(x.master_fault_ep, Some(Word(0)), "{name}");
+        assert!(x.resume, "{name}");
+        let cap_in = |slot| &tcb.slots.iter().find(|e| e.slot == slot).unwrap().cap;
+        assert_eq!(
+            cap_in(obj::Tcb::SLOT_VSPACE).obj(),
+            id_of(&spec, &format!("{p}_vspace")),
+            "{name}"
+        );
+        let cnode = cap_in(obj::Tcb::SLOT_CSPACE).obj();
+        assert_eq!(slots(&object(&spec, cnode).object), [], "{name}'s CNode");
+    }
+    let tcbs = spec
+        .objects
+        .iter()
+        .filter(|o| matches!(o.object, Object::Tcb(_)));
+    assert_eq!(tcbs.count(), 3);
+    assert_eq!((STEP3_A_DOMAIN, STEP3_B_DOMAIN, STEP3_C_DOMAIN), (1, 2, 3));
+
+    let turns = vec![turn_of(1, 5), turn_of(2, 3), turn_of(3, 2)];
+    assert_eq!(spec.domain_schedule, Some(turns.clone()));
+    assert_eq!(spec.domain_set_start, Some(Word(0)));
+    assert_eq!(policy::round(&spec), Ok(Some(turns)));
+}
+
+/// The entries seL4 runs are those from the schedule's start to its first end marker
+/// (`policy::round`), and a domain's share of them is the ticks of all its turns and the most
+/// ticks between two of its turns, the round taken one after another (`policy::shares`): entries
+/// of one domain that follow each other are one turn, across the round's end too. A turn in
+/// microseconds, and an end marker among the entries, are refused.
+#[test]
+fn a_domain_s_share_of_a_round_is_its_ticks_and_its_longest_wait() {
+    let (spec, _) = step3_spec();
+    let end = DomainSchedEntry {
+        domain: 0,
+        duration: DomainSchedDuration::EndMarker,
+    };
+    let mut cut = spec.clone();
+    cut.domain_schedule = Some(vec![
+        turn_of(9, 1),
+        turn_of(1, 5),
+        turn_of(2, 3),
+        end,
+        turn_of(3, 2),
+    ]);
+    cut.domain_set_start = Some(Word(1));
+    assert_eq!(
+        policy::round(&cut),
+        Ok(Some(vec![turn_of(1, 5), turn_of(2, 3)]))
+    );
+    let mut none = spec.clone();
+    none.domain_schedule = None;
+    assert_eq!(policy::round(&none), Ok(None));
+
+    let shares = |turns: &[(u8, u64)]| {
+        let round: Vec<_> = turns.iter().map(|&(d, n)| turn_of(d, n)).collect();
+        policy::shares(&round).unwrap()
+    };
+    assert_eq!(shares(&[]), BTreeMap::new());
+    // A domain that runs alone waits for nothing.
+    assert_eq!(shares(&[(4, 7)]), BTreeMap::from([(4, share(7, 0))]));
+    assert_eq!(
+        shares(&[(4, 7), (4, 2)]),
+        BTreeMap::from([(4, share(9, 0))])
+    );
+    assert_eq!(
+        shares(&[(1, 5), (2, 3), (3, 2)]),
+        BTreeMap::from([(1, share(5, 5)), (2, share(3, 7)), (3, share(2, 8))])
+    );
+    // Domain 1 has two turns: its longest wait is the longer of the two between them, and the
+    // others each wait across both.
+    assert_eq!(
+        shares(&[(1, 2), (2, 3), (1, 1), (3, 4)]),
+        BTreeMap::from([(1, share(3, 4)), (2, share(3, 7)), (3, share(4, 6))])
+    );
+    // The round's last entry and its first are one turn of domain 1's.
+    assert_eq!(
+        shares(&[(1, 2), (2, 3), (1, 1)]),
+        BTreeMap::from([(1, share(3, 3)), (2, share(3, 3))])
+    );
+    // Two entries of one domain that follow each other are one turn.
+    assert_eq!(
+        shares(&[(1, 3), (1, 2), (2, 3), (3, 2)]),
+        shares(&[(1, 5), (2, 3), (3, 2)])
+    );
+
+    let us = DomainSchedEntry {
+        domain: 2,
+        duration: DomainSchedDuration::Us(NonZero::new(6_000).unwrap()),
+    };
+    assert_eq!(
+        policy::shares(&[turn_of(1, 5), us]),
+        Err("domain 2's turn is in microseconds: no case written for it".to_string())
+    );
+    assert_eq!(
+        policy::shares(&[turn_of(1, 5), end]),
+        Err("an end marker inside the round".to_string())
+    );
+}
+
+/// Step 3's description keeps to step 3's policy, exactly, on QEMU's platform. Each count page
+/// has a label of its own, which its partition may read and write and a only read, and the
+/// policy allows nothing else to b or c: so what a does changes no label but its own and the
+/// serial port's, and what b does changes nothing of c's, nor c of b's (`policy::changes`); what
+/// b or c does can change a, which reads its count. The policy names two devices, the port and
+/// the clock, each a's alone.
+///
+/// Each partition's label says how many ticks its domain is to run in a round, at the least, and
+/// how many it is to wait between two turns, at the most, and the description's schedule gives
+/// each just that: a schedule that runs one of them for a tick less, or has one wait a tick
+/// more, is refused, where a policy that says neither takes it; and so is one with a turn in
+/// microseconds. A schedule that runs them in another order, or gives a its turn in two parts,
+/// keeps to it.
+///
+/// A description in which b maps c's count, or a maps b's to write, or b maps the clock or c
+/// the port, is refused. A policy in which a label with no domain says how long it runs is
+/// refused as it is read.
+#[test]
+fn step3_keeps_to_its_policy_and_each_domain_runs_and_waits_as_it_says() {
+    let (spec, layout) = step3_spec();
+    let policy = step3_policy();
+    policy::check(&spec, &policy, &qemu()).unwrap();
+
+    let allowed: Vec<(&str, &str, &[policy::Auth])> = policy
+        .allow
+        .iter()
+        .map(|a| (a.from.as_str(), a.to.as_str(), a.auth.as_slice()))
+        .collect();
+    use policy::Auth::{Read, Write};
+    assert_eq!(
+        allowed,
+        [
+            ("a", "serial", &[Read, Write][..]),
+            ("a", "clock", &[Read][..]),
+            ("a", "turns-b", &[Read][..]),
+            ("a", "turns-c", &[Read][..]),
+            ("b", "turns-b", &[Read, Write][..]),
+            ("c", "turns-c", &[Read, Write][..]),
+        ]
+    );
+    let devices: Vec<(&str, &[String])> = policy
+        .label
+        .iter()
+        .filter(|l| !l.devices.is_empty())
+        .map(|l| (l.name.as_str(), l.devices.as_slice()))
+        .collect();
+    assert_eq!(
+        devices,
+        [
+            ("serial", &["/soc/serial@10000000".to_string()][..]),
+            ("clock", &["/soc/rtc@101000".to_string()][..]),
+        ]
+    );
+    let timed: Vec<String> = policy
+        .label
+        .iter()
+        .map(|l| format!("{} {:?} {:?} {:?}", l.name, l.domain, l.runs, l.waits))
+        .collect();
+    assert_eq!(
+        timed,
+        [
+            "a Some(1) Some(5) Some(5)",
+            "b Some(2) Some(3) Some(7)",
+            "c Some(3) Some(2) Some(8)",
+            "serial None None None",
+            "clock None None None",
+            "turns-b None None None",
+            "turns-c None None None",
+        ]
+    );
+    // What the policy asks is what the schedule gives, each to the tick.
+    let round = policy::round(&spec).unwrap().unwrap();
+    assert_eq!(
+        policy::shares(&round).unwrap(),
+        BTreeMap::from([(1, share(5, 5)), (2, share(3, 7)), (3, share(2, 8))])
+    );
+
+    fn changes<'p>(policy: &'p policy::Policy, from: &str) -> BTreeSet<&'p str> {
+        policy::changes(policy, from).unwrap()
+    }
+    assert_eq!(changes(&policy, "a"), BTreeSet::from(["a", "serial"]));
+    assert_eq!(
+        changes(&policy, "b"),
+        BTreeSet::from(["a", "b", "serial", "turns-b"])
+    );
+    assert_eq!(
+        changes(&policy, "c"),
+        BTreeSet::from(["a", "c", "serial", "turns-c"])
+    );
+    assert_eq!(
+        changes(&policy, "clock"),
+        BTreeSet::from(["a", "clock", "serial"])
+    );
+
+    // How long each runs and waits.
+    let untimed = policy::load(
+        &policy::STEP3
+            .lines()
+            .filter(|l| !l.starts_with("runs = ") && !l.starts_with("waits = "))
+            .collect::<Vec<_>>()
+            .join("\n"),
+    )
+    .unwrap();
+    assert!(
+        untimed
+            .label
+            .iter()
+            .all(|l| l.runs.is_none() && l.waits.is_none())
+    );
+    policy::check(&spec, &untimed, &qemu()).unwrap();
+    for (turns, says) in [
+        (
+            [(1, 4), (2, 3), (3, 2)],
+            "a's domain runs 4 ticks a round, and is to run 5",
+        ),
+        (
+            [(1, 5), (2, 2), (3, 2)],
+            "b's domain runs 2 ticks a round, and is to run 3",
+        ),
+        (
+            [(1, 5), (2, 3), (3, 1)],
+            "c's domain runs 1 ticks a round, and is to run 2",
+        ),
+        (
+            [(1, 5), (2, 4), (3, 2)],
+            "a's domain waits 6 ticks between two turns, and is to wait 5 at the most",
+        ),
+        (
+            [(1, 5), (2, 3), (3, 3)],
+            "a's domain waits 6 ticks between two turns, and is to wait 5 at the most",
+        ),
+        (
+            [(1, 6), (2, 3), (3, 2)],
+            "b's domain waits 8 ticks between two turns, and is to wait 7 at the most",
+        ),
+    ] {
+        let changed = with_turns(&spec, &turns);
+        assert_eq!(
+            policy::check(&changed, &policy, &qemu()),
+            Err(says.to_string())
+        );
+        policy::check(&changed, &untimed, &qemu()).unwrap();
+    }
+    // A label that says only how long it runs, or only how long it waits, is held to that.
+    let without = |key: &str| {
+        let text: Vec<&str> = policy::STEP3
+            .lines()
+            .filter(|l| !l.starts_with(key))
+            .collect();
+        policy::load(&text.join("\n")).unwrap()
+    };
+    let (runs_alone, waits_alone) = (without("waits = "), without("runs = "));
+    let (short, long) = (
+        with_turns(&spec, &[(1, 4), (2, 3), (3, 2)]),
+        with_turns(&spec, &[(1, 5), (2, 4), (3, 2)]),
+    );
+    assert_eq!(
+        policy::check(&short, &runs_alone, &qemu()),
+        Err("a's domain runs 4 ticks a round, and is to run 5".to_string())
+    );
+    policy::check(&long, &runs_alone, &qemu()).unwrap();
+    assert_eq!(
+        policy::check(&long, &waits_alone, &qemu()),
+        Err("a's domain waits 6 ticks between two turns, and is to wait 5 at the most".to_string())
+    );
+    policy::check(&short, &waits_alone, &qemu()).unwrap();
+    // A policy made by hand, not read, in which a label with no domain says how long.
+    let mut by_hand = step3_policy();
+    by_hand
+        .label
+        .iter_mut()
+        .find(|l| l.name == "serial")
+        .unwrap()
+        .waits = Some(1);
+    assert_eq!(
+        policy::schedule(&spec, &by_hand),
+        Err("label serial: no domain the schedule runs".to_string())
+    );
+    // c's wait alone is over: a policy that lets a and b wait longer still refuses it.
+    let lets_wait = policy::load(
+        &policy::STEP3
+            .replace("waits = 5", "waits = 6")
+            .replace("waits = 7", "waits = 8"),
+    )
+    .unwrap();
+    assert_eq!(
+        policy::check(
+            &with_turns(&spec, &[(1, 6), (2, 3), (3, 2)]),
+            &lets_wait,
+            &qemu()
+        ),
+        Err("c's domain waits 9 ticks between two turns, and is to wait 8 at the most".to_string())
+    );
+    for turns in [
+        &[(1, 5), (3, 2), (2, 3)][..],
+        &[(1, 3), (1, 2), (2, 3), (3, 2)],
+        &[(1, 3), (2, 3), (1, 2), (3, 2)],
+    ] {
+        policy::check(&with_turns(&spec, turns), &policy, &qemu()).unwrap();
+    }
+    let mut in_us = spec.clone();
+    in_us.domain_schedule.as_mut().unwrap()[1].duration =
+        DomainSchedDuration::Us(NonZero::new(6_000).unwrap());
+    assert_eq!(
+        policy::check(&in_us, &policy, &qemu()),
+        Err("domain 2's turn is in microseconds: no case written for it".to_string())
+    );
+    policy::check(&in_us, &untimed, &qemu()).unwrap();
+    for (field, value) in [("runs", 1), ("waits", 9)] {
+        let text = policy::STEP3.replace(
+            "name = \"serial\"\n",
+            &format!("name = \"serial\"\n{field} = {value}\n"),
+        );
+        assert_eq!(
+            policy::load(&text).err(),
+            Some("label serial: how long it runs or waits, and no domain to".to_string())
+        );
+    }
+
+    // What each may reach.
+    let [a, b] = ["a_vspace", "b_vspace"].map(|root| mappings_of(&spec, root));
+    let writable = |at: u64| {
+        let mut cap = a[&at].clone();
+        cap.rights.write = true;
+        cap
+    };
+    let [read_b, read_c] = layout.read_at;
+    let [counted_b, counted_c] = layout.counted_at;
+    let cases = [
+        (
+            mapped_in(&spec, "b_", counted_b + 2 * PAGE, a[&read_c].clone()),
+            r#"{"not in the policy": [("b", Read, "turns-c")]}"#,
+        ),
+        (
+            mapped_in(&spec, "c_", counted_c + 2 * PAGE, a[&read_b].clone()),
+            r#"{"not in the policy": [("c", Read, "turns-b")]}"#,
+        ),
+        (
+            mapped_in(&spec, "a_", layout.clock + 2 * PAGE, writable(read_b)),
+            r#"{"not in the policy": [("a", Write, "turns-b")]}"#,
+        ),
+        (
+            mapped_in(&spec, "b_", counted_b + 2 * PAGE, a[&layout.clock].clone()),
+            r#"{"not in the policy": [("b", Read, "clock")]}"#,
+        ),
+        (
+            mapped_in(&spec, "c_", counted_c + 2 * PAGE, a[&layout.uart].clone()),
+            r#"{"not in the policy": [("c", Write, "serial"), ("c", Read, "serial")]}"#,
+        ),
+        (
+            mapped_in(&spec, "a_", layout.clock + 2 * PAGE, writable(layout.clock)),
+            r#"{"not in the policy": [("a", Write, "clock")]}"#,
+        ),
+    ];
+    for (changed, says) in &cases {
+        assert_eq!(
+            policy::check(changed, &policy, &qemu()),
+            Err(says.to_string())
+        );
+    }
+    assert_eq!(b[&counted_b].object, id_of(&spec, "turns_b"));
+}
+
+/// The board's policy for step 3 is QEMU's but for the clock: its device is the chip's timer,
+/// and a may write it as well as read it. The board's description keeps to it, exactly, on the
+/// board's platform, and differs from QEMU's in the clock alone: the clock's frame is the first
+/// page of the chip's timer, and a maps it to write as well as read. What a does there changes
+/// its clock too, and still nothing of b's or c's.
+///
+/// Refused there: QEMU's description, whose a doesn't write its clock, which the policy has and
+/// nothing then uses; and the board's description under QEMU's policy, on either platform, which
+/// doesn't allow that write.
+#[test]
+fn the_board_s_step3_policy_is_qemu_s_but_for_the_clock() {
+    let policy = policy::load(policy::STEP3_STAR64).unwrap();
+    let on_qemu = step3_policy();
+    let shown = |p: &policy::Policy| {
+        let labels: Vec<String> = p.label.iter().map(|l| format!("{l:?}")).collect();
+        let allows: Vec<String> = p.allow.iter().map(|a| format!("{a:?}")).collect();
+        (labels, allows)
+    };
+    let (labels, allows) = shown(&policy);
+    let (qemu_labels, qemu_allows) = shown(&on_qemu);
+    let differing = |here: &[String], there: &[String]| -> Vec<usize> {
+        assert_eq!(here.len(), there.len());
+        (0..here.len()).filter(|&i| here[i] != there[i]).collect()
+    };
+    assert_eq!(differing(&labels, &qemu_labels), [4]);
+    assert_eq!(differing(&allows, &qemu_allows), [1]);
+    assert_eq!(
+        labels[4],
+        qemu_labels[4].replace("/soc/rtc@101000", "/soc/timer@13050000")
+    );
+    use policy::Auth::{Read, Write};
+    let clock = &policy.allow[1];
+    assert_eq!(
+        (
+            clock.from.as_str(),
+            clock.to.as_str(),
+            clock.auth.as_slice()
+        ),
+        ("a", "clock", &[Read, Write][..])
+    );
+    assert_eq!(on_qemu.allow[1].auth, [Read]);
+    assert_eq!(policy.label[4].devices, ["/soc/timer@13050000"]);
+
+    let (spec, layout) = step3(&image(), &Sizes::new(false), &STAR64).unwrap();
+    policy::check(&spec, &policy, &star64()).unwrap();
+    assert_eq!(
+        policy::changes(&policy, "a").unwrap(),
+        BTreeSet::from(["a", "clock", "serial"])
+    );
+    assert_eq!(
+        policy::changes(&policy, "b").unwrap(),
+        BTreeSet::from(["a", "b", "clock", "serial", "turns-b"])
+    );
+
+    let (qemu_s, qemu_layout) = step3_spec();
+    let unused = r#"{"in the policy, used by nothing": [("a", Write, "clock")]}"#;
+    assert_eq!(
+        policy::check(&qemu_s, &policy, &star64()),
+        Err(unused.to_string())
+    );
+    let unlisted = r#"{"not in the policy": [("a", Write, "clock")]}"#;
+    for platform in [qemu(), star64()] {
+        assert_eq!(
+            policy::check(&spec, &on_qemu, &platform),
+            Err(unlisted.to_string())
+        );
+    }
+
+    // The two descriptions, object by object: the clock's frame, and the one page table of
+    // a's that holds its mapping, differ, and nothing else; each thing is where QEMU's is.
+    assert_eq!(format!("{layout:?}"), format!("{qemu_layout:?}"));
+    let (there, here) = (by_name(&qemu_s), by_name(&spec));
+    assert_eq!(
+        there.keys().collect::<Vec<_>>(),
+        here.keys().collect::<Vec<_>>()
+    );
+    let differs: Vec<&str> = there
+        .iter()
+        .filter(|(name, shown)| here[*name] != **shown)
+        .map(|(name, _)| name.as_str())
+        .collect();
+    assert_eq!(differs.len(), 2, "{differs:?}");
+    assert!(differs[0].starts_with("a_pt_"), "{differs:?}");
+    assert_eq!(differs[1], "clock");
+    assert_eq!(
+        there["clock"].replace(
+            &format!("paddr: Some(Word({RTC_PADDR}))"),
+            &format!("paddr: Some(Word({TIMER_PADDR}))")
+        ),
+        here["clock"]
+    );
+    let a = mappings_of(&spec, "a_vspace");
+    let clock = &a[&layout.clock];
+    assert_eq!(
+        (
+            clock.object,
+            clock.rights.read,
+            clock.rights.write,
+            clock.executable,
+            clock.cached
+        ),
+        (id_of(&spec, "clock"), true, true, false, false)
+    );
+    assert_eq!(spec.domain_schedule, qemu_s.domain_schedule);
+}

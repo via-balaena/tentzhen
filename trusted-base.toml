@@ -131,7 +131,9 @@ assumes = """
 QEMU 11.1.3's `virt` machine, with the CPU docs/riscv-computer.md names, and the OpenSBI it bundles \
 (v1.8.1, by its banner): that they behave as the RISC-V specifications, and those of the devices \
 they model, say; and the device tree it writes when seL4's build runs it (`dumpdtb`, seL4's \
-src/plat/qemu-riscv-virt/config.cmake), which part of seL4's C is written from. Project #7's \
+src/plat/qemu-riscv-virt/config.cmake), which part of seL4's C is written from; and, for step \
+3's runs, that with its time set to its count of instructions run (`-icount shift=0`) its timer \
+and its Goldfish clock (`-rtc clock=vm`) keep that one time. Project #7's \
 results on QEMU rest on it; the board's don't. On the Mac it is Homebrew's build; in the Quality \
 Gate, one built from QEMU's source archive by the gate's step, for 64-bit RISC-V alone, with the \
 same OpenSBI, which the archive holds already built (its sha256 is that of Homebrew's, 2026-12-03)."""
@@ -153,7 +155,10 @@ id = "riscv-computer-partition"
 assumes = """
 Project #7's code in its partitions, ours, which nothing proves: step 0's partition \
 (riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), for \
-QEMU's port and the board's, the pump guard's stage 1 partitions, for QEMU and for the board \
+QEMU's port and the board's, step 3's partitions (riscv-computer/step3) and the measure its \
+timekeeper takes of its own turns in the schedule (turns), by QEMU's clock or the board's \
+timer, \
+the pump guard's stage 1 partitions, for QEMU and for the board \
 (riscv-computer/guard1), with the threads its Takeover swaps in, \
 the reader of QEMU's clock that its pump side uses there (goldfish-rtc), the clock its pump side \
 makes of the board's timer, which has counted there (jh7110-timer), the pump side's \
@@ -165,6 +170,8 @@ their threads find in their registers at their first instruction (partition-abi)
 code = [
     "riscv-computer/step0/src/main.rs",
     "riscv-computer/step1/src/main.rs",
+    "riscv-computer/step3/src/main.rs",
+    "riscv-computer/turns/src/lib.rs",
     "riscv-computer/guard1/src/main.rs",
     "riscv-computer/goldfish-rtc/src/lib.rs",
     "riscv-computer/jh7110-timer/src/lib.rs",
@@ -172,14 +179,16 @@ code = [
     "riscv-computer/partition-abi/src/lib.rs",
     "firmware/pump-guard/src/lib.rs",
 ]
-lines = 1403
+lines = 1715
 
 [[entry]]
 id = "riscv-computer-description"
 assumes = """
 Project #7's system description, ours, which nothing proves (riscv-computer/system): the capDL spec \
 it writes is what rust-sel4's initializer builds, every capability included; the check that it \
-keeps to its policy, written from l4v's definitions, which nothing proves it matches; and the \
+keeps to its policy, written from l4v's definitions, which nothing proves it matches, with a \
+rule of the check's own for how long a label's domain is to run and to wait in the schedule, \
+read as seL4's source runs it; and the \
 reader of the platform that check holds each object at a fixed address to, from the two files \
 seL4's build writes from QEMU's device tree (sel4-build, qemu), or for the board from seL4's own \
 for the Star64 (sel4), its RAM and device memory and the \
@@ -189,7 +198,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 1927
+lines = 2118
 
 [[entry]]
 id = "riscv-computer-build"
@@ -216,6 +225,10 @@ docs/pump-guard.md, "Stage 1's Takeover for the board"), \
 and for the Takeover's control the byte its thread stores at the port, on QEMU and over the \
 board's serial port (tested against the stand-in; what ran on the board is in the same \
 section) (guard.rs), \
+and for step 3 reads what its timekeeper says it measured and holds it to the description's \
+schedule and the kernel's tick, on QEMU, whose time it sets to the count of instructions run, \
+and over the board's serial port, where it starts the image as it starts the guard's (tested \
+against the stand-in; nothing of step 3's has run on the board) (turns.rs), \
 and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
 with the controller part of the way through a frame (crates/well: its tank, its controller, its \
 Modbus answers and its serial line a byte at a time; levels.rs, its search for settings through CortenForge, is in the crate and is \
@@ -238,9 +251,10 @@ code = [
     "riscv-computer/xtask/src/guard.rs",
     "riscv-computer/xtask/src/lib.rs",
     "riscv-computer/xtask/src/main.rs",
+    "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 3797
+lines = 4315
 
 [[entry]]
 id = "board-firmware"
