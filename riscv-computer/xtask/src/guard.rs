@@ -608,7 +608,7 @@ pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
         (System::Guard1Breached, _) => {
             Err("the Takeover's control has one run, breach: it is built to fail the check".into())
         }
-        (System::Step0 | System::Step1 | System::Step3, _) => Err(
+        (System::Step0 | System::Step1 | System::Step3 | System::Step4, _) => Err(
             "board-guard runs the guard, its Takeover and the Takeover's control, and no other \
              system"
                 .into(),
@@ -624,6 +624,16 @@ pub const PROMPT_WITHIN: Duration = Duration::from_secs(20);
 /// be the file's, or nothing is started; and the timer is taken out of reset first
 /// ([`timer_out_of_reset`]), or nothing is started.
 pub(crate) fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
+    board_start_with(c, image, true)
+}
+
+/// [`board_start`] for a system that reads no clock: the chip's timer is left as it is, and
+/// nothing is written to the board.
+pub(crate) fn board_start_untimed(c: &mut Conversation, image: &[u8]) -> Result<()> {
+    board_start_with(c, image, false)
+}
+
+fn board_start_with(c: &mut Conversation, image: &[u8], timer: bool) -> Result<()> {
     let [interrupt, crc, fdt, bootm] = board_commands(image.len());
     c.typed(&interrupt, PROMPT_WITHIN)?;
     let (in_ram, built) = (
@@ -636,7 +646,9 @@ pub(crate) fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
              nothing was started"
         ));
     }
-    timer_out_of_reset(c)?;
+    if timer {
+        timer_out_of_reset(c)?;
+    }
     c.typed(&fdt, PROMPT_WITHIN)?;
     c.send(bootm.as_bytes())
 }

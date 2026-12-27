@@ -29,9 +29,12 @@ one load under each of three builds of it ("Step 2 has begun"). Step 3 runs on Q
 measures its own turns in the schedule, and each of three domains gets its turn in every round, for
 as long as the schedule says. On the board it ran once, on the verified kernel: in 3,000 rounds
 each domain got its turn, and the timekeeper's turns and waits were each within 5.2 µs of the
-schedule's 10 ms, by the chip's timer ("Step 3 has begun"). Step 4's first piece is on the host
-only: 9P's messages as bytes, read and written with no allocation, tested on frames Plan 9's own
-C writes and checked by Kani to a bound. No partition speaks it yet ("Step 4 has begun"). What
+schedule's 10 ms, by the chip's timer ("Step 3 has begun"). Step 4 has two pieces. 9P's messages
+as bytes, read and written with no allocation, are tested on frames Plan 9's own C writes and
+checked by Kani to a bound. And on QEMU a console partition, which holds the serial port, serves
+two client partitions over 9P, through pages each shares with it: each client says through the
+console what its own view of it shows, and one's walk to a file its view lacks is refused. It is
+built for the board and has not run there ("Step 4 has begun"). What
 the board is for first is a guard for a small town's pump, on the bench only (`pump-guard.md`;
 Jon, 2026-12-24). Every claim here about the computer itself is `unknown` until a step below
 earns it a grade (`verification.md`).
@@ -1071,13 +1074,13 @@ Step 3's own code is in the trusted base, as step 0's is: the partitions and the
 (`riscv-computer-partition`), the description and its check (`riscv-computer-description`), and
 the build tool (`riscv-computer-build`). None of it is proved.
 
-**Step 4 has begun.** Its first piece is on the host only: 9P's messages as bytes
-(`firmware/ninep`), a crate with no allocation, no `unsafe` and no dependency (`nine-p-alone`).
-It reads a 9P2000 message from a frame and writes one into a buffer, for the partitions whose
-services are to be 9P servers. No partition is built with it yet, and nothing of it has run on
-QEMU or on the board. No reader of plain 9P2000 in Rust that needs no allocation was found under
-a licence this repo can take (`prior-art.md`; "What was searched"), so this one is ours, written
-from Plan 9's manual and its C.
+**Step 4 has begun.** Its first piece is 9P's messages as bytes (`firmware/ninep`), a crate
+with no allocation, no `unsafe` and no dependency (`nine-p-alone`). It reads a 9P2000 message
+from a frame and writes one into a buffer, for the partitions whose services are to be 9P
+servers. No reader of plain 9P2000 in Rust that needs no allocation was found under a licence
+this repo can take (`prior-art.md`; "What was searched"), so this one is ours, written from Plan
+9's manual and its C. Its second piece is three partitions that speak it to each other, a
+console and two clients, on QEMU; it is below, after the first.
 
 - **What is read as a message** (`tested`). The format is the Plan 9 manual's, section 5: a
   frame is `size[4] type[1] tag[2]` and then its type's fields. A frame is read only when its
@@ -1108,23 +1111,104 @@ from Plan 9's manual and its C.
   of two bytes or fewer; a walk's reply of three qids or fewer; and a stat with strings of two
   bytes or fewer: each is written into any room for it, refused any less, and read back as what
   was written. Any 64 bytes or fewer are read as a stat or refused, and any nine as a size
-  field. The thirteen harnesses took 264 s in each of two runs on an arm64 Mac, the largest of
-  them 4.7 GB of memory (2026-12-27). What they take on the gate's runner is not measured.
+  field. The thirteen harnesses took 264 s in each of two runs on an arm64 Mac, and the
+  crate's twenty-three, with the ten of the second piece below, 633 s in one, which read
+  6.8 GB of memory at the most (2026-12-27). What they take on the gate's runner is not
+  measured.
 - **What those bounds leave.** Longer frames, strings, walks and stats. Whether a frame that is
   read is written back as the same bytes: only the tests' thirty frames show it. And the
   harnesses that know their frame's type read it by the reader's own three steps with the type
   given, not through its entry: down the entry Kani took 21 s over a frame whose type the
   harness had set, and 1 s this way (each measured once; `read_as`, in the crate). Only the
   harness of any frame goes through the entry.
-- **Not begun** (`unknown`). No proof of the reader: Verus, which the step's row names, is not
-  among this repo's tools yet (`nine-p-proved`). Two partitions exchanging messages
-  (`nine-p-between`), a namespace for each fixed in the description, with the probe that one
-  can't open what isn't in its own (`namespace-fixed`), and `pbit-fw-core` in a partition
+
+The second piece is a console and two clients, each a partition, on QEMU. The console is the
+first of the plan's services that are 9P servers, and the start of step 5's trusted console; the
+clients are there to show it.
+
+- **Three partitions, and four pages between them** (`tested`, `step4-partitions`,
+  `step4-policy`). The system is three partitions from one program (`riscv-computer/step4`),
+  each its own address space and scheduler domain with one thread, in a schedule of a tick
+  each. The console alone maps a device, the serial port. Each client, b and c, shares two
+  pages with the console and nothing with the other client: its own page, which it writes and
+  the console reads, and the console's page for it, the other way round. By the policy, with
+  the console's allowances taken away, what a client does changes its own page and nothing
+  else: the console is the one way from one client to the other. A description in which a
+  client maps a page of the other's channel, or the port, is refused. The description and its
+  policy are the same on QEMU and on the board.
+- **A frame through a page** (`tested`, the five claims named `page-…`; `checked` by Kani, the
+  three named `page-…-bound`). A page carries one frame, as the pump guard's page carries its
+  status: a count, the frame's length, the frame. The writer makes the count odd, writes, and
+  makes it even; a reader takes a frame only when the count is even, new, and the same after its
+  reading. A frame sent is taken as it was sent, a write cut at any point is not taken, and a
+  reader at any pace against a writer gets a whole frame or none. Kani checks the same from a
+  page holding anything, on a page of four words, for a frame of eight bytes and then one of
+  five. The pages are polled: each end looks when its turn in the schedule comes, and no
+  partition holds a notification (`exchange-notified`, `unknown`). A channel carries one
+  request at a time.
+- **A server's side of a channel** (`tested`, the fifteen claims named `serve-…` that have a
+  test; `checked`, the seven named `serve-…-bound`). `firmware/ninep`'s `serve` answers one
+  client's requests by the manual's section 5: version, attach, flush, walk, open, read, write,
+  clunk, remove and stat. What the channel shows is a list of files fixed when the session is
+  made, a root and the files in it. A name not on the list is not found (`serve-walk`), and
+  nothing is created, removed or changed (`serve-stat`, `serve-clunk`). A frame that is no
+  message is answered with an error under its tag (`serve-no-message`), and no reply is longer
+  than the size agreed (`serve-size`). Kani checks, to a bound, the answer to a message the
+  session has read. Any message of each type, with strings of eight and of two bytes or fewer,
+  sent to a session with fids at the root and at two files, one of them longer than the size
+  agreed, is answered without a panic, with one message under its tag, no longer than the size
+  agreed, and leaves no two fids the same. A request that names a fid is tried about six: the
+  session's four and two it does not hold. A walk, of three short names, is tried from any fid
+  to any. Kani checks apart what answers a frame that is no message. It does not check a frame
+  read and answered in one, nor a request about any fid: given any frame of 24 bytes or fewer
+  to read and answer, it was stopped after ten minutes, and the one harness that passed about
+  any fid was in a run that took 17 GB of memory (`serve-whole-frame`, `unknown`). So what
+  joins the reading to the answering is held by the tests.
+- **The console** (`tested`, the eleven claims named `console-…` that name a test of
+  `tentzhen-console`). `firmware/console` holds the port and serves it as `cons`, a file that is
+  written and not read. Each line a client writes goes out whole, after the mark of the channel
+  it came by, a letter, a bar and a space; a byte that is no printing ASCII character goes out
+  as `?`, and a long line is broken into marked lines, so nothing a client writes passes for
+  another's line or moves the cursor (`console-own-lines`). The channels' views are fixed in
+  the console's program: b's shows `cons` and `hello`, c's `cons` alone (`console-views`). On
+  the host, every word the console writes to one client's page is the same whatever the other
+  client does, with the scratch its answers are written in one for both (`console-same`). When
+  an answer comes is not compared.
+- **On QEMU** (`tested`, `exchange-on-qemu`, `exchange-on-debug`). Both clients run one script:
+  each says, by writing lines to `cons`, what the console answered it. b names `cons` and
+  `hello` in its root and reads `hello`. c names `cons`, and its walk to `hello` is answered
+  `file not found`: the step's probe that a partition can't open what isn't in its namespace,
+  held by the console. Beneath it, c maps no page of b's (`step4-partitions`), and that is
+  seL4's to hold. Each client is refused `cons` to read, and a new file. A write of two lines,
+  the second made up as a line of the console's own with an escape in it, comes out as two lines
+  under the writer's mark. The build tool holds every line after the console's first to be a
+  client's, and each client's lines to be its view's, in whatever order their turns fall
+  (`exchange-read`). On the debug kernel the lines are the same and nothing else is printed, so
+  the kernel reported no fault.
+- **For the board** (`tested` against a stand-in, `exchange-board-tool`; `step4-for-board`). The
+  system is built for the board on both kernels, under the same policy. The build tool starts
+  it there as it starts step 3's, but writes no word of the board's, since nothing in it reads a
+  clock, and holds what the port gives to the same lines. Nothing of step 4's has run on the
+  board (`exchange-on-board`, `unknown`).
+- **What it doesn't show.** That a line marked b's was written by partition b: the mark is the
+  console's, for the channel a request came by, and which partition maps that channel's pages is
+  the description's. With the program changed so that the console answered each client's pages
+  as the other's channel, the run on QEMU printed the same lines and passed (once; the change
+  was taken back; `exchange-whose-lines`, `unknown`). What a client that keeps to no script
+  can do, beyond the tests' cases and Kani's bounds. How long one client can hold the console
+  from the other: the console takes one request from each in turn, and sends a client's whole
+  write down the port before it looks at the other's page (`exchange-held-back`, `unknown`).
+  And the console takes no input: the port's other direction is not served.
+- **Not begun** (`unknown`). No proof of the reader, or of the server: Verus, which the step's
+  row names, is not among this repo's tools yet (`nine-p-proved`). A namespace fixed in the
+  description: the description fixes which channel a partition has, and what the channel shows
+  is in the console's program (`namespace-fixed`). And `pbit-fw-core` in a partition
   (`pbit-fw-core`).
 
-`firmware/ninep` is in no entry of the trusted base. No partition is built with it, and the rule
-that lists a crate outside `riscv-computer/` there starts when a partition's manifest names it
-(`architecture.md`). None of it is proved.
+Step 4's own code is in the trusted base, as step 0's is: the partitions' program, 9P's
+messages and the console (`riscv-computer-partition`), the description and its check
+(`riscv-computer-description`), and the build tool (`riscv-computer-build`). None of it is
+proved.
 
 ## How it is reviewed
 

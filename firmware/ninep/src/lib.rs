@@ -35,6 +35,10 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod channel;
+pub mod page;
+pub mod serve;
+
 /// The protocol's name, in a version message.
 pub const VERSION: &[u8] = b"9P2000";
 /// The tag of a version message, which no request's is (`NOTAG`).
@@ -47,6 +51,8 @@ pub const WALK: usize = 16;
 pub const HEADER: usize = 7;
 /// A qid's bytes: type\[1\], version\[4\], path\[8\].
 pub const QID: usize = 13;
+/// The bytes a read's reply has before its data: a header and count\[4\].
+pub const READ_REPLY: usize = HEADER + 4;
 /// A stat's bytes when its four strings are empty (`STATFIXLEN`).
 pub const STAT: usize = 49;
 
@@ -391,6 +397,23 @@ impl<'a> Message<'a> {
         w.at = 0;
         w.u32(size)?;
         Ok(at)
+    }
+
+    /// Writes a read's reply around data that is already in `out`: `count` bytes, from
+    /// [`READ_REPLY`] on, where a server put them to save a copy. Gives the reply's length.
+    pub fn write_read_reply(tag: u16, out: &mut [u8], count: usize) -> Result<usize, Refused> {
+        let length = READ_REPLY.checked_add(count).ok_or(Refused::Big)?;
+        if length > out.len() {
+            return Err(Refused::Room);
+        }
+        let size = u32::try_from(length).map_err(|_| Refused::Big)?;
+        let data = u32::try_from(count).map_err(|_| Refused::Big)?;
+        let mut w = Writer { out, at: 0 };
+        w.u32(size)?;
+        w.u8(kind::RREAD)?;
+        w.u16(tag)?;
+        w.u32(data)?;
+        Ok(length)
     }
 
     /// The message's number.
@@ -830,7 +853,7 @@ mod checks {
     }
 
     /// The first bytes of `bytes`, any number of them: a string, or data.
-    fn any_start<const N: usize>(bytes: &[u8; N]) -> &[u8] {
+    pub(crate) fn any_start<const N: usize>(bytes: &[u8; N]) -> &[u8] {
         let len: usize = kani::any();
         kani::assume(len <= N);
         &bytes[..len]
@@ -878,11 +901,22 @@ mod checks {
     /// and the bytes of its fields after the header, by the manual's layout. `each` is called
     /// where the message's type is known, one call for each type, so that Kani writes and
     /// reads one message's fields in each.
-    fn any_message(s: &[u8], t: &[u8], each: impl Fn(Message, usize)) {
-        let (fid, other, offset, qid): (u32, u32, u64, Qid) =
-            (kani::any(), kani::any(), kani::any(), kani::any());
+    pub(crate) fn any_message(s: &[u8], t: &[u8], each: impl Fn(Message, usize)) {
+        any_message_of(kani::any(), kani::any(), s, t, each)
+    }
+
+    /// As [`any_message`], of the one type that `which` is the place of in its list, with
+    /// `fid` for its fid: a harness that gives both as numbers has Kani follow one type's
+    /// fields, about one fid.
+    pub(crate) fn any_message_of(
+        which: u8,
+        fid: u32,
+        s: &[u8],
+        t: &[u8],
+        each: impl Fn(Message, usize),
+    ) {
+        let (other, offset, qid): (u32, u64, Qid) = (kani::any(), kani::any(), kani::any());
         let (mode, oldtag): (u8, u16) = (kani::any(), kani::any());
-        let which: u8 = kani::any();
         match which {
             0 => each(
                 Message::Tversion {

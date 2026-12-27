@@ -460,21 +460,73 @@ gaps inside a's turns from 0.001333 ms: 12001
 the measuring took 60.027 s by a's clock, and 60.032 s by this computer's
 ```
 
-## Step 4, begun: 9P's messages
+## Step 4, begun: 9P between partitions
 
-The first piece is on the host only, and is not in this workspace: `../firmware/ninep`, in the
-repo's own workspace, reads a 9P2000 message from a frame and writes one into a buffer, with no
-allocation (`../docs/riscv-computer.md`, "Step 4 has begun"). No partition here is built with it
-yet. From the repo's root:
+9P's messages are not in this workspace: `../firmware/ninep`, in the repo's own workspace, reads
+a 9P2000 message from a frame and writes one into a buffer, with no allocation, carries a frame
+from one partition to another through a page of RAM, and answers one client's requests as a
+server. `../firmware/console` is the console, a 9P server that holds the serial port, and the
+script its clients run (`../docs/riscv-computer.md`, "Step 4 has begun"). From the repo's root:
 
 ```
 cargo test -p tentzhen-ninep                 # its tests, on frames Plan 9's own C writes
 cargo test -p tentzhen-ninep -- --ignored    # fetches Plan 9's converters, builds them with cc
                                              # around firmware/ninep/plan9/driver.c, and holds
                                              # the tests' frames to what they write
+cargo test -p tentzhen-console               # the console and its two clients, on the host
 cargo kani -p tentzhen-ninep                 # Kani 0.68.0, to the bounds each harness says;
                                              # it takes minutes, and gigabytes of memory
 ```
+
+Here, three partitions from one program (`step4/`), in three domains of a kernel tick each: the
+console, and two clients, b and c, which hold no device and share two pages each with the
+console and nothing with each other. The clients speak 9P to the console through those pages,
+and say what it answered them by writing lines to its file `cons`; the console puts each line
+out under the mark of the channel it came by.
+
+```
+cargo xtask test step4              # on the verified kernel, on QEMU: each client's lines are
+                                    # to be its view's; prints them
+cargo xtask debug step4             # the same on the debug kernel
+cargo xtask board step4             # for the board: target/xtask/star64/verified/step4/image.uimage
+cargo xtask board-debug step4       # the same on the debug kernel, under star64/debug
+cargo xtask board-exchange step4 <verified | debug> <serial port>
+                                    # with step 4's image in the board's RAM and U-Boot at its
+                                    # prompt: start the image, and hold what the port gives to
+                                    # the same
+cargo xtask board-check step4 <verified | debug> <file>
+                                    # hold a recording of such a run to the same
+```
+
+What the machine put out in the last run is kept as `target/xtask/<kernel>/step4/qemu.log`. On
+the Mac, after the lines of its build, `cargo xtask test step4` printed (2026-12-27):
+
+```
+c| root: cons
+b| root: cons hello
+c| walk hello: file not found
+b| read hello: hello, from the console
+c| open cons to read: permission denied
+c| create new: permission denied
+b| open cons to read: permission denied
+c| two lines in one write
+c| console: not the console's line ?[2J
+c| done
+b| create new: permission denied
+b| two lines in one write
+b| console: not the console's line ?[2J
+b| done
+```
+
+b's channel shows `cons` and `hello`, and c's `cons` alone: c's walk to `hello` is refused. The
+two clients' lines come in the order their turns fall, which a run is not held to. Each client's
+line before its last it wrote as the second line of one write, made up as a line of the console's
+own with an escape in it: the console put it out under the client's mark, the escape's first byte
+as `?`.
+
+`board-exchange` loads nothing, and writes nothing to the board: it types U-Boot's CRC-32 of the
+image in RAM, which is to be the built one's, and the start. Nothing of step 4's has run on the
+board.
 
 ## Tools
 

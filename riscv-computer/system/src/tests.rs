@@ -4409,3 +4409,374 @@ fn the_board_s_step3_policy_is_qemu_s_but_for_the_clock() {
     );
     assert_eq!(spec.domain_schedule, qemu_s.domain_schedule);
 }
+
+fn step4_spec() -> (InputSpec, Step4Layout) {
+    step4(&image(), &Sizes::new(false)).unwrap()
+}
+
+fn step4_policy() -> policy::Policy {
+    policy::load(policy::STEP4).unwrap()
+}
+
+/// Step 4's system is three partitions (`step4`'s doc), each its own address space and domain,
+/// each with one thread told its role and where its partition maps what it is to use. The
+/// console alone maps a device, the serial port. Four frames are each in two partitions, the
+/// console and one client: the client's page, which the client maps to read and write and the
+/// console to read, and the console's page for it, which the console maps to read and write
+/// and the client to read. The clients share no frame. The console maps b's page, its own
+/// for b, c's page and its own for c, in that order, [`abi::CHANNEL_STRIDE`] apart, and is
+/// told where the first is; each client maps its own page and then the console's for it, as
+/// far apart, and is told where its own is. Each of the pages has an unmapped page on either
+/// side, in each partition. The schedule runs the console's domain, then b's, then c's, a
+/// tick each, and round again.
+#[test]
+fn step4_is_a_console_and_two_clients_each_with_a_channel_of_two_pages() {
+    let (spec, layout) = step4_spec();
+    let fixed: Vec<(&str, u64)> = spec
+        .objects
+        .iter()
+        .filter_map(|o| Some((o.name.as_deref()?, o.object.paddr()?.0)))
+        .collect();
+    assert_eq!(fixed, [("uart", UART_PADDR)]);
+
+    let [console, b, c] =
+        ["console_vspace", "b_vspace", "c_vspace"].map(|root| mappings_of(&spec, root));
+    let frames = |m: &BTreeMap<u64, cap::Frame>| -> BTreeSet<ObjectId> {
+        m.values().map(|f| f.object).collect()
+    };
+    let [asks_b, told_b, asks_c, told_c] =
+        ["asks_b", "told_b", "asks_c", "told_c"].map(|name| id_of(&spec, name));
+    assert_eq!(BTreeSet::from([asks_b, told_b, asks_c, told_c]).len(), 4);
+    assert_eq!(
+        &frames(&console) & &frames(&b),
+        BTreeSet::from([asks_b, told_b])
+    );
+    assert_eq!(
+        &frames(&console) & &frames(&c),
+        BTreeSet::from([asks_c, told_c])
+    );
+    assert_eq!(&frames(&b) & &frames(&c), BTreeSet::new());
+
+    let shown = |m: &BTreeMap<u64, cap::Frame>, at: u64| {
+        let f = &m[&at];
+        (
+            f.object,
+            f.rights.read,
+            f.rights.write,
+            f.executable,
+            f.cached,
+        )
+    };
+    let [heard_b, heard_c] = layout.heard_at;
+    let [answered_b, answered_c] = layout.answered_at;
+    let [asked_b, asked_c] = layout.asked_at;
+    let [reply_b, reply_c] = layout.told_at;
+    // The console's four, in the order its program looks at them; and each client's two.
+    assert_eq!(
+        [answered_b, heard_c, answered_c],
+        [1, 2, 3].map(|i| heard_b + i * abi::CHANNEL_STRIDE)
+    );
+    assert_eq!(reply_b, asked_b + abi::CHANNEL_STRIDE);
+    assert_eq!(reply_c, asked_c + abi::CHANNEL_STRIDE);
+    assert_eq!(shown(&console, heard_b), (asks_b, true, false, false, true));
+    assert_eq!(
+        shown(&console, answered_b),
+        (told_b, true, true, false, true)
+    );
+    assert_eq!(shown(&console, heard_c), (asks_c, true, false, false, true));
+    assert_eq!(
+        shown(&console, answered_c),
+        (told_c, true, true, false, true)
+    );
+    assert_eq!(shown(&b, asked_b), (asks_b, true, true, false, true));
+    assert_eq!(shown(&b, reply_b), (told_b, true, false, false, true));
+    assert_eq!(shown(&c, asked_c), (asks_c, true, true, false, true));
+    assert_eq!(shown(&c, reply_c), (told_c, true, false, false, true));
+    assert_eq!(
+        shown(&console, layout.uart),
+        (id_of(&spec, "uart"), true, true, false, false)
+    );
+    // Each is mapped once where it is mapped, and b and c map no device.
+    let places = |m: &BTreeMap<u64, cap::Frame>, frame: ObjectId| -> Vec<u64> {
+        m.iter()
+            .filter(|(_, f)| f.object == frame)
+            .map(|(&v, _)| v)
+            .collect()
+    };
+    assert_eq!(places(&console, asks_b), [heard_b]);
+    assert_eq!(places(&console, told_b), [answered_b]);
+    assert_eq!(places(&console, asks_c), [heard_c]);
+    assert_eq!(places(&console, told_c), [answered_c]);
+    assert_eq!(places(&b, asks_b), [asked_b]);
+    assert_eq!(places(&b, told_b), [reply_b]);
+    assert_eq!(places(&c, asks_c), [asked_c]);
+    assert_eq!(places(&c, told_c), [reply_c]);
+    for maps in [&b, &c] {
+        assert!(
+            maps.values()
+                .all(|f| object(&spec, f.object).object.paddr().is_none())
+        );
+    }
+    for (maps, page) in [
+        (&console, layout.uart),
+        (&console, heard_b),
+        (&console, answered_b),
+        (&console, heard_c),
+        (&console, answered_c),
+        (&b, asked_b),
+        (&b, reply_b),
+        (&c, asked_c),
+        (&c, reply_c),
+    ] {
+        assert!(!maps.contains_key(&(page - PAGE)), "{page:#x}");
+        assert!(!maps.contains_key(&(page + PAGE)), "{page:#x}");
+    }
+
+    let [b_domain, c_domain] = STEP4_CLIENT_DOMAINS;
+    let threads = [
+        (
+            "console",
+            abi::ROLE_CONSOLE,
+            STEP4_CONSOLE_DOMAIN,
+            layout.console,
+            layout.uart,
+            heard_b,
+        ),
+        (
+            "b",
+            abi::ROLE_CLIENT,
+            b_domain,
+            layout.clients[0],
+            0,
+            asked_b,
+        ),
+        (
+            "c",
+            abi::ROLE_CLIENT,
+            c_domain,
+            layout.clients[1],
+            0,
+            asked_c,
+        ),
+    ];
+    for (p, role, domain, t, uart, page) in threads {
+        let name = format!("{p}_tcb_main");
+        let Object::Tcb(tcb) = named(&spec, &name) else {
+            panic!()
+        };
+        let x = &tcb.extra;
+        assert_eq!(x.domain, Some(domain), "{name}");
+        assert_eq!(x.gprs.len(), abi::ARGS, "{name}");
+        assert_eq!(x.gprs[abi::ARG_ROLE].0, role, "{name}");
+        assert_eq!(x.gprs[abi::ARG_IPC_BUFFER].0, t.ipc_buffer, "{name}");
+        assert_eq!(x.gprs[abi::ARG_UART].0, uart, "{name}");
+        assert_eq!(x.gprs[abi::ARG_PAGE].0, page, "{name}");
+        assert_eq!(x.gprs[abi::ARG_CLOCK].0, 0, "{name}");
+        assert_eq!((x.ip.0, x.sp.0), (image().entry, t.stack_top), "{name}");
+        assert_eq!((x.prio, x.max_prio), (STEP4_PRIORITY, 0), "{name}");
+        assert_eq!(x.master_fault_ep, Some(Word(0)), "{name}");
+        assert!(x.resume, "{name}");
+        let cap_in = |slot| &tcb.slots.iter().find(|e| e.slot == slot).unwrap().cap;
+        assert_eq!(
+            cap_in(obj::Tcb::SLOT_VSPACE).obj(),
+            id_of(&spec, &format!("{p}_vspace")),
+            "{name}"
+        );
+        let cnode = cap_in(obj::Tcb::SLOT_CSPACE).obj();
+        assert_eq!(slots(&object(&spec, cnode).object), [], "{name}'s CNode");
+    }
+    let tcbs = spec
+        .objects
+        .iter()
+        .filter(|o| matches!(o.object, Object::Tcb(_)));
+    assert_eq!(tcbs.count(), 3);
+    assert_eq!((STEP4_CONSOLE_DOMAIN, b_domain, c_domain), (1, 2, 3));
+    assert_eq!((abi::ROLE_CONSOLE, abi::ROLE_CLIENT), (16, 17));
+    // No endpoint and no notification: a partition reaches another through its pages alone.
+    assert!(
+        !spec
+            .objects
+            .iter()
+            .any(|o| matches!(o.object, Object::Endpoint | Object::Notification))
+    );
+
+    let turns = vec![turn_of(1, 1), turn_of(2, 1), turn_of(3, 1)];
+    assert_eq!(spec.domain_schedule, Some(turns.clone()));
+    assert_eq!(spec.domain_set_start, Some(Word(0)));
+    assert_eq!(policy::round(&spec), Ok(Some(turns)));
+}
+
+/// Step 4's description keeps to step 4's policy, exactly, on QEMU's platform and on the
+/// board's: the description is one for both, since it takes nothing from the machine but the
+/// serial port's address, which the two share. Each of the four pages has a label of its
+/// own; a client may write its own page and read the console's for it, and the console the
+/// other way round; and the policy allows nothing else to a client. The policy names one
+/// device, the port, the console's alone. Each domain is to run a tick in a round and to wait
+/// two at the most, and the schedule gives each that.
+///
+/// By the policy, what a client does may change everything: the console reads its page, and
+/// writes the port and both its own pages, which the other client reads. With the console's
+/// allowances taken away, what a client does changes its own page and nothing else: the
+/// console is the one way from one client to the other.
+///
+/// A description in which a client maps a page of the other's channel, or the console's page
+/// for it to write, or the port, or in which the console maps a client's page to write, is
+/// refused.
+#[test]
+fn step4_keeps_to_its_policy_and_what_a_client_does_may_reach_the_other_only_through_the_console() {
+    let (spec, layout) = step4_spec();
+    let policy = step4_policy();
+    policy::check(&spec, &policy, &qemu()).unwrap();
+    policy::check(&spec, &policy, &star64()).unwrap();
+
+    let allowed: Vec<(&str, &str, &[policy::Auth])> = policy
+        .allow
+        .iter()
+        .map(|a| (a.from.as_str(), a.to.as_str(), a.auth.as_slice()))
+        .collect();
+    use policy::Auth::{Read, Write};
+    assert_eq!(
+        allowed,
+        [
+            ("console", "serial", &[Read, Write][..]),
+            ("console", "asks-b", &[Read][..]),
+            ("console", "told-b", &[Read, Write][..]),
+            ("console", "asks-c", &[Read][..]),
+            ("console", "told-c", &[Read, Write][..]),
+            ("b", "asks-b", &[Read, Write][..]),
+            ("b", "told-b", &[Read][..]),
+            ("c", "asks-c", &[Read, Write][..]),
+            ("c", "told-c", &[Read][..]),
+        ]
+    );
+    let devices: Vec<(&str, &[String])> = policy
+        .label
+        .iter()
+        .filter(|l| !l.devices.is_empty())
+        .map(|l| (l.name.as_str(), l.devices.as_slice()))
+        .collect();
+    assert_eq!(
+        devices,
+        [("serial", &["/soc/serial@10000000".to_string()][..])]
+    );
+    let timed: Vec<String> = policy
+        .label
+        .iter()
+        .map(|l| format!("{} {:?} {:?} {:?}", l.name, l.domain, l.runs, l.waits))
+        .collect();
+    assert_eq!(
+        timed,
+        [
+            "console Some(1) Some(1) Some(2)",
+            "b Some(2) Some(1) Some(2)",
+            "c Some(3) Some(1) Some(2)",
+            "serial None None None",
+            "asks-b None None None",
+            "told-b None None None",
+            "asks-c None None None",
+            "told-c None None None",
+        ]
+    );
+    let round = policy::round(&spec).unwrap().unwrap();
+    assert_eq!(
+        policy::shares(&round).unwrap(),
+        BTreeMap::from([(1, share(1, 2)), (2, share(1, 2)), (3, share(1, 2))])
+    );
+    for (turns, says) in [
+        (
+            [(1, 1), (2, 2), (3, 1)],
+            "console's domain waits 3 ticks between two turns, and is to wait 2 at the most",
+        ),
+        (
+            [(1, 2), (2, 1), (3, 1)],
+            "b's domain waits 3 ticks between two turns, and is to wait 2 at the most",
+        ),
+    ] {
+        assert_eq!(
+            policy::check(&with_turns(&spec, &turns), &policy, &qemu()),
+            Err(says.to_string())
+        );
+    }
+
+    // What each may change: everything, and without the console nothing but its own page.
+    let every: BTreeSet<&str> = policy.label.iter().map(|l| l.name.as_str()).collect();
+    assert_eq!(every.len(), 8);
+    for label in &policy.label {
+        assert_eq!(
+            policy::changes(&policy, &label.name).unwrap(),
+            every,
+            "{}",
+            label.name
+        );
+    }
+    let mut alone = step4_policy();
+    alone.allow.retain(|a| a.from != "console");
+    assert_eq!(alone.allow.len(), 4);
+    assert_eq!(
+        policy::changes(&alone, "b").unwrap(),
+        BTreeSet::from(["b", "asks-b"])
+    );
+    assert_eq!(
+        policy::changes(&alone, "c").unwrap(),
+        BTreeSet::from(["c", "asks-c"])
+    );
+
+    // What each may reach.
+    let maps = mappings_of(&spec, "console_vspace");
+    let [heard_b, heard_c] = layout.heard_at;
+    let [answered_b, answered_c] = layout.answered_at;
+    let writable = |at: u64| {
+        let mut cap = maps[&at].clone();
+        cap.rights.write = true;
+        cap
+    };
+    let read_only = |at: u64| {
+        let mut cap = maps[&at].clone();
+        cap.rights.write = false;
+        cap
+    };
+    let [free_b, free_c] = layout.told_at.map(|at| at + 2 * PAGE);
+    let free_console = answered_c + 2 * PAGE;
+    let cases = [
+        (
+            mapped_in(&spec, "b_", free_b, maps[&heard_c].clone()),
+            r#"{"not in the policy": [("b", Read, "asks-c")]}"#,
+        ),
+        (
+            mapped_in(&spec, "b_", free_b, read_only(answered_c)),
+            r#"{"not in the policy": [("b", Read, "told-c")]}"#,
+        ),
+        (
+            mapped_in(&spec, "c_", free_c, maps[&heard_b].clone()),
+            r#"{"not in the policy": [("c", Read, "asks-b")]}"#,
+        ),
+        (
+            mapped_in(&spec, "c_", free_c, read_only(answered_b)),
+            r#"{"not in the policy": [("c", Read, "told-b")]}"#,
+        ),
+        (
+            mapped_in(&spec, "b_", free_b, maps[&answered_b].clone()),
+            r#"{"not in the policy": [("b", Write, "told-b")]}"#,
+        ),
+        (
+            mapped_in(&spec, "c_", free_c, maps[&answered_c].clone()),
+            r#"{"not in the policy": [("c", Write, "told-c")]}"#,
+        ),
+        (
+            mapped_in(&spec, "console_", free_console, writable(heard_b)),
+            r#"{"not in the policy": [("console", Write, "asks-b")]}"#,
+        ),
+        (
+            mapped_in(&spec, "c_", free_c, maps[&layout.uart].clone()),
+            r#"{"not in the policy": [("c", Write, "serial"), ("c", Read, "serial")]}"#,
+        ),
+    ];
+    for (changed, says) in &cases {
+        for platform in [qemu(), star64()] {
+            assert_eq!(
+                policy::check(changed, &policy, &platform),
+                Err(says.to_string())
+            );
+        }
+    }
+}

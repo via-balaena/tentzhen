@@ -165,12 +165,18 @@ makes of the board's timer, which has counted there (jh7110-timer), the pump sid
 own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
-file), and what \
+file), step 4's partitions (riscv-computer/step4), a console and its two clients, with what they \
+run: 9P's messages, the page that carries a frame between two partitions, and a server's side of \
+a channel (firmware/ninep: Kani checks some of each but the client's side to a bound, \
+docs/riscv-computer.md, "Step 4 has begun", and the lines counted here include the Kani \
+harnesses, which are in those files), and the console that marks each line with its channel, \
+with the script its clients run (firmware/console), and what \
 their threads find in their registers at their first instruction (partition-abi)."""
 code = [
     "riscv-computer/step0/src/main.rs",
     "riscv-computer/step1/src/main.rs",
     "riscv-computer/step3/src/main.rs",
+    "riscv-computer/step4/src/main.rs",
     "riscv-computer/turns/src/lib.rs",
     "riscv-computer/guard1/src/main.rs",
     "riscv-computer/goldfish-rtc/src/lib.rs",
@@ -178,8 +184,13 @@ code = [
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
     "firmware/pump-guard/src/lib.rs",
+    "firmware/ninep/src/lib.rs",
+    "firmware/ninep/src/page.rs",
+    "firmware/ninep/src/serve.rs",
+    "firmware/ninep/src/channel.rs",
+    "firmware/console/src/lib.rs",
 ]
-lines = 1715
+lines = 4447
 
 [[entry]]
 id = "riscv-computer-description"
@@ -198,7 +209,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2118
+lines = 2231
 
 [[entry]]
 id = "riscv-computer-build"
@@ -228,7 +239,12 @@ section) (guard.rs), \
 and for step 3 reads what its timekeeper says it measured and holds it to the description's \
 schedule and the kernel's tick, on QEMU, whose time it sets to the count of instructions run, \
 and over the board's serial port, where it starts the image as it starts the guard's (tested \
-against the stand-in; nothing of step 3's has run on the board) (turns.rs), \
+against the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 3 has begun") \
+(turns.rs), \
+and for step 4 reads what its console's port gives line by line, by each line's mark, and holds \
+each client's lines to what its view of the console is to give it, on QEMU and over the board's \
+serial port, where it starts the image with no write to the reset controller (tested against \
+the stand-in; nothing of step 4's has run on the board) (exchange.rs), \
 and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
 with the controller part of the way through a frame (crates/well: its tank, its controller, its \
 Modbus answers and its serial line a byte at a time; levels.rs, its search for settings through CortenForge, is in the crate and is \
@@ -247,6 +263,7 @@ code = [
     "crates/well/src/levels.rs",
     "crates/well/src/lib.rs",
     "crates/well/src/modbus.rs",
+    "riscv-computer/xtask/src/exchange.rs",
     "riscv-computer/xtask/src/firmware.rs",
     "riscv-computer/xtask/src/guard.rs",
     "riscv-computer/xtask/src/lib.rs",
@@ -254,7 +271,7 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 4315
+lines = 4556
 
 [[entry]]
 id = "board-firmware"

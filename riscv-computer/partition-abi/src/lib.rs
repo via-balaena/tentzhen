@@ -141,3 +141,19 @@ pub const TAKEOVER_CONSOLE: &str = "guard: takeover: the console takes a byte fr
 /// it delivers a fault (`sendFaultIPC`, `src/kernel/faulthandler.c`, seL4 at 3338f802); the
 /// handler's can only receive.
 pub const FAULT_ENDPOINT_SLOT: u64 = 1;
+
+/// Step 4's console (`tentzhen-step4`): its partition's one thread, which holds the serial port
+/// ([`ARG_UART`]) and serves it as a 9P file to [`CLIENTS`] other partitions, each over a
+/// channel of two pages. For each client in turn it finds the client's page, which it reads,
+/// and then its own page for that client, which it writes: the first at [`ARG_PAGE`], and each
+/// next one [`CHANNEL_STRIDE`] bytes on.
+pub const ROLE_CONSOLE: u64 = 16;
+/// One of step 4's clients' threads: it holds no device, and speaks 9P to the console through
+/// its own page, at [`ARG_PAGE`], which it writes, and the console's page for it,
+/// [`CHANNEL_STRIDE`] bytes on, which it reads.
+pub const ROLE_CLIENT: u64 = 17;
+/// How many clients step 4's console has, each a partition in a domain of its own.
+pub const CLIENTS: usize = 2;
+/// How far apart a partition of step 4 maps the pages it shares, two pages, so that each has an
+/// unmapped page on either side (`partition`, in `tentzhen-system`).
+pub const CHANNEL_STRIDE: u64 = 0x2000;

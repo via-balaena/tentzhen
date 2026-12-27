@@ -1,0 +1,23 @@
+[package]
+name = "tentzhen-step4"
+version = "0.0.0"
+description = "Step 4's partitions: the console holds the serial port and serves it as a 9P file, marking each line with its writer; the clients speak 9P to it through pages they share with it"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Built only for seL4, by xtask (rust-sel4's riscv64imac-sel4 target); `cargo test` leaves it out.
+[[bin]]
+name = "tentzhen-step4"
+test = false
+bench = false
+
+[dependencies]
+sel4 = { workspace = true }
+tentzhen-ns16550 = { path = "../ns16550" }
+tentzhen-partition-abi = { path = "../partition-abi" }
+# The console's and its clients' logic, and the 9P it speaks, which the repo's workspace tests,
+# and checks with Kani.
+tentzhen-console = { path = "../../firmware/console" }
+tentzhen-ninep = { path = "../../firmware/ninep" }

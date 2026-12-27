@@ -1145,8 +1145,9 @@ mod tests {
 
     /// The Quality Gate's step "Which steps this run needs": on a pull request, project #7's QEMU
     /// tests run when it changes one of the paths the step lists, and only then: `riscv-computer/`,
-    /// the pump guard's pump side, which a partition there runs, the root `Cargo.toml`, which that
-    /// crate's manifest takes its edition from, the workflows, a .cargo folder at the root, which
+    /// the pump guard's pump side, 9P's messages and the console, which partitions there run,
+    /// the simulated well, which the build tool plays, the root `Cargo.toml`, which those
+    /// crates' manifests take their edition from, the workflows, a .cargo folder at the root, which
     /// Cargo reads from every folder below it, or `.gitattributes`, which changes the bytes git
     /// checks out; on a push to main or a run started by hand, always. That the step lists each
     /// crate project #7's manifests name outside `riscv-computer/` is
@@ -1192,6 +1193,11 @@ mod tests {
             "riscv-computer/loader/tentzhen.rs",
             "firmware/pump-guard/src/lib.rs",
             "firmware/pump-guard/Cargo.toml",
+            "firmware/ninep/src/serve.rs",
+            "firmware/ninep/Cargo.toml",
+            "firmware/ninep/plan9/driver.c",
+            "firmware/console/src/lib.rs",
+            "firmware/console/Cargo.toml",
             "crates/well/src/modbus.rs",
             "crates/well/Cargo.toml",
             "Cargo.toml",
@@ -1773,7 +1779,8 @@ mod tests {
     /// laid out as rustfmt lays them out, no file uses what [`escapes_the_count`] lists, and what
     /// each manifest names ([`manifest_paths`]) is in the repo and is no `tests.rs`. A manifest may
     /// name a crate's folder outside `riscv-computer/`, as the pump guard's partition names its
-    /// pump side and the build tool the simulated well: that crate is then project #7's code too, so its files are held to all of the
+    /// pump side, step 4's partitions 9P's messages and the console, and the build tool the
+    /// simulated well: that crate is then project #7's code too, so its files are held to all of the
     /// above, and since the QEMU tests then build it, the Quality Gate's step "Which steps this
     /// run needs" is to list its folder, and the root `Cargo.toml` if its manifest takes anything
     /// from the workspace's. The workspace's `target/`, which its builds write, is not walked.
@@ -1868,7 +1875,12 @@ mod tests {
                 }
             }
         }
-        for outside in ["firmware/pump-guard", "crates/well"] {
+        for outside in [
+            "firmware/pump-guard",
+            "firmware/ninep",
+            "firmware/console",
+            "crates/well",
+        ] {
             assert!(
                 walked.contains(&repo.join(outside)),
                 "{outside} is no longer walked: {walked:?}"
@@ -2026,13 +2038,40 @@ mod tests {
         }
     }
 
+    /// The console goes into a partition on seL4, which holds the serial port: its crate
+    /// depends on 9P's messages and nothing else.
+    #[test]
+    fn the_console_depends_on_the_9p_messages_alone() {
+        assert_eq!(
+            dependencies_of("firmware/console", "dependencies"),
+            ["tentzhen-ninep"]
+        );
+        for kind in ["build-dependencies", "dev-dependencies"] {
+            assert_eq!(
+                dependencies_of("firmware/console", kind),
+                Vec::<String>::new(),
+                "{kind}"
+            );
+        }
+    }
+
     /// The Quality Gate's Kani step for 9P's messages counts a summary of satisfied covers for
-    /// each harness the crate has, so one that reaches none of its covers, or has none, fails
-    /// it. And the gate runs the crate's one ignored test, which holds the tests' frames to
-    /// Plan 9's own C, and fails unless one test ran.
+    /// each harness the crate has, in whichever of its files, so one that reaches none of its
+    /// covers, or has none, fails it. And the gate runs the crate's one ignored test, which
+    /// holds the tests' frames to Plan 9's own C, and fails unless one test ran.
     #[test]
     fn the_gate_runs_every_check_of_the_9p_messages() {
-        let source = fs::read_to_string(root().join("firmware/ninep/src/lib.rs")).unwrap();
+        let mut files: Vec<PathBuf> = fs::read_dir(root().join("firmware/ninep/src"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        files.sort();
+        let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap()).collect();
+        assert_eq!(names, ["channel.rs", "lib.rs", "page.rs", "serve.rs"]);
+        let source: String = files
+            .iter()
+            .map(|file| fs::read_to_string(file).unwrap())
+            .collect();
         let marked = |mark: &str| {
             source
                 .lines()
@@ -2040,7 +2079,7 @@ mod tests {
                 .count()
         };
         let harnesses = marked("#[kani::proof");
-        assert!(harnesses > 0);
+        assert!(harnesses >= 23);
         assert_eq!(marked("#[ignore"), 1);
         let gate = fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
         let kani = format!(

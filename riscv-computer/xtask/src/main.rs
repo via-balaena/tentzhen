@@ -5,7 +5,7 @@ use std::process::{Command, ExitCode};
 use xtask::{Env, Kernel, System};
 
 const USAGE: &str = "usage: cargo xtask <command>
-           [step0 | step1 | step3 | guard1 | guard1-takeover | guard1-breached],
+           [step0 | step1 | step3 | step4 | guard1 | guard1-takeover | guard1-breached],
        step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
@@ -16,6 +16,10 @@ const USAGE: &str = "usage: cargo xtask <command>
            each round b's count is to have risen and c's, each turn and each wait as long as
            the description's schedule says to within half a kernel tick; QEMU's time is the
            count of instructions run
+           step4: its console is to say it is up, and then each of its two clients, which
+           speak 9P to it through pages they share with it, is to say through it what it was
+           answered: b the two files its channel shows, and c its one, with its walk to the
+           other refused; every line is to carry its client's mark
            guard1, the pump guard's stage 1: the build tool plays its controller, and the
            pump side is to send only its two reads, wait out a silent controller, and ask
            again at once after a reply it refuses; on debug, the outside program is also to
@@ -30,8 +34,8 @@ const USAGE: &str = "usage: cargo xtask <command>
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
            to report each of b's five reads of a's pages stopped, and each of its counter
-           reads refused; step3's timekeeper is to measure the same, and nothing else is to
-           be printed once the threads run
+           reads refused; step3's timekeeper is to measure the same, and step4's clients to
+           say the same, and nothing else is to be printed once the threads run
   well     the pump guard's stage 1 on QEMU with the simulated well as its controller
            (crates/well), through a pump start and a stop, and then silent: the pump side's
            reads, and no other byte on the port; whatever system is named
@@ -44,7 +48,8 @@ const USAGE: &str = "usage: cargo xtask <command>
   board    build the system for the board, on seL4's Star64 platform with 4 GB of RAM, as an
            image its U-Boot is to start (step 0's: target/xtask/star64/verified/image.uimage;
            step 1's: target/xtask/star64/verified/step1/image.uimage; step 3's:
-           target/xtask/star64/verified/step3/image.uimage; the guard's:
+           target/xtask/star64/verified/step3/image.uimage; step 4's:
+           target/xtask/star64/verified/step4/image.uimage; the guard's:
            target/xtask/star64/verified/guard1/image.uimage; its Takeover's:
            target/xtask/star64/verified/guard1-takeover/image.uimage; the Takeover's
            control's: target/xtask/star64/verified/guard1-breached/image.uimage); it loads
@@ -55,6 +60,13 @@ const USAGE: &str = "usage: cargo xtask <command>
            hold what a recording of the board's serial port has after U-Boot last started an
            image to what test, or debug, holds a QEMU run to; step3's, to 3,000 turns by the
            board's timer
+  board-exchange step4 <verified | debug> <serial port>
+           with step 4's image for that kernel, as board or board-debug last built it, in the
+           board's RAM at 0xa0000000 and U-Boot at its prompt: start it, send nothing more,
+           listen until both clients say they are done, a minute at most, and hold what the
+           port gave to what test holds a QEMU run to; it prints the clients' lines. It loads
+           nothing, and writes nothing to the board. It starts nothing if what is in RAM is
+           not the image built
   board-turns step3 <verified | debug> <serial port>
            with step 3's image for that kernel, as board or board-debug last built it, in the
            board's RAM at 0xa0000000 and U-Boot at its prompt: start it, send nothing more,
@@ -92,6 +104,7 @@ fn main() -> ExitCode {
         None | Some("step0") => System::Step0,
         Some("step1") => System::Step1,
         Some("step3") => System::Step3,
+        Some("step4") => System::Step4,
         Some("guard1") => System::Guard1,
         Some("guard1-takeover") => System::Guard1Takeover,
         Some("guard1-breached") => System::Guard1Breached,
@@ -137,6 +150,8 @@ fn main() -> ExitCode {
         "well-debug" => xtask::guard::well(Kernel::Debug),
         "test" if system == System::Step3 => xtask::turns::check(Kernel::Verified).map(summed),
         "debug" if system == System::Step3 => xtask::turns::check(Kernel::Debug).map(summed),
+        "test" if system == System::Step4 => xtask::exchange::check(Kernel::Verified).map(said),
+        "debug" if system == System::Step4 => xtask::exchange::check(Kernel::Debug).map(said),
         "test" if system == System::Guard1 => xtask::guard::check(Kernel::Verified),
         "debug" if system == System::Guard1 => xtask::guard::check(Kernel::Debug),
         "test" if system == System::Guard1Takeover => xtask::guard::takeover(Kernel::Verified),
@@ -201,6 +216,25 @@ fn main() -> ExitCode {
                 }
             }
         }
+        "board-exchange" => {
+            let kernel = match args.next().as_deref() {
+                Some("verified") => Kernel::Verified,
+                Some("debug") => Kernel::Debug,
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
+            };
+            match args.next() {
+                Some(port) if system == System::Step4 => {
+                    xtask::exchange::board(kernel, std::path::Path::new(&port)).map(said)
+                }
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         "board-check" => {
             let kernel = match args.next().as_deref() {
                 Some("verified") => Kernel::Verified,
@@ -218,6 +252,9 @@ fn main() -> ExitCode {
                 let recording = std::fs::read(&file).map_err(|e| format!("{file}: {e}"))?;
                 if system == System::Step3 {
                     return xtask::turns::recorded(&env, kernel, &recording).map(summed);
+                }
+                if system == System::Step4 {
+                    return xtask::exchange::recording_holds(&recording, kernel).map(said);
                 }
                 xtask::check_recording(&env, kernel, system, &recording)
             })
@@ -239,6 +276,11 @@ fn main() -> ExitCode {
 /// Prints what a run of step 3's that kept to its schedule measured.
 fn summed(summary: xtask::turns::Summary) {
     print(&summary.lines());
+}
+
+/// Prints what step 4's clients said through its console, in a run that passed.
+fn said(said: xtask::exchange::Said) {
+    print(&said.lines());
 }
 
 fn print(lines: &[String]) {

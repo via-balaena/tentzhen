@@ -279,6 +279,32 @@ pub const STEP3_PRIORITY: u8 = 100;
 const _: () = assert!(abi::COUNT_STRIDE == 2 * PAGE);
 const _: () = assert!(abi::TURN_TAKERS == STEP3_TICKS.len() - 1);
 
+/// The scheduler domains step 4's three partitions run in, the console's and then each
+/// client's, b's and c's, which its policy names for them: none the initializer's, and no two
+/// the same.
+pub const STEP4_CONSOLE_DOMAIN: u8 = 1;
+pub const STEP4_CLIENT_DOMAINS: [u8; abi::CLIENTS] = [2, 3];
+const _: () = assert!(
+    STEP4_CONSOLE_DOMAIN != policy::INITIALIZER_DOMAIN
+        && STEP4_CLIENT_DOMAINS[0] != policy::INITIALIZER_DOMAIN
+        && STEP4_CLIENT_DOMAINS[1] != policy::INITIALIZER_DOMAIN
+        && STEP4_CONSOLE_DOMAIN != STEP4_CLIENT_DOMAINS[0]
+        && STEP4_CONSOLE_DOMAIN != STEP4_CLIENT_DOMAINS[1]
+        && STEP4_CLIENT_DOMAINS[0] != STEP4_CLIENT_DOMAINS[1]
+);
+/// Step 4's domain schedule: each domain, in the order the schedule runs them, and how many
+/// kernel ticks its turn lasts: a tick each, a round of three. A client's request waits for
+/// the console's next turn, and the reply for the client's.
+pub const STEP4_TICKS: [(u8, u64); 3] = [
+    (STEP4_CONSOLE_DOMAIN, 1),
+    (STEP4_CLIENT_DOMAINS[0], 1),
+    (STEP4_CLIENT_DOMAINS[1], 1),
+];
+/// The priority of each partition's one thread. It decides nothing: see [`STEP1_PRIORITY`].
+pub const STEP4_PRIORITY: u8 = 100;
+// A partition finds each next page it shares this far past the one before ([`partition`]).
+const _: () = assert!(abi::CHANNEL_STRIDE == 2 * PAGE);
+
 /// Each thread's CNode holds two slots: step 0's threads use slot [`abi::FAULT_ENDPOINT_SLOT`],
 /// and step 1's none.
 const CNODE_BITS: u8 = 1;
@@ -435,6 +461,25 @@ pub struct Step3Layout {
     pub read_at: [u64; abi::TURN_TAKERS],
     /// Where b maps its own count page, and c its own, each to read and write.
     pub counted_at: [u64; abi::TURN_TAKERS],
+}
+
+/// Where step 4's description puts each partition's thread's pieces, and where each partition
+/// maps what it holds or shares, for its tests.
+#[derive(Clone, Copy, Debug)]
+pub struct Step4Layout {
+    pub console: ThreadLayout,
+    /// b's thread's pieces, then c's.
+    pub clients: [ThreadLayout; abi::CLIENTS],
+    /// Where the console maps the serial port.
+    pub uart: u64,
+    /// Where the console maps b's page, and then c's, each to read.
+    pub heard_at: [u64; abi::CLIENTS],
+    /// Where the console maps its own page for b, and then for c, each to read and write.
+    pub answered_at: [u64; abi::CLIENTS],
+    /// Where b maps its own page, and c its own, each to read and write.
+    pub asked_at: [u64; abi::CLIENTS],
+    /// Where b maps the console's page for it, and c the console's for it, each to read.
+    pub told_at: [u64; abi::CLIENTS],
 }
 
 /// One thing a thread tries in the pump guard's Takeover: the thread's TCB's name, which the debug
@@ -1521,6 +1566,107 @@ pub fn step3(
     };
     let mut spec = b.finish(sizes)?;
     schedule(&mut spec, &STEP3_TICKS);
+    Ok((spec, layout))
+}
+
+/// Step 4's system (`docs/riscv-computer.md`, "The steps"), for the partition image `image`:
+/// three partitions, each its own address space, all from `image`, each with one thread, which
+/// the role register tells apart. The console holds the serial port, to read and write. The
+/// clients, b and c, hold no device. Four pages of RAM are each in two partitions, a channel
+/// of two for each client: the client's page, `asks_b` or `asks_c`, which the client maps to
+/// read and write and the console to read, and the console's page for that client, `told_b`
+/// or `told_c`, which the console maps to read and write and the client to read. The console
+/// maps b's two and then c's, each pair the client's page first, [`abi::CHANNEL_STRIDE`]
+/// apart, and its thread is told where the first is; each client maps its own page and then
+/// the console's for it, as far apart, and is told where its own is. So which channel a
+/// client speaks through, and with it what the console shows it (`tentzhen-console`,
+/// `VIEWS`), is fixed here. Each partition's thread runs in a domain of its own, and the
+/// domain schedule runs them in turn, the console's first, a tick each ([`STEP4_TICKS`]). No
+/// thread has a capability in its CNode, nor a fault endpoint: a fault stops it.
+pub fn step4(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step4Layout), String> {
+    let mut b = Builder {
+        objects: Vec::new(),
+    };
+    let uart = b.frame("uart", Some(UART_PADDR), no_fill());
+    // Each client's page, and the console's for it.
+    let channels = [("asks_b", "told_b"), ("asks_c", "told_c")].map(|(asks, told)| {
+        (
+            b.frame(asks, None, no_fill()),
+            b.frame(told, None, no_fill()),
+        )
+    });
+    let thread = |role| Thread {
+        name: "main",
+        role,
+        priority: STEP4_PRIORITY,
+        caps: Vec::new(),
+        fault_endpoint: 0,
+        probe: 0,
+        counter: 0,
+        ipc_paddr: None,
+        stack_paddr: None,
+        page: Some(0),
+        clock: None,
+    };
+    let shared = |frame, write| Extra {
+        frame,
+        write,
+        cached: true,
+    };
+    let extras: Vec<Extra> = channels
+        .iter()
+        .flat_map(|&(asks, told)| [shared(asks, false), shared(told, true)])
+        .collect();
+    let (console, console_uart, at) = partition(
+        &mut b,
+        "console_",
+        image,
+        vec![thread(abi::ROLE_CONSOLE)],
+        Some(uart),
+        &extras,
+        STEP4_CONSOLE_DOMAIN,
+    )?;
+    let apart = |at: &[u64]| {
+        (0..)
+            .zip(at)
+            .all(|(i, &page)| page == at[0] + i * abi::CHANNEL_STRIDE)
+    };
+    if !apart(&at) {
+        return Err(format!(
+            "the console's pages are at {at:#x?}, not {:#x} apart",
+            abi::CHANNEL_STRIDE
+        ));
+    }
+    let heard_at: [u64; abi::CLIENTS] = std::array::from_fn(|i| at[2 * i]);
+    let answered_at: [u64; abi::CLIENTS] = std::array::from_fn(|i| at[2 * i + 1]);
+    let mut clients = Vec::new();
+    for ((prefix, &(asks, told)), domain) in ["b_", "c_"]
+        .into_iter()
+        .zip(&channels)
+        .zip(STEP4_CLIENT_DOMAINS)
+    {
+        let extras = [shared(asks, true), shared(told, false)];
+        let client = vec![thread(abi::ROLE_CLIENT)];
+        let (threads, _, at) = partition(&mut b, prefix, image, client, None, &extras, domain)?;
+        if !apart(&at) {
+            return Err(format!(
+                "{prefix}'s pages are at {at:#x?}, not {:#x} apart",
+                abi::CHANNEL_STRIDE
+            ));
+        }
+        clients.push((threads[0], at[0], at[1]));
+    }
+    let layout = Step4Layout {
+        console: console[0],
+        clients: [clients[0].0, clients[1].0],
+        uart: console_uart,
+        heard_at,
+        answered_at,
+        asked_at: [clients[0].1, clients[1].1],
+        told_at: [clients[0].2, clients[1].2],
+    };
+    let mut spec = b.finish(sizes)?;
+    schedule(&mut spec, &STEP4_TICKS);
     Ok((spec, layout))
 }
 

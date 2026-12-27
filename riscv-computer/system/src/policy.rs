@@ -171,6 +171,10 @@ pub const STEP3: &str = include_str!("../step3-policy.toml");
 /// which the timekeeper may write too.
 pub const STEP3_STAR64: &str = include_str!("../step3-star64-policy.toml");
 
+/// Step 4's policy, on QEMU and on the board alike: the two have their serial port at one
+/// place in their device trees, and step 4 holds no other device.
+pub const STEP4: &str = include_str!("../step4-policy.toml");
+
 /// The pump guard's stage 1 policy, on QEMU.
 pub const GUARD1: &str = include_str!("../guard1-policy.toml");
 /// The pump guard's stage 1 policy, on the board: [`GUARD1`]'s, but for the clock, which is the

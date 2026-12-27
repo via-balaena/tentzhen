@@ -47,6 +47,7 @@ use serde_json::Value;
 use tentzhen_system::platform::{Platform, Ranges};
 use tentzhen_system::{Counter, Image, InputSpec, Places, Probe, Sizes, policy};
 
+pub mod exchange;
 pub mod firmware;
 pub mod guard;
 pub mod turns;
@@ -233,6 +234,9 @@ pub enum System {
     /// Step 3's: three partitions in three domains, one of which measures its own turns in the
     /// schedule by a clock, and says them ([`turns`]).
     Step3,
+    /// Step 4's: three partitions in three domains, a console that holds the serial port and
+    /// two clients that speak 9P to it through pages they share with it ([`exchange`]).
+    Step4,
     /// The pump guard's stage 1 (`docs/pump-guard.md`): the pump side, which holds the
     /// controller's serial port and a clock, and the outside program, which reads the status page.
     Guard1,
@@ -250,6 +254,7 @@ impl System {
             System::Step0 => "step0",
             System::Step1 => "step1",
             System::Step3 => "step3",
+            System::Step4 => "step4",
             System::Guard1 => "guard1",
             System::Guard1Takeover => "guard1-takeover",
             System::Guard1Breached => "guard1-breached",
@@ -261,6 +266,7 @@ impl System {
             System::Step0 => "tentzhen-step0",
             System::Step1 => "tentzhen-step1",
             System::Step3 => "tentzhen-step3",
+            System::Step4 => "tentzhen-step4",
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => "tentzhen-guard1",
         }
     }
@@ -273,6 +279,7 @@ impl System {
             (System::Step1, _) => policy::STEP1,
             (System::Step3, Machine::Virt) => policy::STEP3,
             (System::Step3, Machine::Star64) => policy::STEP3_STAR64,
+            (System::Step4, _) => policy::STEP4,
             (System::Guard1 | System::Guard1Takeover, Machine::Virt) => policy::GUARD1,
             (System::Guard1 | System::Guard1Takeover, Machine::Star64) => policy::GUARD1_STAR64,
             (System::Guard1Breached, Machine::Virt) => policy::GUARD1_BREACHED,
@@ -296,6 +303,9 @@ impl System {
                 .map(|(spec, layout)| (spec, layout.probes.to_vec(), layout.counters.to_vec())),
             System::Step3 => tentzhen_system::step3(image, sizes, machine.places())
                 .map(|(spec, _)| (spec, vec![], vec![])),
+            System::Step4 => {
+                tentzhen_system::step4(image, sizes).map(|(spec, _)| (spec, vec![], vec![]))
+            }
             System::Guard1 => tentzhen_system::guard1(image, sizes, machine.places())
                 .map(|(spec, _)| (spec, vec![], vec![])),
             System::Guard1Takeover | System::Guard1Breached => tentzhen_system::guard1_takeover(
@@ -326,16 +336,18 @@ impl System {
         match self {
             System::Step0 => true,
             System::Guard1Breached => kernel == Kernel::Verified,
-            System::Step1 | System::Step3 | System::Guard1 | System::Guard1Takeover => {
-                kernel != Kernel::WithFpu
-            }
+            System::Step1
+            | System::Step3
+            | System::Step4
+            | System::Guard1
+            | System::Guard1Takeover => kernel != Kernel::WithFpu,
         }
     }
 
     /// Whether it is one of the pump guard's, whose runs are [`guard`]'s.
     pub fn is_the_guard_s(self) -> bool {
         match self {
-            System::Step0 | System::Step1 | System::Step3 => false,
+            System::Step0 | System::Step1 | System::Step3 | System::Step4 => false,
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => true,
         }
     }
@@ -344,8 +356,9 @@ impl System {
     /// and what must appear on no other line ([`check_lines`]); `probes` and `counters` are the
     /// reads the description has step 1's partition b's threads try ([`System::describe`]). `None`
     /// for a kernel it isn't run on; for the pump guard, whose run is a conversation with its
-    /// controller and not lines to read ([`guard`]); and for step 3, whose lines are what its
-    /// timekeeper measured, and are held to its schedule ([`turns`]).
+    /// controller and not lines to read ([`guard`]); for step 3, whose lines are what its
+    /// timekeeper measured, and are held to its schedule ([`turns`]); and for step 4, whose
+    /// clients' lines come in the order their turns fall ([`exchange`]).
     pub fn markers(
         self,
         kernel: Kernel,
@@ -407,9 +420,11 @@ impl System {
                     Kernel::WithFpu => None,
                 }
             }
-            System::Step3 | System::Guard1 | System::Guard1Takeover | System::Guard1Breached => {
-                None
-            }
+            System::Step3
+            | System::Step4
+            | System::Guard1
+            | System::Guard1Takeover
+            | System::Guard1Breached => None,
         }
     }
 }
@@ -1646,6 +1661,17 @@ pub(crate) fn qemu_lines(
     more: &[&str],
     last: &str,
 ) -> Result<(Vec<String>, Duration)> {
+    qemu_lines_until(env, built, more, |line| line_is(line, last))
+}
+
+/// [`qemu_lines`], reading until a line of which `last` says that it is the last, and a second
+/// after, or the timeout.
+pub(crate) fn qemu_lines_until(
+    env: &Env,
+    built: &Built,
+    more: &[&str],
+    mut last: impl FnMut(&str) -> bool,
+) -> Result<(Vec<String>, Duration)> {
     let mut child = env
         .command("qemu-system-riscv64")
         .args(qemu_args(built))
@@ -1672,7 +1698,7 @@ pub(crate) fn qemu_lines(
     while let Some(left) = deadline.checked_duration_since(Instant::now()) {
         match rx.recv_timeout(left) {
             Ok(line) => {
-                if line_is(&line, last) && deadline > Instant::now() + Duration::from_secs(1) {
+                if last(&line) && deadline > Instant::now() + Duration::from_secs(1) {
                     deadline = Instant::now() + Duration::from_secs(1);
                 }
                 lines.push(line);
@@ -1711,11 +1737,15 @@ pub fn since_started(recording: &[u8]) -> Result<Vec<String>> {
 }
 
 /// Holds the run of `system` on the board's `kernel` that `recording` holds ([`since_started`]) to
-/// what a QEMU run is held to ([`System::check_run`]; step 3's, [`turns::recorded`]), by the build
+/// what a QEMU run is held to ([`System::check_run`]; step 3's, [`turns::recorded`]; step 4's,
+/// [`exchange::recording_holds`], which reads no build), by the build
 /// there is of it. That the board ran that build is for whoever loaded it to say.
 pub fn check_recording(env: &Env, kernel: Kernel, system: System, recording: &[u8]) -> Result<()> {
     if system == System::Step3 {
         return turns::recorded(env, kernel, recording).map(|_| ());
+    }
+    if system == System::Step4 {
+        return exchange::recording_holds(recording, kernel).map(|_| ());
     }
     let (image, elf) = partition_in(&system.dir(env, kernel, Machine::Star64), system)?;
     let sizes = Sizes::new(kernel == Kernel::WithFpu);
@@ -1734,6 +1764,9 @@ pub fn build_and_boot(kernel: Kernel, system: System) -> Result<Vec<String>> {
     }
     if system == System::Step3 {
         return Err("step3's run is held to its schedule: turns::check".into());
+    }
+    if system == System::Step4 {
+        return Err("step4's run is held to what its clients are to say: exchange::check".into());
     }
     if !system.runs_on(kernel) {
         return Err(format!(
