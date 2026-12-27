@@ -525,7 +525,7 @@ test = "tentzhen-system the_board_s_step3_policy_is_qemu_s_but_for_the_clock"
 
 [[step.claim]]
 id = "measure"
-says = "The measure a partition takes of its own turns: two readings of its clock a threshold or more apart are a wait, the end of one turn and the start of the next, and for each turn it keeps how long it ran, how long the wait after it was, the longest it went between two readings inside it, and how far each other partition's count rose over the wait. This is on a clock and counts that are scripts."
+says = "The measure a partition takes of its own turns: two readings of its clock a threshold or more apart are a wait, the end of one turn and the start of the next, and for each turn it keeps how long it ran, how long the wait after it was, the longest it went between two readings inside it, and how far each other partition's count rose from the turn's first reading to the next turn's first. This is on a clock and counts that are scripts."
 test = "tentzhen-turns a_turn_runs_from_one_wait_to_the_next"
 
 [[step.claim]]
@@ -570,8 +570,14 @@ test = "xtask the_board_s_timekeeper_is_started_and_its_report_held_to_its_sched
 
 [[step.claim]]
 id = "turns-on-board"
-says = "On the board, each of the three domains gets its turn in every round, and a's turns and waits last what the schedule says, by the chip's timer."
+says = "On the board, on the verified kernel, under the firmware built from source, in one run of 3,000 rounds: each of the three domains got its turn in every round, a's turns lasted 10.000292 to 10.000750 ms and its waits 10.004792 to 10.005125 ms, where the schedule says 10 ms, by the chip's timer, and b's count rose 1.4999 to 1.5002 times c's. A turn's and a wait's edges are where the measure takes them, up to one gap between two readings from the true ones. The measuring took 60.027 s by the timer, and its two lines came 60.032 s apart by the Mac's clock."
+record = "2026-12-27-vf2-step3-turns-on-the-board"
 
 [[step.claim]]
 id = "worst-delay"
-says = "The worst-case delay on the board, the timer interrupt's path through OpenSBI included: the longest a's thread went between two readings of the timer inside a turn, and the furthest any of its turns or waits was from the schedule's."
+says = "The delay measured on the board in that run, the timer interrupt's path through OpenSBI included: the longest a's thread went between two readings of the timer inside a turn was 52 of the timer's ticks, 2.167 microseconds, and 49 to 52 ticks in every turn; 12,001 gaps were of 32 ticks or more, one more than four a turn, where four of the kernel's ticks fall inside a turn of five, and nothing in the run says which gap is which; and the furthest a turn of a's was from the schedule's 10 ms is 0.75 microseconds over, the furthest a wait 5.125 microseconds over, with the same edges. These are the largest of one run of a minute, and no bound."
+record = "2026-12-27-vf2-step3-turns-on-the-board"
+
+[[step.claim]]
+id = "delay-bound"
+says = "A bound on that delay on the board: over more runs than one, with a device interrupting or a partition calling the kernel while a measures, and on the debug kernel there."

@@ -2,7 +2,7 @@
 //! the Star64 lists `timer@13050000`, `compatible = "starfive,jh7110-timers"`,
 //! `reg = <0x00 0x13050000 0x00 0x10000>`, `clock-frequency = <0x16e3600>`, 24 MHz
 //! (`tools/dts/star64.dts`, seL4 at 3338f802). It is the pump guard's time on the board, read by
-//! polling, with no interrupt (`docs/pump-guard.md`, "Open", "Time"), and is to be step 3's too.
+//! polling, with no interrupt (`docs/pump-guard.md`, "Open", "Time"), and step 3's there too.
 //!
 //! The timer has four channels, each a 32-bit counter with registers of its own, 0x40 bytes
 //! apart; this driver holds the first. What each register is comes from sDDF's driver for the

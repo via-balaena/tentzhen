@@ -5,7 +5,7 @@
 //! The timekeeper, partition a's thread (`tentzhen-step3`), measures its own turns by a clock
 //! it reads over and over (`tentzhen-turns`): how long each turn ran, how long the wait after
 //! it was, the longest it went between two readings inside the turn, and how far the counts of
-//! partitions b and c rose over the wait. A run passes when, turn by turn:
+//! partitions b and c rose by the next turn. A run passes when, turn by turn:
 //!
 //! - b's count rose and c's did, so each of the three domains ran in that round;
 //! - the turn ran, and the wait after it lasted, as many of the kernel's ticks as the schedule

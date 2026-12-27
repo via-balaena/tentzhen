@@ -8,9 +8,9 @@
 //! reads a clock over and over and takes two readings a threshold or more apart as a wait, the
 //! end of one turn of its own and the start of the next. For each turn it keeps a [`Turn`]: how
 //! long the turn ran, how long the wait after it was, the longest it went between two readings
-//! inside the turn, and how far each other partition's count rose over the wait. Each of those
+//! inside the turn, and how far each other partition's count rose by the next turn. Each of those
 //! partitions counts for as long as it runs, in a page the measuring one reads ([`Counts`]), so
-//! a count that rose over a wait is a partition that ran in it. It also counts every gap between
+//! a count that rose is a partition that ran in between. It also counts every gap between
 //! two readings inside a turn by its size, in powers of two ([`Measure::gaps`]).
 //!
 //! What it can't tell: what ran in a wait beyond those counts, the kernel and the firmware under

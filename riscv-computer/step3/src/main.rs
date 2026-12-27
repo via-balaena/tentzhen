@@ -7,7 +7,7 @@
 //!   how many turns it is to measure by a clock of how many ticks a second. Then it reads the
 //!   clock and nothing else, for that many turns of its own (`tentzhen-turns`), keeping each in
 //!   memory: how long the turn ran, how long the wait after it was, the longest it went between
-//!   two readings inside the turn, and how far each other partition's count rose over the wait.
+//!   two readings inside the turn, and how far each other partition's count rose by the next turn.
 //!   It prints nothing while it measures. Then it says how many ticks the measuring took, a line
 //!   for each turn, a line for each size of gap between two readings inside the turns, and that
 //!   it is done; and spins.

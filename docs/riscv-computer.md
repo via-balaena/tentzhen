@@ -27,8 +27,9 @@ board arrived with, one probe is not stopped there: a partition can read a clock
 on the debug kernel. Under newer firmware, built from source and loaded into RAM, it is stopped, in
 one load under each of three builds of it ("Step 2 has begun"). Step 3 runs on QEMU: a partition
 measures its own turns in the schedule, and each of three domains gets its turn in every round, for
-as long as the schedule says. For the board it is built, and has not run there ("Step 3 has
-begun"). What the board is for first is a
+as long as the schedule says. On the board it ran once, on the verified kernel: in 3,000 rounds
+each domain got its turn, and the timekeeper's turns and waits were each within 5.2 µs of the
+schedule's 10 ms, by the chip's timer ("Step 3 has begun"). What the board is for first is a
 guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim
 here about the computer itself is `unknown` until a step below earns it a grade
 (`verification.md`).
@@ -647,7 +648,8 @@ honest record of what is and isn't proved, which its carry-forward says "cannot 
 retroactively". And its lessons, each with where it lands here:
 
 - "It broke on time, not on space": each partition's domain has a fixed share of time from step 1,
-  and its worst-case delay is measured on the board in step 3.
+  and the delay a partition's turns saw on the board was measured in step 3, in one run. A bound
+  on it was not ("Step 3 has begun").
 - "A safety invariant does not see liveness": step 3 checks that every domain gets its turn in
   every cycle of the schedule, not only that none breaks isolation.
 - "The trusted layer grew larger than the verified one": the size of what is trusted is counted in
@@ -989,7 +991,7 @@ of 20 ms. The three lengths differ, so that a measure of one can't pass for anot
   a's thread reads its clock over and over, and prints nothing while it does. Two readings a
   millisecond or more apart are a wait: the end of one of its turns and the start of the next. For
   each turn it keeps how long the turn ran, how long the wait after it was, the longest it went
-  between two readings inside the turn, and how far b's count and c's rose over the wait; and it
+  between two readings inside the turn, and how far b's count and c's rose by the next turn; and it
   counts every gap between two readings inside a turn by its size, in powers of two. After its
   turns, 50 on QEMU and 3,000 on the board, it prints them. The build tool reads the report
   (`report-read`) and holds each turn to the schedule of the description the image was built
@@ -1012,15 +1014,38 @@ of 20 ms. The three lengths differ, so that a measure of one can't pass for anot
   turns of five ticks at 11.9 to 15.2 ms, in four runs, where the schedule's is 10 ms; with
   QEMU's clock on QEMU's own time but that time not its count of instructions, 12.2 to 15.2 ms,
   in two runs. Why is `unknown`. The test refuses such a run.
-- **For the board it is built, and has not run** (`board-built`, `board-description`). There the
-  clock is channel 0 of the chip's timer, 24 MHz, which a sets and starts, so a maps it to write
-  too, under a policy of the board's own. `cargo xtask board-turns` starts the image once it is
-  in the board's RAM, as `board-guard` starts the pump guard's, sends nothing more, and holds the
-  report as above, and the time the measuring took by the timer to the time between its two lines
-  by the Mac's clock (`board-run-tool`, against a stand-in for the board). What a run there shows
-  is `unknown` until one is made: whether the domains get their turns (`turns-on-board`), and the
-  worst-case delay, the timer interrupt's path through OpenSBI included (`worst-delay`), which is
-  what the gaps inside a's turns are to measure.
+- **On the board it ran once** (`measured`,
+  `lab/records/2026-12-27-vf2-step3-turns-on-the-board.toml`, lab log 80 to 82;
+  `turns-on-board`). There the clock is channel 0 of the chip's timer, 24 MHz, which a sets and
+  starts, so a maps the timer's first page, with all four channels' registers, to write too,
+  under a policy of the board's own (`board-built`, `board-description`). With the image in the
+  board's RAM, under the firmware built from source, `cargo xtask board-turns` started it as
+  `board-guard` starts the pump guard's, and held the report as above, and the time the
+  measuring took by the timer to the time between its two lines by the Mac's clock
+  (`board-run-tool` is that tool against a stand-in for the board, where it sends nothing after
+  the start). On the verified kernel, in 3,000 rounds, a minute: b's count rose and c's in every
+  round; a ran 10.000292 to 10.000750 ms a turn and waited 10.004792 to 10.005125 ms; b's count
+  rose 1.4999 to 1.5002 times c's; and the measuring took 60.027 s by the timer, and its two
+  lines came 60.032 s apart by the Mac's clock, which is not quite the same interval. That is
+  one run, on one kernel: the debug kernel's image is built for the board and has not run
+  there. A second reader checked the record and the log against the recordings and the source:
+  no figure was wrong, and where the record said as seen what only the program's source says,
+  it now says which (lab log 83).
+- **The delay it measured there** (`measured`, the same record; `worst-delay`). Of the 82,448,357
+  gaps between two of a's readings inside its turns, all but 12,022 were of 8 to 15 of the
+  timer's ticks, under 0.667 µs. The longest was 52 ticks, 2.167 µs, and in every one of the
+  3,000 turns the longest was 49 to 52 ticks. 12,001 gaps were of 32 ticks or more, 1.333 µs:
+  one more than four a turn, and four of the kernel's ticks fall inside a turn of five (the
+  schedule, and seL4's `timerTick`). The count fits one such gap for each tick the kernel takes
+  inside a's turn, the timer interrupt's path through OpenSBI and seL4 and back; nothing in the
+  run says which gap is which. From the schedule's 10 ms, the furthest a turn of a's was is
+  0.75 µs over, and the furthest a wait 5.125 µs over, each with its edges where the measure
+  takes them, up to one gap between readings from the true ones; a round, which that doesn't
+  touch, took 20.005501 ms on average, 5.5 µs over the schedule's. These are the largest of one
+  run of a minute in which, by the description and the program, no device a partition holds
+  interrupts and no partition calls the kernel. They are no bound, and what the delay is under
+  either is `unknown` (`delay-bound`). So are why a round runs 5.5 µs over (on QEMU, 3.1), what
+  the one gap over four a turn was, and what the 21 gaps of 16 to 31 ticks were.
 - **Every build of a QEMU image differs in 32 bytes.** seL4's build, which the build tool runs
   each time, has QEMU dump its device tree (`src/plat/qemu-riscv-virt/config.cmake`), the dump
   carries a random `rng-seed`, and the image holds the tree: two builds of step 0's image from
@@ -1035,9 +1060,9 @@ of 20 ms. The three lengths differ, so that a measure of one can't pass for anot
   replaced the images were the recorded bytes again (2026-12-27). What in an image holds a
   line's place was not looked for.
 
-What a run doesn't show: b's and c's own waits, which no clock of theirs measures; what ran in a
-wait beyond the two counts; and a turn's length to better than the gap between two of a's
-readings. A stall inside a turn of a millisecond or more would be taken for a wait in which no
+What a run doesn't show: b's and c's own turns and waits, which no clock of theirs measures (a
+count is how often a loop came round, and no time); what ran in a wait beyond the two counts; and
+a turn's length to better than the gap between two of a's readings. A stall inside a turn of a millisecond or more would be taken for a wait in which no
 count rose, and the run refused.
 
 Step 3's own code is in the trusted base, as step 0's is: the partitions and the measure

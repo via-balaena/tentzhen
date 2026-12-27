@@ -7,7 +7,7 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | directory | what it is | runs on |
 |---|---|---|
 | `goldfish-rtc/` | a reader of the Goldfish clock, QEMU `virt`'s real-time clock: the time in nanoseconds, by two reads and no write. For the pump guard (`../docs/pump-guard.md`), whose pump side holds it, and for step 3's timekeeper | seL4, in a partition; its tests on the host |
-| `jh7110-timer/` | a clock made of channel 0 of the JH7110's timer, the board's chip: a count of the timer's ticks, 24 million a second, read by polling, that goes on past the 32-bit counter's own round. For the pump guard on the board, whose pump side holds it, and for step 3's timekeeper there, which has not run. On the board it has counted once the build tool had U-Boot take the timer out of the reset the firmware built from source leaves it in (`../docs/pump-guard.md`, "Stage 1 for the board") | seL4, in a partition; its tests on the host |
+| `jh7110-timer/` | a clock made of channel 0 of the JH7110's timer, the board's chip: a count of the timer's ticks, 24 million a second, read by polling, that goes on past the 32-bit counter's own round. For the pump guard on the board, whose pump side holds it, and for step 3's timekeeper there. On the board it has counted once the build tool had U-Boot take the timer out of the reset the firmware built from source leaves it in (`../docs/pump-guard.md`, "Stage 1 for the board") | seL4, in a partition; its tests on the host |
 | `ns16550/` | a polled driver for the 16550 UART, QEMU `virt`'s serial port, and for the board's, whose registers are 32 bits wide and 4 bytes apart. It sends, and takes what has come in a byte at a time; step 0's and step 1's partitions only send; the pump guard's pump side also reads | seL4, in a partition; its tests on the host |
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
@@ -443,7 +443,22 @@ gaps inside a's turns from 0.000512 ms: 200
 
 `board-turns` loads nothing. It types what `board-guard` types to start an image: U-Boot's CRC-32
 of the image in RAM, which is to be the built one's, the one word of the chip's reset controller
-that takes the timer out of reset, and the start. It has not been run on the board.
+that takes the timer out of reset, and the start. On the board, with the verified kernel's image
+in RAM, it printed (2026-12-27, one run,
+`../lab/records/2026-12-27-vf2-step3-turns-on-the-board.toml`):
+
+```
+3000 turns of a's, and in each round b's count rose and c's; a kernel tick is 2 ms
+a ran 10.000292 to 10.000750 ms a turn; its schedule says 5 ticks, 10 ms
+a waited 10.004792 to 10.005125 ms between two turns; its schedule says 5 ticks, 10 ms
+a round took 20.005501 ms on average; the schedule's is 20 ms
+the longest between two of a's readings inside a turn: 0.002167 ms
+b's count rose 1.4999 to 1.5002 times c's; their turns are 3 ticks and 2
+gaps inside a's turns from 0.000333 ms: 82436335
+gaps inside a's turns from 0.000667 ms: 21
+gaps inside a's turns from 0.001333 ms: 12001
+the measuring took 60.027 s by a's clock, and 60.032 s by this computer's
+```
 
 ## Tools
 
