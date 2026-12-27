@@ -1,0 +1,22 @@
+[package]
+name = "tentzhen-step3"
+version = "0.0.0"
+description = "Step 3's partitions: one measures its own turns in the domain schedule by a clock and says them through the serial port; the others count while they run"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Built only for seL4, by xtask (rust-sel4's riscv64imac-sel4 target); `cargo test` leaves it out.
+[[bin]]
+name = "tentzhen-step3"
+test = false
+bench = false
+
+[dependencies]
+sel4 = { workspace = true }
+tentzhen-goldfish-rtc = { path = "../goldfish-rtc" }
+tentzhen-jh7110-timer = { path = "../jh7110-timer" }
+tentzhen-ns16550 = { path = "../ns16550" }
+tentzhen-partition-abi = { path = "../partition-abi" }
+tentzhen-turns = { path = "../turns" }

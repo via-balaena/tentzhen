@@ -273,7 +273,7 @@ test = "xtask the_check_s_domains_are_the_kernel_s"
 
 [[step.claim]]
 id = "domain-schedule"
-says = "The check refuses a description whose domain schedule, read as seL4 runs it, from its start entry to its first end marker and round again, runs domain 0 or never runs a domain the policy names; where the policy names a domain, it refuses one with no schedule, or a schedule never started, started at no entry or at an end marker, or shifted. How long a domain runs, it doesn't read."
+says = "The check refuses a description whose domain schedule, read as seL4 runs it, from its start entry to its first end marker and round again, runs domain 0 or never runs a domain the policy names; where the policy names a domain, it refuses one with no schedule, or a schedule never started, started at no entry or at an end marker, or shifted. How long a domain runs, it reads only for a label that says how long (step 3's `schedule-held`)."
 test = "tentzhen-system the_schedule_runs_each_label_s_domain_and_never_the_initializer_s"
 
 [[step.claim]]
@@ -492,3 +492,86 @@ record = "2026-12-26-vf2-recorded-firmware"
 [[step.claim]]
 id = "board-cpu"
 says = "The board's cores have everything the CPU of steps 0 and 1's QEMU runs lists, but for svade, which has that CPU fault where another may not."
+
+[[step]]
+step = 3
+closed = false
+shows = "time: every domain gets its turn in every round of the schedule, for as long as the schedule says, measured from inside a partition"
+
+[[step.claim]]
+id = "three-partitions"
+says = "Step 3's system is three partitions, each its own address space and scheduler domain, each with one thread: a, the timekeeper, which holds the serial port and a clock, and b and c, which hold no device. b's count page is mapped by b to read and write and by a to read, and c's the same for c; b and c share no page. The schedule runs a's domain for 5 kernel ticks, then b's for 3, then c's for 2, and round again."
+test = "tentzhen-system step3_is_three_partitions_and_a_reads_the_counts_of_the_other_two"
+
+[[step.claim]]
+id = "counts-one-way"
+says = "Step 3's description keeps to its policy exactly, on QEMU's platform. The policy lets a read each count page and only that page's own partition write it, and allows b and c nothing else: a description in which b maps c's count, a maps b's to write, or b maps the clock or c the port, is refused."
+test = "tentzhen-system step3_keeps_to_its_policy_and_each_domain_runs_and_waits_as_it_says"
+
+[[step.claim]]
+id = "schedule-shares"
+says = "The policy check reads the schedule as seL4 runs it, from its start entry to its first end marker and round again, and gives each domain its share of a round: the ticks of all its turns, and the most ticks between two of its turns. It refuses a turn whose length is in microseconds."
+test = "tentzhen-system a_domain_s_share_of_a_round_is_its_ticks_and_its_longest_wait"
+
+[[step.claim]]
+id = "schedule-held"
+says = "The test over the schedule. Step 3's policy says for each partition how many kernel ticks its domain is to run in a round, at the least, and how many it is to wait between two turns, at the most: a 5 and 5, b 3 and 7, c 2 and 8. The description's schedule gives each just that, and the check refuses a schedule that runs one of them a tick less or has one wait a tick more. It reads the description, not a kernel that runs: a run is what shows a kernel keeping it (`turns-on-qemu`)."
+test = "tentzhen-system step3_keeps_to_its_policy_and_each_domain_runs_and_waits_as_it_says"
+
+[[step.claim]]
+id = "board-description"
+says = "For the board, step 3's description is QEMU's but for the clock: its frame is the first page of the chip's timer, and a maps it to write as well as read, which the board's policy allows and QEMU's doesn't. It keeps to the board's policy exactly, on the board's platform."
+test = "tentzhen-system the_board_s_step3_policy_is_qemu_s_but_for_the_clock"
+
+[[step.claim]]
+id = "measure"
+says = "The measure a partition takes of its own turns: two readings of its clock a threshold or more apart are a wait, the end of one turn and the start of the next, and for each turn it keeps how long it ran, how long the wait after it was, the longest it went between two readings inside it, and how far each other partition's count rose over the wait. This is on a clock and counts that are scripts."
+test = "tentzhen-turns a_turn_runs_from_one_wait_to_the_next"
+
+[[step.claim]]
+id = "report-read"
+says = "The build tool reads the timekeeper's report only as the measure's library writes it, beginning on the line after the machine's last before a thread runs: it refuses a report with a line that is another, missing or out of order, one that ends early, one whose timekeeper says its clock stands still, and one with anything printed after it."
+test = "xtask the_timekeeper_s_report_is_read_as_the_library_writes_it"
+
+[[step.claim]]
+id = "run-held"
+says = "The build tool holds a run to its schedule turn by turn: b's count rose and c's, so each of the three domains ran in that round; the turn ran, and the wait after it lasted, within half a kernel tick of the schedule's ticks; and b's count rose over c's nearer the ratio of their turns than a turn of either's a tick off would have it. A report that keeps to its schedule keeps to none of the 26 that differ from it by a tick in one turn."
+test = "xtask a_run_is_held_to_its_schedule_turn_by_turn"
+
+[[step.claim]]
+id = "held-from-build"
+says = "What a run is held to is read from the build: the kernel's tick from the configuration seL4's build wrote, and the schedule from the description the image was built from."
+test = "xtask what_a_run_is_held_to_is_the_description_s_schedule_and_the_kernel_s_tick"
+
+[[step.claim]]
+id = "recording-held"
+says = "A recording of the board's serial port is held to the schedule by the report after its U-Boot last started an image: a run before that start is not read, and a recording in which no image is started is refused. That the board ran the build it is held to is not checked."
+test = "xtask a_recording_of_step3_is_held_by_the_report_after_the_last_start"
+
+[[step.claim]]
+id = "turns-on-qemu"
+says = "On QEMU, on the verified kernel, each of step 3's three domains gets its turn in each of fifty rounds, and a's turn and its wait each last the 10 ms the schedule's five ticks come to, to within half a tick, as a's own thread measures them by QEMU's clock. QEMU's time there is its count of instructions run, so the run shows the kernel keeping its schedule, and nothing of how long a real machine takes."
+test = "xtask on_qemu_each_of_step3_s_domains_gets_its_turn_in_every_round_for_as_long_as_the_schedule_says"
+
+[[step.claim]]
+id = "turns-on-qemu-debug"
+says = "The same on the debug kernel, where nothing else is printed once the threads run."
+test = "xtask on_the_debug_kernel_step3_s_domains_get_their_turns_the_same"
+
+[[step.claim]]
+id = "board-built"
+says = "Step 3's system is built for the board, on both kernels, its description held to the board's policy on the Star64's platform, as an image U-Boot can place. A run there is to be held to 3,000 turns by the chip's timer at 24 MHz. Nothing in this test runs on the board."
+test = "xtask step3_is_built_for_the_board_under_the_board_s_policy"
+
+[[step.claim]]
+id = "board-run-tool"
+says = "With a stand-in for the board, the build tool starts step 3's image as it starts the pump guard's, sends nothing more, listens until the timekeeper says it is done, and holds its report to the schedule, and the time the measuring took by the timekeeper's clock to the time between its two lines by this computer's, to a hundredth and 50 ms. It refuses an image in RAM that is not the one built, and starts nothing then."
+test = "xtask the_board_s_timekeeper_is_started_and_its_report_held_to_its_schedule"
+
+[[step.claim]]
+id = "turns-on-board"
+says = "On the board, each of the three domains gets its turn in every round, and a's turns and waits last what the schedule says, by the chip's timer."
+
+[[step.claim]]
+id = "worst-delay"
+says = "The worst-case delay on the board, the timer interrupt's path through OpenSBI included: the longest a's thread went between two readings of the timer inside a turn, and the furthest any of its turns or waits was from the schedule's."

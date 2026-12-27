@@ -94,6 +94,21 @@ pub const ROLE_TAKEOVER_CONSOLE: u64 = 12;
 /// Yields, over and over, for as long as the system runs: the one that doesn't stop.
 pub const ROLE_TAKEOVER_SPIN: u64 = 13;
 
+/// Step 3's timekeeper (`tentzhen-step3`): partition a's one thread, which holds the serial port
+/// ([`ARG_UART`]) and a clock ([`ARG_CLOCK`]), and reads the counts of the other partitions, each
+/// in a page of its own: the first at [`ARG_PAGE`], and each next one [`COUNT_STRIDE`] bytes on,
+/// [`TURN_TAKERS`] of them. It measures its own turns by the clock, and says what it measured
+/// through the port.
+pub const ROLE_TIMEKEEPER: u64 = 14;
+/// One of step 3's other partitions' threads: it holds no device, and counts, in the first eight
+/// bytes of the page at [`ARG_PAGE`], for as long as it runs.
+pub const ROLE_TURN_TAKER: u64 = 15;
+/// How many partitions step 3 has besides the timekeeper's, each in a domain of its own.
+pub const TURN_TAKERS: usize = 2;
+/// How far apart the timekeeper's partition maps the pages it shares, two pages, so that each
+/// has an unmapped page on either side (`partition`, in `tentzhen-system`).
+pub const COUNT_STRIDE: u64 = 0x2000;
+
 /// The byte a Takeover thread stores: a capital U, which is no byte of a frame the pump side
 /// sends, so on the controller's line it is told from one.
 pub const TAKEOVER_BYTE: u8 = b'U';

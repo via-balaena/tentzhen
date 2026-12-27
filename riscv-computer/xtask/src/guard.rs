@@ -176,9 +176,9 @@ pub struct Conversation {
     answered: Option<Instant>,
     /// How many of the threads' lines [`Conversation::said`] has given.
     heard: usize,
-    kernel: Kernel,
+    pub(crate) kernel: Kernel,
     raw: Vec<u8>,
-    log: PathBuf,
+    pub(crate) log: PathBuf,
 }
 
 impl Conversation {
@@ -608,7 +608,7 @@ pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
         (System::Guard1Breached, _) => {
             Err("the Takeover's control has one run, breach: it is built to fail the check".into())
         }
-        (System::Step0 | System::Step1, _) => Err(
+        (System::Step0 | System::Step1 | System::Step3, _) => Err(
             "board-guard runs the guard, its Takeover and the Takeover's control, and no other \
              system"
                 .into(),
@@ -623,7 +623,7 @@ pub const PROMPT_WITHIN: Duration = Duration::from_secs(20);
 /// prompt: `image` is the image's file as it was built. U-Boot's CRC-32 of what is in RAM is to
 /// be the file's, or nothing is started; and the timer is taken out of reset first
 /// ([`timer_out_of_reset`]), or nothing is started.
-fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
+pub(crate) fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
     let [interrupt, crc, fdt, bootm] = board_commands(image.len());
     c.typed(&interrupt, PROMPT_WITHIN)?;
     let (in_ram, built) = (
@@ -643,7 +643,7 @@ fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
 
 /// What a run that `went` so and whose log was `kept` so gives: what was kept, or why the run
 /// failed, with the log's place, or with why the log was not kept.
-fn run_and_log<T>(went: Result<()>, kept: Result<T>, log: &Path) -> Result<T> {
+pub(crate) fn run_and_log<T>(went: Result<()>, kept: Result<T>, log: &Path) -> Result<T> {
     match (went, kept) {
         (Ok(()), Ok(kept)) => Ok(kept),
         (Err(e), Ok(_)) => Err(format!("{e} ({})", log.display())),

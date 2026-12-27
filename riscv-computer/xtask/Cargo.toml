@@ -14,8 +14,12 @@ serde_json = "=1.0.154"
 sha2 = "=0.11.0"
 # The pump guard's frames and its CRC, for the build tool to play its controller with.
 tentzhen-pump-guard = { path = "../../firmware/pump-guard" }
+# The rate of the board's timer, which step 3's timekeeper reads there (src/turns.rs).
+tentzhen-jh7110-timer = { path = "../jh7110-timer" }
 tentzhen-partition-abi = { path = "../partition-abi" }
 tentzhen-system = { path = "../system" }
+# The lines step 3's timekeeper writes, for the build tool to read them by (src/turns.rs).
+tentzhen-turns = { path = "../turns" }
 # The simulated well, played as the pump guard's controller on QEMU (src/guard.rs): its tank, its
 # controller and its Modbus answers, without its search for settings, which is CortenForge's.
 tentzhen-well = { path = "../../crates/well", default-features = false }

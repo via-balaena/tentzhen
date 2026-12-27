@@ -623,6 +623,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-step3"
+version = "0.0.0"
+dependencies = [
+ "sel4",
+ "tentzhen-goldfish-rtc",
+ "tentzhen-jh7110-timer",
+ "tentzhen-ns16550",
+ "tentzhen-partition-abi",
+ "tentzhen-turns",
+]
+
+[[package]]
 name = "tentzhen-system"
 version = "0.0.0"
 dependencies = [
@@ -635,6 +647,10 @@ dependencies = [
  "tentzhen-partition-abi",
  "toml",
 ]
+
+[[package]]
+name = "tentzhen-turns"
+version = "0.0.0"
 
 [[package]]
 name = "tentzhen-well"
@@ -715,9 +731,11 @@ version = "0.0.0"
 dependencies = [
  "serde_json",
  "sha2",
+ "tentzhen-jh7110-timer",
  "tentzhen-partition-abi",
  "tentzhen-pump-guard",
  "tentzhen-system",
+ "tentzhen-turns",
  "tentzhen-well",
 ]
 

@@ -1,0 +1,95 @@
+# Step 3's policy, on QEMU's virt machine (docs/riscv-computer.md, "The steps", step 3): what
+# each part may do to another, the domain each part's threads run in, and how long each domain
+# is to run and to wait. `policy::check`, in system/src/policy.rs, holds the description to it
+# as it holds step 1's to step1-policy.toml, which says how to read this file. `runs` is the
+# kernel ticks a label's domain is to run in each round of the schedule, at the least, and
+# `waits` the most it is to wait between two of its turns (`policy::schedule`).
+#
+# Three partitions: a, the timekeeper, and b and c, which count while they run. Four labels
+# besides: the serial port, a's clock, and a page of each of b and c, its count, which it writes
+# and a reads. Nothing is allowed between b and c, and nothing from a to either: what a does
+# changes no label but its own and its devices', and what b does changes nothing of c's, nor c
+# of b's (`policy::changes`; tentzhen-system's
+# `step3_keeps_to_its_policy_and_each_domain_runs_and_waits_as_it_says`).
+
+# Partition a: its thread, its CNode, its address space. Half of each round is its turn.
+[[label]]
+name = "a"
+domain = 1
+objects = ["a_*"]
+runs = 5
+waits = 5
+
+# Partition b: the same, in a domain of its own.
+[[label]]
+name = "b"
+domain = 2
+objects = ["b_*"]
+runs = 3
+waits = 7
+
+# Partition c: the same, in a domain of its own.
+[[label]]
+name = "c"
+domain = 3
+objects = ["c_*"]
+runs = 2
+waits = 8
+
+# The serial port's page: QEMU's one ns16550a.
+[[label]]
+name = "serial"
+objects = ["uart"]
+devices = ["/soc/serial@10000000"]
+
+# The timekeeper's clock's page: QEMU's Goldfish clock. No other label may hold it, so b and c
+# have no clock.
+[[label]]
+name = "clock"
+objects = ["clock"]
+devices = ["/soc/rtc@101000"]
+
+# b's count: a page of RAM, a label of its own.
+[[label]]
+name = "turns-b"
+objects = ["turns_b"]
+
+# c's count: the same.
+[[label]]
+name = "turns-c"
+objects = ["turns_c"]
+
+# The timekeeper's driver reads and writes the port.
+[[allow]]
+from = "a"
+to = "serial"
+auth = ["Read", "Write"]
+
+# It reads its clock, and writes nothing to it.
+[[allow]]
+from = "a"
+to = "clock"
+auth = ["Read"]
+
+# It reads b's count and c's.
+[[allow]]
+from = "a"
+to = "turns-b"
+auth = ["Read"]
+
+[[allow]]
+from = "a"
+to = "turns-c"
+auth = ["Read"]
+
+# b counts in its page: it reads the page too, as it maps it.
+[[allow]]
+from = "b"
+to = "turns-b"
+auth = ["Read", "Write"]
+
+# c counts in its own.
+[[allow]]
+from = "c"
+to = "turns-c"
+auth = ["Read", "Write"]

@@ -3732,8 +3732,9 @@ fn the_linker_wrapper_runs_our_linker_in_place_of_gcc_s_and_nothing_else() {
 /// it is the Takeover on the debug kernel: it prints that, as the kernel's reports, and no page
 /// line; and each byte it is sent once it is started is put among the commands typed, since in
 /// that run the build tool is to send nothing. `late` is text it sends a while after its first
-/// read. It is not the board: it shows what the build tool does with a board that behaves, or
-/// doesn't.
+/// read. With `timekeeper` it is step 3's system, and says what its timekeeper is given to say,
+/// and sends no frame. It is not the board: it shows what the build tool does with a board that
+/// behaves, or doesn't.
 struct StandIn {
     kernel: Kernel,
     crc_in_ram: u32,
@@ -3746,6 +3747,11 @@ struct StandIn {
     /// Text it sends [`StandIn::LATE`] after its first read, which no guard does: for the
     /// Takeover's control, the byte its thread stores at the port.
     late: &'static str,
+    /// For step 3's system, which has no guard: what its timekeeper says once the threads run,
+    /// in these parts, each after its pause, in place of the guard and all it sends. Each byte
+    /// it is sent once it is started is put among the commands typed, since in that run the
+    /// build tool is to send nothing.
+    timekeeper: Option<Vec<(Duration, Vec<u8>)>>,
 }
 
 /// What the stand-in's U-Boot shows of the chip's timer: its two clocks' words, the word that
@@ -3883,6 +3889,21 @@ impl StandIn {
                 if to_tool.write_all(answer.as_bytes()).is_err() {
                     return;
                 }
+            }
+
+            // Step 3's timekeeper, which takes nothing from the port.
+            if let Some(parts) = &self.timekeeper {
+                for (pause, part) in parts {
+                    std::thread::sleep(*pause);
+                    if to_tool.write_all(part).is_err() {
+                        return;
+                    }
+                }
+                while let Ok(byte) = bytes.recv() {
+                    let sent = format!("to the timekeeper: {byte:#04x}");
+                    commands.lock().unwrap().push(sent);
+                }
+                return;
             }
 
             // The guard.
@@ -4064,6 +4085,7 @@ fn the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qem
         timer: Timer::IN_RESET,
         takeover: None,
         late: "",
+        timekeeper: None,
     };
     let (c, typed) = board.start(&log);
     let line = guard::board_run(c, System::Guard1, &image, guard::Part::Silences).unwrap();
@@ -4136,6 +4158,7 @@ fn the_board_s_guard_is_held_to_both_conversations_on_the_debug_kernel() {
             timer: Timer::IN_RESET,
             takeover: None,
             late: "",
+            timekeeper: None,
         };
         let (c, typed) = board.start(&log_in(name));
         let line = guard::board_run(c, System::Guard1, &image, part).unwrap();
@@ -4169,6 +4192,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
         timer: Timer::IN_RESET,
         takeover: None,
         late: "",
+        timekeeper: None,
     };
     let (c, typed) = board.start(&log);
     assert_eq!(
@@ -4190,6 +4214,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
         timer: Timer::IN_RESET,
         takeover: None,
         late: "",
+        timekeeper: None,
     };
     let (c, typed) = board.start(&log_in("the_board_s_guard_is_refused_page"));
     assert_eq!(
@@ -4219,6 +4244,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
             timer: Timer::IN_RESET,
             takeover: None,
             late: "",
+            timekeeper: None,
         };
         let (c, _) = board.start(&log);
         let e = guard::board_run(c, System::Guard1, &image, guard::Part::Silences).unwrap_err();
@@ -4325,6 +4351,7 @@ fn the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try() {
         timer: Timer::IN_RESET,
         takeover,
         late: "",
+        timekeeper: None,
     };
     let run = |board: StandIn, log: &Path, within: Duration| {
         let (c, typed) = board.start(log);
@@ -4597,6 +4624,7 @@ fn the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it() {
             timer: Timer::IN_RESET,
             takeover: Some(vec![]),
             late: "",
+            timekeeper: None,
         };
         let (c, typed) = board.start(&log_in("the_board_has_each_part"));
         assert_eq!(
@@ -4624,6 +4652,7 @@ fn the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line() {
         timer: Timer::IN_RESET,
         takeover: None,
         late,
+        timekeeper: None,
     };
     let run = |board: StandIn, log: &Path, within: Duration| {
         let (c, typed) = board.start(log);
@@ -4733,6 +4762,7 @@ fn the_stand_in_s_takeover_lists_each_byte_it_is_sent() {
         timer: Timer::IN_RESET,
         takeover: Some(vec![]),
         late: "",
+        timekeeper: None,
     };
     let (c, typed) = board.start(&log_in("the_stand_in_s_takeover_lists"));
     let line = guard::board_run(c, System::Guard1, &image, guard::Part::Silences).unwrap();
@@ -4813,6 +4843,7 @@ fn a_run_that_fails_and_can_t_keep_its_log_says_both() {
         timer: Timer::IN_RESET,
         takeover: None,
         late: "",
+        timekeeper: None,
     };
     let (c, _) = board.start(&log);
     let no_folder = fs::write(&log, b"").unwrap_err();
@@ -4891,6 +4922,7 @@ fn the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started() {
         timer,
         takeover: None,
         late: "",
+        timekeeper: None,
     };
 
     let (c, typed) = board(Timer::AS_IT_ARRIVED).start(&log_in("the_board_s_timer_as_it_arrived"));
@@ -4976,6 +5008,7 @@ fn the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset() {
             timer,
             takeover: None,
             late: "",
+            timekeeper: None,
         };
         let (mut c, _) = stand_in.start(&log_in(log));
         c.typed(&prompt, guard::PROMPT_WITHIN).unwrap();
@@ -5089,4 +5122,1054 @@ fn u_boot_s_crc_is_the_eight_digits_after_its_arrow() {
             Err(format!("no CRC-32 in U-Boot's answer: {bad:?}"))
         );
     }
+}
+
+/// What step 3's tests here hold a report to: four turns by a clock of a million ticks a
+/// second, a kernel tick of 2 ms, so 2,000 of the clock's, and step 3's schedule.
+const HELD: turns::Held = turns::Held {
+    turns: 4,
+    hz: 1_000_000,
+    tick_ns: 2_000_000,
+    keeper: policy::Share { runs: 5, waits: 5 },
+    takers: [3, 2],
+};
+
+/// A report that keeps to [`HELD`].
+fn kept() -> turns::Report {
+    let turn = |i: u64| tentzhen_turns::Turn {
+        ran: 10_000 + i,
+        waited: 10_010 - i,
+        longest: 40 + i,
+        counted: [3_000 + i, 2_000],
+    };
+    turns::Report {
+        hz: 1_000_000,
+        span: 85_040,
+        turns: (0..4).map(turn).collect(),
+        gaps: vec![(0, 9_000), (5, 16)],
+    }
+}
+
+/// What the port gives of `report`: the lines `tentzhen-turns` writes, as the timekeeper
+/// calls for them, each ended as its driver ends one.
+fn said_of(report: &turns::Report) -> String {
+    use tentzhen_turns as said;
+    let mut text = format!("{}\n", said::UP);
+    said::measuring(&mut text, report.turns.len(), report.hz).unwrap();
+    said::measured(&mut text, report.span).unwrap();
+    for (i, turn) in report.turns.iter().enumerate() {
+        said::turn_line(&mut text, i, turn).unwrap();
+    }
+    for &(size, count) in &report.gaps {
+        said::gaps_line(&mut text, size, count).unwrap();
+    }
+    format!("{text}{}\n", said::DONE).replace('\n', "\r\n")
+}
+
+/// The schedules a tick off step 3's in one or more of its three turns, as a run would be held
+/// to them: 26 of them.
+fn a_tick_off(held: turns::Held) -> Vec<turns::Held> {
+    let mut off = Vec::new();
+    for a in 4..=6 {
+        for b in 2..=4 {
+            for c in 1..=3 {
+                let other = turns::Held {
+                    keeper: policy::Share {
+                        runs: a,
+                        waits: b + c,
+                    },
+                    takers: [b, c],
+                    ..held
+                };
+                if other != held {
+                    off.push(other);
+                }
+            }
+        }
+    }
+    assert_eq!(off.len(), 26);
+    off
+}
+
+/// A number in a line is read where the line is the form but for it, written as Rust writes
+/// one: with a sign, a space or a zero before it, with anything after the form, or too large
+/// for 64 bits, the line is not the form.
+#[test]
+fn a_line_s_numbers_are_read_only_as_rust_writes_them() {
+    let form = "turn {}: ran {}";
+    assert_eq!(turns::numbers("turn 3: ran 10", form), Some(vec![3, 10]));
+    assert_eq!(turns::numbers("turn 0: ran 0", form), Some(vec![0, 0]));
+    assert_eq!(
+        turns::numbers("turn 3: ran 18446744073709551615", form),
+        Some(vec![3, u64::MAX])
+    );
+    for other in [
+        "turn 3: ran 18446744073709551616",
+        "turn 03: ran 10",
+        "turn 3: ran 010",
+        "turn +3: ran 10",
+        "turn -3: ran 10",
+        "turn  3: ran 10",
+        "turn 3: ran 10 ",
+        "turn 3: ran 10, waited 2",
+        "turn : ran 10",
+        "turn 3: ran ",
+        "turn 3: ran",
+        " turn 3: ran 10",
+        "turn 0x3: ran 10",
+        "",
+    ] {
+        assert_eq!(turns::numbers(other, form), None, "{other:?}");
+    }
+    assert_eq!(turns::numbers("done", "done"), Some(vec![]));
+    assert_eq!(turns::numbers("done 1", "done"), None);
+    assert_eq!(turns::numbers("7", "{}"), Some(vec![7]));
+}
+
+/// The timekeeper's report is read back as `tentzhen-turns` writes it, on either kernel, with
+/// whatever the machine printed before its last line before a thread runs, and empty lines
+/// after. It is refused when it doesn't begin on the line after that one; when any of its
+/// lines is another, is missing, or is out of order; when it ends early; when the timekeeper
+/// says its clock stands still; and when anything is printed after it.
+#[test]
+fn the_timekeeper_s_report_is_read_as_the_library_writes_it() {
+    let report = kept();
+    let printed_on = |kernel: Kernel, report: &turns::Report| {
+        let text = format!("{}{}", guard::last_before_threads(kernel), said_of(report));
+        guard::whole_lines(text.as_bytes())
+    };
+    for kernel in [Kernel::Verified, Kernel::Debug] {
+        let printed = printed_on(kernel, &report);
+        assert_eq!(turns::read(&printed, kernel), Ok(report.clone()));
+        let mut more = lines(&["U-Boot 2026.10", "", "Starting kernel ..."]);
+        more.extend(printed);
+        more.extend(lines(&["", ""]));
+        assert_eq!(turns::read(&more, kernel), Ok(report.clone()));
+    }
+    // No gaps counted, and no turns: read as said. What a report is held to is not the
+    // reader's.
+    let bare = turns::Report {
+        turns: vec![],
+        gaps: vec![],
+        ..report.clone()
+    };
+    assert_eq!(
+        turns::read(&printed_on(Kernel::Verified, &bare), Kernel::Verified),
+        Ok(bare)
+    );
+
+    let printed = printed_on(Kernel::Verified, &report);
+    assert_eq!(
+        printed,
+        lines(&[
+            "seL4 kernel loader | INFO   Entering kernel",
+            "tentzhen-step3: partition a up",
+            "tentzhen-step3: measuring 4 turns by a clock of 1000000 Hz",
+            "tentzhen-step3: measured in 85040 ticks",
+            "turn 0: ran 10000, waited 10010, longest 40, counted 3000 2000",
+            "turn 1: ran 10001, waited 10009, longest 41, counted 3001 2000",
+            "turn 2: ran 10002, waited 10008, longest 42, counted 3002 2000",
+            "turn 3: ran 10003, waited 10007, longest 43, counted 3003 2000",
+            "gaps from 2^0: 9000",
+            "gaps from 2^5: 16",
+            "tentzhen-step3: done",
+        ])
+    );
+    let with = |i: usize, line: &str| changed(&printed, i, Some(line));
+    let without = |i: usize| changed(&printed, i, None);
+    let and = |at: usize, line: &str| {
+        let mut more = printed.clone();
+        more.insert(at, line.to_string());
+        more
+    };
+    let loader = "\"seL4 kernel loader | INFO   Entering kernel\"";
+    let unknown = "tentzhen-step3: unknown role, or not the pages its role has";
+    let cases: Vec<(Vec<String>, String)> = vec![
+        (without(1), "the timekeeper never said it was up".into()),
+        (
+            printed[1..].to_vec(),
+            format!("the line before the timekeeper's first is None, not {loader}"),
+        ),
+        (
+            and(1, unknown),
+            format!("the line before the timekeeper's first is Some({unknown:?}), not {loader}"),
+        ),
+        // The debug kernel's run, read as the verified kernel's, and the other way.
+        (
+            printed_on(Kernel::Debug, &report),
+            format!(
+                "the line before the timekeeper's first is Some(\"DEBUG \
+                 [sel4_capdl_initializer::initialize] Starting domain schedule\"), not {loader}"
+            ),
+        ),
+        (
+            with(
+                2,
+                "tentzhen-step3: measuring 04 turns by a clock of 1000000 Hz",
+            ),
+            "where how many turns it is to measure is to be, \"tentzhen-step3: measuring 04 \
+             turns by a clock of 1000000 Hz\""
+                .into(),
+        ),
+        (
+            printed[..2].to_vec(),
+            "the report ends before how many turns it is to measure".into(),
+        ),
+        (
+            with(3, tentzhen_turns::STOPPED),
+            "the timekeeper's clock stands still".into(),
+        ),
+        (
+            without(3),
+            "where how long the measuring took is to be, \"turn 0: ran 10000, waited 10010, \
+             longest 40, counted 3000 2000\""
+                .into(),
+        ),
+        (
+            printed[..3].to_vec(),
+            "the report ends before how long the measuring took".into(),
+        ),
+        (
+            without(5),
+            "where turn 1 is to be, \"turn 2: ran 10002, waited 10008, longest 42, counted \
+             3002 2000\""
+                .into(),
+        ),
+        (
+            with(
+                5,
+                "turn 1: ran 10001, waited 10009, longest 41, counted 3001",
+            ),
+            "where turn 1 is to be, \"turn 1: ran 10001, waited 10009, longest 41, counted \
+             3001\""
+                .into(),
+        ),
+        (
+            with(
+                5,
+                "turn 1: ran 10001, waited 10009, longest 41, counted 3001 2000 7",
+            ),
+            "where turn 1 is to be, \"turn 1: ran 10001, waited 10009, longest 41, counted \
+             3001 2000 7\""
+                .into(),
+        ),
+        (
+            with(
+                5,
+                "turn 1: ran -10001, waited 10009, longest 41, counted 3001 2000",
+            ),
+            "where turn 1 is to be, \"turn 1: ran -10001, waited 10009, longest 41, counted \
+             3001 2000\""
+                .into(),
+        ),
+        // A turn's line with the index of the one before it.
+        (
+            with(
+                5,
+                "turn 0: ran 10001, waited 10009, longest 41, counted 3001 2000",
+            ),
+            "where turn 1 is to be, \"turn 0: ran 10001, waited 10009, longest 41, counted \
+             3001 2000\""
+                .into(),
+        ),
+        // A line of the kernel's among the turns.
+        (
+            and(6, "Caught cap fault in send phase at address 0"),
+            "where turn 2 is to be, \"Caught cap fault in send phase at address 0\"".into(),
+        ),
+        (
+            printed[..6].to_vec(),
+            "the report ends before turn 2".into(),
+        ),
+        // A turn more than it said.
+        (
+            and(
+                8,
+                "turn 4: ran 10000, waited 10010, longest 40, counted 3000 2000",
+            ),
+            "where that it is done is to be, \"turn 4: ran 10000, waited 10010, longest 40, \
+             counted 3000 2000\""
+                .into(),
+        ),
+        (
+            with(9, "gaps from 2^0: 16"),
+            "where a size of gap past the last, with a count is to be, \"gaps from 2^0: 16\""
+                .into(),
+        ),
+        (
+            with(8, "gaps from 2^6: 9000"),
+            "where a size of gap past the last, with a count is to be, \"gaps from 2^5: 16\""
+                .into(),
+        ),
+        (
+            with(9, "gaps from 2^64: 16"),
+            "where a size of gap past the last, with a count is to be, \"gaps from 2^64: 16\""
+                .into(),
+        ),
+        (
+            with(9, "gaps from 2^5: 0"),
+            "where a size of gap past the last, with a count is to be, \"gaps from 2^5: 0\"".into(),
+        ),
+        (
+            with(10, "tentzhen-step3: panic: x"),
+            "where that it is done is to be, \"tentzhen-step3: panic: x\"".into(),
+        ),
+        (
+            printed[..10].to_vec(),
+            "the report ends before that it is done".into(),
+        ),
+        (
+            and(11, tentzhen_turns::UP),
+            "after the timekeeper said it was done, \"tentzhen-step3: partition a up\"".into(),
+        ),
+        (
+            and(11, unknown),
+            format!("after the timekeeper said it was done, {unknown:?}"),
+        ),
+    ];
+    for (printed, says) in cases {
+        assert_eq!(turns::read(&printed, Kernel::Verified), Err(says));
+    }
+    // A report with 2^63 for its largest size is read; the sizes are those a `u64` has.
+    assert_eq!(tentzhen_turns::SIZES, 64);
+    let top = turns::read(&with(9, "gaps from 2^63: 16"), Kernel::Verified).unwrap();
+    assert_eq!(top.gaps, [(0, 9_000), (63, 16)]);
+    assert_eq!(
+        turns::read(&printed_on(Kernel::Verified, &report), Kernel::Debug).unwrap_err(),
+        format!(
+            "the line before the timekeeper's first is Some({loader}), not \"DEBUG \
+             [sel4_capdl_initializer::initialize] Starting domain schedule\""
+        )
+    );
+}
+
+/// A report keeps to its schedule when, in every turn, b's count rose and c's, the turn ran
+/// and the wait lasted within half a kernel tick of the schedule's, and b's count rose over
+/// c's nearer their turns' ratio than a turn a tick off would have it; when it has as many
+/// turns as the program measures, by its clock; when the measuring took no less than its turns
+/// and at most a round and half a tick more; and when the largest gap it counted is its
+/// turns' longest. Each is refused a tick's half, a count or a size past its bound, and taken
+/// at it. A report that keeps to its schedule keeps to none of the 26 a tick off.
+#[test]
+fn a_run_is_held_to_its_schedule_turn_by_turn() {
+    let report = kept();
+    let summary = turns::holds(&report, &HELD).unwrap();
+    assert_eq!(
+        summary,
+        turns::Summary {
+            held: HELD,
+            ran: (10_000, 10_003),
+            waited: (10_007, 10_010),
+            total: 80_040,
+            longest: 43,
+            ratio: (1.5, 3_003.0 / 2_000.0),
+            gaps: vec![(0, 9_000), (5, 16)],
+            span: 85_040,
+            by_this_computer: None,
+        }
+    );
+    assert_eq!(HELD.clock_ticks(), Ok(2_000));
+
+    type Change = fn(&mut turns::Report);
+    let held_to = |change: Change| {
+        let mut report = kept();
+        change(&mut report);
+        turns::holds(&report, &HELD)
+    };
+    let within = "within half a kernel tick of the 5 ticks of 2 ms its schedule says";
+    let round = "not that and up to a round and half a kernel tick more";
+    let refused: Vec<(Change, String)> = vec![
+        (
+            |r| r.turns[2].counted[0] = 0,
+            "turn 2: b's count did not rise, so its domain had no turn in that round".into(),
+        ),
+        (
+            |r| r.turns[3].counted[1] = 0,
+            "turn 3: c's count did not rise, so its domain had no turn in that round".into(),
+        ),
+        (
+            |r| r.turns[1].ran = 11_000,
+            format!("turn 1: the timekeeper ran 11.000000 ms, not {within}"),
+        ),
+        (
+            |r| r.turns[1].ran = 9_000,
+            format!("turn 1: the timekeeper ran 9.000000 ms, not {within}"),
+        ),
+        (
+            |r| r.turns[0].waited = 11_000,
+            format!("turn 0: the timekeeper waited 11.000000 ms, not {within}"),
+        ),
+        (
+            |r| r.turns[3].waited = 9_000,
+            format!("turn 3: the timekeeper waited 9.000000 ms, not {within}"),
+        ),
+        (
+            |r| r.turns[0].counted = [2_500, 2_000],
+            "turn 0: b's count rose 1.2500 times c's, not between 1.25 and 1.75, as turns of 3 \
+             and 2 ticks would have it"
+                .into(),
+        ),
+        (
+            |r| r.turns[2].counted = [3_500, 2_000],
+            "turn 2: b's count rose 1.7500 times c's, not between 1.25 and 1.75, as turns of 3 \
+             and 2 ticks would have it"
+                .into(),
+        ),
+        (
+            |r| r.hz = 24_000_000,
+            "the timekeeper measured 4 turns by a clock of 24000000 Hz, and is built to \
+             measure 4 by one of 1000000 Hz"
+                .into(),
+        ),
+        (
+            |r| {
+                r.turns.pop();
+            },
+            "the timekeeper measured 3 turns by a clock of 1000000 Hz, and is built to measure \
+             4 by one of 1000000 Hz"
+                .into(),
+        ),
+        (
+            |r| r.span = 80_039,
+            format!(
+                "the measuring took 80.039000 ms, and the turns it measured 80.040000 ms: {round}"
+            ),
+        ),
+        (
+            |r| r.span = 80_040 + 21_001,
+            format!(
+                "the measuring took 101.041000 ms, and the turns it measured 80.040000 ms: {round}"
+            ),
+        ),
+        (
+            |r| r.gaps = vec![(0, 9_000)],
+            "the largest size of gap counted is Some(0), and the longest gap of any turn, 43 \
+             ticks, is of size 5"
+                .into(),
+        ),
+        (
+            |r| r.gaps.push((6, 1)),
+            "the largest size of gap counted is Some(6), and the longest gap of any turn, 43 \
+             ticks, is of size 5"
+                .into(),
+        ),
+        (
+            |r| r.gaps = vec![],
+            "the largest size of gap counted is None, and the longest gap of any turn, 43 \
+             ticks, is of size 5"
+                .into(),
+        ),
+        (
+            |r| r.turns[0].longest = 64,
+            "the largest size of gap counted is Some(5), and the longest gap of any turn, 64 \
+             ticks, is of size 6"
+                .into(),
+        ),
+    ];
+    for (change, says) in refused {
+        assert_eq!(held_to(change), Err(says));
+    }
+    let taken: [Change; 9] = [
+        |r| r.turns[1].ran = 10_999,
+        |r| r.turns[1].ran = 9_001,
+        |r| r.turns[0].waited = 10_999,
+        |r| r.turns[3].waited = 9_001,
+        |r| r.turns[0].counted = [2_501, 2_000],
+        |r| r.turns[2].counted = [3_499, 2_000],
+        |r| r.span = 80_040,
+        |r| r.span = 80_040 + 21_000,
+        |r| r.turns[0].longest = 63,
+    ];
+    for (i, change) in taken.into_iter().enumerate() {
+        assert!(held_to(change).is_ok(), "{i}");
+    }
+    let none = turns::Report {
+        turns: vec![],
+        ..kept()
+    };
+    assert_eq!(
+        turns::holds(&none, &turns::Held { turns: 0, ..HELD }),
+        Err("the timekeeper measured no turn".to_string())
+    );
+
+    for other in a_tick_off(HELD) {
+        assert!(turns::holds(&report, &other).is_err(), "{other:?}");
+    }
+
+    // A schedule whose turn and wait differ: each is held to its own ticks.
+    let uneven = turns::Held {
+        keeper: policy::Share { runs: 2, waits: 5 },
+        ..HELD
+    };
+    let mut for_uneven = kept();
+    for turn in &mut for_uneven.turns {
+        turn.ran -= 6_000;
+    }
+    for_uneven.span -= 4 * 6_000;
+    assert_eq!(
+        turns::holds(&for_uneven, &uneven).map(|s| (s.ran, s.waited)),
+        Ok(((4_000, 4_003), (10_007, 10_010)))
+    );
+    assert_eq!(
+        turns::holds(&report, &uneven),
+        Err(
+            "turn 0: the timekeeper ran 10.000000 ms, not within half a kernel tick of the 2 \
+             ticks of 2 ms its schedule says"
+                .to_string()
+        )
+    );
+    for_uneven.turns[1].waited = 4_001;
+    assert_eq!(
+        turns::holds(&for_uneven, &uneven),
+        Err(
+            "turn 1: the timekeeper waited 4.001000 ms, not within half a kernel tick of the 5 \
+             ticks of 2 ms its schedule says"
+                .to_string()
+        )
+    );
+
+    // A kernel tick is a whole number of the clock's ticks, or the run is refused.
+    let clock = |hz, tick_ns| {
+        turns::Held {
+            hz,
+            tick_ns,
+            ..HELD
+        }
+        .clock_ticks()
+    };
+    assert_eq!(clock(24_000_000, 2_000_000), Ok(48_000));
+    assert_eq!(clock(1_000_000_000, 2_000_000), Ok(2_000_000));
+    assert_eq!(
+        clock(1_000, 1_500_000),
+        Err("a kernel tick of 1500000 ns is no whole number of ticks of a 1000 Hz clock".into())
+    );
+    assert_eq!(
+        clock(100, 2_000_000),
+        Err("a kernel tick of 2000000 ns is no whole number of ticks of a 100 Hz clock".into())
+    );
+    let fine = turns::Held { hz: 100, ..HELD };
+    assert!(turns::holds(&turns::Report { hz: 100, ..kept() }, &fine).is_err());
+
+    // Halfway to the nearest ratio a tick off, on each side.
+    assert_eq!(turns::ratio_bounds(3, 2), (1.25, 1.75));
+    assert_eq!(turns::ratio_bounds(1, 1), (0.75, 1.5));
+    assert_eq!(turns::ratio_bounds(5, 2), (2.25, 2.75));
+    assert_eq!(turns::ratio_bounds(2, 4), (0.45, (0.5 + 2.0 / 3.0) / 2.0));
+    let (low, high) = turns::ratio_bounds(5, 5);
+    assert!((low - (1.0 + 5.0 / 6.0) / 2.0).abs() < 1e-12 && (high - 1.1).abs() < 1e-12);
+}
+
+/// The summary's lines, times in milliseconds, with the time by this computer's clock where
+/// one was taken.
+#[test]
+fn a_run_s_summary_is_these_lines() {
+    let mut summary = turns::holds(&kept(), &HELD).unwrap();
+    let wanted = lines(&[
+        "4 turns of a's, and in each round b's count rose and c's; a kernel tick is 2 ms",
+        "a ran 10.000000 to 10.003000 ms a turn; its schedule says 5 ticks, 10 ms",
+        "a waited 10.007000 to 10.010000 ms between two turns; its schedule says 5 ticks, 10 ms",
+        "a round took 20.010000 ms on average; the schedule's is 20 ms",
+        "the longest between two of a's readings inside a turn: 0.043000 ms",
+        "b's count rose 1.5000 to 1.5015 times c's; their turns are 3 ticks and 2",
+        "gaps inside a's turns from 0.001000 ms: 9000",
+        "gaps inside a's turns from 0.032000 ms: 16",
+    ]);
+    assert_eq!(summary.lines(), wanted);
+    summary.by_this_computer = Some(Duration::from_micros(86_400));
+    assert_eq!(summary.lines()[..8], wanted);
+    assert_eq!(
+        summary.lines()[8..],
+        ["the measuring took 0.085 s by a's clock, and 0.086 s by this computer's"]
+    );
+}
+
+/// What a run is held to is read from the build: the kernel's tick from the configuration
+/// seL4's build wrote, the schedule from the description the image was built from, and how
+/// many turns by what clock from the machine. A configuration without a tick, or with one
+/// that is no number of milliseconds above nothing, is refused; and so is a description with
+/// no schedule, one that leaves a domain of step 3's out, and one that gives the timekeeper's
+/// domain two turns a round, or has a fourth domain in its wait.
+#[test]
+fn what_a_run_is_held_to_is_the_description_s_schedule_and_the_kernel_s_tick() {
+    let log = log_in("what_a_run_is_held_to");
+    let dir = log.parent().unwrap();
+    let kernel_dir = dir.join("a-kernel");
+    let config_dir = kernel_dir.join("kernel/libsel4/include/kernel");
+    fs::create_dir_all(&config_dir).unwrap();
+    let config_file = config_dir.join("gen_config.json");
+    let config = |text: &str| fs::write(&config_file, text).unwrap();
+    let (image, _) = partition_image();
+    let (spec, _) =
+        tentzhen_system::step3(&image, &Sizes::new(false), Machine::Virt.places()).unwrap();
+    let spec: Value = serde_json::from_str(&tentzhen_system::to_json(&spec)).unwrap();
+    let spec_file = dir.join("spec.json");
+    let described = |schedule: Option<&[(u8, u64)]>| {
+        let mut spec = spec.clone();
+        if let Some(turns) = schedule {
+            let entries: Vec<Value> = turns
+                .iter()
+                .map(|&(d, n)| serde_json::json!({"domain": d, "duration": {"Ticks": n}}))
+                .collect();
+            spec["domain_schedule"] = entries.into();
+        }
+        fs::write(&spec_file, spec.to_string()).unwrap();
+    };
+    let held = |machine| turns::held(&kernel_dir, dir, machine);
+    let on_qemu = turns::Held {
+        turns: 50,
+        hz: 1_000_000_000,
+        tick_ns: 2_000_000,
+        keeper: policy::Share { runs: 5, waits: 5 },
+        takers: [3, 2],
+    };
+
+    assert!(
+        held(Machine::Virt)
+            .unwrap_err()
+            .contains("gen_config.json: ")
+    );
+    config(r#"{"TIMER_FREQUENCY": "10000000", "TIMER_TICK_MS": "2"}"#);
+    assert!(held(Machine::Virt).unwrap_err().contains("spec.json: "));
+    described(None);
+    assert_eq!(held(Machine::Virt), Ok(on_qemu));
+    assert_eq!(
+        held(Machine::Star64),
+        Ok(turns::Held {
+            turns: 3_000,
+            hz: 24_000_000,
+            ..on_qemu
+        })
+    );
+    assert_eq!(
+        (
+            turns::measures(Machine::Virt),
+            turns::measures(Machine::Star64)
+        ),
+        ((50, 1_000_000_000), (3_000, 24_000_000))
+    );
+
+    config(r#"{"TIMER_TICK_MS": "10"}"#);
+    assert_eq!(
+        held(Machine::Virt),
+        Ok(turns::Held {
+            tick_ns: 10_000_000,
+            ..on_qemu
+        })
+    );
+    for (text, is) in [
+        ("{}", "null"),
+        (r#"{"TIMER_TICK_MS": 2}"#, "2"),
+        (r#"{"TIMER_TICK_MS": "0"}"#, "\"0\""),
+        (r#"{"TIMER_TICK_MS": "2.5"}"#, "\"2.5\""),
+        (r#"{"TIMER_TICK_MS": "-2"}"#, "\"-2\""),
+    ] {
+        config(text);
+        assert_eq!(
+            held(Machine::Virt),
+            Err(format!("{}: TIMER_TICK_MS is {is}", config_file.display()))
+        );
+    }
+    config(r#"{"TIMER_TICK_MS": "2"}"#);
+
+    // Another schedule of the same shape is read as it is.
+    described(Some(&[(1, 4), (3, 1), (2, 5)]));
+    assert_eq!(
+        held(Machine::Virt),
+        Ok(turns::Held {
+            keeper: policy::Share { runs: 4, waits: 6 },
+            takers: [5, 1],
+            ..on_qemu
+        })
+    );
+    let other_shape = "not one turn of its own and then theirs";
+    for (turns, says) in [
+        (&[(1, 3), (2, 3), (1, 2), (3, 2)][..], other_shape),
+        (&[(1, 5), (2, 3), (3, 2), (4, 1)], other_shape),
+        // A fourth domain, in a shorter wait of the timekeeper's than the other two's.
+        (&[(1, 5), (2, 3), (3, 2), (1, 5), (4, 1)], other_shape),
+        (&[(1, 5), (2, 5)], "the schedule never runs domain 3"),
+        (&[(2, 3), (3, 2)], "the schedule never runs domain 1"),
+        (&[], "the schedule starts at entry 0, which it hasn't"),
+    ] {
+        described(Some(turns));
+        let e = held(Machine::Virt).unwrap_err();
+        assert!(e.contains(says), "{e}");
+    }
+    let mut none = spec.clone();
+    none["domain_schedule"] = Value::Null;
+    none["domain_set_start"] = Value::Null;
+    fs::write(&spec_file, none.to_string()).unwrap();
+    assert_eq!(
+        held(Machine::Virt),
+        Err("the description has no domain schedule".to_string())
+    );
+}
+
+/// A recording of the board's serial port is held to the schedule by the report after its
+/// U-Boot last started an image: a run before that start is not read, and a recording in which
+/// no image is started is refused.
+#[test]
+fn a_recording_of_step3_is_held_by_the_report_after_the_last_start() {
+    let started = format!(
+        "U-Boot 2026.10\r\nStarting kernel ...\r\n\r\n{}",
+        guard::last_before_threads(Kernel::Verified)
+    );
+    let held_to =
+        |recording: &str| turns::recording_holds(recording.as_bytes(), Kernel::Verified, &HELD);
+    let report = kept();
+    let mut starved = kept();
+    starved.turns[2].counted[0] = 0;
+    let no_turn = "turn 2: b's count did not rise, so its domain had no turn in that round";
+    let once = format!("{started}{}", said_of(&report));
+    assert_eq!(held_to(&once), turns::holds(&report, &HELD));
+    assert!(held_to(&once).is_ok());
+    // A run that broke its schedule and then one that kept it, and the other way round: the
+    // last is the one held.
+    let then_kept = format!("{started}{}{once}", said_of(&starved));
+    assert_eq!(held_to(&then_kept), turns::holds(&report, &HELD));
+    let then_broke = format!("{once}{started}{}", said_of(&starved));
+    assert_eq!(held_to(&then_broke), Err(no_turn.to_string()));
+    let unstarted = once.replace("Starting kernel ...", "Starting kernel");
+    assert_eq!(
+        held_to(&unstarted),
+        Err("no image is started in the recording".to_string())
+    );
+}
+
+/// Step 3's system is built under its own name, from its own partition program, and checked
+/// against its own policy, on the board the board's. It has no lines to wait for on any kernel:
+/// a run that only reads is refused before anything is built, since its run is held to its
+/// schedule ([`turns::check`]), which is refused on the control before anything is built too.
+/// It is run on the verified and the debug kernel, and is none of the guard's.
+#[test]
+fn step3_has_its_own_name_and_policies_and_no_run_that_only_reads() {
+    let system = System::Step3;
+    assert_eq!(
+        (system.name(), system.partition()),
+        ("step3", "tentzhen-step3")
+    );
+    assert!(!system.is_the_guard_s());
+    assert_eq!(system.policy(Machine::Virt), policy::STEP3);
+    assert_eq!(system.policy(Machine::Star64), policy::STEP3_STAR64);
+    assert_ne!(policy::STEP3, policy::STEP3_STAR64);
+    assert_ne!(policy::STEP3, policy::STEP1);
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+        assert_eq!(system.markers(kernel, &[], &[]), None);
+        assert_eq!(
+            build_and_boot(kernel, system),
+            Err("step3's run is held to its schedule: turns::check".to_string())
+        );
+    }
+    assert!(system.runs_on(Kernel::Verified) && system.runs_on(Kernel::Debug));
+    assert!(!system.runs_on(Kernel::WithFpu));
+    assert_eq!(
+        turns::check(Kernel::WithFpu),
+        Err("step3 isn't run on the with-fpu kernel".to_string())
+    );
+}
+
+/// The times by the two clocks agree when they are within a hundredth of the timekeeper's
+/// and the slack a line's reading is given.
+#[test]
+fn the_two_clocks_agree_to_a_hundredth_and_the_slack() {
+    let (s, ms) = (Duration::from_secs, Duration::from_millis);
+    assert_eq!(guard::SLACK, ms(50));
+    assert!(turns::agree(s(60), ms(60_650)) && turns::agree(s(60), ms(59_350)));
+    assert!(!turns::agree(s(60), ms(60_651)) && !turns::agree(s(60), ms(59_349)));
+    assert!(!turns::agree(s(60), s(30)) && !turns::agree(s(60), s(120)));
+    assert!(turns::agree(ms(100), ms(151)) && !turns::agree(ms(100), ms(152)));
+}
+
+/// What the build tool does with a stand-in for a board that runs step 3's system
+/// ([`StandIn`]), on either kernel: it types what it types for the guard's, to start the
+/// image, and then sends nothing; it listens until the timekeeper has said it is done, keeps
+/// every byte the port gave as its log, and holds the report to its schedule, and the time the
+/// measuring took by the timekeeper's clock to the time between its two lines by this
+/// computer's, whatever the time since it said it was up.
+///
+/// Refused: an image in RAM that is not the one built, with nothing started; a timekeeper
+/// whose measuring took, by this computer's clock, five times what its report says, or no
+/// time; one that never says it is done; one that says its clock stands still; and one whose
+/// report breaks its schedule. Each failure names the log, which holds what the port gave. A
+/// log with two starts in it is held by the report after the last, as a recording is.
+#[test]
+fn the_board_s_timekeeper_is_started_and_its_report_held_to_its_schedule() {
+    let image = b"step 3's image, as the build left it".to_vec();
+    let report = kept();
+    // A million ticks a second: the report's span in microseconds.
+    let span = Duration::from_micros(report.span);
+    let parts = |report: &turns::Report, pause: Duration| {
+        let text = said_of(report);
+        let (begins, rest) = text.split_once("tentzhen-step3: measured in ").unwrap();
+        let (up, begins) = begins.split_once("tentzhen-step3: measuring ").unwrap();
+        vec![
+            (Duration::ZERO, up.as_bytes().to_vec()),
+            // Longer than the two clocks may differ by: the time is not taken from here.
+            (
+                Duration::from_millis(200),
+                format!("tentzhen-step3: measuring {begins}").into_bytes(),
+            ),
+            (
+                pause,
+                format!("tentzhen-step3: measured in {rest}").into_bytes(),
+            ),
+        ]
+    };
+    let board = |kernel, timekeeper| StandIn {
+        kernel,
+        crc_in_ram: uimage::crc32(&image),
+        stray: "",
+        timer: Timer::IN_RESET,
+        takeover: None,
+        late: "",
+        timekeeper: Some(timekeeper),
+    };
+    let run = |board: StandIn, name: &str, within: Duration| {
+        let log = log_in(name);
+        let (c, typed) = board.start(&log);
+        let went = turns::board_turns(c, &image, &HELD, within);
+        let typed = typed.lock().unwrap().clone();
+        (went, typed, log)
+    };
+    let long = Duration::from_secs(10);
+
+    for (kernel, name) in [
+        (Kernel::Verified, "the_board_s_timekeeper_verified"),
+        (Kernel::Debug, "the_board_s_timekeeper_debug"),
+    ] {
+        let (went, typed, log) = run(board(kernel, parts(&report, span)), name, long);
+        let summary = went.unwrap();
+        let by_this_computer = summary.by_this_computer.unwrap();
+        assert!(turns::agree(span, by_this_computer), "{by_this_computer:?}");
+        assert_eq!(
+            turns::Summary {
+                by_this_computer: None,
+                ..summary
+            },
+            turns::holds(&report, &HELD).unwrap()
+        );
+        assert_eq!(typed, typed_for(image.len()));
+        let raw = fs::read(&log).unwrap();
+        assert!(raw.ends_with(b"tentzhen-step3: done\r\n"));
+        assert!(raw.starts_with(b"<INTERRUPT>\r\nStarFive # crc32 0xa0000000 0x24\r\n"));
+        assert_eq!(
+            turns::read(&since_started(&raw).unwrap(), kernel),
+            Ok(report.clone())
+        );
+    }
+
+    let name = "the_board_s_timekeeper_refused";
+    let other = StandIn {
+        crc_in_ram: uimage::crc32(&image) ^ 1,
+        ..board(Kernel::Verified, parts(&report, span))
+    };
+    let (went, typed, _) = run(other, name, long);
+    assert!(went.unwrap_err().contains("nothing was started"));
+    assert_eq!(typed, typed_for(image.len())[..1]);
+
+    for pause in [5 * span, Duration::ZERO] {
+        let (went, _, log) = run(board(Kernel::Verified, parts(&report, pause)), name, long);
+        let e = went.unwrap_err();
+        assert!(
+            e.starts_with("the measuring took 85.04ms by the timekeeper's clock, and "),
+            "{e}"
+        );
+        assert!(
+            e.ends_with(&format!(" by this computer's ({})", log.display())),
+            "{e}"
+        );
+    }
+
+    let mut begun = parts(&report, span);
+    begun.pop();
+    let short = Duration::from_millis(300);
+    let (went, typed, log) = run(board(Kernel::Verified, begun), name, short);
+    assert_eq!(
+        went.unwrap_err(),
+        format!(
+            "the timekeeper did not say it was done within 300ms ({})",
+            log.display()
+        )
+    );
+    assert_eq!(typed, typed_for(image.len()));
+    assert!(
+        fs::read(&log)
+            .unwrap()
+            .ends_with(b"tentzhen-step3: measuring 4 turns by a clock of 1000000 Hz\r\n")
+    );
+
+    let still = format!(
+        "{}\r\ntentzhen-step3: measuring 4 turns by a clock of 1000000 Hz\r\n{}\r\n",
+        tentzhen_turns::UP,
+        tentzhen_turns::STOPPED
+    );
+    let stopped = vec![(Duration::ZERO, still.into_bytes())];
+    let (went, _, log) = run(board(Kernel::Verified, stopped), name, long);
+    assert_eq!(
+        went.unwrap_err(),
+        format!("the timekeeper's clock stands still ({})", log.display())
+    );
+
+    let mut starved = kept();
+    starved.turns[2].counted[0] = 0;
+    let (went, _, log) = run(board(Kernel::Verified, parts(&starved, span)), name, long);
+    assert_eq!(
+        went.unwrap_err(),
+        format!(
+            "turn 2: b's count did not rise, so its domain had no turn in that round ({})",
+            log.display()
+        )
+    );
+
+    // What the port gave is held as a recording is, by the report after the last start in it:
+    // that report again, and then, started once more, one that keeps to the schedule.
+    let mut twice = parts(&starved, span);
+    let started = format!(
+        "Starting kernel ...\r\n\r\n{}",
+        guard::last_before_threads(Kernel::Verified)
+    );
+    twice.push((Duration::ZERO, started.into_bytes()));
+    twice.extend(parts(&report, span));
+    let (went, _, log) = run(board(Kernel::Verified, twice), name, long);
+    assert_eq!(went.map(|s| s.span), Ok(report.span));
+    let raw = String::from_utf8(fs::read(&log).unwrap()).unwrap();
+    assert_eq!(raw.matches(tentzhen_turns::DONE).count(), 2);
+}
+
+/// Step 3's test (`docs/riscv-computer.md`, "The steps"), on QEMU with the verified kernel:
+/// its timekeeper measures fifty of its own turns, and in every round b's count rose and c's;
+/// each turn ran, and each wait lasted, within half a kernel tick of the five ticks the
+/// description's schedule gives each, and b's count rose over c's as three ticks to two
+/// ([`turns::holds`]). The run's own lines keep to none of the 26 schedules a tick off in a
+/// turn. QEMU's time there is the count of instructions run ([`turns::QEMU_TIME`]).
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_qemu_each_of_step3_s_domains_gets_its_turn_in_every_round_for_as_long_as_the_schedule_says() {
+    step3_keeps_its_schedule_on_qemu(Kernel::Verified);
+}
+
+/// The same on the debug kernel, whose console the timekeeper's lines share with the
+/// kernel's: nothing else is printed once the threads run.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_the_debug_kernel_step3_s_domains_get_their_turns_the_same() {
+    step3_keeps_its_schedule_on_qemu(Kernel::Debug);
+}
+
+fn step3_keeps_its_schedule_on_qemu(kernel: Kernel) {
+    let summary = turns::check(kernel).unwrap();
+    let held = turns::Held {
+        turns: 50,
+        hz: 1_000_000_000,
+        tick_ns: 2_000_000,
+        keeper: policy::Share { runs: 5, waits: 5 },
+        takers: [3, 2],
+    };
+    assert_eq!(summary.held, held);
+    let (env, _) = Env::new().unwrap();
+    let log = System::Step3
+        .dir(&env, kernel, Machine::Virt)
+        .join("qemu.log");
+    let printed: Vec<String> = fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
+    let report = turns::read(&printed, kernel).unwrap();
+    assert_eq!(turns::holds(&report, &held), Ok(summary));
+    for other in a_tick_off(held) {
+        assert!(turns::holds(&report, &other).is_err(), "{other:?}");
+    }
+}
+
+/// Step 3's system is built for the board, on both kernels: its description keeps to its
+/// policy for the board, on the Star64's platform, whose timer is where the description puts
+/// the timekeeper's clock, and the image is one U-Boot can place. A run there is to be held
+/// to 3,000 turns by the timer's 24 MHz, with the kernel's tick 48,000 of its ticks. A
+/// recording that ends at the machine's last line before a thread runs is refused, and one
+/// that goes on with a report that keeps to the schedule is taken, by `board-check`'s
+/// function too. It is not built for the control. Nothing here runs on the board.
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn step3_is_built_for_the_board_under_the_board_s_policy() {
+    let (env, _) = Env::new().unwrap();
+    for kernel in [Kernel::Verified, Kernel::Debug] {
+        let dir = build_board(&env, kernel, System::Step3).unwrap();
+        let kernel_dir = env.kernel_dir(kernel, Machine::Star64);
+        is_an_image_u_boot_can_place(&dir, &kernel_dir);
+        let spec = fs::read_to_string(dir.join("spec.json")).unwrap();
+        let spec: Value = serde_json::from_str(&spec).unwrap();
+        let fixed: Vec<(&str, u64)> = spec["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|o| {
+                let at = o["object"]["Frame"]["paddr"].as_u64()?;
+                Some((o["name"].as_str().unwrap(), at))
+            })
+            .collect();
+        assert_eq!(
+            fixed,
+            [
+                ("uart", tentzhen_system::UART_PADDR),
+                ("clock", tentzhen_system::TIMER_PADDR)
+            ],
+            "{}",
+            kernel.name()
+        );
+        let held = turns::held(&kernel_dir, &dir, Machine::Star64).unwrap();
+        assert_eq!(
+            held,
+            turns::Held {
+                turns: 3_000,
+                hz: 24_000_000,
+                tick_ns: 2_000_000,
+                keeper: policy::Share { runs: 5, waits: 5 },
+                takers: [3, 2],
+            }
+        );
+        assert_eq!(held.clock_ticks(), Ok(48_000));
+
+        let started = format!(
+            "Starting kernel ...\r\n\r\nseL4 kernel loader | INFO   Entering kernel\r\n{}",
+            match kernel {
+                Kernel::Debug => guard::last_before_threads(Kernel::Debug),
+                _ => "",
+            }
+        );
+        let turn = tentzhen_turns::Turn {
+            ran: 240_100,
+            waited: 240_300,
+            longest: 200,
+            counted: [601_000, 400_500],
+        };
+        let report = turns::Report {
+            hz: 24_000_000,
+            span: 3_000 * 480_400 + 100_000,
+            turns: vec![turn; 3_000],
+            gaps: vec![(0, 90_000_000), (7, 12_000)],
+        };
+        let recording = format!("{started}{}", said_of(&report));
+        let summary = turns::recorded(&env, kernel, recording.as_bytes()).unwrap();
+        assert_eq!(summary, turns::holds(&report, &held).unwrap());
+        assert_eq!(
+            check_recording(&env, kernel, System::Step3, recording.as_bytes()),
+            Ok(())
+        );
+        for check in [
+            turns::recorded(&env, kernel, started.as_bytes()).map(|_| ()),
+            check_recording(&env, kernel, System::Step3, started.as_bytes()),
+        ] {
+            assert_eq!(
+                check,
+                Err("the timekeeper never said it was up".to_string())
+            );
+        }
+    }
+    let not_built = System::Step3.dir(&env, Kernel::WithFpu, Machine::Star64);
+    assert_eq!(
+        build_board(&env, Kernel::WithFpu, System::Step3).unwrap_err(),
+        "step3 isn't run on the with-fpu kernel"
+    );
+    assert!(!not_built.exists(), "{}", not_built.display());
 }

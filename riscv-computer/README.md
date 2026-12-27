@@ -6,17 +6,19 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 
 | directory | what it is | runs on |
 |---|---|---|
-| `goldfish-rtc/` | a reader of the Goldfish clock, QEMU `virt`'s real-time clock: the time in nanoseconds, by two reads and no write. For the pump guard (`../docs/pump-guard.md`), whose pump side holds it | seL4, in a partition; its tests on the host |
-| `jh7110-timer/` | a clock made of channel 0 of the JH7110's timer, the board's chip: a count of the timer's ticks, 24 million a second, read by polling, that goes on past the 32-bit counter's own round. For the pump guard on the board, whose pump side holds it. On the board it has counted once the build tool had U-Boot take the timer out of the reset the firmware built from source leaves it in (`../docs/pump-guard.md`, "Stage 1 for the board") | seL4, in a partition; its tests on the host |
+| `goldfish-rtc/` | a reader of the Goldfish clock, QEMU `virt`'s real-time clock: the time in nanoseconds, by two reads and no write. For the pump guard (`../docs/pump-guard.md`), whose pump side holds it, and for step 3's timekeeper | seL4, in a partition; its tests on the host |
+| `jh7110-timer/` | a clock made of channel 0 of the JH7110's timer, the board's chip: a count of the timer's ticks, 24 million a second, read by polling, that goes on past the 32-bit counter's own round. For the pump guard on the board, whose pump side holds it, and for step 3's timekeeper there, which has not run. On the board it has counted once the build tool had U-Boot take the timer out of the reset the firmware built from source leaves it in (`../docs/pump-guard.md`, "Stage 1 for the board") | seL4, in a partition; its tests on the host |
 | `ns16550/` | a polled driver for the 16550 UART, QEMU `virt`'s serial port, and for the board's, whose registers are 32 bits wide and 4 bytes apart. It sends, and takes what has come in a byte at a time; step 0's and step 1's partitions only send; the pump guard's pump side also reads | seL4, in a partition; its tests on the host |
 | `partition-abi/` | what a partition's thread finds in its registers at its first instruction | both |
 | `step0/` | step 0's partition: it prints, then shows that a floating-point instruction faults | seL4 |
 | `guard1/` | the pump guard's stage 1 partitions, for QEMU and for the board (`../docs/pump-guard.md`): the pump side runs the guard's watch (`../firmware/pump-guard`) over the serial port, the clock (QEMU's, or one made of the board's timer) and the status page, and prints no text; the outside program reads the page, and says what it reads on a kernel that prints | seL4 |
+| `turns/` | the measure a partition takes of its own turns in the domain schedule, by a clock it reads over and over, and the lines it reports them in. For step 3, whose timekeeper runs it | seL4, in a partition; the build tool reads its lines; its tests on the host |
+| `step3/` | step 3's three partitions: a, the timekeeper, measures its own turns by its clock (QEMU's, or one made of the board's timer) and says them through the serial port; b and c, which hold no device, count in a page each that a reads | seL4 |
 | `step1/` | step 1's two partitions: a says it is up through the serial port; b, which holds no device, through the kernel's console, on a kernel that prints, and its threads try to read a's pages and each counter | seL4 |
-| `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`), on the platform seL4's build lists (`system/src/platform.rs`); and the pump guard's stage 1 system, for QEMU and for the board, held to `system/guard1-policy.toml` and `system/guard1-star64-policy.toml` the same way (`../docs/pump-guard.md`) | the host |
+| `system/` | each step's system's description, written as the spec rust-sel4's capDL initializer builds the system from, and the check that it keeps to its policy (`system/step0-policy.toml`, `system/step1-policy.toml`; step 3's, `system/step3-policy.toml` and for the board `system/step3-star64-policy.toml`, which also say how long each partition's domain is to run and to wait), on the platform seL4's build lists (`system/src/platform.rs`); and the pump guard's stage 1 system, for QEMU and for the board, held to `system/guard1-policy.toml` and `system/guard1-star64-policy.toml` the same way (`../docs/pump-guard.md`) | the host |
 | `initializer/` | our change to rust-sel4's capDL initializer: before it starts the threads, it deletes its endpoint and notification capabilities (`../docs/riscv-computer.md`, "The system") | seL4, in the initializer, which the build tool puts it in |
 | `loader/` | our change to rust-sel4's kernel loader: just before it enters seL4, it clears `scounteren`, so that a counter read in user mode raises an illegal-instruction exception (`../docs/riscv-computer.md`, "The steps"), which on the board, under the firmware it arrived with, `time`'s read does not ("Step 2, begun"); the build tool also adds the Star64 to the loader's list of platforms, and sets the accessed and dirty bits in the page tables it enters seL4 with | the loader, before seL4, which the build tool puts it in |
-| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images U-Boot starts; builds the board's firmware from source (`xtask/src/firmware.rs`); and checks a recording of the board's serial port as it checks a QEMU run; for the pump guard it plays the controller on QEMU's serial port, and over the board's once the guard's image is in its RAM (`xtask/src/guard.rs`) | the host |
+| `xtask/` | builds seL4, rust-sel4's loader and initializer, the partition and the image, and boots it on QEMU; builds the systems for the board, as images U-Boot starts; builds the board's firmware from source (`xtask/src/firmware.rs`); and checks a recording of the board's serial port as it checks a QEMU run; for the pump guard it plays the controller on QEMU's serial port, and over the board's once the guard's image is in its RAM (`xtask/src/guard.rs`); for step 3 it holds what the timekeeper measured to the description's schedule, on QEMU and over the board's serial port (`xtask/src/turns.rs`) | the host |
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `board-firmware/` | for the build of the board's firmware (`cargo xtask firmware`): the Python packages U-Boot's build runs, pinned with uv, and the script that has GCC run our linker | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
@@ -400,6 +402,48 @@ wants a device tree, and stops without one (`boot_prep_linux`); `fdt move` makes
 U-Boot's own, because the board's `fdt_high` makes `bootm` change the tree where it is
 (`boot_relocate_fdt`), and U-Boot is still using its own. The loader reads that tree and does nothing
 with it but say so; seL4 gets the one it was built with.
+
+## Step 3, begun: time
+
+Three partitions from one program (`step3/`), in three domains, which the schedule runs for 5, 3
+and 2 of the kernel's 2 ms ticks. The first measures its own turns from inside (`turns/`), and
+the build tool holds what it measured to the schedule of the description the image was built from
+(`../docs/riscv-computer.md`, "Step 3 has begun").
+
+```
+cargo xtask test step3              # on the verified kernel, on QEMU: fifty rounds, each turn
+                                    # and wait held to the schedule; prints what was measured
+cargo xtask debug step3             # the same on the debug kernel
+cargo xtask board step3             # for the board: target/xtask/star64/verified/step3/image.uimage
+cargo xtask board-debug step3       # the same on the debug kernel, under star64/debug
+cargo xtask board-turns step3 <verified | debug> <serial port>
+                                    # with step 3's image in the board's RAM and U-Boot at its
+                                    # prompt: take the timer out of reset, start the image, and
+                                    # hold the 3,000 turns it measures to the schedule
+cargo xtask board-check step3 <verified | debug> <file>
+                                    # hold a recording of such a run to the same
+```
+
+On QEMU the run's time is QEMU's count of instructions (`-icount shift=0 -rtc clock=vm`), so it
+shows the kernel keeping its schedule and not how long a real machine takes. What the last run
+printed is kept as `target/xtask/<kernel>/step3/qemu.log`. On the Mac, with the kernel built
+before, `cargo xtask test step3` printed (2026-12-27):
+
+```
+50 turns of a's, and in each round b's count rose and c's; a kernel tick is 2 ms
+a ran 10.000298 to 10.000456 ms a turn; its schedule says 5 ticks, 10 ms
+a waited 10.002522 to 10.002922 ms between two turns; its schedule says 5 ticks, 10 ms
+a round took 20.003106 ms on average; the schedule's is 20 ms
+the longest between two of a's readings inside a turn: 0.000814 ms
+b's count rose 1.4999 to 1.5002 times c's; their turns are 3 ticks and 2
+gaps inside a's turns from 0.000064 ms: 6327311
+gaps inside a's turns from 0.000256 ms: 1
+gaps inside a's turns from 0.000512 ms: 200
+```
+
+`board-turns` loads nothing. It types what `board-guard` types to start an image: U-Boot's CRC-32
+of the image in RAM, which is to be the built one's, the one word of the chip's reset controller
+that takes the timer out of reset, and the start. It has not been run on the board.
 
 ## Tools
 
