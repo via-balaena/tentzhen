@@ -558,27 +558,31 @@ c| done
 
 `board-exchange` loads nothing, and types no memory write: it types U-Boot's CRC-32 of the
 image in RAM, which is to be the built one's, and the start. The control is not built for the
-board. On the board, with the verified kernel's image in RAM, the program as it was before a
-client said its name, with the views in the console's own code, printed (2026-12-28, one run,
-`../lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`); the program as it is now
-has not run there:
+board. On the board, with the verified kernel's image in RAM, it printed (2026-12-28, one run,
+`../lab/records/2026-12-28-vf2-step4-namespaces-on-the-board.toml`):
 
 ```
-b| root: cons hello
+b| name: b
+c| name: c
 c| root: cons
+b| root: cons hello
 c| walk hello: file not found
 b| read hello: hello, from the console
 c| open cons to read: permission denied
 b| open cons to read: permission denied
 c| create new: permission denied
-b| create new: permission denied
 c| two lines in one write
 c| console: not the console's line ?[2J
+b| create new: permission denied
+c| done
 b| two lines in one write
 b| console: not the console's line ?[2J
-c| done
 b| done
 ```
+
+The program as it was before a client said its name, with the views in the console's own
+code, ran there once before it, and printed the same lines but the names
+(`../lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`).
 
 ## Tools
 
