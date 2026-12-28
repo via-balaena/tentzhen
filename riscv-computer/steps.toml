@@ -999,8 +999,8 @@ test = "xtask a_recording_of_step4_is_held_by_what_came_after_the_last_start"
 
 [[step.claim]]
 id = "exchange-board-tool"
-says = "With a stand-in for the board, the build tool has U-Boot check what is in RAM against the image built, types the two commands that start it and no other, so it writes no word of the board's, sends nothing more, listens until both clients say they are done, and holds what the port gave to what each client is to say. It refuses an image in RAM that is not the one built, and starts nothing then; and it refuses clients that don't both finish in the time given, and a line that is no client's, also one that comes within a second after the last client is done."
-test = "xtask the_board_s_console_is_started_with_nothing_written_and_its_clients_held_to_their_lines"
+says = "With a stand-in for the board, the build tool has U-Boot check what is in RAM against the image built, types the two commands that start it and no other, so no memory write, sends nothing more, listens until both clients say they are done, and holds what the port gave to what each client is to say. It refuses an image in RAM that is not the one built, and starts nothing then; and it refuses clients that don't both finish in the time given, and a line that is no client's, also one that comes within a second after the last client is done."
+test = "xtask the_board_s_console_is_started_with_no_write_typed_and_its_clients_held_to_their_lines"
 
 [[step.claim]]
 id = "nine-p-proved"
@@ -1012,7 +1012,8 @@ says = "A check, by Kani, of a frame read and answered in one (`Session::handle`
 
 [[step.claim]]
 id = "exchange-on-board"
-says = "Step 4's console and its two clients exchange 9P on the board, and each client says there what its view shows. Nothing of step 4's has run on the board."
+says = "On the board, on the verified kernel, under the firmware built from source, in one run, the serial port gave after the console's first line the seven lines each client is to say and no other, the two clients' in an order of its own. By the programs and the description a client's line reaches the port only as a 9P write to `cons` through its page; and by those lines b's root named `cons` and `hello` and b read `hello`, c's root named `cons` alone and its walk to `hello` was answered `file not found`, and each was refused `cons` to read and a new file. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's, and started it, typing no memory write, where step 3's start types one. What U-Boot's own `bootm` does to the devices U-Boot had started is not measured. OpenSBI's boot hart was 2 in that start, where it was 1 in step 3's. Which partition is at which channel the lines don't say, there as on QEMU (`exchange-whose-lines`)."
+record = "2026-12-28-vf2-step4-exchange-on-the-board"
 
 [[step.claim]]
 id = "exchange-whose-lines"

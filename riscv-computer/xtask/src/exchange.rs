@@ -233,7 +233,7 @@ pub fn board_exchange(mut c: Conversation, image: &[u8], within: Duration) -> Re
 /// [`board_exchange`] over the serial port `port`, with step 4's image as `cargo xtask board`
 /// or `board-debug` last built it for `kernel`, given [`BOARD_WITHIN`]: it builds nothing, so
 /// that the file is the one that was loaded. The port's bytes are kept as `exchange-board.raw`
-/// beside the image. It loads nothing into the board, and writes nothing there: it has U-Boot
+/// beside the image. It loads nothing into the board, and types no memory write: it has U-Boot
 /// check what is in RAM, and start it.
 pub fn board(kernel: Kernel, port: &Path) -> Result<Said> {
     let (system, machine) = (System::Step4, Machine::Star64);

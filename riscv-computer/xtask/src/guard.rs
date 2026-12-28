@@ -628,7 +628,7 @@ pub(crate) fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
 }
 
 /// [`board_start`] for a system that reads no clock: the chip's timer is left as it is, and
-/// nothing is written to the board.
+/// no memory write is typed.
 pub(crate) fn board_start_untimed(c: &mut Conversation, image: &[u8]) -> Result<()> {
     board_start_with(c, image, false)
 }

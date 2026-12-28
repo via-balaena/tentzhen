@@ -243,8 +243,9 @@ against the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 
 (turns.rs), \
 and for step 4 reads what its console's port gives line by line, by each line's mark, and holds \
 each client's lines to what its view of the console is to give it, on QEMU and over the board's \
-serial port, where it starts the image with no write to the reset controller (tested against \
-the stand-in; nothing of step 4's has run on the board) (exchange.rs), \
+serial port, where it starts the image and types no write to the reset controller (tested against \
+the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 4 has begun") \
+(exchange.rs), \
 and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
 with the controller part of the way through a frame (crates/well: its tank, its controller, its \
 Modbus answers and its serial line a byte at a time; levels.rs, its search for settings through CortenForge, is in the crate and is \

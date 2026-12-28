@@ -33,11 +33,11 @@ schedule's 10 ms, by the chip's timer ("Step 3 has begun"). Step 4 has two piece
 as bytes, read and written with no allocation, are tested on frames Plan 9's own C writes and
 checked by Kani to a bound. And on QEMU a console partition, which holds the serial port, serves
 two client partitions over 9P, through pages each shares with it: each client says through the
-console what its own view of it shows, and one's walk to a file its view lacks is refused. It is
-built for the board and has not run there ("Step 4 has begun"). What
-the board is for first is a guard for a small town's pump, on the bench only (`pump-guard.md`;
-Jon, 2026-12-24). Every claim here about the computer itself is `unknown` until a step below
-earns it a grade (`verification.md`).
+console what its own view of it shows, and one's walk to a file its view lacks is refused. On the
+board it ran once, on the verified kernel, and each client said the same lines there ("Step 4 has
+begun"). What the board is for first is a guard for a small town's pump, on the bench only
+(`pump-guard.md`; Jon, 2026-12-24). Every claim here about the computer itself is `unknown` until
+a step below earns it a grade (`verification.md`).
 
 ## The goal, layer by layer
 
@@ -1080,7 +1080,7 @@ from a frame and writes one into a buffer, for the partitions whose services are
 servers. No reader of plain 9P2000 in Rust that needs no allocation was found under a licence
 this repo can take (`prior-art.md`; "What was searched"), so this one is ours, written from Plan
 9's manual and its C. Its second piece is three partitions that speak it to each other, a
-console and two clients, on QEMU; it is below, after the first.
+console and two clients, on QEMU and once on the board; it is below, after the first.
 
 - **What is read as a message** (`tested`). The format is the Plan 9 manual's, section 5: a
   frame is `size[4] type[1] tag[2]` and then its type's fields. A frame is read only when its
@@ -1122,9 +1122,9 @@ console and two clients, on QEMU; it is below, after the first.
   harness had set, and 1 s this way (each measured once; `read_as`, in the crate). Only the
   harness of any frame goes through the entry.
 
-The second piece is a console and two clients, each a partition, on QEMU. The console is the
-first of the plan's services that are 9P servers, and the start of step 5's trusted console; the
-clients are there to show it.
+The second piece is a console and two clients, each a partition, on QEMU and, once, on the
+board. The console is the first of the plan's services that are 9P servers, and the start of
+step 5's trusted console; the clients are there to show it.
 
 - **Three partitions, and four pages between them** (`tested`, `step4-partitions`,
   `step4-policy`). The system is three partitions from one program (`riscv-computer/step4`),
@@ -1185,11 +1185,32 @@ clients are there to show it.
   client's, and each client's lines to be its view's, in whatever order their turns fall
   (`exchange-read`). On the debug kernel the lines are the same and nothing else is printed, so
   the kernel reported no fault.
-- **For the board** (`tested` against a stand-in, `exchange-board-tool`; `step4-for-board`). The
-  system is built for the board on both kernels, under the same policy. The build tool starts
-  it there as it starts step 3's, but writes no word of the board's, since nothing in it reads a
-  clock, and holds what the port gives to the same lines. Nothing of step 4's has run on the
-  board (`exchange-on-board`, `unknown`).
+- **On the board it ran once** (`measured`,
+  `lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`, lab log 84 to 87;
+  `exchange-on-board`). The system is built for the board on both kernels, under the same
+  policy (`step4-for-board`). The build tool starts it there as it starts step 3's, but types
+  no memory write, since nothing in it reads a clock, and holds what the port gives to the
+  same lines (`tested` against a stand-in, `exchange-board-tool`). With the firmware built
+  from source and then the verified kernel's image in the board's RAM, U-Boot's CRC-32 of the
+  image there was the built file's, and the tool started it. After the console's first line
+  the port gave the seven lines each client is to say, and no other. By them b's root names
+  `cons` and `hello`, and b read `hello`; c's root names `cons`, and its walk to `hello` was
+  answered `file not found`; each was refused `cons` to read, and a new file; and, by the
+  script, each one's line made up as the console's came out after its own mark, the escape's
+  first byte as `?`. The two clients' lines came in another order than in the run on QEMU.
+  OpenSBI's boot hart was 2 in this load, where it was 1 in step 3's, and by its lines the
+  loader started on hart 2 and started hart 1. That is one run, on one kernel: the debug
+  kernel's image is built for the board and has not run there. What it doesn't show is what
+  the run on QEMU doesn't, below, and that what crossed the pages was 9P: the run records the
+  port. A second reader checked the record and the log against the recordings and the source,
+  with a script of its own: no hash, count, line or time was wrong. It found that "writes no
+  word of the board's", as this section and the build tool said of the start, had nothing
+  behind it. What a run shows is that no memory write is typed; and by U-Boot's source its
+  `bootm` removes, before it jumps, the devices it had started whose drivers ask for that,
+  the USB controller's among them, which writes that controller's registers (`boot/bootm.c`,
+  `bootm_final`, at 5508406582f6; not measured). The same holds of step 3's start, whose log
+  entry counts the memory writes typed. The record and the tool now say which, and the log
+  has a correction (lab log 87).
 - **What it doesn't show.** That a line marked b's was written by partition b: the mark is the
   console's, for the channel a request came by, and which partition maps that channel's pages is
   the description's. With the program changed so that the console answered each client's pages

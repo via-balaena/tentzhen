@@ -524,9 +524,27 @@ line before its last it wrote as the second line of one write, made up as a line
 own with an escape in it: the console put it out under the client's mark, the escape's first byte
 as `?`.
 
-`board-exchange` loads nothing, and writes nothing to the board: it types U-Boot's CRC-32 of the
-image in RAM, which is to be the built one's, and the start. Nothing of step 4's has run on the
-board.
+`board-exchange` loads nothing, and types no memory write: it types U-Boot's CRC-32 of the
+image in RAM, which is to be the built one's, and the start. On the board, with the verified
+kernel's image in RAM, it printed (2026-12-28, one run,
+`../lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`):
+
+```
+b| root: cons hello
+c| root: cons
+c| walk hello: file not found
+b| read hello: hello, from the console
+c| open cons to read: permission denied
+b| open cons to read: permission denied
+c| create new: permission denied
+b| create new: permission denied
+c| two lines in one write
+c| console: not the console's line ?[2J
+b| two lines in one write
+b| console: not the console's line ?[2J
+c| done
+b| done
+```
 
 ## Tools
 

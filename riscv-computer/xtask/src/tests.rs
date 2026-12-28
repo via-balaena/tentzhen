@@ -6515,8 +6515,8 @@ fn step4_has_its_own_name_and_one_policy_and_no_run_that_only_reads() {
 
 /// What the build tool does with a stand-in for a board that runs step 4's system
 /// ([`StandIn`]), on either kernel: it types the check of what is in RAM and the two commands
-/// that start it, and no other, so it writes no word of the board's, the reset controller's
-/// among them; then it sends nothing. It listens until both clients have said they are done,
+/// that start it, and no other, so it types no memory write, the reset controller's word
+/// included; then it sends nothing. It listens until both clients have said they are done,
 /// keeps every byte the port gave as its log, and holds what came after the start to what
 /// each client is to say.
 ///
@@ -6526,7 +6526,7 @@ fn step4_has_its_own_name_and_one_policy_and_no_run_that_only_reads() {
 /// view's lines. Each failure after the start names the log, which holds what the port gave.
 /// A log with two starts in it is held by what came after the last, as a recording is.
 #[test]
-fn the_board_s_console_is_started_with_nothing_written_and_its_clients_held_to_their_lines() {
+fn the_board_s_console_is_started_with_no_write_typed_and_its_clients_held_to_their_lines() {
     use tentzhen_console::SAYS;
     let image = b"step 4's image, as the build left it".to_vec();
     let [whole, _, by_turns] = orders();
