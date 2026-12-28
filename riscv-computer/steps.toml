@@ -989,7 +989,7 @@ test = "xtask on_the_debug_kernel_step4_s_clients_say_the_same"
 
 [[step.claim]]
 id = "step4-for-board"
-says = "Step 4's system is built for the board, on both kernels, under the policy it has on QEMU, with the serial port the one object it places at a fixed address, as an image U-Boot can place. A recording that ends before the console's first line is refused, and one that goes on with what the clients are to say is taken. Nothing in the test runs on the board."
+says = "Step 4's system is built for the board, on both kernels, under the policy it has on QEMU, with the serial port the one object it places at a fixed address, as an image U-Boot can place. A recording that ends before the console's first line is refused, one that goes on with what the clients are to say is taken, and one in which b says c's lines is refused. Nothing in the test runs on the board."
 test = "xtask step4_is_built_for_the_board_under_the_policy_it_has_on_qemu"
 
 [[step.claim]]

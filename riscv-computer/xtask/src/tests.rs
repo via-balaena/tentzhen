@@ -6409,8 +6409,8 @@ fn what_step4_s_clients_say_is_read_by_their_marks_and_held_to_what_each_is_to_s
 
 /// A recording of the board's serial port is held to what step 4's clients are to say by what
 /// came after its U-Boot last started an image: a run before that start is not read, and a
-/// recording in which no image is started is refused. `board-check`'s function holds it so
-/// too, and reads no build for it.
+/// recording in which no image is started is refused. It needs none of the build's tools:
+/// `board-check`'s function, which does, is held in the test of the board's build.
 #[test]
 fn a_recording_of_step4_is_held_by_what_came_after_the_last_start() {
     use tentzhen_console::SAYS;
@@ -6450,13 +6450,6 @@ fn a_recording_of_step4_is_held_by_what_came_after_the_last_start() {
         held_to(&format!("{good}b| do")),
         Err("b said 8 lines, and is to say 7".to_string())
     );
-    let (env, _) = Env::new().unwrap();
-    for (recording, held) in [(&good, Ok(())), (&bad, Err(refused.to_string()))] {
-        assert_eq!(
-            check_recording(&env, Kernel::Verified, System::Step4, recording.as_bytes()),
-            held
-        );
-    }
 }
 
 /// Step 4's system is built under its own name, from its own partition program, and checked
@@ -6700,9 +6693,9 @@ fn step4_s_clients_say_their_lines_on_qemu(kernel: Kernel) {
 /// Step 4's system is built for the board, on both kernels: its description keeps to its
 /// policy, the one it is held to on QEMU, on the Star64's platform, with the serial port the
 /// one frame it places, and the image is one U-Boot can place. A recording that ends at the
-/// machine's last line before a thread runs is refused, and one that goes on with what the
-/// clients are to say is taken. It is not built for the control. Nothing here runs on the
-/// board.
+/// machine's last line before a thread runs is refused, one that goes on with what the
+/// clients are to say is taken, and one in which b says c's lines is refused
+/// ([`check_recording`]). It is not built for the control. Nothing here runs on the board.
 #[test]
 #[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
 fn step4_is_built_for_the_board_under_the_policy_it_has_on_qemu() {
@@ -6744,6 +6737,11 @@ fn step4_is_built_for_the_board_under_the_policy_it_has_on_qemu() {
         assert_eq!(
             check_recording(&env, kernel, System::Step4, started.as_bytes()),
             Err("the console never said it was up".to_string())
+        );
+        let other = format!("{started}{}", consoled([SAYS[1], SAYS[1]], &orders()[0]));
+        assert_eq!(
+            check_recording(&env, kernel, System::Step4, other.as_bytes()),
+            Err("b's line 0 is \"root: cons\", and is to be \"root: cons hello\"".to_string())
         );
     }
     let not_built = System::Step4.dir(&env, Kernel::WithFpu, Machine::Star64);
