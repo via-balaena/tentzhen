@@ -729,7 +729,7 @@ test = "tentzhen-ninep a_frame_sent_is_taken_as_it_was_sent"
 
 [[step.claim]]
 id = "page-long"
-says = "A frame longer than the page carries is not sent, and the page is as it was."
+says = "A frame longer than the page carries is not sent, and the page is as it was. A page with no room for a count and a length carries none, and is neither read nor written past its end."
 test = "tentzhen-ninep a_frame_longer_than_the_page_carries_is_not_sent"
 
 [[step.claim]]
@@ -901,6 +901,11 @@ test = "tentzhen-ninep what_is_not_the_call_s_reply_is_refused"
 id = "channel-stops"
 says = "A call whose wait says to stop has no reply, and its request is in the page; one too long for the caller's buffer or its page is not sent."
 test = "tentzhen-ninep a_call_stops_when_its_wait_says_so_and_a_long_request_is_not_sent"
+
+[[step.claim]]
+id = "channel-late"
+says = "A call that stops with no reply is done with before the next is sent: its request stays in the page and is answered, once, whenever the server looks, and that reply is waited for and passed over, so the next call's reply is its own. So it is of a version, whose reply has no tag to tell it by. It is held with the server looking between the two calls, only while the second waits, and with the first's reply half written when the second begins; and of a reply there was no room for. Until 2026-12-28 every call after one that stopped so could be refused, or be given an earlier version's reply for its own. A server that never answers a request is never sent another."
+test = "tentzhen-ninep a_call_that_stopped_is_done_with_before_the_next_is_sent"
 
 [[step.claim]]
 id = "channel-no-request"

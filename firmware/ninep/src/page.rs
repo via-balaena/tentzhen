@@ -68,7 +68,7 @@ pub const fn room(words: usize) -> usize {
     words.saturating_sub(FRAME).saturating_mul(4)
 }
 
-/// The frame is longer than the page carries.
+/// The frame is longer than the page carries, or the page has no room for a count and a length.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Long;
 
@@ -77,7 +77,7 @@ pub struct Long;
 /// round.
 pub fn send(page: &mut impl Words, frame: &[u8]) -> Result<u32, Long> {
     let length = match u32::try_from(frame.len()) {
-        Ok(length) if frame.len() <= room(page.size()) => length,
+        Ok(length) if page.size() >= FRAME && frame.len() <= room(page.size()) => length,
         _ => return Err(Long),
     };
     let odd = page.read(COUNT) | 1;
@@ -104,18 +104,29 @@ pub enum Nothing {
     Old,
     /// A write began while this read.
     Changed,
-    /// The length is more than the page carries, or more than there is room to take.
+    /// The length is more than the page carries, or more than there is room to take; or the
+    /// page has no room for a count and a length.
     Long,
 }
 
+/// The page's count, if it is even and not `last`: a frame has been sent since, whole, and may
+/// be one that [`take`] has no room for.
+pub fn sent(page: &impl Words, last: u32) -> Option<u32> {
+    let count = page.read(COUNT);
+    (count & 1 == 0 && count != last).then_some(count)
+}
+
 /// Takes the frame in the page, if its count is even and not `last`: reads the count, the
-/// length, the bytes into `out`, and the count again. Gives the count, to give as `last` the next time, and
-/// the frame, which is the start of `out`.
+/// length, the bytes into `out`, and the count again. Gives the count, to give as `last` the
+/// next time, and the frame, which is the start of `out`.
 pub fn take<'a>(
     page: &impl Words,
     last: u32,
     out: &'a mut [u8],
 ) -> Result<(u32, &'a [u8]), Nothing> {
+    if page.size() < FRAME {
+        return Err(Nothing::Long);
+    }
     let count = page.read(COUNT);
     if count & 1 == 1 {
         return Err(Nothing::HalfWritten);
@@ -398,10 +409,16 @@ mod tests {
         assert_eq!(send(&mut shared, &[0; 9]), Err(Long));
         assert_eq!(shared, before);
         assert_eq!(send(&mut shared, &[0; 8]), Ok(8));
-        // A page of two words or fewer carries nothing but a frame of no bytes.
+        // A page of two words carries nothing but a frame of no bytes, and one of fewer has
+        // no room for a count and a length: nothing is read or written past its end.
         assert_eq!((room(0), room(1), room(2), room(3)), (0, 0, 0, 4));
         assert_eq!(send(&mut page([0; 2]), &[1]), Err(Long));
         assert_eq!(send(&mut page([0; 2]), &[]), Ok(2));
+        assert_eq!(take(&page([2, 0]), 0, &mut [0; 8]), Ok((2, &[][..])));
+        assert_eq!(send(&mut page([0; 1]), &[]), Err(Long));
+        assert_eq!(send(&mut page([0; 0]), &[]), Err(Long));
+        assert_eq!(take(&page([2; 1]), 0, &mut [0; 8]), Err(Nothing::Long));
+        assert_eq!(take(&page([2; 0]), 0, &mut [0; 8]), Err(Nothing::Long));
     }
 
     /// A writer stopped after any of its writes but the last leaves a page that gives nothing

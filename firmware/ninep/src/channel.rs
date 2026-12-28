@@ -11,10 +11,12 @@ use crate::{Message, NOTAG};
 /// Why a call has no reply.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Failed {
-    /// The request is longer than the caller's buffer or its page carries, or the reply than
-    /// the buffer given for it.
+    /// The request is longer than the caller's buffer or its page carries, and was not sent;
+    /// or the reply is longer than the buffer given for it, and the request was answered.
     Long,
-    /// The wait said to stop before a reply came.
+    /// The wait said to stop before a reply came: this call's, or that of a call before it
+    /// that stopped so. The request that was sent stays in the page, and the server may yet
+    /// do what it asks.
     NoReply,
     /// What came is no message.
     NotAMessage,
@@ -34,6 +36,8 @@ pub struct Caller<'b, T, F, W> {
     /// The count of the server's page when the last reply was taken.
     last: u32,
     tag: u16,
+    /// A request is in the page whose reply has not come.
+    owed: bool,
 }
 
 impl<'b, T: Words, F: Words, W: FnMut() -> bool> Caller<'b, T, F, W> {
@@ -46,12 +50,19 @@ impl<'b, T: Words, F: Words, W: FnMut() -> bool> Caller<'b, T, F, W> {
             frame,
             last: 0,
             tag: 0,
+            owed: false,
         }
     }
 
     /// Sends `request`, under a tag the call before didn't have, and waits for its reply,
     /// which is read out of `reply`: the request's own kind of reply, or an error. A version
     /// goes under [`NOTAG`], as the manual has it.
+    ///
+    /// If a call before this one stopped with no reply, or had no room for it, its reply is
+    /// waited for first, and passed over: until it comes nothing is sent, so a server that has
+    /// not looked yet finds that request still there, and no reply is taken for another call's.
+    /// A version's has no tag to tell it by. A server that never answers one is never sent
+    /// another.
     pub fn call<'a>(
         &mut self,
         request: &Message,
@@ -69,14 +80,25 @@ impl<'b, T: Words, F: Words, W: FnMut() -> bool> Caller<'b, T, F, W> {
             }
         };
         let len = request.write(tag, self.frame).map_err(|_| Failed::Long)?;
+        while self.owed {
+            if let Some(count) = page::sent(&self.from, self.last) {
+                self.last = count;
+                self.owed = false;
+            } else if !(self.wait)() {
+                return Err(Failed::NoReply);
+            }
+        }
         let frame = self.frame.get(..len).ok_or(Failed::Long)?;
         page::send(&mut self.to, frame).map_err(|_| Failed::Long)?;
+        self.owed = true;
         let len = loop {
             match page::take(&self.from, self.last, reply) {
                 Ok((count, frame)) => {
                     self.last = count;
+                    self.owed = false;
                     break frame.len();
                 }
+                // The next call passes it over.
                 Err(Nothing::Long) => return Err(Failed::Long),
                 Err(Nothing::Old | Nothing::HalfWritten | Nothing::Changed) => {
                     if !(self.wait)() {
@@ -462,6 +484,122 @@ mod tests {
             Err(Failed::NoReply)
         );
         assert_eq!(in_page(&requests).1.len(), ROOM);
+    }
+
+    /// A call that stops with no reply is done with before the next is sent: its request is
+    /// answered, once, whenever the server looks, and that reply is passed over, so the next
+    /// call's reply is its own. It is held of a write, whose bytes reach the server though its
+    /// call had no reply, and of a version, whose reply has no tag to tell it by: a later
+    /// version is answered with the size it asked. The server looks between the two calls, or
+    /// only while the second waits, or had the first's reply half written when the second
+    /// began.
+    #[test]
+    fn a_call_that_stopped_is_done_with_before_the_next_is_sent() {
+        #[derive(Clone, Copy, Debug, PartialEq)]
+        enum Looks {
+            Between,
+            Waiting,
+            HalfWritten,
+        }
+        let version = |msize| Message::Tversion {
+            msize,
+            version: b"9P2000",
+        };
+        let agreed = |msize| {
+            Ok(Message::Rversion {
+                msize,
+                version: b"9P2000",
+            })
+        };
+        let write = |fid, data| Message::Twrite {
+            fid,
+            offset: 0,
+            data,
+        };
+        for looks in [Looks::Between, Looks::Waiting, Looks::HalfWritten] {
+            let (requests, replies) = (fresh(), fresh());
+            let wired = Wired::new();
+            let away = Cell::new(false);
+            let whole = Cell::new(None);
+            let mut look = patient(|| {
+                // The server ends the write it was stopped in, and then looks.
+                if let Some(even) = whole.take() {
+                    replies[0].set(even);
+                } else if !away.get() {
+                    wired.borrow_mut().poll(&requests, &replies);
+                }
+            });
+            // The wait says to stop at once while the server is away.
+            let wait = || look() && !away.get();
+            let stopped = |call: &mut dyn FnMut() -> Failed| {
+                away.set(true);
+                assert_eq!(call(), Failed::NoReply, "{looks:?}");
+                let before: Vec<u32> = requests.iter().map(Cell::get).collect();
+                // Nor is another sent while the first's reply has not come.
+                assert_eq!(call(), Failed::NoReply, "{looks:?}");
+                assert_eq!(
+                    requests.iter().map(Cell::get).collect::<Vec<_>>(),
+                    before,
+                    "{looks:?}"
+                );
+                if looks != Looks::Waiting {
+                    let heard = wired.borrow_mut().poll(&requests, &replies);
+                    assert_eq!(heard, Heard::Answered);
+                }
+                if looks == Looks::HalfWritten {
+                    whole.set(Some(replies[0].get()));
+                    replies[0].set(replies[0].get() - 1);
+                }
+                away.set(false);
+            };
+            let mut frame = [0; ROOM];
+            let mut caller = Caller::new(&requests[..], &replies[..], wait, &mut frame);
+            let mut reply = [0; ROOM];
+            stopped(&mut || caller.call(&version(300), &mut reply).unwrap_err());
+            assert_eq!(caller.call(&version(500), &mut reply), agreed(500));
+            let attach = Message::Tattach {
+                fid: 0,
+                afid: NOFID,
+                uname: b"b",
+                aname: b"",
+            };
+            let own = |got: Result<Message, Failed>, asked: u8| got.unwrap().kind() == asked + 1;
+            assert!(own(caller.call(&attach, &mut reply), attach.kind()));
+            let mut names = [0; 16];
+            let walk = Message::Twalk {
+                fid: 0,
+                newfid: 1,
+                names: Names::pack(&[b"cons"], &mut names).unwrap(),
+            };
+            assert!(own(caller.call(&walk, &mut reply), walk.kind()));
+            let open = Message::Topen {
+                fid: 1,
+                mode: OWRITE,
+            };
+            assert!(own(caller.call(&open, &mut reply), open.kind()));
+            stopped(&mut || caller.call(&write(1, b"one"), &mut reply).unwrap_err());
+            assert_eq!(
+                caller.call(&write(1, b"four"), &mut reply),
+                Ok(Message::Rwrite { count: 4 }),
+                "{looks:?}"
+            );
+            // The first write was done, once, and before the second.
+            assert_eq!(wired.borrow().taken.0, b"onefour", "{looks:?}");
+            // A reply with no room to be taken is passed over too.
+            assert_eq!(
+                caller.call(&write(9, b""), &mut reply[..8]),
+                Err(Failed::Long)
+            );
+            assert_eq!(
+                caller.call(&write(1, b"!"), &mut reply),
+                Ok(Message::Rwrite { count: 1 }),
+                "{looks:?}"
+            );
+            assert_eq!(wired.borrow().taken.0, b"onefour!");
+            let heard = &wired.borrow().heard;
+            assert!(heard.iter().all(|&heard| heard == Heard::Answered));
+            assert_eq!(heard.len(), 9, "{looks:?}");
+        }
     }
 
     /// A server answers nothing when the client's page holds no whole request: a write under

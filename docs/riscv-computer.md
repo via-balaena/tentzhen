@@ -1225,16 +1225,16 @@ step 5's trusted console; the clients are there to show it.
   else: the console is the one way from one client to the other. A description in which a
   client maps a page of the other's channel, or the port, is refused. The description and its
   policy are the same on QEMU and on the board.
-- **A frame through a page** (`tested`, the five claims named `page-…`; `checked` by Kani, the
-  three named `page-…-bound`). A page carries one frame, as the pump guard's page carries its
-  status: a count, the frame's length, the frame. The writer makes the count odd, writes, and
-  makes it even; a reader takes a frame only when the count is even, new, and the same after its
-  reading. A frame sent is taken as it was sent, a write cut at any point is not taken, and a
-  reader at any pace against a writer gets a whole frame or none. Kani checks the same from a
-  page holding anything, on a page of four words, for a frame of eight bytes and then one of
-  five. The pages are polled: each end looks when its turn in the schedule comes, and no
-  partition holds a notification (`exchange-notified`, `unknown`). A channel carries one
-  request at a time.
+- **A frame through a page** (`tested`, the five claims named `page-…`; `checked` by Kani, the three
+  named `page-…-bound`). A page carries one frame, as the pump guard's page carries its status: a
+  count, the frame's length, the frame. The writer makes the count odd, writes, and makes it even; a
+  reader takes a frame only when the count is even, new, and the same after its reading. A frame
+  sent is taken as it was sent, a write cut at any point is not taken, and a reader at any pace
+  against a writer gets a whole frame or none. Kani checks the same from a page holding anything, on
+  a page of four words, for a frame of eight bytes and then one of five. The pages are polled: each
+  end looks when its turn in the schedule comes, and no partition holds a notification
+  (`exchange-notified`, `unknown`). A channel carries one request at a time: a call that stops
+  waiting is answered and passed over before the next is sent (`channel-late`).
 - **A server's side of a channel** (`tested`, the claims named `serve-…` that have a test;
   `checked`, those named `serve-…-bound`). `firmware/ninep`'s `serve` answers one client's requests
   by the manual's section 5: version, attach, flush, walk, open, read, write, clunk, remove and
