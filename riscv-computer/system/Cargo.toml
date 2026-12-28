@@ -13,6 +13,9 @@ object = { version = "=0.40.0", default-features = false, features = ["read_core
 sel4-capdl-initializer-types = { workspace = true }
 serde = { version = "=1.0.229", features = ["derive"] }
 serde_json = "=1.0.154"
+# What a word says of the console's channels, which step 4's description sets and its policy's
+# check reads.
+tentzhen-console = { path = "../../firmware/console" }
 tentzhen-ns16550 = { path = "../ns16550" }
 tentzhen-partition-abi = { path = "../partition-abi" }
 toml = { version = "=1.1.6", default-features = false, features = ["parse", "serde", "std"] }

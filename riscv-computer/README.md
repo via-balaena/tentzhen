@@ -482,12 +482,19 @@ Here, three partitions from one program (`step4/`), in three domains of a kernel
 console, and two clients, b and c, which hold no device and share two pages each with the
 console and nothing with each other. The clients speak 9P to the console through those pages,
 and say what it answered them by writing lines to its file `cons`; the console puts each line
-out under the mark of the channel it came by.
+out under the mark of the channel it came by. What each channel shows is in the description
+(`system/src/lib.rs`, `STEP4_SHOWS`), which tells the console's thread in one register, and
+tells each client's thread its letter; the policy names each client's namespace
+(`system/step4-policy.toml`), and the check holds the description to it. `step4-turned` is the
+control: the same program, under a description and a policy
+(`system/step4-turned-policy.toml`) that give the two clients each other's files.
 
 ```
 cargo xtask test step4              # on the verified kernel, on QEMU: each client's lines are
-                                    # to be its view's; prints them
+                                    # to be its name and its view's; prints them
 cargo xtask debug step4             # the same on the debug kernel
+cargo xtask test step4-turned       # the control, on the verified kernel alone: c is to say
+                                    # what b says in step 4's, and b what c says
 cargo xtask board step4             # for the board: target/xtask/star64/verified/step4/image.uimage
 cargo xtask board-debug step4       # the same on the debug kernel, under star64/debug
 cargo xtask board-exchange step4 <verified | debug> <serial port>
@@ -499,16 +506,18 @@ cargo xtask board-check step4 <verified | debug> <file>
 ```
 
 What the machine put out in the last run is kept as `target/xtask/<kernel>/step4/qemu.log`. On
-the Mac, after the lines of its build, `cargo xtask test step4` printed (2026-12-27):
+the Mac, after the lines of its build, `cargo xtask test step4` printed (2026-12-28):
 
 ```
-c| root: cons
+b| name: b
+c| name: c
 b| root: cons hello
+c| root: cons
 c| walk hello: file not found
 b| read hello: hello, from the console
 c| open cons to read: permission denied
-c| create new: permission denied
 b| open cons to read: permission denied
+c| create new: permission denied
 c| two lines in one write
 c| console: not the console's line ?[2J
 c| done
@@ -518,16 +527,41 @@ b| console: not the console's line ?[2J
 b| done
 ```
 
+Each client's first line is the letter the description told its thread, and the mark before it
+is the console's for the channel the line came by: a run in which the two differ is refused.
 b's channel shows `cons` and `hello`, and c's `cons` alone: c's walk to `hello` is refused. The
 two clients' lines come in the order their turns fall, which a run is not held to. Each client's
 line before its last it wrote as the second line of one write, made up as a line of the console's
 own with an escape in it: the console put it out under the client's mark, the escape's first byte
 as `?`.
 
+`cargo xtask test step4-turned` printed, the same day:
+
+```
+b| name: b
+c| name: c
+b| root: cons
+c| root: cons hello
+b| walk hello: file not found
+c| read hello: hello, from the console
+b| open cons to read: permission denied
+c| open cons to read: permission denied
+b| create new: permission denied
+b| two lines in one write
+b| console: not the console's line ?[2J
+b| done
+c| create new: permission denied
+c| two lines in one write
+c| console: not the console's line ?[2J
+c| done
+```
+
 `board-exchange` loads nothing, and types no memory write: it types U-Boot's CRC-32 of the
-image in RAM, which is to be the built one's, and the start. On the board, with the verified
-kernel's image in RAM, it printed (2026-12-28, one run,
-`../lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`):
+image in RAM, which is to be the built one's, and the start. The control is not built for the
+board. On the board, with the verified kernel's image in RAM, the program as it was before a
+client said its name, with the views in the console's own code, printed (2026-12-28, one run,
+`../lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`); the program as it is now
+has not run there:
 
 ```
 b| root: cons hello

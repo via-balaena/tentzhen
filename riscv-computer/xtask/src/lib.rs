@@ -237,6 +237,10 @@ pub enum System {
     /// Step 4's: three partitions in three domains, a console that holds the serial port and
     /// two clients that speak 9P to it through pages they share with it ([`exchange`]).
     Step4,
+    /// Step 4's control: the same program under a description that gives the two clients'
+    /// channels each other's files, and a policy that names them so
+    /// (`tentzhen_system::STEP4_TURNED_SHOWS`). What the clients say is to follow.
+    Step4Turned,
     /// The pump guard's stage 1 (`docs/pump-guard.md`): the pump side, which holds the
     /// controller's serial port and a clock, and the outside program, which reads the status page.
     Guard1,
@@ -255,6 +259,7 @@ impl System {
             System::Step1 => "step1",
             System::Step3 => "step3",
             System::Step4 => "step4",
+            System::Step4Turned => "step4-turned",
             System::Guard1 => "guard1",
             System::Guard1Takeover => "guard1-takeover",
             System::Guard1Breached => "guard1-breached",
@@ -266,7 +271,7 @@ impl System {
             System::Step0 => "tentzhen-step0",
             System::Step1 => "tentzhen-step1",
             System::Step3 => "tentzhen-step3",
-            System::Step4 => "tentzhen-step4",
+            System::Step4 | System::Step4Turned => "tentzhen-step4",
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => "tentzhen-guard1",
         }
     }
@@ -280,6 +285,7 @@ impl System {
             (System::Step3, Machine::Virt) => policy::STEP3,
             (System::Step3, Machine::Star64) => policy::STEP3_STAR64,
             (System::Step4, _) => policy::STEP4,
+            (System::Step4Turned, _) => policy::STEP4_TURNED,
             (System::Guard1 | System::Guard1Takeover, Machine::Virt) => policy::GUARD1,
             (System::Guard1 | System::Guard1Takeover, Machine::Star64) => policy::GUARD1_STAR64,
             (System::Guard1Breached, Machine::Virt) => policy::GUARD1_BREACHED,
@@ -306,6 +312,11 @@ impl System {
             System::Step4 => {
                 tentzhen_system::step4(image, sizes).map(|(spec, _)| (spec, vec![], vec![]))
             }
+            System::Step4Turned => {
+                let shows = &tentzhen_system::STEP4_TURNED_SHOWS;
+                tentzhen_system::step4_showing(image, sizes, shows)
+                    .map(|(spec, _)| (spec, vec![], vec![]))
+            }
             System::Guard1 => tentzhen_system::guard1(image, sizes, machine.places())
                 .map(|(spec, _)| (spec, vec![], vec![])),
             System::Guard1Takeover | System::Guard1Breached => tentzhen_system::guard1_takeover(
@@ -331,11 +342,12 @@ impl System {
 
     /// Whether it is run on `kernel`: step 1's, step 3's and the pump guard's aren't on the
     /// control, which only step 0's probe needs, and the Takeover's own control is run on the
-    /// verified kernel alone, where a thread has no console to print through.
+    /// verified kernel alone, where a thread has no console to print through. Step 4's control
+    /// is run there alone too: it is step 4's program, which is run on both.
     pub fn runs_on(self, kernel: Kernel) -> bool {
         match self {
             System::Step0 => true,
-            System::Guard1Breached => kernel == Kernel::Verified,
+            System::Guard1Breached | System::Step4Turned => kernel == Kernel::Verified,
             System::Step1
             | System::Step3
             | System::Step4
@@ -347,7 +359,9 @@ impl System {
     /// Whether it is one of the pump guard's, whose runs are [`guard`]'s.
     pub fn is_the_guard_s(self) -> bool {
         match self {
-            System::Step0 | System::Step1 | System::Step3 | System::Step4 => false,
+            System::Step0 | System::Step1 | System::Step3 | System::Step4 | System::Step4Turned => {
+                false
+            }
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => true,
         }
     }
@@ -422,9 +436,20 @@ impl System {
             }
             System::Step3
             | System::Step4
+            | System::Step4Turned
             | System::Guard1
             | System::Guard1Takeover
             | System::Guard1Breached => None,
+        }
+    }
+
+    /// What each of its clients' channels shows, for step 4's and its control: what its
+    /// description is made with, and its clients' lines are held to ([`exchange`]).
+    pub fn shows(self) -> Option<&'static exchange::Shows> {
+        match self {
+            System::Step4 => Some(&tentzhen_system::STEP4_SHOWS),
+            System::Step4Turned => Some(&tentzhen_system::STEP4_TURNED_SHOWS),
+            _ => None,
         }
     }
 }
@@ -1410,8 +1435,12 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
 /// Builds `system`'s image for the board's `kernel`, seL4 for its Star64 platform, naming no RAM
 /// past the first 4 GB; returns the folder it is in, where `image.elf` is the loader's and
 /// `image.uimage` the same for U-Boot ([`uimage`]). A system that isn't run on `kernel` is
-/// refused before anything is built ([`System::runs_on`]). It loads nothing.
+/// refused before anything is built ([`System::runs_on`]), and so is step 4's control, which
+/// is run on QEMU alone. It loads nothing.
 pub fn build_board(env: &Env, kernel: Kernel, system: System) -> Result<PathBuf> {
+    if system == System::Step4Turned {
+        return Err(format!("{} is built for QEMU alone", system.name()));
+    }
     if !system.runs_on(kernel) {
         return Err(format!(
             "{} isn't run on the {} kernel",
@@ -1765,8 +1794,11 @@ pub fn build_and_boot(kernel: Kernel, system: System) -> Result<Vec<String>> {
     if system == System::Step3 {
         return Err("step3's run is held to its schedule: turns::check".into());
     }
-    if system == System::Step4 {
-        return Err("step4's run is held to what its clients are to say: exchange::check".into());
+    if system.shows().is_some() {
+        return Err(format!(
+            "{}'s run is held to what its clients are to say: exchange::check",
+            system.name()
+        ));
     }
     if !system.runs_on(kernel) {
         return Err(format!(

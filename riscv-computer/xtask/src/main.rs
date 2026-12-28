@@ -5,7 +5,8 @@ use std::process::{Command, ExitCode};
 use xtask::{Env, Kernel, System};
 
 const USAGE: &str = "usage: cargo xtask <command>
-           [step0 | step1 | step3 | step4 | guard1 | guard1-takeover | guard1-breached],
+           [step0 | step1 | step3 | step4 | step4-turned | guard1 | guard1-takeover |
+            guard1-breached],
        step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
@@ -19,7 +20,11 @@ const USAGE: &str = "usage: cargo xtask <command>
            step4: its console is to say it is up, and then each of its two clients, which
            speak 9P to it through pages they share with it, is to say through it what it was
            answered: b the two files its channel shows, and c its one, with its walk to the
-           other refused; every line is to carry its client's mark
+           other refused; every line is to carry its client's mark, and each client's first
+           is to say the letter it was told, which is to be the mark's
+           step4-turned, on the verified kernel alone: step 4's control, the same program
+           under a description that gives the two clients each other's files; c is to say
+           the two files, and b the one
            guard1, the pump guard's stage 1: the build tool plays its controller, and the
            pump side is to send only its two reads, wait out a silent controller, and ask
            again at once after a reply it refuses; on debug, the outside program is also to
@@ -105,6 +110,7 @@ fn main() -> ExitCode {
         Some("step1") => System::Step1,
         Some("step3") => System::Step3,
         Some("step4") => System::Step4,
+        Some("step4-turned") => System::Step4Turned,
         Some("guard1") => System::Guard1,
         Some("guard1-takeover") => System::Guard1Takeover,
         Some("guard1-breached") => System::Guard1Breached,
@@ -150,8 +156,12 @@ fn main() -> ExitCode {
         "well-debug" => xtask::guard::well(Kernel::Debug),
         "test" if system == System::Step3 => xtask::turns::check(Kernel::Verified).map(summed),
         "debug" if system == System::Step3 => xtask::turns::check(Kernel::Debug).map(summed),
-        "test" if system == System::Step4 => xtask::exchange::check(Kernel::Verified).map(said),
-        "debug" if system == System::Step4 => xtask::exchange::check(Kernel::Debug).map(said),
+        "test" if system.shows().is_some() => {
+            xtask::exchange::check_of(Kernel::Verified, system).map(said)
+        }
+        "debug" if system.shows().is_some() => {
+            xtask::exchange::check_of(Kernel::Debug, system).map(said)
+        }
         "test" if system == System::Guard1 => xtask::guard::check(Kernel::Verified),
         "debug" if system == System::Guard1 => xtask::guard::check(Kernel::Debug),
         "test" if system == System::Guard1Takeover => xtask::guard::takeover(Kernel::Verified),

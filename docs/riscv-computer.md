@@ -29,15 +29,18 @@ one load under each of three builds of it ("Step 2 has begun"). Step 3 runs on Q
 measures its own turns in the schedule, and each of three domains gets its turn in every round, for
 as long as the schedule says. On the board it ran once, on the verified kernel: in 3,000 rounds
 each domain got its turn, and the timekeeper's turns and waits were each within 5.2 µs of the
-schedule's 10 ms, by the chip's timer ("Step 3 has begun"). Step 4 has two pieces. 9P's messages
+schedule's 10 ms, by the chip's timer ("Step 3 has begun"). Step 4 has three pieces. 9P's messages
 as bytes, read and written with no allocation, are tested on frames Plan 9's own C writes and
-checked by Kani to a bound. And on QEMU a console partition, which holds the serial port, serves
-two client partitions over 9P, through pages each shares with it: each client says through the
-console what its own view of it shows, and one's walk to a file its view lacks is refused. On the
-board it ran once, on the verified kernel, and each client said the same lines there ("Step 4 has
-begun"). What the board is for first is a guard for a small town's pump, on the bench only
-(`pump-guard.md`; Jon, 2026-12-24). Every claim here about the computer itself is `unknown` until
-a step below earns it a grade (`verification.md`).
+checked by Kani to a bound. And on QEMU a console partition, which holds the serial port, serves two
+client partitions over 9P, through pages each shares with it: each client says through the console
+what its own view of it shows, and one's walk to a file its view lacks is refused. And what each
+client is shown is in the system's description, which the policy holds: the same program under a
+description with the two the other way round says the other way round. On the board an earlier
+program, with the views in the console's own code, ran once, on the verified kernel, and each client
+said there what it said on QEMU under that program ("Step 4 has begun"). What the board is for first
+is a guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every
+claim here about the computer itself is `unknown` until a step below earns it a grade
+(`verification.md`).
 
 ## The goal, layer by layer
 
@@ -1080,7 +1083,9 @@ from a frame and writes one into a buffer, for the partitions whose services are
 servers. No reader of plain 9P2000 in Rust that needs no allocation was found under a licence
 this repo can take (`prior-art.md`; "What was searched"), so this one is ours, written from Plan
 9's manual and its C. Its second piece is three partitions that speak it to each other, a
-console and two clients, on QEMU and once on the board; it is below, after the first.
+console and two clients, on QEMU and once on the board; it is below, after the first. Its
+third is each client's namespace, moved from the console's program into the description, on
+QEMU; it is in the bullets of the second.
 
 - **What is read as a message** (`tested`). The format is the Plan 9 manual's, section 5: a
   frame is `size[4] type[1] tag[2]` and then its type's fields. A frame is read only when its
@@ -1170,62 +1175,87 @@ step 5's trusted console; the clients are there to show it.
   written and not read. Each line a client writes goes out whole, after the mark of the channel
   it came by, a letter, a bar and a space; a byte that is no printing ASCII character goes out
   as `?`, and a long line is broken into marked lines, so nothing a client writes passes for
-  another's line or moves the cursor (`console-own-lines`). The channels' views are fixed in
-  the console's program: b's shows `cons` and `hello`, c's `cons` alone (`console-views`). On
+  another's line or moves the cursor (`console-own-lines`). What a channel shows is not in the
+  console's program: it reads its channels' views from one word it is told, a mark and a set
+  of its files for each, and refuses a word that is none (`console-views`, `console-shows`). On
   the host, every word the console writes to one client's page is the same whatever the other
   client does, with the scratch its answers are written in one for both (`console-same`). When
   an answer comes is not compared.
-- **On QEMU** (`tested`, `exchange-on-qemu`, `exchange-on-debug`). Both clients run one script:
-  each says, by writing lines to `cons`, what the console answered it. b names `cons` and
-  `hello` in its root and reads `hello`. c names `cons`, and its walk to `hello` is answered
-  `file not found`: the step's probe that a partition can't open what isn't in its namespace,
-  held by the console. Beneath it, c maps no page of b's (`step4-partitions`), and that is
-  seL4's to hold. Each client is refused `cons` to read, and a new file. A write of two lines,
-  the second made up as a line of the console's own with an escape in it, comes out as two lines
-  under the writer's mark. The build tool holds every line after the console's first to be a
-  client's, and each client's lines to be its view's, in whatever order their turns fall
-  (`exchange-read`). On the debug kernel the lines are the same and nothing else is printed, so
-  the kernel reported no fault.
+- **A namespace for each client, in the description** (`tested`, `namespace-described`,
+  `namespace-policy`, `namespace-read`, `namespace-fixed`). A client's namespace is what it can
+  name: the channel its partition maps, and the files the console shows on that channel. Both are
+  the description's. It tells the console's thread, in one register, the word of its channels'
+  views: b's shows `cons` and `hello`, c's `cons` alone. It tells each client's thread its letter.
+  The policy names a namespace for each client, its two pages, its mark and its files, and the check
+  holds the description to it by the page tables: the pages the console maps where its program finds
+  a channel's are to be that namespace's, the files the word shows there the namespace's, and the
+  client that maps those pages the one told that letter. A description that says another file,
+  another letter or other pages is refused. To show that the views are the description's and not the
+  program's there is a control, `step4-turned`: the same program, under a description and a policy
+  that give the two channels each other's files. On QEMU its c names `cons` and `hello` and reads
+  `hello`, and its b's walk to `hello` is answered `file not found`; the two descriptions, as built,
+  differ in the console's one word, and the program each maps is the same bytes. With the console's
+  program changed to take no notice of its word and show step 4's views, step 4's own runs passed
+  and the control's was refused (2026-12-28, in each of two runs of the change, which was taken
+  back): the control is what holds the program to the word. What this is not: a namespace here is
+  one channel to one server, and its names are the files of one root. No partition has two servers
+  yet, and nothing binds one name under another.
+- **On QEMU** (`tested`, `exchange-on-qemu`, `exchange-on-debug`). Both clients run one script: each
+  says, by writing lines to `cons`, the letter it was told is its name, and then what the console
+  answered it. b names `cons` and `hello` in its root and reads `hello`. c names `cons`, and its
+  walk to `hello` is answered `file not found`: the step's probe that a partition can't open what
+  isn't in its namespace, held by the console. Beneath it, c maps no page of b's
+  (`step4-partitions`), and that is seL4's to hold. Each client is refused `cons` to read, and a new
+  file. A write of two lines, the second made up as a line of the console's own with an escape in
+  it, comes out as two lines under the writer's mark. The build tool holds every line after the
+  console's first to be a client's, and each client's lines to be its name, the letter of its mark,
+  and then its view's, in whatever order their turns fall (`exchange-read`). On the debug kernel the
+  lines are the same and nothing else is printed, so the kernel reported no fault.
+- **Whose lines they are** (`tested`, `exchange-whose-lines`, `console-name`). The mark before a
+  line is the console's, for the channel a request came by. The name in a client's first line is the
+  client's own, the letter the description told its thread, and the check holds that letter to the
+  channel whose pages the partition maps. So a run in which each mark's first line names that mark
+  shows the console took each client's pages for that client's channel, as far as a client says the
+  name it was told. With the program changed so that the console took each client's pages for the
+  other's channel, the runs on QEMU were each refused, b's first line being `name: c` (2026-12-28,
+  in each of two runs of the change, which was taken back). Before a client said its name the same
+  change passed (once, 2026-12-27).
 - **On the board it ran once** (`measured`,
   `lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`, lab log 84 to 87;
-  `exchange-on-board`). The system is built for the board on both kernels, under the same
-  policy (`step4-for-board`). The build tool starts it there as it starts step 3's, but types
-  no memory write, since nothing in it reads a clock, and holds what the port gives to the
-  same lines (`tested` against a stand-in, `exchange-board-tool`). With the firmware built
-  from source and then the verified kernel's image in the board's RAM, U-Boot's CRC-32 of the
-  image there was the built file's, and the tool started it. After the console's first line
-  the port gave the seven lines each client is to say, and no other. By them b's root names
-  `cons` and `hello`, and b read `hello`; c's root names `cons`, and its walk to `hello` was
-  answered `file not found`; each was refused `cons` to read, and a new file; and, by the
-  script, each one's line made up as the console's came out after its own mark, the escape's
-  first byte as `?`. The two clients' lines came in another order than in the run on QEMU.
-  OpenSBI's boot hart was 2 in this load, where it was 1 in step 3's, and by its lines the
-  loader started on hart 2 and started hart 1. That is one run, on one kernel: the debug
-  kernel's image is built for the board and has not run there. What it doesn't show is what
-  the run on QEMU doesn't, below, and that what crossed the pages was 9P: the run records the
-  port. A second reader checked the record and the log against the recordings and the source,
-  with a script of its own: no hash, count, line or time was wrong. It found that "writes no
-  word of the board's", as this section and the build tool said of the start, had nothing
-  behind it. What a run shows is that no memory write is typed; and by U-Boot's source its
-  `bootm` removes, before it jumps, the devices it had started whose drivers ask for that,
-  the USB controller's among them, which writes that controller's registers (`boot/bootm.c`,
-  `bootm_final`, at 5508406582f6; not measured). The same holds of step 3's start, whose log
-  entry counts the memory writes typed. The record and the tool now say which, and the log
-  has a correction (lab log 87).
-- **What it doesn't show.** That a line marked b's was written by partition b: the mark is the
-  console's, for the channel a request came by, and which partition maps that channel's pages is
-  the description's. With the program changed so that the console answered each client's pages
-  as the other's channel, the run on QEMU printed the same lines and passed (once; the change
-  was taken back; `exchange-whose-lines`, `unknown`). What a client that keeps to no script
-  can do, beyond the tests' cases and Kani's bounds. How long one client can hold the console
-  from the other: the console takes one request from each in turn, and sends a client's whole
-  write down the port before it looks at the other's page (`exchange-held-back`, `unknown`).
-  And the console takes no input: the port's other direction is not served.
+  `exchange-on-board`). What ran was the program before the namespaces above: its console's views
+  were in its program, and its clients said no name, seven lines each. The program as it is now has
+  not run there (`namespace-on-board`, `unknown`). The system is built for the board on both
+  kernels, under the same policy (`step4-for-board`). The build tool starts it there as it starts
+  step 3's, but types no memory write, since nothing in it reads a clock, and holds what the port
+  gives to the same lines (`tested` against a stand-in, `exchange-board-tool`). With the firmware
+  built from source and then the verified kernel's image in the board's RAM, U-Boot's CRC-32 of the
+  image there was the built file's, and the tool started it. After the console's first line the port
+  gave the seven lines each client was to say then, and no other. By them b's root names `cons` and
+  `hello`, and b read `hello`; c's root names `cons`, and its walk to `hello` was answered `file not
+  found`; each was refused `cons` to read, and a new file; and, by the script, each one's line made
+  up as the console's came out after its own mark, the escape's first byte as `?`. The two clients'
+  lines came in another order than in the run on QEMU. OpenSBI's boot hart was 2 in this load, where
+  it was 1 in step 3's, and by its lines the loader started on hart 2 and started hart 1. That is
+  one run, on one kernel: the debug kernel's image is built for the board and has not run there.
+  What it doesn't show is below, and that what crossed the pages was 9P: the run records the port. A
+  second reader checked the record and the log against the recordings and the source, with a script
+  of its own: no hash, count, line or time was wrong. It found that "writes no word of the board's",
+  as this section and the build tool said of the start, had nothing behind it. What a run shows is
+  that no memory write is typed; and by U-Boot's source its `bootm` removes, before it jumps, the
+  devices it had started whose drivers ask for that, the USB controller's among them, which writes
+  that controller's registers (`boot/bootm.c`, `bootm_final`, at 5508406582f6; not measured). The
+  same holds of step 3's start, whose log entry counts the memory writes typed. The record and the
+  tool now say which, and the log has a correction (lab log 87).
+- **What it doesn't show.** On the board, that a line marked b's was written by partition b: the
+  lines of that run don't say (`namespace-on-board`). What a client that keeps to no script can do,
+  beyond the tests' cases and Kani's bounds: one that said another's letter would still come out
+  under its own channel's mark (`console-name`). How long one client can hold the console from the
+  other: the console takes one request from each in turn, and sends a client's whole write down the
+  port before it looks at the other's page (`exchange-held-back`, `unknown`). And the console takes
+  no input: the port's other direction is not served.
 - **Not begun** (`unknown`). No proof of the reader, or of the server: Verus, which the step's
-  row names, is not among this repo's tools yet (`nine-p-proved`). A namespace fixed in the
-  description: the description fixes which channel a partition has, and what the channel shows
-  is in the console's program (`namespace-fixed`). And `pbit-fw-core` in a partition
-  (`pbit-fw-core`).
+  row names, is not among this repo's tools yet (`nine-p-proved`). And `pbit-fw-core` in a
+  partition (`pbit-fw-core`).
 
 Step 4's own code is in the trusted base, as step 0's is: the partitions' program, 9P's
 messages and the console (`riscv-computer-partition`), the description and its check

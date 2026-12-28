@@ -169,7 +169,8 @@ file), step 4's partitions (riscv-computer/step4), a console and its two clients
 run: 9P's messages, the page that carries a frame between two partitions, and a server's side of \
 a channel (firmware/ninep: Kani checks some of each but the client's side to a bound, \
 docs/riscv-computer.md, "Step 4 has begun", and the lines counted here include the Kani \
-harnesses, which are in those files), and the console that marks each line with its channel, \
+harnesses, which are in those files), and the console that marks each line with its channel \
+and shows each channel the files a word says, \
 with the script its clients run (firmware/console), and what \
 their threads find in their registers at their first instruction (partition-abi)."""
 code = [
@@ -190,7 +191,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 4447
+lines = 4537
 
 [[entry]]
 id = "riscv-computer-description"
@@ -199,7 +200,8 @@ Project #7's system description, ours, which nothing proves (riscv-computer/syst
 it writes is what rust-sel4's initializer builds, every capability included; the check that it \
 keeps to its policy, written from l4v's definitions, which nothing proves it matches, with a \
 rule of the check's own for how long a label's domain is to run and to wait in the schedule, \
-read as seL4's source runs it; and the \
+read as seL4's source runs it, and one for what each client of a 9P server is shown, read \
+from the registers the description sets and the page tables it builds; and the \
 reader of the platform that check holds each object at a fixed address to, from the two files \
 seL4's build writes from QEMU's device tree (sel4-build, qemu), or for the board from seL4's own \
 for the Star64 (sel4), its RAM and device memory and the \
@@ -209,7 +211,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2231
+lines = 2421
 
 [[entry]]
 id = "riscv-computer-build"
@@ -241,8 +243,9 @@ schedule and the kernel's tick, on QEMU, whose time it sets to the count of inst
 and over the board's serial port, where it starts the image as it starts the guard's (tested \
 against the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 3 has begun") \
 (turns.rs), \
-and for step 4 reads what its console's port gives line by line, by each line's mark, and holds \
-each client's lines to what its view of the console is to give it, on QEMU and over the board's \
+and for step 4 and its control reads what the console's port gives line by line, by each \
+line's mark, and holds each client's lines to its name and what the description's view of the \
+console is to give it, on QEMU and, for step 4, over the board's \
 serial port, where it starts the image and types no write to the reset controller (tested against \
 the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 4 has begun") \
 (exchange.rs), \
@@ -272,7 +275,7 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 4556
+lines = 4621
 
 [[entry]]
 id = "board-firmware"

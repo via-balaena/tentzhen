@@ -10,38 +10,53 @@
 //!
 //! - the console says it is up, on the line after the machine's last before a thread runs;
 //! - every line after that is a client's: its mark, a bar, a space, and what it said;
-//! - each client's lines, in the order they came, are the ones it is to say
-//!   (`tentzhen-console`, `SAYS`): b, whose channel shows `cons` and `hello`, names both in its
-//!   root and reads `hello`; c, whose channel shows `cons` alone, names that one, and its walk
-//!   to `hello` is answered that there is no such file; and each is refused `cons` to read, and
-//!   a new file.
+//! - each client's lines, in the order they came, are the ones it is to say ([`wanted`]): its
+//!   name, the letter its description told it, which is to be the letter the console marks
+//!   its lines with; and then what its channel shows, as the description has it
+//!   (`tentzhen-system`, `STEP4_SHOWS`). In step 4's, b, whose channel shows `cons` and
+//!   `hello`, names both in its root and reads `hello`; c, whose channel shows `cons` alone,
+//!   names that one, and its walk to `hello` is answered that there is no such file; and each
+//!   is refused `cons` to read, and a new file. In the control's ([`System::Step4Turned`]) the
+//!   program is the same and the description gives each channel the other's files: there c
+//!   reads `hello`, and b's walk is refused.
 //!
 //! The two clients' lines come in the order their turns fall, which a run is not held to.
 //!
-//! What it doesn't show: that a line marked b's was written by partition b. The mark is the
-//! console's, for the channel a request came by, and which partition maps that channel's pages
-//! is the description's (`tentzhen-system`, `step4`); the run shows the two together only in
-//! that each mark's lines are the ones that channel's view gives. Nor does it show what a
-//! client that keeps to no script could do.
+//! A line's mark is the console's, for the channel a request came by, and the name in it is
+//! the client's, as its own thread was told it. Which partition maps which channel's pages,
+//! and which letter each thread is told, are the description's, and its policy's check holds
+//! the two to each other (`policy::namespaces`). So a run in which each mark's first line
+//! names that mark shows the console took each client's pages for that client's channel. It
+//! doesn't show what a client that keeps to no script could do.
 
 use std::fs;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use tentzhen_console::{SAYS, UP, VIEWS};
+use tentzhen_console::{NAME, UP, Views};
+use tentzhen_system::{STEP4_SHOWS, STEP4_TURNED_SHOWS};
 
 use crate::guard::{self, Conversation};
 use crate::{Env, Kernel, Machine, Result, System};
 
 /// How many clients the console has.
-pub const CLIENTS: usize = VIEWS.len();
+pub const CLIENTS: usize = STEP4_SHOWS.len();
 
-/// The client whose mark begins `line`, by its place in the console's views, and the line
-/// after the mark. A line read from the port has lost the spaces at its end, so a client's
-/// empty line is its mark and the bar.
+/// What each client's channel shows, in the order of the console's channels: the client's
+/// letter, and the names of the console's files in its root (`tentzhen-system`, `STEP4_SHOWS`).
+pub type Shows = [(u8, &'static [&'static str]); CLIENTS];
+
+// The control's clients have step 4's letters, so a line's mark is read alike for both.
+const _: () = assert!(
+    STEP4_SHOWS[0].0 == STEP4_TURNED_SHOWS[0].0 && STEP4_SHOWS[1].0 == STEP4_TURNED_SHOWS[1].0
+);
+
+/// The client whose mark begins `line`, by its place among the console's channels, and the
+/// line after the mark. A line read from the port has lost the spaces at its end, so a
+/// client's empty line is its mark and the bar.
 pub fn marked(line: &str) -> Option<(usize, &str)> {
-    VIEWS.iter().enumerate().find_map(|(client, view)| {
-        let rest = line.strip_prefix(view.mark as char)?.strip_prefix('|')?;
+    STEP4_SHOWS.iter().enumerate().find_map(|(client, shown)| {
+        let rest = line.strip_prefix(char::from(shown.0))?.strip_prefix('|')?;
         match rest {
             "" => Some((client, "")),
             said => Some((client, said.strip_prefix(' ')?)),
@@ -51,7 +66,27 @@ pub fn marked(line: &str) -> Option<(usize, &str)> {
 
 /// The mark of client `client`, as a letter.
 fn mark(client: usize) -> char {
-    VIEWS.get(client).map_or('?', |view| view.mark as char)
+    STEP4_SHOWS
+        .get(client)
+        .map_or('?', |shown| char::from(shown.0))
+}
+
+/// What each client is to say under a description made with `shows`, in the order of the
+/// channels: its name, which is its channel's letter there, and then what the script says of
+/// a view of those files (`tentzhen-console`, `says`). A client whose channel doesn't show
+/// `cons` is to say nothing.
+pub fn wanted(shows: &Shows) -> Result<[Vec<String>; CLIENTS]> {
+    let word = tentzhen_console::views_word(shows).ok_or(format!("{shows:?}: no views"))?;
+    let views = Views::<CLIENTS>::from_word(word).map_err(|e| format!("{shows:?}: {e:?}"))?;
+    Ok(views.each().map(|view| {
+        let Some(rest) = tentzhen_console::says(view.files()) else {
+            return Vec::new();
+        };
+        let name = format!("{NAME}{}", char::from(view.mark()));
+        std::iter::once(name)
+            .chain(rest.iter().map(|line| line.to_string()))
+            .collect()
+    }))
 }
 
 /// What the clients said through the console: each line's client and the line without its
@@ -102,11 +137,16 @@ pub fn read(lines: &[String], kernel: Kernel) -> Result<Said> {
     Ok(Said(said))
 }
 
-/// Holds what the clients said to what each is to say (`tentzhen-console`, `SAYS`): each
-/// client's lines, in the order they came, are to be its lines there, all of them and no
-/// other.
+/// Holds what the clients said to what each of step 4's is to say ([`holds_to`]).
 pub fn holds(said: &Said) -> Result<()> {
-    for (client, want) in SAYS.iter().enumerate() {
+    holds_to(said, &STEP4_SHOWS)
+}
+
+/// Holds what the clients said to what each is to say under a description made with `shows`
+/// ([`wanted`]): each client's lines, in the order they came, are to be its lines there, all
+/// of them and no other.
+pub fn holds_to(said: &Said, shows: &Shows) -> Result<()> {
+    for (client, want) in wanted(shows)?.iter().enumerate() {
         let got = said.of(client);
         let name = mark(client);
         for (index, pair) in got.iter().zip(want.iter()).enumerate() {
@@ -140,11 +180,19 @@ fn all_done<'a>(said: impl Iterator<Item = &'a str>) -> bool {
     done.iter().all(|&done| done)
 }
 
-/// Builds step 4's image for `kernel`, boots it on QEMU, reads what it prints until both
-/// clients have said they are done and a second after, and holds it to what each is to say
-/// ([`read`], [`holds`]). The log is kept as `qemu.log` beside the image.
+/// [`check_of`] step 4's own system.
 pub fn check(kernel: Kernel) -> Result<Said> {
-    let system = System::Step4;
+    check_of(kernel, System::Step4)
+}
+
+/// Builds the image of `system`, step 4's or its control, for `kernel`, boots it on QEMU,
+/// reads what it prints until both clients have said they are done and a second after, and
+/// holds it to what each is to say under that system's description ([`read`], [`holds_to`]).
+/// The log is kept as `qemu.log` beside the image.
+pub fn check_of(kernel: Kernel, system: System) -> Result<Said> {
+    let shows = system
+        .shows()
+        .ok_or(format!("{} has no console and clients", system.name()))?;
     if !system.runs_on(kernel) {
         return Err(format!(
             "{} isn't run on the {} kernel",
@@ -164,7 +212,7 @@ pub fn check(kernel: Kernel) -> Result<Said> {
         done.iter().all(|&done| done)
     })?;
     read(&lines, kernel)
-        .and_then(|said| holds(&said).map(|()| said))
+        .and_then(|said| holds_to(&said, shows).map(|()| said))
         .map_err(|e| {
             format!(
                 "{e} (after {:.1} s; {})",

@@ -30,7 +30,7 @@ use core::cell::UnsafeCell;
 use core::fmt::Write;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
-use tentzhen_console::{Console, MSIZE, Out, Scratch, WORDS};
+use tentzhen_console::{Console, MSIZE, Out, Scratch, Views, WORDS};
 use tentzhen_ninep::channel::Caller;
 use tentzhen_ninep::page::Words;
 use tentzhen_ns16550::Uart;
@@ -44,8 +44,6 @@ sel4::sel4_cfg_if! {
     }
 }
 
-// The console looks at as many clients' pages as it has views for.
-const _: () = assert!(abi::CLIENTS == tentzhen_console::VIEWS.len());
 // A channel's page is a page of memory.
 const _: () = assert!(WORDS * 4 == 4096);
 
@@ -93,8 +91,8 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> ! {
     );
     UART.store(uart as usize, Ordering::Relaxed);
     match role {
-        abi::ROLE_CONSOLE if uart != 0 && page != 0 => console(uart, page),
-        abi::ROLE_CLIENT if uart == 0 && page != 0 => client(page),
+        abi::ROLE_CONSOLE if uart != 0 && page != 0 => console(uart, page, args[abi::ARG_VIEWS]),
+        abi::ROLE_CLIENT if uart == 0 && page != 0 => client(page, args[abi::ARG_NAME]),
         _ => say(format_args!(
             "tentzhen-step4: unknown role, or not the pages its role has"
         )),
@@ -106,9 +104,10 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64) -> ! {
 struct Page(*mut u32);
 
 impl Page {
-    /// The page that is `index` pages on from the first, as the description maps them.
-    fn at(first: u64, index: usize) -> Self {
-        Self((first + index as u64 * abi::CHANNEL_STRIDE) as *mut u32)
+    /// The two pages of channel `channel` of a thread told its first channel's are at `first`:
+    /// the client's page, and then the console's for it (`abi::channel_pages`).
+    fn pair(first: u64, channel: usize) -> [Self; 2] {
+        abi::channel_pages(first, channel as u64).map(|at| Self(at as *mut u32))
     }
 }
 
@@ -143,12 +142,17 @@ impl Out for Serial {
 }
 
 /// The console: says it is up, and answers its clients, a look at each one's page after
-/// another.
-fn console(uart: u64, page: u64) -> ! {
+/// another. What each one's channel shows is what `views` says, the word the description
+/// sets: a word that says no views, and the console says so and serves nothing.
+fn console(uart: u64, page: u64, views: u64) -> ! {
     // SAFETY: the description maps the serial port's registers here, in this partition alone, for
     // its life, and the partition has one thread.
     let mut out = Serial(Uart::new(unsafe { Port::new(uart as *mut u8) }));
-    let Ok(mut console) = Console::new() else {
+    let Ok(views) = Views::<{ abi::CLIENTS }>::from_word(views) else {
+        tentzhen_console::say(&mut out, "console: it was told no views");
+        halt()
+    };
+    let Ok(mut console) = Console::of(&views) else {
         tentzhen_console::say(&mut out, "console: its views are no sessions");
         halt()
     };
@@ -157,25 +161,26 @@ fn console(uart: u64, page: u64) -> ! {
     tentzhen_console::say(&mut out, tentzhen_console::UP);
     loop {
         for client in 0..abi::CLIENTS {
-            // The client's page, and then the console's for it.
-            let from = Page::at(page, 2 * client);
-            let mut to = Page::at(page, 2 * client + 1);
+            let [from, mut to] = Page::pair(page, client);
             console.poll(client, &from, &mut to, &mut out, scratch);
         }
         core::hint::spin_loop();
     }
 }
 
-/// A client: runs the script, through its page and the console's for it.
-fn client(page: u64) -> ! {
+/// A client: runs the script, through its page and the console's for it, and says for its
+/// name the letter the description told it, `name`'s low byte.
+fn client(page: u64, name: u64) -> ! {
     let wait = || {
         core::hint::spin_loop();
         true
     };
     // SAFETY: this thread alone reaches the two, and holds no other reference to either.
     let (frame, reply) = unsafe { (&mut *FRAME.0.get(), &mut *REPLY.0.get()) };
-    let mut caller = Caller::new(Page::at(page, 0), Page::at(page, 1), wait, frame);
-    if let Err(stopped) = tentzhen_console::client(&mut caller, reply) {
+    let [own, console_s] = Page::pair(page, 0);
+    let mut caller = Caller::new(own, console_s, wait, frame);
+    let [name, ..] = name.to_le_bytes();
+    if let Err(stopped) = tentzhen_console::client(&mut caller, reply, name) {
         say(format_args!(
             "tentzhen-step4: a client stopped: {stopped:?}"
         ));

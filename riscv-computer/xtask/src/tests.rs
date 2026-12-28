@@ -6175,6 +6175,37 @@ fn step3_is_built_for_the_board_under_the_board_s_policy() {
     assert!(!not_built.exists(), "{}", not_built.display());
 }
 
+/// What step 4's two clients are to say, b and then c, without their marks: each the letter
+/// it was told is its name, and then what the console answered it, as its channel shows.
+const SAYS: [&[&str]; 2] = [
+    &[
+        "name: b",
+        "root: cons hello",
+        "read hello: hello, from the console",
+        "open cons to read: permission denied",
+        "create new: permission denied",
+        "two lines in one write",
+        "console: not the console's line ?[2J",
+        "done",
+    ],
+    &[
+        "name: c",
+        "root: cons",
+        "walk hello: file not found",
+        "open cons to read: permission denied",
+        "create new: permission denied",
+        "two lines in one write",
+        "console: not the console's line ?[2J",
+        "done",
+    ],
+];
+
+/// What client `own` says with its own name and the other's channel's view: the lines of the
+/// control's clients.
+fn turned(own: usize) -> Vec<&'static str> {
+    [&SAYS[own][..1], &SAYS[1 - own][1..]].concat()
+}
+
 /// What the port gives of a run of step 4's in which each client says `says`, b's lines and
 /// then c's taken by turns, as `order` names the client of each line: the console's first
 /// line, and each client's lines with its mark, as `tentzhen-console` writes them.
@@ -6182,7 +6213,7 @@ fn consoled(says: [&[&str]; 2], order: &[usize]) -> String {
     let mut next = [0; 2];
     let mut text = format!("{}\r\n", tentzhen_console::UP);
     for &client in order {
-        let mark = tentzhen_console::VIEWS[client].mark as char;
+        let mark = char::from(tentzhen_system::STEP4_SHOWS[client].0);
         text += &format!("{mark}| {}\r\n", says[client][next[client]]);
         next[client] += 1;
     }
@@ -6191,7 +6222,7 @@ fn consoled(says: [&[&str]; 2], order: &[usize]) -> String {
 
 /// Each client's lines whole, b's and then c's; c's and then b's; and one by one by turns.
 fn orders() -> [Vec<usize>; 3] {
-    let [b, c] = tentzhen_console::SAYS.map(<[&str]>::len);
+    let [b, c] = SAYS.map(<[&str]>::len);
     let by_turns = (0..b.max(c)).flat_map(|i| [(i < b).then_some(0), (i < c).then_some(1)]);
     [
         [vec![0; b], vec![1; c]].concat(),
@@ -6203,18 +6234,42 @@ fn orders() -> [Vec<usize>; 3] {
 /// What step 4's console says is read by each line's mark and held to what each client is to
 /// say, on either kernel, in whatever order the two clients' turns fall: every line after the
 /// console's first is to be a client's, and each client's lines, in the order they came, the
-/// ones its view of the console gives it.
+/// ones its description gives it: its name, which is its mark's letter, and what its view of
+/// the console shows. The control's clients are to say each the other's view under their own
+/// names, and neither system's lines pass for the other's.
 ///
 /// Refused: a run in which the console never says it is up, or says so anywhere but on the
 /// line after the machine's last before a thread runs; a line with no mark, with a mark no
 /// client has, or with no space after the bar; an empty line; a client's line that is another
-/// line, out of its order, missing, or one too many; a client that says the other's lines, so
-/// c naming a file its view has not, and b's walk to one its view has; and a client that says
-/// nothing.
+/// line, out of its order, missing, or one too many; a client that says the other's lines, its
+/// name among them; one that says its own name and the other's view, so c naming a file its
+/// view has not, and b's walk to one its view has; and a client that says nothing.
 #[test]
 fn what_step4_s_clients_say_is_read_by_their_marks_and_held_to_what_each_is_to_say() {
-    use tentzhen_console::SAYS;
     assert_eq!(exchange::CLIENTS, 2);
+    let lines_of = |says: [&[&str]; 2]| {
+        says.map(|lines| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>())
+    };
+    assert_eq!(
+        exchange::wanted(&tentzhen_system::STEP4_SHOWS),
+        Ok(lines_of(SAYS))
+    );
+    assert_eq!(
+        exchange::wanted(&tentzhen_system::STEP4_TURNED_SHOWS),
+        Ok(lines_of([&turned(0), &turned(1)]))
+    );
+    assert_eq!(
+        exchange::wanted(&[(b'b', &["hello"]), (b'c', &["cons"])]),
+        Ok([vec![], lines_of(SAYS)[1].clone()])
+    );
+    assert_eq!(
+        exchange::wanted(&[(b'b', &["cons"]), (b'b', &["cons"])]),
+        Err(r#"[(98, ["cons"]), (98, ["cons"])]: Shared(1)"#.to_string())
+    );
+    assert_eq!(
+        exchange::wanted(&[(b'b', &["cons"]), (b'c', &["new"])]),
+        Err(r#"[(98, ["cons"]), (99, ["new"])]: no views"#.to_string())
+    );
     assert_eq!(exchange::marked("b| x"), Some((0, "x")));
     assert_eq!(exchange::marked("c| b| x"), Some((1, "b| x")));
     assert_eq!(exchange::marked("c|"), Some((1, "")));
@@ -6330,7 +6385,7 @@ fn what_step4_s_clients_say_is_read_by_their_marks_and_held_to_what_each_is_to_s
     };
     assert_eq!(
         changed("b| done", "b| Done"),
-        Err("b's line 6 is \"Done\", and is to be \"done\"".to_string())
+        Err("b's line 7 is \"Done\", and is to be \"done\"".to_string())
     );
     assert_eq!(
         changed(
@@ -6346,64 +6401,86 @@ fn what_step4_s_clients_say_is_read_by_their_marks_and_held_to_what_each_is_to_s
             "c|  walk hello: file not found"
         ),
         Err(
-            "c's line 1 is \" walk hello: file not found\", and is to be \"walk hello: file not \
+            "c's line 2 is \" walk hello: file not found\", and is to be \"walk hello: file not \
              found\""
                 .to_string()
         )
     );
     assert_eq!(
         changed("c| done\r\n", ""),
-        Err("c said 6 lines, and is to say 7".to_string())
+        Err("c said 7 lines, and is to say 8".to_string())
     );
     assert_eq!(
         changed("b| root: cons hello\r\n", ""),
         Err(
-            "b's line 0 is \"read hello: hello, from the console\", and is to be \"root: cons \
+            "b's line 1 is \"read hello: hello, from the console\", and is to be \"root: cons \
              hello\""
                 .to_string()
         )
     );
     assert_eq!(
         verified(&format!("{good}b| done\r\n")),
-        Err("b said 8 lines, and is to say 7".to_string())
+        Err("b said 9 lines, and is to say 8".to_string())
     );
     assert_eq!(
         verified(&format!("{good}c|\r\n")),
-        Err("c said 8 lines, and is to say 7".to_string())
+        Err("c said 9 lines, and is to say 8".to_string())
     );
     let swapped: Vec<usize> = order.iter().map(|client| 1 - client).collect();
     assert_eq!(
         verified(&consoled([SAYS[1], SAYS[1]], order)),
-        Err("b's line 0 is \"root: cons\", and is to be \"root: cons hello\"".to_string())
+        Err("b's line 0 is \"name: c\", and is to be \"name: b\"".to_string())
     );
-    // The clients' views, the other way round: c names a file its view has not.
     assert_eq!(
         verified(&consoled([SAYS[0], SAYS[0]], order)),
-        Err("c's line 0 is \"root: cons hello\", and is to be \"root: cons\"".to_string())
+        Err("c's line 0 is \"name: b\", and is to be \"name: c\"".to_string())
+    );
+    // The clients' views, the other way round, each under its own name: b's walk to a file
+    // its view has, and c naming a file its view has not. They are the control's lines, and
+    // step 4's are not the control's.
+    assert_eq!(
+        verified(&consoled([&turned(0), SAYS[1]], order)),
+        Err("b's line 1 is \"root: cons\", and is to be \"root: cons hello\"".to_string())
+    );
+    assert_eq!(
+        verified(&consoled([SAYS[0], &turned(1)], order)),
+        Err("c's line 1 is \"root: cons hello\", and is to be \"root: cons\"".to_string())
+    );
+    let as_turned = |said: &str| {
+        exchange::read(&lines(Kernel::Verified, said), Kernel::Verified)
+            .and_then(|said| exchange::holds_to(&said, &tentzhen_system::STEP4_TURNED_SHOWS))
+    };
+    assert_eq!(
+        as_turned(&consoled([&turned(0), &turned(1)], order)),
+        Ok(())
+    );
+    assert_eq!(
+        as_turned(&good),
+        Err("b's line 1 is \"root: cons hello\", and is to be \"root: cons\"".to_string())
     );
     let mut reads = SAYS[1].to_vec();
-    reads[1] = SAYS[0][1];
+    reads[2] = SAYS[0][2];
     assert_eq!(
         verified(&consoled([SAYS[0], &reads], order)),
         Err(
-            "c's line 1 is \"read hello: hello, from the console\", and is to be \"walk hello: \
+            "c's line 2 is \"read hello: hello, from the console\", and is to be \"walk hello: \
              file not found\""
                 .to_string()
         )
     );
     assert_eq!(
         verified(&consoled([SAYS[1], SAYS[0]], &swapped)),
-        Err("b's line 0 is \"root: cons\", and is to be \"root: cons hello\"".to_string())
+        Err("b's line 0 is \"name: c\", and is to be \"name: b\"".to_string())
     );
     // A client that says nothing, and no client.
-    let b_alone = consoled(SAYS, &[0; 7]);
+    let b_alone = consoled(SAYS, &[0; 8]);
     assert_eq!(
         verified(&b_alone),
-        Err("c said 0 lines, and is to say 7".to_string())
+        Err("c said 0 lines, and is to say 8".to_string())
     );
     assert_eq!(
         verified(&consoled(SAYS, &[])),
-        Err("b said 0 lines, and is to say 7".to_string())
+        Err("b said 0 lines, and is to say 8".to_string())
     );
 }
 
@@ -6413,7 +6490,6 @@ fn what_step4_s_clients_say_is_read_by_their_marks_and_held_to_what_each_is_to_s
 /// `board-check`'s function, which does, is held in the test of the board's build.
 #[test]
 fn a_recording_of_step4_is_held_by_what_came_after_the_last_start() {
-    use tentzhen_console::SAYS;
     let started = format!(
         "U-Boot 2026.10\r\nStarting kernel ...\r\n\r\n{}",
         guard::last_before_threads(Kernel::Verified)
@@ -6424,10 +6500,10 @@ fn a_recording_of_step4_is_held_by_what_came_after_the_last_start() {
     let [whole, _, by_turns] = orders();
     let good = format!("{started}{}", consoled(SAYS, &by_turns));
     let bad = format!("{started}{}", consoled([SAYS[1], SAYS[1]], &whole));
-    let refused = "b's line 0 is \"root: cons\", and is to be \"root: cons hello\"";
-    assert_eq!(held_to(&good), Ok(14));
+    let refused = "b's line 0 is \"name: c\", and is to be \"name: b\"";
+    assert_eq!(held_to(&good), Ok(16));
     assert_eq!(held_to(&bad), Err(refused.to_string()));
-    assert_eq!(held_to(&format!("{bad}{good}")), Ok(14));
+    assert_eq!(held_to(&format!("{bad}{good}")), Ok(16));
     assert_eq!(held_to(&format!("{good}{bad}")), Err(refused.to_string()));
     assert_eq!(
         held_to(&good.replace("Starting kernel ...", "Starting kernel")),
@@ -6448,7 +6524,7 @@ fn a_recording_of_step4_is_held_by_what_came_after_the_last_start() {
     );
     assert_eq!(
         held_to(&format!("{good}b| do")),
-        Err("b said 8 lines, and is to say 7".to_string())
+        Err("b said 9 lines, and is to say 8".to_string())
     );
 }
 
@@ -6506,6 +6582,79 @@ fn step4_has_its_own_name_and_one_policy_and_no_run_that_only_reads() {
     );
 }
 
+/// Step 4's control is built under its own name, from step 4's partition program, and
+/// checked against a policy of its own. Its run is held to what its clients are to say, as
+/// step 4's is, and by what its own description shows them; no other system has clients to
+/// hold so. It is run on the verified kernel alone: on the others it is refused before
+/// anything is built. It is none of the guard's, and `board-guard` runs no part of it.
+#[test]
+fn step4_s_control_has_its_own_name_and_policy_and_step4_s_program() {
+    let system = System::Step4Turned;
+    assert_eq!(
+        (system.name(), system.partition()),
+        ("step4-turned", System::Step4.partition())
+    );
+    assert!(!system.is_the_guard_s());
+    assert_eq!(system.policy(Machine::Virt), policy::STEP4_TURNED);
+    assert_ne!(policy::STEP4_TURNED, policy::STEP4);
+    assert_eq!(system.shows(), Some(&tentzhen_system::STEP4_TURNED_SHOWS));
+    assert_eq!(System::Step4.shows(), Some(&tentzhen_system::STEP4_SHOWS));
+    assert_ne!(
+        tentzhen_system::STEP4_TURNED_SHOWS,
+        tentzhen_system::STEP4_SHOWS
+    );
+    for other in [
+        System::Step0,
+        System::Step1,
+        System::Step3,
+        System::Guard1,
+        System::Guard1Takeover,
+        System::Guard1Breached,
+    ] {
+        assert_eq!(other.shows(), None, "{}", other.name());
+        assert_eq!(
+            exchange::check_of(Kernel::Verified, other).map(|_| ()),
+            Err(format!("{} has no console and clients", other.name()))
+        );
+    }
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+        assert_eq!(system.markers(kernel, &[], &[]), None);
+        assert_eq!(
+            build_and_boot(kernel, system),
+            Err(
+                "step4-turned's run is held to what its clients are to say: exchange::check"
+                    .to_string()
+            )
+        );
+        for part in [
+            guard::Part::Silences,
+            guard::Part::Page,
+            guard::Part::Tries,
+            guard::Part::Breach,
+        ] {
+            assert_eq!(
+                guard::board_part(system, kernel, part),
+                Err(
+                    "board-guard runs the guard, its Takeover and the Takeover's control, and \
+                     no other system"
+                        .to_string()
+                )
+            );
+        }
+    }
+    assert!(system.runs_on(Kernel::Verified));
+    for kernel in [Kernel::Debug, Kernel::WithFpu] {
+        assert!(!system.runs_on(kernel));
+        assert_eq!(
+            exchange::check_of(kernel, system).map(|_| ()),
+            Err(format!(
+                "step4-turned isn't run on the {} kernel",
+                kernel.name()
+            ))
+        );
+    }
+}
+
 /// What the build tool does with a stand-in for a board that runs step 4's system
 /// ([`StandIn`]), on either kernel: it types the check of what is in RAM and the two commands
 /// that start it, and no other, so it types no memory write, the reset controller's word
@@ -6520,7 +6669,6 @@ fn step4_has_its_own_name_and_one_policy_and_no_run_that_only_reads() {
 /// A log with two starts in it is held by what came after the last, as a recording is.
 #[test]
 fn the_board_s_console_is_started_with_no_write_typed_and_its_clients_held_to_their_lines() {
-    use tentzhen_console::SAYS;
     let image = b"step 4's image, as the build left it".to_vec();
     let [whole, _, by_turns] = orders();
     let pause = Duration::from_millis(40);
@@ -6621,7 +6769,7 @@ fn the_board_s_console_is_started_with_no_write_typed_and_its_clients_held_to_th
     assert_eq!(
         went.unwrap_err(),
         format!(
-            "b's line 0 is \"root: cons\", and is to be \"root: cons hello\" ({})",
+            "b's line 0 is \"name: c\", and is to be \"name: b\" ({})",
             log.display()
         )
     );
@@ -6635,7 +6783,7 @@ fn the_board_s_console_is_started_with_no_write_typed_and_its_clients_held_to_th
     twice.push((Duration::ZERO, started.into_bytes()));
     twice.extend(parts(consoled(SAYS, &whole)));
     let (went, _, log) = run(board(Kernel::Verified, twice), name, long);
-    assert_eq!(went.map(|said| said.0.len()), Ok(14));
+    assert_eq!(went.map(|said| said.0.len()), Ok(16));
     let raw = String::from_utf8(fs::read(&log).unwrap()).unwrap();
     assert_eq!(raw.matches(tentzhen_console::UP).count(), 2);
 }
@@ -6662,10 +6810,9 @@ fn on_the_debug_kernel_step4_s_clients_say_the_same() {
 }
 
 fn step4_s_clients_say_their_lines_on_qemu(kernel: Kernel) {
-    use tentzhen_console::SAYS;
     let said = exchange::check(kernel).unwrap();
     assert_eq!([said.of(0), said.of(1)], SAYS.map(<[&str]>::to_vec));
-    assert_eq!(SAYS[1][1], "walk hello: file not found");
+    assert_eq!(SAYS[1][2], "walk hello: file not found");
     let (env, _) = Env::new().unwrap();
     let log = System::Step4
         .dir(&env, kernel, Machine::Virt)
@@ -6686,8 +6833,68 @@ fn step4_s_clients_say_their_lines_on_qemu(kernel: Kernel) {
     );
     assert_eq!(
         exchange::holds(&swapped),
-        Err("b's line 0 is \"root: cons\", and is to be \"root: cons hello\"".to_string())
+        Err("b's line 0 is \"name: c\", and is to be \"name: b\"".to_string())
     );
+}
+
+/// Step 4's control, on QEMU with the verified kernel: step 4's program under a description
+/// that gives the two clients' channels each other's files. Each client says its own name
+/// under its own mark, as in step 4's run, and then what the other says there: c names `cons`
+/// and `hello` and reads `hello`, and b's walk to `hello` is answered `file not found`. So
+/// what a channel shows is the description's to say: the two systems' descriptions, as they
+/// were built, differ in the console's views and in nothing else, and the program each maps
+/// is the same bytes. The control is not built for the board.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn step4_s_control_s_clients_say_what_its_description_shows_them() {
+    let said = exchange::check_of(Kernel::Verified, System::Step4Turned).unwrap();
+    assert_eq!([said.of(0), said.of(1)], [turned(0), turned(1)]);
+    assert_eq!(
+        (turned(0)[0], turned(0)[2]),
+        ("name: b", "walk hello: file not found")
+    );
+    assert_eq!(
+        (turned(1)[0], turned(1)[2]),
+        ("name: c", "read hello: hello, from the console")
+    );
+    // They are not step 4's lines.
+    assert_eq!(
+        exchange::holds(&said),
+        Err("b's line 1 is \"root: cons\", and is to be \"root: cons hello\"".to_string())
+    );
+
+    let (env, _) = Env::new().unwrap();
+    build(&env, Kernel::Verified, System::Step4).unwrap();
+    let dir = |system: System| system.dir(&env, Kernel::Verified, Machine::Virt);
+    let program = |system: System| fs::read(dir(system).join("fill/tentzhen-step4.elf")).unwrap();
+    assert!(program(System::Step4) == program(System::Step4Turned));
+    let spec = |system: System| -> Value {
+        serde_json::from_str(&fs::read_to_string(dir(system).join("spec.json")).unwrap()).unwrap()
+    };
+    let (step4, mut control) = (spec(System::Step4), spec(System::Step4Turned));
+    assert_ne!(step4, control);
+    let views = |spec: &Value| -> Vec<(usize, u64)> {
+        let objects = spec["objects"].as_array().unwrap().iter();
+        objects
+            .enumerate()
+            .filter(|(_, o)| o["name"] == "console_tcb_main")
+            .map(|(at, o)| (at, o["object"]["Tcb"]["extra"]["gprs"][4].as_u64().unwrap()))
+            .collect()
+    };
+    let [(at, ours)] = views(&step4)[..] else {
+        panic!("not one console's thread")
+    };
+    assert_eq!(ours, 0x0163_0362);
+    assert_eq!(views(&control), [(at, 0x0363_0162)]);
+    control["objects"][at]["object"]["Tcb"]["extra"]["gprs"][4] = ours.into();
+    assert_eq!(step4, control);
+
+    let not_built = System::Step4Turned.dir(&env, Kernel::Verified, Machine::Star64);
+    assert_eq!(
+        build_board(&env, Kernel::Verified, System::Step4Turned).unwrap_err(),
+        "step4-turned is built for QEMU alone"
+    );
+    assert!(!not_built.exists(), "{}", not_built.display());
 }
 
 /// Step 4's system is built for the board, on both kernels: its description keeps to its
@@ -6699,7 +6906,6 @@ fn step4_s_clients_say_their_lines_on_qemu(kernel: Kernel) {
 #[test]
 #[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
 fn step4_is_built_for_the_board_under_the_policy_it_has_on_qemu() {
-    use tentzhen_console::SAYS;
     let (env, _) = Env::new().unwrap();
     for kernel in [Kernel::Verified, Kernel::Debug] {
         let dir = build_board(&env, kernel, System::Step4).unwrap();
@@ -6741,7 +6947,7 @@ fn step4_is_built_for_the_board_under_the_policy_it_has_on_qemu() {
         let other = format!("{started}{}", consoled([SAYS[1], SAYS[1]], &orders()[0]));
         assert_eq!(
             check_recording(&env, kernel, System::Step4, other.as_bytes()),
-            Err("b's line 0 is \"root: cons\", and is to be \"root: cons hello\"".to_string())
+            Err("b's line 0 is \"name: c\", and is to be \"name: b\"".to_string())
         );
     }
     let not_built = System::Step4.dir(&env, Kernel::WithFpu, Machine::Star64);

@@ -4427,8 +4427,9 @@ fn step4_policy() -> policy::Policy {
 /// for b, c's page and its own for c, in that order, [`abi::CHANNEL_STRIDE`] apart, and is
 /// told where the first is; each client maps its own page and then the console's for it, as
 /// far apart, and is told where its own is. Each of the pages has an unmapped page on either
-/// side, in each partition. The schedule runs the console's domain, then b's, then c's, a
-/// tick each, and round again.
+/// side, in each partition. The console is told besides what each channel shows, and each
+/// client its letter. The schedule runs the console's domain, then b's, then c's, a tick
+/// each, and round again.
 #[test]
 fn step4_is_a_console_and_two_clients_each_with_a_channel_of_two_pages() {
     let (spec, layout) = step4_spec();
@@ -4571,7 +4572,14 @@ fn step4_is_a_console_and_two_clients_each_with_a_channel_of_two_pages() {
         assert_eq!(x.gprs[abi::ARG_IPC_BUFFER].0, t.ipc_buffer, "{name}");
         assert_eq!(x.gprs[abi::ARG_UART].0, uart, "{name}");
         assert_eq!(x.gprs[abi::ARG_PAGE].0, page, "{name}");
-        assert_eq!(x.gprs[abi::ARG_CLOCK].0, 0, "{name}");
+        // The console's views, b's in the low sixteen bits: its letter, and a bit each for
+        // `cons` and `hello`; then c's letter and `cons`'s bit. A client's letter.
+        let told = match p {
+            "console" => 0x0163_0362,
+            "b" => u64::from(b'b'),
+            _ => u64::from(b'c'),
+        };
+        assert_eq!(x.gprs[abi::ARG_VIEWS].0, told, "{name}");
         assert_eq!((x.ip.0, x.sp.0), (image().entry, t.stack_top), "{name}");
         assert_eq!((x.prio, x.max_prio), (STEP4_PRIORITY, 0), "{name}");
         assert_eq!(x.master_fault_ep, Some(Word(0)), "{name}");
@@ -4779,4 +4787,435 @@ fn step4_keeps_to_its_policy_and_what_a_client_does_may_reach_the_other_only_thr
             );
         }
     }
+}
+
+/// `spec` with a second thread like the one named `tcb`, named that and `_twin`.
+fn with_twin(spec: &InputSpec, tcb: &str) -> InputSpec {
+    let mut s = spec.clone();
+    let mut twin = s
+        .objects
+        .iter()
+        .find(|o| o.name.as_deref() == Some(tcb))
+        .unwrap_or_else(|| panic!("no {tcb}"))
+        .clone();
+    assert!(matches!(twin.object, Object::Tcb(_)), "{tcb}");
+    twin.name = Some(format!("{tcb}_twin"));
+    s.objects.push(twin);
+    s
+}
+
+/// `spec` with the page table named `table` mapping, at its slot `slot`, the frame named
+/// `frame` and not the page table it had there: a page as large as all that table covered.
+fn with_big_page(spec: &InputSpec, table: &str, slot: u32, frame: &str) -> InputSpec {
+    let mut s = spec.clone();
+    let frame = s
+        .objects
+        .iter()
+        .position(|o| o.name.as_deref() == Some(frame) && matches!(o.object, Object::Frame(_)))
+        .unwrap_or_else(|| panic!("no frame {frame}"));
+    let o = s
+        .objects
+        .iter_mut()
+        .find(|o| o.name.as_deref() == Some(table))
+        .unwrap_or_else(|| panic!("no {table}"));
+    let Object::PageTable(pt) = &mut o.object else {
+        panic!("{table} isn't a page table")
+    };
+    let entry = pt
+        .slots
+        .iter_mut()
+        .find(|e| e.slot == CapSlot(slot))
+        .unwrap_or_else(|| panic!("{table}: no slot {slot}"));
+    assert!(matches!(entry.cap, Cap::PageTable(_)), "{table}: {slot}");
+    entry.cap = Cap::Frame(cap::Frame {
+        object: ObjectId(frame.try_into().unwrap()),
+        rights: Rights {
+            read: true,
+            write: false,
+            grant: false,
+            grant_reply: false,
+        },
+        cached: true,
+        executable: false,
+    });
+    s
+}
+
+/// `spec` with the register `arg` of the thread named `tcb` set to `value`.
+fn with_told(spec: &InputSpec, tcb: &str, arg: usize, value: u64) -> InputSpec {
+    let mut s = spec.clone();
+    let o = s
+        .objects
+        .iter_mut()
+        .find(|o| o.name.as_deref() == Some(tcb))
+        .unwrap_or_else(|| panic!("no {tcb}"));
+    let Object::Tcb(t) = &mut o.object else {
+        panic!("{tcb} isn't a thread")
+    };
+    t.extra.gprs[arg] = Word(value);
+    s
+}
+
+/// What each of step 4's channels shows is one register of its description: the word the
+/// console's thread is told says b's channel shows `cons` and `hello` under b's letter and
+/// c's `cons` under c's, and each client is told its letter. The control's description, with
+/// the two the other way round, differs from step 4's in that one register and in nothing
+/// else. A description is not made for a file the console has none of, for a file named
+/// twice, for two clients of one letter, or for a letter that is no lowercase letter or digit.
+#[test]
+fn what_each_of_step4_s_channels_shows_is_one_register_of_its_description() {
+    let (spec, _) = step4_spec();
+    let (turned, _) = step4_showing(&image(), &Sizes::new(false), &STEP4_TURNED_SHOWS).unwrap();
+    let told = |spec: &InputSpec, tcb: &str| {
+        let Object::Tcb(t) = named(spec, tcb) else {
+            panic!()
+        };
+        t.extra.gprs[abi::ARG_VIEWS].0
+    };
+    assert_eq!(
+        STEP4_SHOWS,
+        [(b'b', &["cons", "hello"][..]), (b'c', &["cons"][..])]
+    );
+    assert_eq!(
+        STEP4_TURNED_SHOWS,
+        [(b'b', &["cons"][..]), (b'c', &["cons", "hello"][..])]
+    );
+    let word = told(&spec, "console_tcb_main");
+    assert_eq!(Some(word), tentzhen_console::views_word(&STEP4_SHOWS));
+    let views = tentzhen_console::Views::<{ abi::CLIENTS }>::from_word(word).unwrap();
+    let shown: Vec<(char, Vec<&str>)> = views
+        .each()
+        .iter()
+        .map(|view| {
+            let names = view.files().iter();
+            (
+                char::from(view.mark()),
+                names.map(|f| str::from_utf8(f.name).unwrap()).collect(),
+            )
+        })
+        .collect();
+    assert_eq!(shown, [('b', vec!["cons", "hello"]), ('c', vec!["cons"])]);
+    assert_eq!(told(&turned, "console_tcb_main"), 0x0363_0162);
+    for (client, letter) in [("b_tcb_main", b'b'), ("c_tcb_main", b'c')] {
+        assert_eq!(told(&spec, client), u64::from(letter));
+        assert_eq!(told(&turned, client), u64::from(letter));
+    }
+    assert_ne!(to_json(&spec), to_json(&turned));
+    assert_eq!(
+        to_json(&with_told(
+            &turned,
+            "console_tcb_main",
+            abi::ARG_VIEWS,
+            word
+        )),
+        to_json(&spec)
+    );
+
+    let refused = |shows: [(u8, &[&str]); abi::CLIENTS]| {
+        step4_showing(&image(), &Sizes::new(false), &shows)
+            .map(|_| ())
+            .unwrap_err()
+    };
+    assert_eq!(
+        refused([(b'b', &["cons", "new"]), (b'c', &["cons"])]),
+        r#"[(98, ["cons", "new"]), (99, ["cons"])]: a file the console has none of, or one twice"#
+    );
+    assert_eq!(
+        refused([(b'b', &["cons", "cons"]), (b'c', &["cons"])]),
+        r#"[(98, ["cons", "cons"]), (99, ["cons"])]: a file the console has none of, or one twice"#
+    );
+    assert_eq!(
+        refused([(b'b', &["cons"]), (b'b', &["cons"])]),
+        r#"[(98, ["cons"]), (98, ["cons"])]: no views of the console's: Shared(1)"#
+    );
+    assert_eq!(
+        refused([(b'b', &["cons"]), (b'C', &["cons"])]),
+        r#"[(98, ["cons"]), (67, ["cons"])]: no views of the console's: Mark(1)"#
+    );
+}
+
+/// Step 4's description keeps to the namespaces its policy names, and the control's to the
+/// control's policy, which is step 4's but for what the two namespaces show; neither keeps
+/// to the other's. A description is refused in which the console is told a channel shows
+/// another file, or is another letter's, or is told no views; in which the console finds its
+/// channels' pages elsewhere, part way into a page, past the address space or under a large
+/// page, or a client its own; in which a client is told another letter; in which a thread of
+/// a client's label is a server;
+/// in which the console's thread or a client's has another role; or in which a second thread
+/// serves a namespace's channel, or is its client. So is a description under a policy that
+/// leaves out a namespace.
+#[test]
+fn step4_keeps_to_the_namespaces_its_policy_names() {
+    let (spec, layout) = step4_spec();
+    let (turned, _) = step4_showing(&image(), &Sizes::new(false), &STEP4_TURNED_SHOWS).unwrap();
+    let policy = step4_policy();
+    let turned_policy = policy::load(policy::STEP4_TURNED).unwrap();
+    assert_eq!(policy::namespaces(&spec, &policy), Ok(()));
+    assert_eq!(policy::namespaces(&turned, &turned_policy), Ok(()));
+    for platform in [qemu(), star64()] {
+        assert_eq!(policy::check(&turned, &turned_policy, &platform), Ok(()));
+    }
+    let named: Vec<String> = policy.namespace.iter().map(|n| format!("{n:?}")).collect();
+    assert_eq!(
+        named,
+        [
+            r#"Namespace { of: "b", at: "console", asks: "asks-b", told: "told-b", mark: "b", shows: ["cons", "hello"] }"#,
+            r#"Namespace { of: "c", at: "console", asks: "asks-c", told: "told-c", mark: "c", shows: ["cons"] }"#,
+        ]
+    );
+    // The control's policy is step 4's with the two namespaces' files the other way round.
+    let mut swapped = step4_policy();
+    let shows: Vec<Vec<String>> = swapped.namespace.iter().map(|n| n.shows.clone()).collect();
+    swapped.namespace[0].shows = shows[1].clone();
+    swapped.namespace[1].shows = shows[0].clone();
+    assert_eq!(format!("{swapped:?}"), format!("{turned_policy:?}"));
+    assert_ne!(format!("{policy:?}"), format!("{turned_policy:?}"));
+
+    let console = "console_tcb_main";
+    let cases = [
+        (
+            turned.clone(),
+            r#"console_tcb_main: its channel 0, b's, shows ["cons"], and b's namespace ["cons", "hello"]"#,
+        ),
+        // c's channel shows `hello` too.
+        (
+            with_told(&spec, console, abi::ARG_VIEWS, 0x0363_0362),
+            r#"console_tcb_main: its channel 1, c's, shows ["cons", "hello"], and c's namespace ["cons"]"#,
+        ),
+        // b's channel shows nothing.
+        (
+            with_told(&spec, console, abi::ARG_VIEWS, 0x0163_0062),
+            r#"console_tcb_main: its channel 0, b's, shows [], and b's namespace ["cons", "hello"]"#,
+        ),
+        // The two channels' letters the other way round, each with the other's files.
+        (
+            with_told(&spec, console, abi::ARG_VIEWS, 0x0362_0163),
+            r#"console_tcb_main: its channel 0, c's, is by pages of [Some("asks-b"), Some("told-b")], and c's namespace by asks-c and told-c"#,
+        ),
+        // A letter no namespace has.
+        (
+            with_told(&spec, console, abi::ARG_VIEWS, 0x0163_0364),
+            "console_tcb_main: its channel 0 is d's, and no namespace at console is",
+        ),
+        (
+            with_told(&spec, console, abi::ARG_VIEWS, 0),
+            "console_tcb_main: it is told no views, 0x0: Mark(0)",
+        ),
+        (
+            with_told(&spec, console, abi::ARG_VIEWS, 0x0163_0362 | 1 << 40),
+            "console_tcb_main: it is told no views, 0x10001630362: Past(1)",
+        ),
+        // The console finds its pages a page on, where it maps its own page for b first.
+        (
+            with_told(
+                &spec,
+                console,
+                abi::ARG_PAGE,
+                layout.heard_at[0] + abi::CHANNEL_STRIDE,
+            ),
+            r#"console_tcb_main: its channel 0, b's, is by pages of [Some("told-b"), Some("asks-c")], and b's namespace by asks-b and told-b"#,
+        ),
+        // Or where it maps nothing.
+        (
+            with_told(&spec, console, abi::ARG_PAGE, layout.heard_at[0] + PAGE),
+            "console_tcb_main: its channel 0, b's, is by pages of [None, None], and b's namespace by asks-b and told-b",
+        ),
+        // Or part way into its pages, where each word it read would be another.
+        (
+            with_told(&spec, console, abi::ARG_PAGE, layout.heard_at[0] + 4),
+            "console_tcb_main: its channel 0, b's, is by pages of [None, None], and b's namespace by asks-b and told-b",
+        ),
+        // Or past the address space, at an address whose low bits are its pages'.
+        (
+            with_told(&spec, console, abi::ARG_PAGE, layout.heard_at[0] | 1 << 39),
+            "console_tcb_main: its channel 0, b's, is by pages of [None, None], and b's namespace by asks-b and told-b",
+        ),
+        // The console's pages under one large page, of b's own page: no walk of four-kilobyte
+        // pages finds a frame there.
+        (
+            with_big_page(&spec, "console_pt_0x0_l1", 0, "asks_b"),
+            "console_tcb_main: its channel 0, b's, is by pages of [None, None], and b's namespace by asks-b and told-b",
+        ),
+        // A thread of b's that is told it is a console, with the console's word.
+        (
+            with_told(
+                &with_told(&spec, "b_tcb_main", abi::ARG_ROLE, abi::ROLE_CONSOLE),
+                "b_tcb_main",
+                abi::ARG_VIEWS,
+                0x0163_0362,
+            ),
+            "b_tcb_main: its channel 0 is b's, and no namespace at b is",
+        ),
+        (
+            with_told(&spec, "b_tcb_main", abi::ARG_NAME, u64::from(b'c')),
+            r#"b_tcb_main: it is told its name is 0x63, and its namespace's mark is "b""#,
+        ),
+        (
+            with_told(&spec, "c_tcb_main", abi::ARG_NAME, 0x163),
+            r#"c_tcb_main: it is told its name is 0x163, and its namespace's mark is "c""#,
+        ),
+        (
+            with_told(
+                &spec,
+                "c_tcb_main",
+                abi::ARG_PAGE,
+                layout.asked_at[1] + abi::CHANNEL_STRIDE,
+            ),
+            r#"c_tcb_main: it speaks by pages of [Some("told-c"), None], and its namespace by asks-c and told-c"#,
+        ),
+        (
+            with_told(&spec, "c_tcb_main", abi::ARG_PAGE, layout.asked_at[1] + 4),
+            "c_tcb_main: it speaks by pages of [None, None], and its namespace by asks-c and told-c",
+        ),
+        (
+            with_told(&spec, console, abi::ARG_ROLE, abi::ROLE_TURN_TAKER),
+            "namespace of b: no channel of a thread of console is its",
+        ),
+        (
+            with_told(&spec, "c_tcb_main", abi::ARG_ROLE, abi::ROLE_TURN_TAKER),
+            "namespace of c: no thread of c is a client",
+        ),
+        (
+            with_told(&spec, console, abi::ARG_ROLE, abi::ROLE_CLIENT),
+            "console_tcb_main: a client, and its label, console, has no namespace",
+        ),
+        // A second thread of the console's that serves the same channels, and a second of b's.
+        (
+            with_twin(&spec, console),
+            "console_tcb_main_twin: its channel 0 is b's, which has one already",
+        ),
+        (
+            with_twin(&spec, "b_tcb_main"),
+            "b_tcb_main_twin: b's second client",
+        ),
+    ];
+    for (changed, says) in &cases {
+        assert_eq!(
+            policy::namespaces(changed, &policy),
+            Err(says.to_string()),
+            "{says}"
+        );
+        // The whole check refuses it too, here or before it gets here.
+        assert!(policy::check(changed, &policy, &qemu()).is_err(), "{says}");
+    }
+    assert_eq!(
+        policy::check(&turned, &policy, &qemu()),
+        Err(cases[0].1.to_string())
+    );
+    assert_eq!(
+        policy::check(&spec, &turned_policy, &qemu()),
+        Err(
+            r#"console_tcb_main: its channel 0, b's, shows ["cons", "hello"], and b's namespace ["cons"]"#
+                .to_string()
+        )
+    );
+
+    // A policy with a namespace fewer, and one with one more.
+    let mut fewer = step4_policy();
+    fewer.namespace.pop();
+    assert_eq!(
+        policy::namespaces(&spec, &fewer),
+        Err("console_tcb_main: its channel 1 is c's, and no namespace at console is".to_string())
+    );
+    let mut none = step4_policy();
+    none.namespace.clear();
+    assert_eq!(
+        policy::namespaces(&spec, &none),
+        Err("console_tcb_main: its channel 0 is b's, and no namespace at console is".to_string())
+    );
+    assert_eq!(
+        policy::check(&spec, &none, &qemu()),
+        Err("console_tcb_main: its channel 0 is b's, and no namespace at console is".to_string())
+    );
+    // Step 3's description has no server and no client, and its policy no namespace.
+    let (step3, _) = step3(&image(), &Sizes::new(false), &VIRT).unwrap();
+    let step3_policy = policy::load(policy::STEP3).unwrap();
+    assert!(step3_policy.namespace.is_empty());
+    assert_eq!(policy::namespaces(&step3, &step3_policy), Ok(()));
+}
+
+/// A policy's namespace is of four labels of the policy, a client and a server that each run
+/// in a domain and two pages; a label has one; its mark is one lowercase letter or digit, and
+/// no other namespace's at its server; no page is two namespaces'; and no file is shown twice.
+#[test]
+fn a_policy_s_namespace_is_read_whole_or_refused() {
+    let load = |from: &str, to: &str| {
+        assert_eq!(policy::STEP4.matches(from).count(), 1, "{from}");
+        policy::load(&policy::STEP4.replace(from, to)).map(|_| ())
+    };
+    assert_eq!(load("mark = \"b\"", "mark = \"b\""), Ok(()));
+    let c = "of = \"c\"\nat = \"console\"\nasks = \"asks-c\"\ntold = \"told-c\"\nmark = \"c\"";
+    let cases = [
+        (
+            c,
+            c.replace("of = \"c\"", "of = \"d\""),
+            "namespace of d: not four labels of this policy",
+        ),
+        (
+            c,
+            c.replace("asks-c", "told-c"),
+            "namespace of c: not four labels of this policy",
+        ),
+        (
+            c,
+            c.replace("at = \"console\"", "at = \"c\""),
+            "namespace of c: not four labels of this policy",
+        ),
+        (
+            c,
+            c.replace("at = \"console\"", "at = \"serial\""),
+            "namespace of c: it and its server, serial, are each to name a domain",
+        ),
+        (
+            c,
+            c.replace("of = \"c\"", "of = \"b\""),
+            "namespace of b: one to a label",
+        ),
+        (
+            c,
+            c.replace("mark = \"c\"", "mark = \"b\""),
+            "namespace of c: its mark, \"b\", is to be one lowercase letter or digit, and no other's at console",
+        ),
+        (
+            c,
+            c.replace("mark = \"c\"", "mark = \"cc\""),
+            "namespace of c: its mark, \"cc\", is to be one lowercase letter or digit, and no other's at console",
+        ),
+        (
+            c,
+            c.replace("mark = \"c\"", "mark = \"C\""),
+            "namespace of c: its mark, \"C\", is to be one lowercase letter or digit, and no other's at console",
+        ),
+        (
+            c,
+            c.replace("mark = \"c\"", "mark = \"\""),
+            "namespace of c: its mark, \"\", is to be one lowercase letter or digit, and no other's at console",
+        ),
+        (
+            c,
+            c.replace("asks-c", "asks-b"),
+            "namespace of c: by a page another namespace is by",
+        ),
+        (
+            c,
+            c.replace("told-c", "told-b"),
+            "namespace of c: by a page another namespace is by",
+        ),
+    ];
+    for (from, to, says) in &cases {
+        assert_eq!(load(from, to), Err(says.to_string()), "{to}");
+    }
+    assert_eq!(
+        load(
+            "shows = [\"cons\", \"hello\"]",
+            "shows = [\"cons\", \"cons\"]"
+        ),
+        Err("namespace of b: a file shown twice".to_string())
+    );
+    // A digit is a mark, and a namespace may show nothing.
+    assert_eq!(load("mark = \"c\"", "mark = \"7\""), Ok(()));
+    assert_eq!(load("shows = [\"cons\"]", "shows = []"), Ok(()));
+    // A field the check has no case for is refused, as in a label.
+    let unknown = load("mark = \"c\"", "mark = \"c\"\nreads = true").unwrap_err();
+    assert!(unknown.contains("unknown field `reads`"), "{unknown}");
 }

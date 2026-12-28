@@ -4,6 +4,9 @@
 # description to it as it holds step 1's to step1-policy.toml, which says how to read this
 # file, and step 3's to step3-policy.toml, which says what `runs` and `waits` are.
 #
+# It ends with each client's namespace: the console is its server, by its channel's two pages,
+# and the console shows it the files named there, under its letter (`policy::namespaces`).
+#
 # Three partitions: the console, which holds the serial port and serves it as a 9P file, and
 # its clients, b and c. Five labels besides: the serial port, and for each client a channel of
 # two pages, the client's, which it writes and the console reads, and the console's for it,
@@ -116,3 +119,22 @@ auth = ["Read", "Write"]
 from = "c"
 to = "told-c"
 auth = ["Read"]
+
+# b's namespace: the console, by b's channel, shows it both of its files, and marks its lines
+# with b's letter, which b is told is its name.
+[[namespace]]
+of = "b"
+at = "console"
+asks = "asks-b"
+told = "told-b"
+mark = "b"
+shows = ["cons", "hello"]
+
+# c's: the console, by c's channel, shows it `cons` alone.
+[[namespace]]
+of = "c"
+at = "console"
+asks = "asks-c"
+told = "told-c"
+mark = "c"
+shows = ["cons"]

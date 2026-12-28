@@ -157,3 +157,20 @@ pub const CLIENTS: usize = 2;
 /// How far apart a partition of step 4 maps the pages it shares, two pages, so that each has an
 /// unmapped page on either side (`partition`, in `tentzhen-system`).
 pub const CHANNEL_STRIDE: u64 = 0x2000;
+/// What step 4's console is told besides ([`ROLE_CONSOLE`]): what each of its channels shows,
+/// in one word (`tentzhen-console`, `Views::from_word`). It is the register a counter's number
+/// or a clock's address is in, for the roles that have one.
+pub const ARG_VIEWS: usize = 4;
+/// What each of step 4's clients is told besides ([`ROLE_CLIENT`]): its partition's letter, in
+/// that register.
+pub const ARG_NAME: usize = 4;
+
+/// Where a thread of step 4 finds the two pages of its channel `channel`, told its first
+/// channel's are at `first` ([`ARG_PAGE`]): the client's page, and then the console's page for
+/// that client, [`CHANNEL_STRIDE`] on; the next channel's two follow as far on again. A client
+/// has one channel, 0. The partitions' program finds its pages by this, and the description's
+/// check looks for them by it (`tentzhen-system`, `policy::namespaces`).
+pub const fn channel_pages(first: u64, channel: u64) -> [u64; 2] {
+    let own = first.wrapping_add(channel.wrapping_mul(2).wrapping_mul(CHANNEL_STRIDE));
+    [own, own.wrapping_add(CHANNEL_STRIDE)]
+}

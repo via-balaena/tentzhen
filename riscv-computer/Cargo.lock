@@ -665,6 +665,7 @@ dependencies = [
  "sel4-capdl-initializer-types",
  "serde",
  "serde_json",
+ "tentzhen-console",
  "tentzhen-ns16550",
  "tentzhen-partition-abi",
  "toml",

@@ -608,7 +608,10 @@ pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
         (System::Guard1Breached, _) => {
             Err("the Takeover's control has one run, breach: it is built to fail the check".into())
         }
-        (System::Step0 | System::Step1 | System::Step3 | System::Step4, _) => Err(
+        (
+            System::Step0 | System::Step1 | System::Step3 | System::Step4 | System::Step4Turned,
+            _,
+        ) => Err(
             "board-guard runs the guard, its Takeover and the Takeover's control, and no other \
              system"
                 .into(),
