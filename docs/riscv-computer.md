@@ -348,7 +348,14 @@ On seL4, each becomes a partition, and the parts meet:
   for, among them every interrupt's and ASID's, and a capability naming an object of another kind:
   of the 21 kinds of capability in rust-sel4's capDL types, it takes eight, and the types have none
   for IRQ control or ASID control, which l4v's capDL has
-  (`no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check`). The check is ours,
+  (`no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check`). In two places it
+  departs from l4v's definition, which ignores whether a page may be run
+  (`proof/access-control/RISCV64/ArchAccess.thy`). It refuses a page that may not be read, since
+  seL4 maps one that may only be run (`makeUserPTE`, `src/arch/riscv/kernel/vspace.c`). And it
+  takes a thread's IPC buffer to be read and written, whatever the description says, since the
+  initializer gives seL4 the frame with every right. Until 2026-12-28 it did neither, and a
+  description in which one partition could run another's page would have passed; a reader of the
+  check found that, and no description built had such a page (`step4-frames`). The check is ours,
   written from l4v's definitions and `tested`, not proved to match them. The build tool runs it on
   the description it builds, which no test sees (`build-runs-checks` in `riscv-computer/steps.toml`,
   `trusted`). So a change to what one label can reach of another is a change to the policy file,

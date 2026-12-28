@@ -17,7 +17,13 @@
 //! It refuses what it has no case for, so that the case is written, from l4v, before a description
 //! uses it: an object of a kind [`slots`] has no case for, a capability [`conferred`] doesn't take,
 //! and a capability naming an object of another kind. Interrupts and ASIDs are among them: their
-//! capabilities and objects are refused.
+//! capabilities and objects are refused, and what a description says of either beside its objects.
+//!
+//! In two places it takes a frame's capability otherwise than l4v's definition, which is about the
+//! capabilities seL4 holds and not about a description of them. l4v ignores whether a page may be
+//! executed (`ArchAccess.thy`), so a capability to run a page and not to read it would confer
+//! nothing; [`conferred`] refuses a frame's capability without Read. And a thread's IPC buffer is
+//! given to seL4 with every right, whatever the description says, so it confers Read and Write.
 //!
 //! Domains are as `pcs_refined` and l4v's confidentiality theorem ask
 //! (`cdl_tcb_domain_map_wellformed`, `Dpolicy.thy`; `pas_domains_distinct`,
@@ -118,9 +124,9 @@
 //! (`tentzhen-console`, `Views::from_word`); so [`namespaces`] holds each server's thread and
 //! each client's to what the policy says: the channel the server marks with a client's letter is
 //! by that client's pages, where the server finds them, and shows that client's files; and the
-//! client is told that letter, and maps those pages where it looks for them. Which rights each
-//! has over the pages is the authority graph's, above. That the server's program keeps to the
-//! word it is told is not the check's.
+//! client is told that letter, and maps those pages where it looks for them, to write where it
+//! writes. What more than that each may do to the pages is the authority graph's, above. That the
+//! server's program keeps to the word it is told is not the check's.
 //!
 //! This code is `tested` against l4v's definitions, not proved to match them.
 
@@ -287,6 +293,9 @@ pub const INITIALIZER_DOMAIN: u8 = 0;
 /// `src/object/domain.c`).
 pub const NUM_DOMAINS: u8 = 16;
 
+/// How many slots a page table has: nine bits of an address choose one, at each level (Sv39).
+const TABLE_SLOTS: u32 = 512;
+
 /// Reads a policy, and refuses one that names a label twice, in other than lowercase, or
 /// [`INITIALIZER`], or gives two labels one domain, or a label [`INITIALIZER_DOMAIN`] or one past
 /// [`NUM_DOMAINS`], or says how long a label with no domain runs or waits, or names a device
@@ -437,14 +446,26 @@ pub fn conferred(cap: &Cap, in_tcb: bool, slot: CapSlot) -> Result<BTreeSet<Auth
             },
             false,
         ),
-        // `vspace_cap_rights_to_auth` (`ArchAccess.thy`, RISC-V).
+        // The initializer gives a thread its IPC buffer by the frame's original, which has every
+        // right, whatever the description's capability says (`init_tcbs`, `initialize.rs`), and
+        // seL4 reads and writes that frame for the thread (`lookupIPCBuffer`, `vspace.c`).
+        Cap::Frame(_) if in_tcb && slot == obj::Tcb::SLOT_IPC_BUFFER => {
+            BTreeSet::from([Auth::Read, Auth::Write])
+        }
+        // `vspace_cap_rights_to_auth` (`ArchAccess.thy`, RISC-V), which ignores whether the page
+        // may be executed. Without Read it would give a page nothing, or Write alone; but seL4
+        // maps such a page so that it may be executed and not read, if the capability says it may
+        // be (`maskVMRights`, `makeUserPTE`, `vspace.c`). With Read, running what is in a page
+        // takes no more from it than reading it does.
+        Cap::Frame(c) if !c.rights.read => {
+            return Err(format!(
+                "no case written for a frame that may not be read: {cap:?}"
+            ));
+        }
         Cap::Frame(c) => {
-            let mut auth = BTreeSet::new();
+            let mut auth = BTreeSet::from([Auth::Read]);
             if c.rights.write {
                 auth.insert(Auth::Write);
-            }
-            if c.rights.read {
-                auth.insert(Auth::Read);
             }
             auth
         }
@@ -517,8 +538,15 @@ fn slots<D>(object: &Object<D>) -> Option<&[CapTableEntry]> {
 
 /// What the description's capabilities confer, object to object: `(holder, auth, object)` for
 /// each capability an object holds in a slot (`csbta_caps`, `Dpolicy.thy`). Refuses an object of a
-/// kind [`slots`] has no case for and a capability that names an object of another kind.
+/// kind [`slots`] has no case for and a capability that names an object of another kind. Refuses
+/// two capabilities in one slot, of which seL4 would hold one, and a page table's slot past its
+/// last, whose address is in the next table's part of the address space (`init_vspace`,
+/// `initialize.rs`). And refuses what a description says of interrupts and ASID pools beside its
+/// objects, which this has no case for.
 pub fn graph(spec: &InputSpec) -> Result<BTreeSet<Edge<ObjectId>>, String> {
+    if !spec.irqs.is_empty() || !spec.asid_slots.is_empty() {
+        return Err("no case written for interrupts, nor for ASID pools".to_string());
+    }
     let mut edges = BTreeSet::new();
     for (i, named) in spec.objects.iter().enumerate() {
         let holder = ObjectId(i.try_into().unwrap());
@@ -526,7 +554,18 @@ pub fn graph(spec: &InputSpec) -> Result<BTreeSet<Edge<ObjectId>>, String> {
         let slots = slots(&named.object)
             .ok_or(format!("{name}: no case written for its kind of object"))?;
         let in_tcb = matches!(named.object, Object::Tcb(_));
+        let in_table = matches!(named.object, Object::PageTable(_));
+        let mut filled = BTreeSet::new();
         for entry in slots {
+            let slot = entry.slot.0;
+            if !filled.insert(slot) {
+                return Err(format!("{name} holds two capabilities in slot {slot}"));
+            }
+            if in_table && slot >= TABLE_SLOTS {
+                return Err(format!(
+                    "{name} holds a capability in slot {slot}, past its last"
+                ));
+            }
             let auth = conferred(&entry.cap, in_tcb, entry.slot)?;
             let target = spec
                 .objects
@@ -1187,10 +1226,11 @@ fn told(tcb: &obj::Tcb, arg: usize) -> u64 {
     tcb.extra.gprs.get(arg).map_or(0, |word| word.0)
 }
 
-/// The frame `tcb`'s address space maps at `vaddr`, walked as the initializer maps it
-/// (`init_vspace`): three levels of page table, nine bits of the address each, and a frame at
-/// the last. Nothing for an address that is no page's, or that the walk finds no frame at.
-fn mapped(spec: &InputSpec, tcb: &obj::Tcb, vaddr: u64) -> Option<ObjectId> {
+/// The capability by which `tcb`'s address space maps a frame at `vaddr`, walked as the
+/// initializer maps it (`init_vspace`): three levels of page table, nine bits of the address
+/// each, and a frame at the last. Nothing for an address that is no page's, or that the walk
+/// finds no frame at. It takes a slot to hold one capability, as [`graph`] requires.
+fn mapped<'s>(spec: &'s InputSpec, tcb: &obj::Tcb, vaddr: u64) -> Option<&'s cap::Frame> {
     let mut table = tcb.slots.iter().find_map(|e| match &e.cap {
         Cap::PageTable(p) if e.slot == obj::Tcb::SLOT_VSPACE => Some(p.object),
         _ => None,
@@ -1206,7 +1246,7 @@ fn mapped(spec: &InputSpec, tcb: &obj::Tcb, vaddr: u64) -> Option<ObjectId> {
         };
         let entry = pt.slots.iter().find(|e| u64::from(e.slot.0) == index)?;
         match (&entry.cap, level) {
-            (Cap::Frame(f), 2) => return Some(f.object),
+            (Cap::Frame(f), 2) => return Some(f),
             (Cap::PageTable(p), 0 | 1) => table = p.object,
             _ => return None,
         }
@@ -1224,23 +1264,45 @@ fn mapped(spec: &InputSpec, tcb: &obj::Tcb, vaddr: u64) -> Option<ObjectId> {
 /// ([`abi::channel_pages`]), the client's page and then its own for that client. Each channel is to
 /// be one namespace's at the server's label: the one with the channel's mark. The frames the
 /// server maps at the channel's two pages are to be of that namespace's two labels, and the
-/// files the channel shows are to be the namespace's.
+/// files the channel shows are to be the namespace's. And where it is told its serial port is
+/// ([`abi::ARG_UART`]), it is to map a frame of a label that names a device, to write: what
+/// every client writes goes there.
 ///
 /// A client's thread is to be of a label that has a namespace: it is to be told the
 /// namespace's mark for its name ([`abi::ARG_NAME`]), and to map frames of the namespace's
 /// two labels at the two pages of its one channel.
+///
+/// Each is to map the page it writes so that it may, there where its program looks: a client
+/// its own, and a server its own for that client. And each page is to start as zeroes, as seL4
+/// makes a frame, with nothing filled in, which the other side would take for a message.
 ///
 /// And each namespace is to be one channel's, and one client's. A description with no server
 /// and no client keeps to a policy with no namespace.
 pub fn namespaces(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
     let of = labels(spec, policy)?;
     let label = |id: ObjectId| of.get(usize::try_from(id.0).ok()?).copied();
-    // A channel's two pages, as the thread maps them: the label of the frame at each.
+    // A channel's two pages, as the thread maps them.
     let pages = |tcb: &obj::Tcb, channel: u64| {
-        abi::channel_pages(told(tcb, abi::ARG_PAGE), channel)
-            .map(|at| mapped(spec, tcb, at).and_then(label))
+        abi::channel_pages(told(tcb, abi::ARG_PAGE), channel).map(|at| mapped(spec, tcb, at))
     };
+    let labelled = |pages: [Option<&cap::Frame>; 2]| pages.map(|f| f.and_then(|f| label(f.object)));
     let by = |n: &Namespace, pages: [Option<&str>; 2]| pages == [Some(&*n.asks), Some(&*n.told)];
+    // Whether the thread may use a channel's two pages as its program does, `writes` being the
+    // one it writes, and each starts as zeroes.
+    let usable = |pages: [Option<&cap::Frame>; 2], writes: usize| {
+        for (i, f) in pages.into_iter().flatten().enumerate() {
+            let page = label(f.object).unwrap_or_default();
+            if !f.rights.read || (i == writes && !f.rights.write) {
+                let does = if i == writes { "write" } else { "read" };
+                return Err(format!("it may not {does} {page} where its program does"));
+            }
+            match spec.objects.get(usize::from(f.object)).map(|o| &o.object) {
+                Some(Object::Frame(o)) if o.init.entries.is_empty() => {}
+                _ => return Err(format!("{page} doesn't start as zeroes")),
+            }
+        }
+        Ok(())
+    };
     let (mut served, mut spoke) = (BTreeSet::new(), BTreeSet::new());
     for (named, &at) in spec.objects.iter().zip(&of) {
         let Object::Tcb(tcb) = &named.object else {
@@ -1261,13 +1323,16 @@ pub fn namespaces(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
                         .ok_or(format!(
                             "{name}: its channel {channel} is {mark}'s, and no namespace at {at} is"
                         ))?;
-                    let found = pages(tcb, channel);
+                    let maps = pages(tcb, channel);
+                    let found = labelled(maps);
                     if !by(n, found) {
                         return Err(format!(
                             "{name}: its channel {channel}, {mark}'s, is by pages of {found:?}, and {}'s namespace by {} and {}",
                             n.of, n.asks, n.told
                         ));
                     }
+                    usable(maps, 1)
+                        .map_err(|e| format!("{name}: its channel {channel}, {mark}'s: {e}"))?;
                     let shown: BTreeSet<&[u8]> = view.files().iter().map(|f| f.name).collect();
                     let wanted: BTreeSet<&[u8]> = n.shows.iter().map(String::as_bytes).collect();
                     if shown != wanted {
@@ -1287,6 +1352,17 @@ pub fn namespaces(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
                         ));
                     }
                 }
+                let port = told(tcb, abi::ARG_UART);
+                let device = mapped(spec, tcb, port).filter(|f| {
+                    let of = label(f.object);
+                    let mut labels = policy.label.iter();
+                    f.rights.write && labels.any(|l| Some(&*l.name) == of && !l.devices.is_empty())
+                });
+                if device.is_none() {
+                    return Err(format!(
+                        "{name}: it is told its serial port is at {port:#x}, where it may write no device"
+                    ));
+                }
             }
             abi::ROLE_CLIENT => {
                 let n = policy.namespace.iter().find(|n| n.of == at).ok_or(format!(
@@ -1299,13 +1375,15 @@ pub fn namespaces(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
                         n.mark
                     ));
                 }
-                let found = pages(tcb, 0);
+                let maps = pages(tcb, 0);
+                let found = labelled(maps);
                 if !by(n, found) {
                     return Err(format!(
                         "{name}: it speaks by pages of {found:?}, and its namespace by {} and {}",
                         n.asks, n.told
                     ));
                 }
+                usable(maps, 0).map_err(|e| format!("{name}: {e}"))?;
                 if !spoke.insert(at) {
                     return Err(format!("{name}: {at}'s second client"));
                 }

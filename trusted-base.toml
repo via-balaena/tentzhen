@@ -259,7 +259,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2421
+lines = 2471
 
 [[entry]]
 id = "riscv-computer-build"
@@ -394,6 +394,6 @@ proof = ["firmware/ninep/src/spec.rs", "firmware/ninep/src/lemmas.rs"]
 proof_lines = 1296
 
 [count]
-unproved = 11803
+unproved = 11853
 proved = 186
 proof = 1296

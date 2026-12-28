@@ -1,7 +1,7 @@
 use std::collections::BTreeSet;
 use std::ops::Range;
 
-use sel4_capdl_initializer_types::UntypedCover;
+use sel4_capdl_initializer_types::{IrqEntry, UntypedCover};
 
 use super::*;
 use crate::platform::Platform;
@@ -520,6 +520,9 @@ fn step0_keeps_to_its_policy() {
     policy::check(&spec().0, &step0_policy(), &qemu()).unwrap();
 }
 
+/// Each capability the check takes confers what l4v says it does, but a frame's in two places. A
+/// thread's IPC buffer confers Read and Write whatever its rights are; and a frame's capability
+/// that doesn't let it be read is refused, whether or not the page may be written or run.
 #[test]
 fn a_capability_confers_what_l4v_says_it_does() {
     use policy::Auth::*;
@@ -553,6 +556,7 @@ fn a_capability_confers_what_l4v_says_it_does() {
     };
     let any = CapSlot(0);
     let bound = obj::Tcb::SLOT_BOUND_NOTIFICATION;
+    let buffer = obj::Tcb::SLOT_IPC_BUFFER;
     for (cap, in_tcb, slot, auth) in [
         (
             ep(r(true, false, false, false)),
@@ -604,6 +608,25 @@ fn a_capability_confers_what_l4v_says_it_does() {
             vec![Read, Write],
         ),
         (frame(r(true, false, true, true)), false, any, vec![Read]),
+        (
+            frame(r(true, false, false, false)),
+            true,
+            buffer,
+            vec![Read, Write],
+        ),
+        (
+            frame(r(false, false, false, false)),
+            true,
+            buffer,
+            vec![Read, Write],
+        ),
+        (
+            frame(r(true, false, false, false)),
+            false,
+            buffer,
+            vec![Read],
+        ),
+        (frame(r(true, false, false, false)), true, any, vec![Read]),
         (
             Cap::Tcb(cap::Tcb {
                 object: ObjectId(0),
@@ -660,6 +683,93 @@ fn a_capability_confers_what_l4v_says_it_does() {
     ] {
         assert!(policy::conferred(&cap, false, any).is_err(), "{cap:?}");
     }
+    // So is a frame's that doesn't let it be read, outside a thread's IPC buffer slot.
+    for (write, executable) in [(false, false), (true, false), (false, true), (true, true)] {
+        let cap = Cap::Frame(cap::Frame {
+            object: ObjectId(0),
+            rights: r(false, write, false, false),
+            cached: true,
+            executable,
+        });
+        for (in_tcb, slot) in [(false, any), (true, any), (false, buffer)] {
+            let e = policy::conferred(&cap, in_tcb, slot).unwrap_err();
+            assert!(e.starts_with("no case written for a frame that may not be read"));
+        }
+    }
+}
+
+/// The slots of the object of `spec` named `name`, to change.
+fn slots_of<'a>(spec: &'a mut InputSpec, name: &str) -> &'a mut Vec<CapTableEntry> {
+    let o = spec
+        .objects
+        .iter_mut()
+        .find(|o| o.name.as_deref() == Some(name))
+        .unwrap_or_else(|| panic!("no {name}"));
+    match &mut o.object {
+        Object::CNode(o) => &mut o.slots,
+        Object::Tcb(o) => &mut o.slots,
+        Object::PageTable(o) => &mut o.slots,
+        other => panic!("{name} has no slots: {other:?}"),
+    }
+}
+
+/// A description that says two things of one slot is refused, in each kind of object that holds
+/// capabilities, though the two be the same; so is a page table's slot past its 512th, and what a
+/// description says of interrupts or ASID pools beside its objects.
+#[test]
+fn a_slot_holds_one_capability_and_nothing_is_said_beside_the_objects() {
+    let (spec, layout) = step4_spec();
+    let policy = step4_policy();
+    let check = |s: &InputSpec| policy::check(s, &policy, &qemu());
+    let leaf = format!("b_pt_{:#x}", layout.asked_at[0] >> 21 << 21);
+    for name in ["b_tcb_main", &leaf, "b_vspace"] {
+        let mut s = spec.clone();
+        let slots = slots_of(&mut s, name);
+        let again = slots[0].clone();
+        let slot = again.slot.0;
+        slots.push(again);
+        assert_eq!(
+            check(&s),
+            Err(format!("{name} holds two capabilities in slot {slot}"))
+        );
+    }
+    let own = Cap::Tcb(cap::Tcb {
+        object: id_of(&spec, "b_tcb_main"),
+    });
+    let mut s = spec.clone();
+    slots_of(&mut s, "b_cnode_main").push(entry(1, own.clone()));
+    assert_eq!(check(&s), Ok(()));
+    slots_of(&mut s, "b_cnode_main").push(entry(1, own));
+    assert_eq!(
+        check(&s),
+        Err("b_cnode_main holds two capabilities in slot 1".to_string())
+    );
+
+    let page = mappings_of(&spec, "b_vspace")[&layout.asked_at[0]].clone();
+    for (slot, says) in [
+        (511, Ok(())),
+        (
+            512,
+            Err(format!(
+                "{leaf} holds a capability in slot 512, past its last"
+            )),
+        ),
+    ] {
+        let mut s = spec.clone();
+        slots_of(&mut s, &leaf).push(entry(slot, Cap::Frame(page.clone())));
+        assert_eq!(check(&s), says);
+    }
+
+    let beside = Err("no case written for interrupts, nor for ASID pools".to_string());
+    let mut s = spec.clone();
+    s.asid_slots.push(id_of(&spec, "b_cnode_main"));
+    assert_eq!(check(&s), beside);
+    let mut s = spec.clone();
+    s.irqs.push(IrqEntry {
+        irq: Word(1),
+        handler: id_of(&spec, "b_cnode_main"),
+    });
+    assert_eq!(check(&s), beside);
 }
 
 /// Step 0's policy with `from` replaced by `to`, which must change it.
@@ -737,7 +847,7 @@ fn a_description_or_a_policy_that_don_t_match_are_refused() {
         panic!("cnode_probe isn't a CNode")
     };
     cnode.slots.push(CapTableEntry {
-        slot: CapSlot(1),
+        slot: CapSlot(2),
         cap: Cap::Tcb(cap::Tcb {
             object: ObjectId(uart.try_into().unwrap()),
         }),
@@ -4789,6 +4899,85 @@ fn step4_keeps_to_its_policy_and_what_a_client_does_may_reach_the_other_only_thr
     }
 }
 
+/// Each frame of step 4's description, given to each of its three partitions, in a page table and
+/// as its thread's IPC buffer, with each choice of whether it may be read, written and run: the
+/// check passes the description where the machine would give the partition no more than step 4's
+/// policy does, and the page may be read, and refuses every other. What the machine gives is
+/// written here from seL4's `maskVMRights` and `makeUserPTE` (`vspace.c`): a page is written only
+/// if it may be read too, and run if it may be, read or not. An IPC buffer is read and written,
+/// whatever its capability says.
+#[test]
+fn no_frame_gives_a_partition_of_step4_s_more_than_its_policy() {
+    let (spec, layout) = step4_spec();
+    let policy = step4_policy();
+    let label = |frame: &str| match frame {
+        "uart" => "serial".to_string(),
+        "asks_b" | "told_b" | "asks_c" | "told_c" => frame.replace('_', "-"),
+        _ => frame.split('_').next().unwrap().to_string(),
+    };
+    // Whether `who` may read, and may write, what `of` labels.
+    let may = |who: &str, of: &str| match (who, of) {
+        ("console", "console" | "serial" | "told-b" | "told-c")
+        | ("b", "b" | "asks-b")
+        | ("c", "c" | "asks-c") => (true, true),
+        ("console", "asks-b" | "asks-c") | ("b", "told-b") | ("c", "told-c") => (true, false),
+        _ => (false, false),
+    };
+    let frames: Vec<&str> = spec
+        .objects
+        .iter()
+        .filter(|o| matches!(o.object, Object::Frame(_)))
+        .map(|o| o.name.as_deref().unwrap())
+        .collect();
+    let past = 2 * PAGE;
+    let free = [
+        ("console", layout.answered_at[1] + past),
+        ("b", layout.told_at[0] + past),
+        ("c", layout.told_at[1] + past),
+    ];
+    let mut passed = [0, 0];
+    let mut stopped = [0, 0];
+    for (who, vaddr) in free {
+        for name in &frames {
+            let (may_read, may_write) = may(who, &label(name));
+            for bits in 0..8 {
+                let [read, write, executable] = [1, 2, 4].map(|bit| bits & bit != 0);
+                let cap = cap::Frame {
+                    object: id_of(&spec, name),
+                    rights: rights(read, write),
+                    cached: true,
+                    executable,
+                };
+                let paged = mapped_in(&spec, &format!("{who}_"), vaddr, cap.clone());
+                let mut buffered = spec.clone();
+                slots_of(&mut buffered, &format!("{who}_tcb_main"))
+                    .iter_mut()
+                    .find(|e| e.slot == obj::Tcb::SLOT_IPC_BUFFER)
+                    .unwrap()
+                    .cap = Cap::Frame(cap);
+                let within = (may_read || !(read || executable)) && (may_write || !(read && write));
+                for (i, (s, want)) in [(paged, within && read), (buffered, may_write)]
+                    .into_iter()
+                    .enumerate()
+                {
+                    let got = policy::check(&s, &policy, &qemu());
+                    let count = if want { &mut passed } else { &mut stopped };
+                    count[i] += 1;
+                    assert_eq!(
+                        got.is_ok(),
+                        want,
+                        "{who}, {name}, read {read}, write {write}, run {executable}, {}: {got:?}",
+                        ["in a page table", "as its IPC buffer"][i]
+                    );
+                }
+            }
+        }
+    }
+    let each = 3 * 8 * frames.len();
+    assert_eq!([0, 1].map(|i| passed[i] + stopped[i]), [each; 2]);
+    assert!(passed.iter().chain(&stopped).all(|&n| n > 0));
+}
+
 /// `spec` with a second thread like the one named `tcb`, named that and `_twin`.
 fn with_twin(spec: &InputSpec, tcb: &str) -> InputSpec {
     let mut s = spec.clone();
@@ -4837,6 +5026,48 @@ fn with_big_page(spec: &InputSpec, table: &str, slot: u32, frame: &str) -> Input
         },
         cached: true,
         executable: false,
+    });
+    s
+}
+
+/// `spec` with what the partition whose names begin with `prefix` maps at `vaddr` given the
+/// rights `read` and `write`, and mapped again two pages past `after` as it was.
+fn moved(
+    spec: &InputSpec,
+    prefix: &str,
+    vaddr: u64,
+    after: u64,
+    read: bool,
+    write: bool,
+) -> InputSpec {
+    let was = mappings_of(spec, &format!("{prefix}vspace"))[&vaddr].clone();
+    let mut s = mapped_in(spec, prefix, after + 2 * PAGE, was.clone());
+    let slot = CapSlot(((vaddr >> 12) & 0x1ff).try_into().unwrap());
+    slots_of(&mut s, &format!("{prefix}pt_{:#x}", vaddr >> 21 << 21))
+        .iter_mut()
+        .find(|e| e.slot == slot)
+        .unwrap()
+        .cap = Cap::Frame(cap::Frame {
+        rights: rights(read, write),
+        ..was
+    });
+    s
+}
+
+/// `spec` with the frame named `frame` filled, at its start, from a file.
+fn filled(spec: &InputSpec, frame: &str) -> InputSpec {
+    let mut s = spec.clone();
+    let id = usize::from(id_of(spec, frame));
+    let Object::Frame(f) = &mut s.objects[id].object else {
+        panic!("{frame} isn't a frame")
+    };
+    assert!(f.init.entries.is_empty(), "{frame}");
+    f.init.entries.push(FillEntry {
+        range: 0..64,
+        content: FillEntryContent::Data(FillEntryContentFileOffset {
+            file: "partition.elf".into(),
+            file_offset: 0,
+        }),
     });
     s
 }
@@ -4942,8 +5173,11 @@ fn what_each_of_step4_s_channels_shows_is_one_register_of_its_description() {
 /// page, or a client its own; in which a client is told another letter; in which a thread of
 /// a client's label is a server;
 /// in which the console's thread or a client's has another role; or in which a second thread
-/// serves a namespace's channel, or is its client. So is a description under a policy that
-/// leaves out a namespace.
+/// serves a namespace's channel, or is its client. So is one in which the console or a client may
+/// not write, or may not read, a page where its program does, though it may elsewhere; one in
+/// which a channel's page starts with something in it; and one in which the console is told its
+/// serial port is where it may write no device. So is a description under a policy that leaves
+/// out a namespace.
 #[test]
 fn step4_keeps_to_the_namespaces_its_policy_names() {
     let (spec, layout) = step4_spec();
@@ -4972,6 +5206,9 @@ fn step4_keeps_to_the_namespaces_its_policy_names() {
     assert_ne!(format!("{policy:?}"), format!("{turned_policy:?}"));
 
     let console = "console_tcb_main";
+    let [elsewhere, unwritten] = [layout.answered_at[1], layout.uart].map(|at| {
+        format!("{console}: it is told its serial port is at {at:#x}, where it may write no device")
+    });
     let cases = [
         (
             turned.clone(),
@@ -5078,6 +5315,82 @@ fn step4_keeps_to_the_namespaces_its_policy_names() {
         (
             with_told(&spec, console, abi::ARG_ROLE, abi::ROLE_CLIENT),
             "console_tcb_main: a client, and its label, console, has no namespace",
+        ),
+        // The console's page for b where its program writes it, but only to read there, though it
+        // may write it elsewhere; and each page a program reads, not to be read there.
+        (
+            moved(
+                &spec,
+                "console_",
+                layout.answered_at[0],
+                layout.answered_at[1],
+                true,
+                false,
+            ),
+            "console_tcb_main: its channel 0, b's: it may not write told-b where its program does",
+        ),
+        (
+            moved(
+                &spec,
+                "console_",
+                layout.heard_at[1],
+                layout.answered_at[1],
+                false,
+                false,
+            ),
+            "console_tcb_main: its channel 1, c's: it may not read asks-c where its program does",
+        ),
+        (
+            moved(
+                &spec,
+                "b_",
+                layout.asked_at[0],
+                layout.told_at[0],
+                true,
+                false,
+            ),
+            "b_tcb_main: it may not write asks-b where its program does",
+        ),
+        (
+            moved(
+                &spec,
+                "c_",
+                layout.told_at[1],
+                layout.told_at[1],
+                false,
+                false,
+            ),
+            "c_tcb_main: it may not read told-c where its program does",
+        ),
+        // A page with a message in it before anyone wrote one.
+        (
+            filled(&spec, "asks_c"),
+            "console_tcb_main: its channel 1, c's: asks-c doesn't start as zeroes",
+        ),
+        (
+            filled(&spec, "told_b"),
+            "console_tcb_main: its channel 0, b's: told-b doesn't start as zeroes",
+        ),
+        // The console's serial port at no address, at its own page for c, which c would read, and
+        // at the port, but only to read there.
+        (
+            with_told(&spec, console, abi::ARG_UART, 0),
+            "console_tcb_main: it is told its serial port is at 0x0, where it may write no device",
+        ),
+        (
+            with_told(&spec, console, abi::ARG_UART, layout.answered_at[1]),
+            &elsewhere,
+        ),
+        (
+            moved(
+                &spec,
+                "console_",
+                layout.uart,
+                layout.answered_at[1],
+                true,
+                false,
+            ),
+            &unwritten,
         ),
         // A second thread of the console's that serves the same channels, and a second of b's.
         (
