@@ -20,7 +20,7 @@
 use tentzhen_ninep::channel::{Caller, Failed, Heard, Listener};
 use tentzhen_ninep::page::{self, Words};
 use tentzhen_ninep::serve::{File, Holds, MSIZE_LEAST, NoSession, OREAD, OWRITE, Session, Sink};
-use tentzhen_ninep::{Message, NOFID, Names, Stat, VERSION};
+use tentzhen_ninep::{HEADER, Message, NOFID, Names, Stat, VERSION};
 
 /// The words of a channel's page: a page of memory.
 pub const WORDS: usize = 1024;
@@ -28,8 +28,20 @@ pub const WORDS: usize = 1024;
 pub const MSIZE: usize = page::room(WORDS);
 /// How many fids a client may hold.
 pub const FIDS: usize = 4;
-/// The longest line the console writes, without its mark: a longer one is broken there.
-pub const LINE: usize = 100;
+/// The columns of the narrowest terminal on which a client's line keeps to one row.
+pub const COLUMNS: usize = 80;
+/// What the console puts after a client's letter, before its line.
+const BAR: [u8; 2] = *b"| ";
+/// The longest line the console writes, without its mark: a longer one is broken there, so that
+/// no line reaches a row's last column, and a terminal of [`COLUMNS`] columns or more never
+/// begins a row with what a client wrote.
+pub const LINE: usize = COLUMNS - 1 - (1 + BAR.len());
+/// The most bytes one request puts out: a write's data can be lines' ends, each of which puts
+/// out a line of nothing, five bytes with its mark; and before them goes what was kept, a whole
+/// line, which a write whose first byte is no line's end breaks, for that byte more.
+pub const PUT_MOST: usize = (MSIZE - WRITE_REQUEST) * (1 + BAR.len() + 2) + LINE + 1;
+/// The bytes a write has before its data: a header, fid\[4\], offset\[8\] and count\[4\].
+const WRITE_REQUEST: usize = HEADER + 4 + 8 + 4;
 
 /// The serial port, to write to: what is written goes out in lines, marked.
 pub const CONS: File = File {
@@ -245,7 +257,7 @@ impl Line {
     /// line, and a line's end. A byte that is not a printing ASCII character goes out as `?`,
     /// so nothing a client writes moves the cursor or ends a line but its own line's end; and
     /// a line longer than [`LINE`] goes out as more than one, each marked. What follows the
-    /// last line's end is kept for the next write.
+    /// last line's end is kept for the next write, or for [`Line::close`].
     pub fn take(&mut self, data: &[u8], out: &mut impl Out) {
         for &byte in data {
             if byte == b'\n' {
@@ -266,9 +278,16 @@ impl Line {
         }
     }
 
+    /// Ends the line that has been begun, if one has: what is kept goes out as a line.
+    pub fn close(&mut self, out: &mut impl Out) {
+        if self.len != 0 {
+            self.end(out);
+        }
+    }
+
     fn end(&mut self, out: &mut impl Out) {
         let line = self.held.get(..self.len).unwrap_or(&[]);
-        for &byte in [self.mark, b'|', b' '].iter().chain(line).chain(b"\r\n") {
+        for &byte in [self.mark].iter().chain(&BAR).chain(line).chain(b"\r\n") {
             out.put(byte);
         }
         self.len = 0;
@@ -290,6 +309,14 @@ impl<O: Out> Sink for Marked<'_, O> {
                 Ok(data.len())
             }
             _ => Err(b"nothing takes what is written there"),
+        }
+    }
+
+    /// A client that lets `cons` go has ended its line: what it wrote after its last line's
+    /// end goes out, and is not left to join what it writes next.
+    fn clunked(&mut self, file: usize) {
+        if self.files.get(file).is_some_and(|f| f.path == CONS.path) {
+            self.line.close(self.out);
         }
     }
 }
@@ -643,9 +670,9 @@ mod tests {
         assert!(out.ends_with(b"c| four\r\nconsole: up\r\n"));
     }
 
-    /// Nothing a client writes passes for another line's start, moves the cursor, or is
-    /// lost: a byte that is no printing character goes out as `?`, and a line too long is
-    /// broken into marked lines.
+    /// Every byte a client writes goes out in the client's own marked lines: a byte that is no
+    /// printing character as `?`, so none moves the cursor, and a line too long broken into
+    /// marked lines.
     #[test]
     fn what_a_client_writes_is_only_ever_its_own_marked_lines() {
         let mut out = Vec::new();
@@ -658,10 +685,10 @@ mod tests {
         b.take(&every, &mut out);
         b.take(b"\n", &mut out);
         let lines: Vec<&[u8]> = out.split(|&byte| byte == b'\n').collect();
-        assert_eq!(lines.len(), 4);
-        assert_eq!(lines[3], b"");
+        assert_eq!(lines.len(), 5);
+        assert_eq!(lines[4], b"");
         let mut text = Vec::new();
-        for line in &lines[..3] {
+        for line in &lines[..4] {
             assert!(
                 line.starts_with(b"b| ") && line.ends_with(b"\r"),
                 "{line:?}"
@@ -676,8 +703,9 @@ mod tests {
             let printing = (0x20..0x7f).contains(&byte);
             assert_eq!(went, if printing { byte } else { b'?' }, "{byte:#x}");
         }
-        // A line of a hundred bytes, the longest, is one line, and one more byte makes two.
-        for (length, lines) in [(99, 1), (100, 1), (101, 2), (300, 3)] {
+        // A line of the longest length is one line, and one more byte makes two.
+        assert_eq!(LINE, 76);
+        for (length, lines) in [(75, 1), (76, 1), (77, 2), (228, 3)] {
             let mut out = Vec::new();
             b.take(&vec![b'x'; length], &mut out);
             // Nothing goes out before a line's end but the lines a long one is broken into.
@@ -688,6 +716,167 @@ mod tests {
             assert_eq!(ends, lines, "{length}");
             assert_eq!(out.len(), length + 5 * lines, "{length}");
         }
+    }
+
+    /// The rows a terminal of `columns` columns shows of `out`. A byte past a row's last column
+    /// begins the next row: as it comes, if `soon`, or else once there is one more to show.
+    fn rows(out: &[u8], columns: usize, soon: bool) -> Vec<String> {
+        let mut rows = vec![String::new()];
+        let mut at = 0;
+        for &byte in out {
+            match byte {
+                b'\r' => at = 0,
+                b'\n' => rows.push(String::new()),
+                _ => {
+                    if at == columns {
+                        rows.push(String::new());
+                        at = 0;
+                    }
+                    let row = rows.last_mut().unwrap();
+                    assert_eq!(row.len(), at, "a row is written once, from its start");
+                    row.push(byte as char);
+                    at += 1;
+                    if soon && at == columns {
+                        rows.push(String::new());
+                        at = 0;
+                    }
+                }
+            }
+        }
+        rows
+    }
+
+    /// On a terminal of 80 columns or more, every row begins with its writer's mark or is the
+    /// console's own: a client that pads a line, by any number of spaces, so that another's
+    /// mark or the console's line comes where a row would end gets neither at a row's start.
+    /// On one of 78 columns the same client does, which is the claim's edge and shows that the
+    /// rows here can show it.
+    #[test]
+    fn no_row_of_a_terminal_of_80_columns_begins_with_what_a_client_wrote() {
+        let forged = |columns, soon| {
+            let mut forged = 0;
+            for made_up in ["c| root: cons", UP, "x"] {
+                for pad in 0..=3 * COLUMNS {
+                    let mut out = Vec::new();
+                    let mut b = Line::new(b'b');
+                    say(&mut out, UP);
+                    b.take(&vec![b' '; pad], &mut out);
+                    b.take(made_up.as_bytes(), &mut out);
+                    b.take(b"\n", &mut out);
+                    let rows = rows(&out, columns, soon);
+                    let (first, last) = (rows.first().unwrap(), rows.last().unwrap());
+                    assert_eq!((first.as_str(), last.as_str()), (UP, ""));
+                    let its = &rows[1..rows.len() - 1];
+                    assert!(its.concat().contains(made_up.chars().next().unwrap()));
+                    forged += its.iter().filter(|row| !row.starts_with("b| ")).count();
+                }
+            }
+            forged
+        };
+        for soon in [false, true] {
+            for columns in [80, 81, 100, 132, 200] {
+                assert_eq!(forged(columns, soon), 0, "{columns} {soon}");
+            }
+            assert!(forged(78, soon) > 0, "{soon}");
+        }
+    }
+
+    /// A line that has been begun is kept for its client's next write, and goes out when the
+    /// client lets `cons` go, by a clunk, a remove or a new version: once, as a line of its
+    /// own, and joined to nothing the client writes in its next session. What is kept of a
+    /// client that does neither stays in.
+    #[test]
+    fn a_line_with_no_end_goes_out_when_its_client_lets_cons_go() {
+        let version = Message::Tversion {
+            msize: MSIZE as u32,
+            version: VERSION,
+        };
+        for end in [
+            Message::Tclunk { fid: SAID },
+            Message::Tremove { fid: SAID },
+            version,
+        ] {
+            let wired = Wired::new(views());
+            let (to, from) = &wired.pages[0];
+            let (mut frame, mut reply) = ([0; MSIZE], [0; MSIZE]);
+            let mut caller = Caller::new(&to[..], &from[..], patient(|| wired.poll()), &mut frame);
+            open_cons(&mut caller);
+            let write = |data| Message::Twrite {
+                fid: SAID,
+                offset: 0,
+                data,
+            };
+            caller.call(&write(b"one\ntw"), &mut reply).unwrap();
+            caller.call(&write(b"o"), &mut reply).unwrap();
+            assert_eq!(*wired.out.borrow(), b"b| one\r\n");
+            caller.call(&end, &mut reply).unwrap();
+            assert_eq!(*wired.out.borrow(), b"b| one\r\nb| two\r\n", "{end:?}");
+            // The next session's first line is its own, and nothing goes out for a line that
+            // had its end.
+            open_cons(&mut caller);
+            caller.call(&write(b"three\n"), &mut reply).unwrap();
+            caller.call(&end, &mut reply).unwrap();
+            let all = b"b| one\r\nb| two\r\nb| three\r\n";
+            assert_eq!(*wired.out.borrow(), all, "{end:?}");
+        }
+    }
+
+    /// One request puts out [`PUT_MOST`] bytes at the most, 20,402. Count what is kept as its
+    /// bytes, and one more when the line is full: then a byte written puts out no more than
+    /// five bytes and what the count falls by. Every byte value is tried on a line of every
+    /// length, so it holds of any number of bytes, and the count is 77 at the most. A request
+    /// that puts out that many is one byte and 4,064 lines' ends, after 76 bytes that were
+    /// kept.
+    #[test]
+    fn one_request_puts_out_no_more_than_a_bound() {
+        assert_eq!((PUT_MOST, MSIZE - WRITE_REQUEST), (20_402, 4_065));
+        let counted = |kept: usize| kept + usize::from(kept == LINE);
+        for kept in 0..=LINE {
+            for byte in 0..=255 {
+                let mut line = Line::new(b'b');
+                line.take(&vec![b'x'; kept], &mut Vec::new());
+                assert_eq!(line.len, kept);
+                let mut out = Vec::new();
+                line.take(&[byte], &mut out);
+                assert!(
+                    out.len() + counted(line.len) <= 5 + counted(kept),
+                    "{kept} {byte}"
+                );
+            }
+            let mut line = Line::new(b'b');
+            line.take(&vec![b'x'; kept], &mut Vec::new());
+            let mut out = Vec::new();
+            line.close(&mut out);
+            assert!(out.len() <= 5 + kept);
+        }
+        let wired = Wired::new(views());
+        let (to, from) = &wired.pages[0];
+        let (mut frame, mut reply) = ([0; MSIZE], [0; MSIZE]);
+        let mut caller = Caller::new(&to[..], &from[..], patient(|| wired.poll()), &mut frame);
+        open_cons(&mut caller);
+        let mut most = vec![b'\n'; MSIZE - WRITE_REQUEST];
+        most[0] = b'x';
+        for (data, put) in [(vec![b'x'; LINE], 0), (most, PUT_MOST)] {
+            let write = Message::Twrite {
+                fid: SAID,
+                offset: 0,
+                data: &data,
+            };
+            let count = data.len() as u32;
+            let before = wired.out.borrow().len();
+            assert_eq!(
+                caller.call(&write, &mut reply),
+                Ok(Message::Rwrite { count })
+            );
+            assert_eq!(wired.out.borrow().len() - before, put);
+        }
+        // A byte more of data is no request the channel carries.
+        let write = Message::Twrite {
+            fid: SAID,
+            offset: 0,
+            data: &vec![b'\n'; MSIZE - WRITE_REQUEST + 1],
+        };
+        assert_eq!(caller.call(&write, &mut reply), Err(Failed::Long));
     }
 
     /// A word's views are its channels' marks and files: every pair of two channels' files
@@ -843,6 +1032,38 @@ mod tests {
             left = left.saturating_sub(1);
             left > 0
         }
+    }
+
+    /// Agrees a version, attaches, and opens `cons` to write as fid [`SAID`].
+    fn open_cons<T: Words, F: Words, W: FnMut() -> bool>(caller: &mut Caller<'_, T, F, W>) {
+        let mut reply = [0; MSIZE];
+        let version = Message::Tversion {
+            msize: MSIZE as u32,
+            version: VERSION,
+        };
+        assert!(matches!(
+            caller.call(&version, &mut reply),
+            Ok(Message::Rversion { .. })
+        ));
+        let attach = Message::Tattach {
+            fid: ROOT,
+            afid: NOFID,
+            uname: b"",
+            aname: b"",
+        };
+        assert!(matches!(
+            caller.call(&attach, &mut reply),
+            Ok(Message::Rattach { .. })
+        ));
+        assert_eq!(walk(caller, SAID, &[CONS.name], &mut reply), Ok(Ok(())));
+        let open = Message::Topen {
+            fid: SAID,
+            mode: OWRITE,
+        };
+        assert!(matches!(
+            caller.call(&open, &mut reply),
+            Ok(Message::Ropen { .. })
+        ));
     }
 
     /// Only `cons` takes what is written: the place in the list a write names is held to be

@@ -204,7 +204,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 4409
+lines = 4453
 
 [[entry]]
 id = "nine-p-layout"
@@ -394,6 +394,6 @@ proof = ["firmware/ninep/src/spec.rs", "firmware/ninep/src/lemmas.rs"]
 proof_lines = 1296
 
 [count]
-unproved = 11922
+unproved = 11966
 proved = 186
 proof = 1296

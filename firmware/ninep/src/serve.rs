@@ -15,7 +15,7 @@
 //! may do), keep more than one request at a time (a flush has nothing to flush), or serve a
 //! tree deeper than its root.
 
-use crate::{Message, NOFID, QID, Qid, Qids, READ_REPLY, STAT, Stat, VERSION, WALK};
+use crate::{HEADER, Message, NOFID, QID, Qid, Qids, READ_REPLY, STAT, Stat, VERSION, WALK};
 
 /// The root directory's number, which no file's is.
 pub const ROOT: u64 = 0;
@@ -33,9 +33,11 @@ pub const ORDWR: u8 = 2;
 pub const OEXEC: u8 = 3;
 pub const OTRUNC: u8 = 0x10;
 pub const ORCLOSE: u8 = 0x40;
-/// The smallest message size a session is made with: every reply but a read's fits in it, the
-/// longest being a walk's of sixteen qids, 217 bytes.
+/// The smallest message size a session is made with: every reply but a read's and an error's
+/// fits in it, the longest being a walk's of sixteen qids, 217 bytes. A read's is cut to the
+/// size agreed, and so is an error's text.
 pub const MSIZE_LEAST: u32 = 256;
+const MSIZE_LEAST_BYTES: usize = MSIZE_LEAST as usize;
 /// The longest name a file may have.
 pub const NAME_MOST: usize = 28;
 /// The owner, the group and the last changer every stat names.
@@ -106,6 +108,10 @@ pub trait Sink {
     /// Takes `data`, written to the file at place `file` in the list the session was made
     /// with, and gives how many bytes of it were taken, or what an error's reply is to say.
     fn write(&mut self, file: usize, data: &[u8]) -> Result<usize, &'static [u8]>;
+
+    /// A fid that was open to write to the file at place `file` is let go: by a clunk, by a
+    /// remove, or by a version, which ends the session before it.
+    fn clunked(&mut self, _file: usize) {}
 }
 
 /// Why there is no session.
@@ -206,8 +212,9 @@ impl<'a, const FIDS: usize> Session<'a, FIDS> {
 
     /// Answers `request`, a frame as it came: writes the reply at the start of `reply` and
     /// gives its length. A frame that is no message is answered with an error under the tag
-    /// its header gives, and one too short for a header with nothing. There is nothing, too,
-    /// when `reply` has no room for the error a request is answered with.
+    /// its header gives, and one too short for a header with nothing. With `reply` shorter
+    /// than [`MSIZE_LEAST`] a request is not done, and gets nothing: so none is done and then
+    /// answered with an error for want of room.
     pub fn handle(
         &mut self,
         sink: &mut impl Sink,
@@ -221,7 +228,7 @@ impl<'a, const FIDS: usize> Session<'a, FIDS> {
     }
 
     /// Answers `message`, which came under `tag` in a frame of `length` bytes: with its reply,
-    /// or an error, or nothing when `reply` has no room for the error.
+    /// or an error, or nothing when `reply` is shorter than [`MSIZE_LEAST`].
     fn respond(
         &mut self,
         sink: &mut impl Sink,
@@ -230,6 +237,9 @@ impl<'a, const FIDS: usize> Session<'a, FIDS> {
         message: Message,
         reply: &mut [u8],
     ) -> Option<usize> {
+        if reply.len() < MSIZE_LEAST_BYTES {
+            return None;
+        }
         // Once a size is agreed, no request longer than it is answered but with an error, and
         // no reply is longer. A version agrees it anew.
         let agreed = usize::try_from(self.msize).unwrap_or(usize::MAX);
@@ -247,7 +257,10 @@ impl<'a, const FIDS: usize> Session<'a, FIDS> {
         };
         match answered {
             Ok(len) => Some(len),
-            Err(ename) => Message::Rerror { ename }.write(tag, reply).ok(),
+            Err(ename) => {
+                let ename = cut(ename, reply.len().saturating_sub(HEADER + 2));
+                Message::Rerror { ename }.write(tag, reply).ok()
+            }
         }
     }
 
@@ -276,6 +289,20 @@ impl<'a, const FIDS: usize> Session<'a, FIDS> {
     fn set(&mut self, slot: usize, fid: Option<Fid>) {
         if let Some(held) = self.fids.get_mut(slot) {
             *held = fid;
+        }
+    }
+
+    /// Lets the fid in `slot` go, if there is one, and tells the partition when it was open to
+    /// write.
+    fn let_go(&mut self, sink: &mut impl Sink, slot: usize) {
+        let held = self.fids.get_mut(slot).and_then(Option::take);
+        if let Some(Fid {
+            at: At::File(file),
+            open: Some(Open { write: true, .. }),
+            ..
+        }) = held
+        {
+            sink.clunked(file);
         }
     }
 
@@ -340,7 +367,9 @@ impl<'a, const FIDS: usize> Session<'a, FIDS> {
             Message::Tversion { msize, version } => {
                 // Whatever comes of it, the session before is over.
                 self.msize = 0;
-                self.fids = [None; FIDS];
+                for slot in 0..FIDS {
+                    self.let_go(sink, slot);
+                }
                 let ours = self.most.min(msize);
                 let known = version == VERSION
                     || version
@@ -546,13 +575,13 @@ impl<'a, const FIDS: usize> Session<'a, FIDS> {
             }
             Message::Tclunk { fid } => {
                 let (slot, _) = self.find(fid)?;
-                self.set(slot, None);
+                self.let_go(sink, slot);
                 Message::Rclunk
             }
             Message::Tremove { fid } => {
                 // A remove clunks its fid, though nothing is removed.
                 let (slot, _) = self.find(fid)?;
-                self.set(slot, None);
+                self.let_go(sink, slot);
                 return Err(said::PERMISSION);
             }
             Message::Tstat { fid } => {
@@ -588,6 +617,20 @@ impl<'a, const FIDS: usize> Session<'a, FIDS> {
         };
         answer.write(tag, reply).map_err(|_| said::NO_ROOM)
     }
+}
+
+/// The start of `ename` that `room` bytes hold, which ends where a character of its text does:
+/// "a long error string in an Rerror message should be truncated if necessary" (`intro`, in the
+/// manual).
+fn cut(ename: &[u8], room: usize) -> &[u8] {
+    let mut most = ename.len().min(room);
+    // A character's bytes after its first, three at the most, each begin with the bits 10.
+    for _ in 0..3 {
+        if ename.get(most).is_some_and(|byte| byte & 0xc0 == 0x80) {
+            most = most.saturating_sub(1);
+        }
+    }
+    ename.get(..most).unwrap_or(&[])
 }
 
 /// Answers a frame that is no message: with an error under the tag its header gives, or with
@@ -652,7 +695,7 @@ fn begun(files: &'static [File]) -> Session<'static, 5> {
 mod checks {
     use super::*;
     use crate::checks::{any_message_of, any_start};
-    use crate::{HEADER, Names, kind, size};
+    use crate::{Names, kind, size};
 
     /// A file to write to, and one of more bytes than the size the session agreed: a read
     /// of it is the reply that the size is to cut.
@@ -997,6 +1040,7 @@ mod tests {
     #[derive(Default)]
     struct Taken {
         writes: Vec<(usize, Vec<u8>)>,
+        clunked: Vec<usize>,
         fails: Option<&'static [u8]>,
         says: Option<usize>,
     }
@@ -1008,6 +1052,9 @@ mod tests {
             }
             self.writes.push((file, data.to_vec()));
             Ok(self.says.unwrap_or(data.len()))
+        }
+        fn clunked(&mut self, file: usize) {
+            self.clunked.push(file);
         }
     }
 
@@ -1852,6 +1899,131 @@ mod tests {
         }
     }
 
+    /// The partition is told when a fid open to write is let go, with the file's place in the
+    /// list, once: by a clunk, by a remove, and by a version, whatever comes of it, each fid of
+    /// the session it ends. It is told of no fid that is not open, or is open to read.
+    #[test]
+    fn the_partition_is_told_when_a_fid_open_to_write_is_let_go() {
+        const OTHERS: &[File] = &[
+            HELLO,
+            CONS,
+            File {
+                name: b"log",
+                path: 7,
+                holds: Holds::Writes,
+            },
+        ];
+        let log = Qid {
+            kind: QTAPPEND,
+            version: 0,
+            path: 7,
+        };
+        let version = |msize, version| Message::Tversion { msize, version };
+        let ends: [&[Message]; 5] = [
+            &[
+                Message::Tclunk { fid: 1 },
+                Message::Tclunk { fid: 2 },
+                Message::Tclunk { fid: 3 },
+            ],
+            &[
+                Message::Tremove { fid: 1 },
+                Message::Tremove { fid: 2 },
+                Message::Tremove { fid: 3 },
+            ],
+            &[version(4096, b"9P2000")],
+            &[version(4096, b"9P1")],
+            &[version(1, b"9P2000")],
+        ];
+        for end in ends {
+            let mut served = Served::started(OTHERS);
+            // A walk to a file, open to nothing, is let go in silence.
+            served.walk(0, 1, &[b"cons"], &[CONS_QID]);
+            served.expect(Message::Tclunk { fid: 1 }, Message::Rclunk);
+            served.walk(0, 1, &[b"log"], &[log]);
+            served.open(1, OWRITE, log);
+            served.walk(0, 2, &[b"hello"], &[HELLO_QID]);
+            served.open(2, OREAD, HELLO_QID);
+            served.walk(0, 3, &[b"cons"], &[CONS_QID]);
+            served.open(3, OWRITE, CONS_QID);
+            assert!(served.taken.clunked.is_empty());
+            for request in end {
+                served.ask(*request);
+            }
+            assert_eq!(served.taken.clunked, [2, 1], "{end:?}");
+            // Each is told of once.
+            served.ask(version(4096, b"9P2000"));
+            assert_eq!(served.taken.clunked, [2, 1], "{end:?}");
+        }
+    }
+
+    /// An error's text is cut to what the size agreed has room for, where a character ends;
+    /// and with less room than the smallest size a session is made with, a request is not done
+    /// and gets no answer, so none is done and then answered with an error for want of room.
+    #[test]
+    fn a_long_error_is_cut_and_no_request_is_done_without_room_for_its_reply() {
+        const LONG: &[u8] = &[b'x'; 300];
+        // A character of three bytes that begins one, two and three bytes before the room ends.
+        const TEXTS: [&str; 3] = [
+            concat!("0123456789", "\u{20ac}"),
+            concat!("012345678", "\u{20ac}"),
+            concat!("01234567", "\u{20ac}"),
+        ];
+        assert_eq!(cut(TEXTS[0].as_bytes(), 11), b"0123456789");
+        assert_eq!(cut(TEXTS[1].as_bytes(), 11), b"012345678");
+        assert_eq!(cut(TEXTS[2].as_bytes(), 11), TEXTS[2].as_bytes());
+        assert_eq!(cut("\u{1f600}".as_bytes(), 3), b"");
+        assert_eq!(cut(b"abc", 0), b"");
+        assert_eq!(cut(b"", 4), b"");
+        let write = Message::Twrite {
+            fid: 1,
+            offset: 0,
+            data: b"abc",
+        };
+        let mut served = Served::new(FILES);
+        served.expect(
+            Message::Tversion {
+                msize: 256,
+                version: b"9P2000",
+            },
+            Message::Rversion {
+                msize: 256,
+                version: b"9P2000",
+            },
+        );
+        served.attach(0);
+        served.walk(0, 1, &[b"cons"], &[CONS_QID]);
+        served.open(1, OWRITE, CONS_QID);
+        served.taken.fails = Some(LONG);
+        let reply = served.ask(write);
+        assert_eq!(reply.len(), 256);
+        let ename = &LONG[..256 - 9];
+        assert_eq!(
+            Message::read(&reply),
+            Ok((served.tag, Message::Rerror { ename }))
+        );
+        // Every request, with a byte less than the room for a reply that a session needs.
+        served.taken.fails = None;
+        let mut requests = requests(0).to_vec();
+        requests.extend([write, Message::Tclunk { fid: 1 }]);
+        let mut names = [0; 64];
+        let up = Names::pack(&[&b".."[..]; 8], &mut names).unwrap();
+        requests.push(Message::Twalk {
+            fid: 0,
+            newfid: 9,
+            names: up,
+        });
+        let before = served.session.clone();
+        for request in requests {
+            let (mut frame, mut reply) = ([0; 256], [0; 255]);
+            let len = request.write(3, &mut frame).unwrap();
+            let session = &mut served.session;
+            let answered = session.handle(&mut served.taken, &frame[..len], &mut reply);
+            assert_eq!(answered, None, "{request:?}");
+            assert_eq!(served.session, before, "{request:?}");
+        }
+        assert!(served.taken.writes.is_empty() && served.taken.clunked.is_empty());
+    }
+
     /// A stat says what the file is: the root a directory named `/`, a file of bytes its
     /// length and that it is read, a file that takes writes that it is append-only and
     /// written. Nothing is created, and no stat is changed; and a flush is answered.
@@ -2053,24 +2225,45 @@ mod tests {
             );
         }
         // The reply's room bounds it too, when it is the smaller; and a root's read then
-        // gives the one entry that fits.
-        let mut served = Served::started(LONG);
-        served.walk(0, 1, &[b"long"], &[long]);
+        // gives the entries that fit: of four with the longest names there are, 86 bytes each,
+        // three.
+        const fn named(name: &'static [u8], path: u64) -> File {
+            File {
+                name,
+                path,
+                holds: Holds::Bytes(&[b'x'; 600]),
+            }
+        }
+        const NAMES: [&[u8]; 4] = [
+            &[b'a'; NAME_MOST],
+            &[b'b'; NAME_MOST],
+            &[b'c'; NAME_MOST],
+            &[b'd'; NAME_MOST],
+        ];
+        const FOUR: &[File] = &[
+            named(NAMES[0], 5),
+            named(NAMES[1], 6),
+            named(NAMES[2], 7),
+            named(NAMES[3], 8),
+        ];
+        let mut served = Served::started(FOUR);
+        served.walk(0, 1, &[NAMES[0]], &[long]);
+        let entry = |name, path| stat(Qid { path, ..long }, 0o444, 600, name);
+        served.is_at(1, &entry(NAMES[0], 5));
         served.open(1, OREAD, long);
         served.open(0, OREAD, ROOT_QID);
-        served.room = 100;
+        served.room = 300;
         let reply = served.ask(Message::Tread {
             fid: 1,
             offset: 0,
             count: 4096,
         });
-        assert_eq!(reply.len(), 100);
-        let reply = served.ask(Message::Tread {
-            fid: 0,
-            offset: 0,
-            count: 4096,
-        });
-        assert_eq!(reply.len(), 11 + 62);
+        assert_eq!(reply.len(), 300);
+        let three = [entry(NAMES[0], 5), entry(NAMES[1], 6), entry(NAMES[2], 7)].concat();
+        assert_eq!(three.len(), 3 * 86);
+        served.read(0, 0, 4096, &three);
+        served.read(0, 3 * 86, 4096, &entry(NAMES[3], 8));
+        served.read(0, 4 * 86, 4096, b"");
     }
 
     /// Whatever the request and whatever its fid is, the reply is the request's own kind, one

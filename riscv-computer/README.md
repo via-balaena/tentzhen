@@ -590,8 +590,9 @@ b| console: not the console's line ?[2J
 b| done
 ```
 
-The program as it was before a client said its name, with the views in the console's own
-code, ran there once before it, and printed the same lines but the names
+The console, the server and the channel's code have changed since that run, and the program as it is
+has not run on the board. The program as it was before a client said its name, with the views in the
+console's own code, ran there once before it, and printed the same lines but the names
 (`../lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`).
 
 ## Tools

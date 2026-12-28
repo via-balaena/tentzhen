@@ -333,8 +333,9 @@ On seL4, each becomes a partition, and the parts meet:
   shown on the trusted console. Split GPG also asks the user first; here that waits until the
   console takes input.
 - **A trusted console** marks which partition each line of output comes from, the serial port's
-  answer to Qubes' window borders. It removes control characters and terminal escape sequences
-  from what partitions send, so that none can forge another's mark or write over one.
+  answer to Qubes' window borders. It removes control characters and terminal escape sequences from
+  what partitions send, and breaks a long line, marked again, before a terminal of 80 columns would
+  wrap it, so that none can forge another's mark or write over one.
 - **Disposable partitions** start again from their image.
 - **One description and one policy,** written in the terms seL4's integrity proof is stated in:
   labels, the objects each holds, and what one label may do to another, in l4v's `auth`
@@ -1207,8 +1208,8 @@ board are from before it.
   iterators over the names and the qids give, and the reader of a stat, are not in it: Kani has
   those to its bounds. Nor is the writer, the server's side of a channel, the page, or the console.
   The reader's code was changed to be proved, after both runs on the board (the record of each names
-  its commit): the program with the proved reader is built for the board (`step4-for-board`) and has
-  not been loaded into it.
+  its commit), and the console, the server and the channel's caller after it: the program as it is
+  is built for the board (`step4-for-board`) and has not been loaded into it.
 
 The second piece is a console and two clients, each a partition, on QEMU and, twice, on the
 board. The console is the first of the plan's services that are 9P servers, and the start of
@@ -1234,35 +1235,38 @@ step 5's trusted console; the clients are there to show it.
   five. The pages are polled: each end looks when its turn in the schedule comes, and no
   partition holds a notification (`exchange-notified`, `unknown`). A channel carries one
   request at a time.
-- **A server's side of a channel** (`tested`, the fifteen claims named `serve-…` that have a
-  test; `checked`, the seven named `serve-…-bound`). `firmware/ninep`'s `serve` answers one
-  client's requests by the manual's section 5: version, attach, flush, walk, open, read, write,
-  clunk, remove and stat. What the channel shows is a list of files fixed when the session is
-  made, a root and the files in it. A name not on the list is not found (`serve-walk`), and
-  nothing is created, removed or changed (`serve-stat`, `serve-clunk`). A frame that is no
-  message is answered with an error under its tag (`serve-no-message`), and no reply is longer
-  than the size agreed (`serve-size`). Kani checks, to a bound, the answer to a message the
-  session has read. Any message of each type, with strings of eight and of two bytes or fewer,
-  sent to a session with fids at the root and at two files, one of them longer than the size
-  agreed, is answered without a panic, with one message under its tag, no longer than the size
-  agreed, and leaves no two fids the same. A request that names a fid is tried about six: the
-  session's four and two it does not hold. A walk, of three short names, is tried from any fid
-  to any. Kani checks apart what answers a frame that is no message. It does not check a frame
-  read and answered in one, nor a request about any fid: given any frame of 24 bytes or fewer
-  to read and answer, it was stopped after ten minutes, and the one harness that passed about
-  any fid was in a run that took 17 GB of memory (`serve-whole-frame`, `unknown`). So what
-  joins the reading to the answering is held by the tests.
-- **The console** (`tested`, the eleven claims named `console-…` that name a test of
-  `tentzhen-console`). `firmware/console` holds the port and serves it as `cons`, a file that is
-  written and not read. Each line a client writes goes out whole, after the mark of the channel
-  it came by, a letter, a bar and a space; a byte that is no printing ASCII character goes out
-  as `?`, and a long line is broken into marked lines, so nothing a client writes passes for
-  another's line or moves the cursor (`console-own-lines`). What a channel shows is not in the
-  console's program: it reads its channels' views from one word it is told, a mark and a set
-  of its files for each, and refuses a word that is none (`console-views`, `console-shows`). On
-  the host, every word the console writes to one client's page is the same whatever the other
-  client does, with the scratch its answers are written in one for both (`console-same`). When
-  an answer comes is not compared.
+- **A server's side of a channel** (`tested`, the claims named `serve-…` that have a test;
+  `checked`, those named `serve-…-bound`). `firmware/ninep`'s `serve` answers one client's requests
+  by the manual's section 5: version, attach, flush, walk, open, read, write, clunk, remove and
+  stat. What the channel shows is a list of files fixed when the session is made, a root and the
+  files in it. A name not on the list is not found (`serve-walk`), and nothing is created, removed
+  or changed (`serve-stat`, `serve-clunk`). A frame that is no message is answered with an error
+  under its tag (`serve-no-message`), and no reply is longer than the size agreed (`serve-size`).
+  Kani checks, to a bound, the answer to a message the session has read. Any message of each type,
+  with strings of eight and of two bytes or fewer, sent to a session with fids at the root and at
+  two files, one of them longer than the size agreed, is answered without a panic, with one message
+  under its tag, no longer than the size agreed, and leaves no two fids the same. A request that
+  names a fid is tried about six: the session's four and two it does not hold. A walk, of three
+  short names, is tried from any fid to any. Kani checks apart what answers a frame that is no
+  message. It does not check a frame read and answered in one, nor a request about any fid: given
+  any frame of 24 bytes or fewer to read and answer, it was stopped after ten minutes, and the one
+  harness that passed about any fid was in a run that took 17 GB of memory (`serve-whole-frame`,
+  `unknown`). So what joins the reading to the answering is held by the tests.
+- **The console** (`tested`, the claims named `console-…`). `firmware/console` holds the port and
+  serves it as `cons`, a file that is written and not read. Each line a client writes goes out
+  whole, after the mark of the channel it came by, a letter, a bar and a space; a byte that is no
+  printing ASCII character goes out as `?`, and a line of more than 76 characters is broken into
+  marked lines (`console-own-lines`). So on a terminal of 80 columns or more no row begins with what
+  a client wrote, and none passes for another's line or the console's (`console-rows`). On a
+  narrower one a client can make a row that does, since the terminal wraps a line with no mark.
+  Until 2026-12-28 lines were broken at 100 characters, and a reader of the code showed it done at
+  80 columns. A line with no end is kept until the client lets `cons` go (`console-ended`), and one
+  request puts out no more than 20,402 bytes (`console-put-most`). What a channel shows is not in
+  the console's program: it reads its channels' views from one word it is told, a mark and a set of
+  its files for each, and refuses a word that is none (`console-views`, `console-shows`). On the
+  host, every word the console writes to one client's page is the same whatever the other client
+  does, with the scratch its answers are written in one for both (`console-same`). When an answer
+  comes is not compared.
 - **A namespace for each client, in the description** (`tested`, `namespace-described`,
   `namespace-policy`, `namespace-read`, `namespace-fixed`). A client's namespace is what it can
   name: the channel its partition maps, and the files the console shows on that channel. Both are
@@ -1305,56 +1309,57 @@ step 5's trusted console; the clients are there to show it.
 - **On the board the earlier program ran once** (`measured`,
   `lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`, lab log 84 to 87;
   `exchange-on-board`). What ran was the program before the namespaces above: its console's views
-  were in its program, and its clients said no name, seven lines each. The program as it is now ran
-  there after it, in the next entry. The system is built for the board on both kernels, under the
-  same policy (`step4-for-board`). The build tool starts it there as it starts step 3's, but gives
-  U-Boot no word to write, since nothing in it reads a clock, and holds what the port gives to the
-  same lines (`tested` against a stand-in, `exchange-board-tool`). With the firmware built from
-  source and then the verified kernel's image in the board's RAM, U-Boot's CRC-32 of the image there
-  was the built file's, and the tool started it. After the console's first line the port gave the
-  seven lines each client was to say then, and no other. By them b's root names `cons` and `hello`,
-  and b read `hello`; c's root names `cons`, and its walk to `hello` was answered `file not found`;
-  each was refused `cons` to read, and a new file; and, by the script, each one's line made up as
-  the console's came out after its own mark, the escape's first byte as `?`. OpenSBI's boot hart was
-  2 in this load, where it was 1 in step 3's, and by its lines the loader started on hart 2 and
-  started hart 1. That is one run, on one kernel: the debug kernel's image is built for the board
-  and has not run there. What it doesn't show is below, and that what crossed the pages was 9P: the
-  run records the port. A second reader checked the record and the log against the recordings and
-  the source, with a script of its own: no hash, count, line or time was wrong. It found that
-  "writes no word of the board's", as this section and the build tool said of the start, had nothing
-  behind it. They said next that no memory write is typed, which a later reader found false too:
-  `fdt move`, which every start types, has U-Boot copy its device tree to another place in RAM. What
-  a run shows is that U-Boot is given no word to write (`mw`); and by U-Boot's source its `bootm`
-  removes, before it jumps, the devices it had started whose drivers ask for that, the USB
-  controller's among them, which writes that controller's registers (`boot/bootm.c`, `bootm_final`,
-  at 5508406582f6; not measured). The same holds of step 3's start, whose log entry counts the words
-  typed to be written. The record and the tool now say which, and the log has two corrections (lab
-  log 87 and 92).
+  were in its program, and its clients said no name, seven lines each. The program with the
+  namespaces ran there after it, in the next entry. The system is built for the board on both
+  kernels, under the same policy (`step4-for-board`). The build tool starts it there as it starts
+  step 3's, but gives U-Boot no word to write, since nothing in it reads a clock, and holds what the
+  port gives to the same lines (`tested` against a stand-in, `exchange-board-tool`). With the
+  firmware built from source and then the verified kernel's image in the board's RAM, U-Boot's
+  CRC-32 of the image there was the built file's, and the tool started it. After the console's first
+  line the port gave the seven lines each client was to say then, and no other. By them b's root
+  names `cons` and `hello`, and b read `hello`; c's root names `cons`, and its walk to `hello` was
+  answered `file not found`; each was refused `cons` to read, and a new file; and, by the script,
+  each one's line made up as the console's came out after its own mark, the escape's first byte as
+  `?`. OpenSBI's boot hart was 2 in this load, where it was 1 in step 3's, and by its lines the
+  loader started on hart 2 and started hart 1. That is one run, on one kernel: the debug kernel's
+  image is built for the board and has not run there. What it doesn't show is below, and that what
+  crossed the pages was 9P: the run records the port. A second reader checked the record and the log
+  against the recordings and the source, with a script of its own: no hash, count, line or time was
+  wrong. It found that "writes no word of the board's", as this section and the build tool said of
+  the start, had nothing behind it. They said next that no memory write is typed, which a later
+  reader found false too: `fdt move`, which every start types, has U-Boot copy its device tree to
+  another place in RAM. What a run shows is that U-Boot is given no word to write (`mw`); and by
+  U-Boot's source its `bootm` removes, before it jumps, the devices it had started whose drivers ask
+  for that, the USB controller's among them, which writes that controller's registers
+  (`boot/bootm.c`, `bootm_final`, at 5508406582f6; not measured). The same holds of step 3's start,
+  whose log entry counts the words typed to be written. The record and the tool now say which, and
+  the log has two corrections (lab log 87 and 92).
 - **On the board, with the namespaces, it ran once** (`measured`,
   `lab/records/2026-12-28-vf2-step4-namespaces-on-the-board.toml`, lab log 88 to 91;
-  `namespace-on-board`). The same firmware and then the verified kernel's image of the program as it
-  is now were loaded into the board's RAM. U-Boot's CRC-32 of the image there was the built file's,
-  and the tool started it, giving U-Boot no word to write. After the console's first line the port
-  gave the eight lines each client is to say, and no other. Each one's first is its name: `name: b`
-  after b's mark, `name: c` after c's. So in that run the console took each client's pages for that
-  client's channel, as far as a client says the name it was told. The seven after it are its view's:
-  b's of `cons` and `hello`, c's of `cons` alone, which is what the word in the description built
-  for the board gives the two channels. OpenSBI's boot hart was 1 in this load, and by its lines the
-  loader started on hart 1 and names no other. That is one run, on one kernel. It doesn't show, on
-  the board, that the views are the word's and not the program's: the control is not built for the
-  board, and the program built for the board is other bytes than the one the control runs on QEMU. A
-  second reader checked the record and the log against the recordings and the source, with a script
-  of its own: no hash, count, line, time or order was wrong. Its findings were of clauses that said
-  more than a kept file shows, and of wording carried over from the earlier run's log entries that
-  their correction had already put right once; the record now says which, and the log has a
-  correction (lab log 91).
+  `namespace-on-board`). The same firmware and then the verified kernel's image of the program with
+  the namespaces were loaded into the board's RAM. U-Boot's CRC-32 of the image there was the built
+  file's, and the tool started it, giving U-Boot no word to write. After the console's first line
+  the port gave the eight lines each client is to say, and no other. Each one's first is its name:
+  `name: b` after b's mark, `name: c` after c's. So in that run the console took each client's pages
+  for that client's channel, as far as a client says the name it was told. The seven after it are
+  its view's: b's of `cons` and `hello`, c's of `cons` alone, which is what the word in the
+  description built for the board gives the two channels. OpenSBI's boot hart was 1 in this load,
+  and by its lines the loader started on hart 1 and names no other. That is one run, on one kernel.
+  It doesn't show, on the board, that the views are the word's and not the program's: the control is
+  not built for the board, and the program built for the board is other bytes than the one the
+  control runs on QEMU. A second reader checked the record and the log against the recordings and
+  the source, with a script of its own: no hash, count, line, time or order was wrong. Its findings
+  were of clauses that said more than a kept file shows, and of wording carried over from the
+  earlier run's log entries that their correction had already put right once; the record now says
+  which, and the log has a correction (lab log 91).
 - **What it doesn't show.** On the board, that the views are the description's and not the
   program's: the control is not built for the board (`namespace-on-board`). What a client that keeps
   to no script can do, beyond the tests' cases and Kani's bounds: one that said another's letter
   would still come out under its own channel's mark (`console-name`). How long one client can hold
-  the console from the other: the console takes one request from each in turn, and sends a client's
-  whole write down the port before it looks at the other's page (`exchange-held-back`, `unknown`).
-  And the console takes no input: the port's other direction is not served.
+  the console from the other: the console takes one request from each in turn, and sends all that a
+  client's request puts out down the port before it looks at the other's page. That is a bound in
+  bytes (`console-put-most`) and none in time (`exchange-held-back`, `unknown`). And the console
+  takes no input: the port's other direction is not served.
 - **Not begun** (`unknown`). `pbit-fw-core` in a partition (`pbit-fw-core`). And nothing
   proves the writer, the server or the console: the step's row asks a proof of the parser,
   which is the reader's, above.

@@ -813,6 +813,16 @@ says = "A clunk frees its fid, open or not, for another use; a remove does too, 
 test = "tentzhen-ninep a_clunk_frees_its_fid_and_a_remove_does_and_removes_nothing"
 
 [[step.claim]]
+id = "serve-let-go"
+says = "The partition is told when a fid open to write is let go, with the file's place in the list, once: by a clunk, by a remove, and by a version, whatever comes of it, for each such fid of the session it ends. It is told of no fid that is not open, or is open to read."
+test = "tentzhen-ninep the_partition_is_told_when_a_fid_open_to_write_is_let_go"
+
+[[step.claim]]
+id = "serve-long-error"
+says = "An error's text is cut to what the size agreed has room for, where a character ends, as the manual has it (`intro`). With less room for a reply than 256 bytes, the smallest size a session is made with, a request is not done and gets no answer: none is done and then answered with an error for want of room."
+test = "tentzhen-ninep a_long_error_is_cut_and_no_request_is_done_without_room_for_its_reply"
+
+[[step.claim]]
 id = "serve-stat"
 says = "A stat says what the file is: the root a directory named `/`, a file of bytes its length and that it is read, a file that takes writes that it is append-only and written. Nothing is created, and no stat is changed; and a flush is answered."
 test = "tentzhen-ninep a_stat_says_what_the_file_is_and_nothing_is_created_or_changed"
@@ -904,8 +914,23 @@ test = "tentzhen-console a_line_goes_out_whole_with_its_writer_s_mark"
 
 [[step.claim]]
 id = "console-own-lines"
-says = "Nothing a client writes passes for another line's start, moves the cursor, or is lost: a byte that is no printing ASCII character goes out as `?`, and a line longer than 100 characters is broken into marked lines."
+says = "Every byte a client writes goes out in the client's own marked lines, once its line has its end: a byte that is no printing ASCII character as `?`, so that none moves the cursor, and a line longer than 76 characters broken into marked lines."
 test = "tentzhen-console what_a_client_writes_is_only_ever_its_own_marked_lines"
+
+[[step.claim]]
+id = "console-rows"
+says = "On a terminal of 80 columns or more, every row begins with its writer's mark or is the console's own: a client that pads a line so that another's mark, or the console's line, comes where a row would end gets neither at a row's start. It is held of a model of a terminal's rows, for every padding up to 240 spaces, on five widths from 80, whether a full row wraps at once or at the next character. On one of 78 columns the same client does get there. Until 2026-12-28 a line could be 103 columns with its mark, and on 80 columns one client's line could pass for another's."
+test = "tentzhen-console no_row_of_a_terminal_of_80_columns_begins_with_what_a_client_wrote"
+
+[[step.claim]]
+id = "console-ended"
+says = "A line a client has begun is kept for its next write, and goes out when the client lets `cons` go, by a clunk, a remove or a new version: once, as a line of its own, and joined to nothing it writes in its next session. What is kept of a client that does neither stays in."
+test = "tentzhen-console a_line_with_no_end_goes_out_when_its_client_lets_cons_go"
+
+[[step.claim]]
+id = "console-put-most"
+says = "One request to the console puts out 20,402 bytes at the most, and one does: 4,065 bytes of data, a byte and then lines' ends, after 76 bytes that were kept. The bound is counted a byte at a time: every byte value is tried on a line of every length."
+test = "tentzhen-console one_request_puts_out_no_more_than_a_bound"
 
 [[step.claim]]
 id = "console-views"
@@ -1107,7 +1132,7 @@ says = "A partition that waits for a 9P message is woken by a notification. So f
 
 [[step.claim]]
 id = "exchange-held-back"
-says = "A bound on how long one client can hold the console from the other. By its program (riscv-computer/step4), the console takes one request from each client in turn, and sends a client's whole write down the serial port before it looks at the other's page."
+says = "A bound on how long one client can hold the console from the other. By its program (riscv-computer/step4), the console takes one request from each client in turn, and sends all that a client's request puts out down the serial port before it looks at the other's page. How many bytes that is has a bound (`console-put-most`); how long the port takes over them, and how the console's turns in the schedule fall, is not measured."
 
 [[step.claim]]
 id = "namespace-fixed"
@@ -1116,7 +1141,7 @@ test = "xtask step4_s_control_s_clients_say_what_its_description_shows_them"
 
 [[step.claim]]
 id = "namespace-on-board"
-says = "On the board, on the verified kernel, under the firmware built from source, in one run of the program as it is now, the serial port gave after the console's first line the eight lines each client is to say and no other. Each client's first line is its name, `name: b` after b's mark and `name: c` after c's: so in that run the console took each client's pages for that client's channel, as far as a client says the name it was told (`exchange-whose-lines`). The seven after it are its view's, b's of `cons` and `hello` and c's of `cons` alone, which is what the word in the description built for the board gives the two channels. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's, and started it, giving U-Boot no word to write; `fdt move` and `bootm` copy the device tree and the image within RAM. OpenSBI's boot hart was 1 in that start, where it was 2 in the earlier program's (`exchange-on-board`). Not shown on the board: that the views are the word's and not the program's. The control (`namespace-fixed`) is not built for the board, and the program built for the board is other bytes than the one the control runs on QEMU. The debug kernel's image is built for the board (`step4-for-board`) and has not run there."
+says = "On the board, on the verified kernel, under the firmware built from source, in one run of the program with the namespaces, the serial port gave after the console's first line the eight lines each client is to say and no other. Each client's first line is its name, `name: b` after b's mark and `name: c` after c's: so in that run the console took each client's pages for that client's channel, as far as a client says the name it was told (`exchange-whose-lines`). The seven after it are its view's, b's of `cons` and `hello` and c's of `cons` alone, which is what the word in the description built for the board gives the two channels. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's, and started it, giving U-Boot no word to write; `fdt move` and `bootm` copy the device tree and the image within RAM. OpenSBI's boot hart was 1 in that start, where it was 2 in the earlier program's (`exchange-on-board`). Not shown on the board: that the views are the word's and not the program's. The control (`namespace-fixed`) is not built for the board, and the program built for the board is other bytes than the one the control runs on QEMU. The debug kernel's image is built for the board (`step4-for-board`) and has not run there. The reader, the console, the server and the channel's caller have changed since that run, and the program as it is has not run on the board."
 record = "2026-12-28-vf2-step4-namespaces-on-the-board"
 
 [[step.claim]]
