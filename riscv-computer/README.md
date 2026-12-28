@@ -568,32 +568,34 @@ c| done
 `board-exchange` loads nothing, and gives U-Boot no word to write: it types U-Boot's CRC-32 of the
 image in RAM, which is to be the built one's, and the start, for which U-Boot copies its device
 tree and the image within RAM. The control is not built for the
-board. On the board, with the verified kernel's image in RAM, it printed (2026-12-28, one run,
-`../lab/records/2026-12-28-vf2-step4-namespaces-on-the-board.toml`):
+board. On the board, with the verified kernel's image in RAM, it printed (2026-12-28, one run, at
+main 9a96271, `../lab/records/2026-12-28-vf2-step4-as-merged-on-the-board.toml`):
 
 ```
 b| name: b
 c| name: c
-c| root: cons
 b| root: cons hello
+c| root: cons
 c| walk hello: file not found
 b| read hello: hello, from the console
 c| open cons to read: permission denied
 b| open cons to read: permission denied
 c| create new: permission denied
+b| create new: permission denied
 c| two lines in one write
 c| console: not the console's line ?[2J
-b| create new: permission denied
-c| done
 b| two lines in one write
 b| console: not the console's line ?[2J
+c| done
 b| done
 ```
 
-The console, the server and the channel's code have changed since that run, and the program as it is
-has not run on the board. The program as it was before a client said its name, with the views in the
-console's own code, ran there once before it, and printed the same lines but the names
-(`../lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`).
+Two earlier programs ran there before it, once each, on the same day. The first had its console's
+views in the console's own code, and its clients said no name: it printed the same lines but the
+names (`../lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`). The second, from before
+the reader was proved and a review changed the console and 9P's code, printed the same sixteen lines
+in another order
+(`../lab/records/2026-12-28-vf2-step4-namespaces-on-the-board.toml`).
 
 ## Tools
 
