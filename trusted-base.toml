@@ -153,7 +153,8 @@ the runner's image then has, which the restore installs none of (which ones is n
 [[entry]]
 id = "riscv-computer-partition"
 assumes = """
-Project #7's code in its partitions, ours, which nothing proves: step 0's partition \
+Project #7's code in its partitions, ours, which nothing proves but for the reader of a 9P \
+frame, below: step 0's partition \
 (riscv-computer/step0) and step 1's (riscv-computer/step1), their serial driver (ns16550), for \
 QEMU's port and the board's, step 3's partitions (riscv-computer/step3) and the measure its \
 timekeeper takes of its own turns in the schedule (turns), by QEMU's clock or the board's \
@@ -167,8 +168,9 @@ which that partition runs (firmware/pump-guard: Kani checks some of it to a boun
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
 file), step 4's partitions (riscv-computer/step4), a console and its two clients, with what they \
 run: 9P's messages, the page that carries a frame between two partitions, and a server's side of \
-a channel (firmware/ninep: Kani checks some of each but the client's side to a bound, \
-docs/riscv-computer.md, "Step 4 has begun", and the lines counted here include the Kani \
+a channel (firmware/ninep: Verus proves its reader of a frame, and Kani checks some of each \
+but the client's side to a bound, docs/riscv-computer.md, "Step 4 has begun"; the lines \
+counted here include that reader, its contracts and what they hold it to, and the Kani \
 harnesses, which are in those files), and the console that marks each line with its channel \
 and shows each channel the files a word says, \
 with the script its clients run (firmware/console), and what \
@@ -191,7 +193,41 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 4537
+lines = 5061
+
+[[entry]]
+id = "nine-p-layout"
+assumes = """
+That 9P's layout as firmware/ninep/src/layout.rs writes it is the manual's (plan9foundation/plan9 \
+at ed1a9c21, `sys/man/5/0intro` and the pages of its messages, with the numbers of \
+`sys/include/fcall.h`): what a message's frame is (`frame`, with `p_fields`, `kind_of` and what \
+they are written in), and which messages can be written (`wf`). And that what the reader's \
+contracts take a message to be is that message (`message_view`, `names_view` and `qids_view`, \
+with `MessageV`, `NamesV` and `QidsV`, in firmware/ninep/src/lib.rs). The proof holds the \
+reader to that layout (`nine-p-proved`), and nothing holds the layout to the manual but \
+reading the two; on the frames the tests take from Plan 9's own C it is the same, since the \
+reader reads them as the tests say. A message there is one by its layout alone: the manual \
+has a string be UTF-8 with no NUL and a version's begin with 9P, and the layout takes any \
+bytes; and nothing of a session is in it. The lines counted here are the file's: the layout, \
+and after it the lemmas, which Verus checks."""
+code = ["firmware/ninep/src/layout.rs"]
+lines = 1114
+
+[[entry]]
+id = "verus"
+assumes = """
+Verus, in its makers' build of release 0.2026.07.12.0b42f4c, and the Z3 it brings: that what they \
+accept is so. That Z3 is 4.12.5 in the build for an arm64 Mac, which says so when run, and the \
+build the gate runs holds that version as a string (read 2026-12-28, not run). Verus's own \
+statements of what Rust's library does, where a proof of ours calls it (in firmware/ninep: a \
+slice's `len`, `split_at`, `is_empty` and indexing, and `usize::try_from`). That a `usize` is 32 \
+bits or 64, which Verus gives every proof (`a_word_is_32_or_64_bits`, \
+firmware/ninep/src/layout.rs, is where that shows). And that a function means to the compiler \
+that builds it what it meant to the one Verus read it with, rustc 1.96.0, under the edition Cargo \
+builds it under, which the gate's step tells Verus: a contract is attributes that only Verus \
+sees, so what is built is the function Verus read, by another compiler. That nothing in the crate \
+tells Verus to take a thing unproved, or shows it another function than is built, is held for a \
+list of ways and no further (`nine-p-proof-held`)."""
 
 [[entry]]
 id = "riscv-computer-description"

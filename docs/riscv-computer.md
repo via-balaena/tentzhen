@@ -29,18 +29,20 @@ one load under each of three builds of it ("Step 2 has begun"). Step 3 runs on Q
 measures its own turns in the schedule, and each of three domains gets its turn in every round, for
 as long as the schedule says. On the board it ran once, on the verified kernel: in 3,000 rounds
 each domain got its turn, and the timekeeper's turns and waits were each within 5.2 µs of the
-schedule's 10 ms, by the chip's timer ("Step 3 has begun"). Step 4 has three pieces. 9P's messages
+schedule's 10 ms, by the chip's timer ("Step 3 has begun"). Step 4 has four pieces. 9P's messages
 as bytes, read and written with no allocation, are tested on frames Plan 9's own C writes and
-checked by Kani to a bound. And on QEMU a console partition, which holds the serial port, serves two
-client partitions over 9P, through pages each shares with it: each client says through the console
-what its own view of it shows, and one's walk to a file its view lacks is refused. And what each
-client is shown is in the system's description, which the policy holds: the same program under a
-description with the two the other way round says the other way round. On the board it ran twice,
-on the verified kernel: once as an earlier program, with the views in the console's own code, and
-once as it is now, when each client said its own letter under its own mark and then what its view
-shows ("Step 4 has begun"). What the board is for first
-is a guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every
-claim here about the computer itself is `unknown` until a step below earns it a grade
+checked by Kani to a bound; and their reader is proved, with Verus, to read a frame as a layout
+written out from the manual has it, and no other way. And on QEMU a console partition, which holds
+the serial port, serves two client partitions over 9P, through pages each shares with it: each
+client says through the console what its own view of it shows, and one's walk to a file its view
+lacks is refused. And what each client is shown is in the system's description, which the policy
+holds: the same program under a description with the two the other way round says the other way
+round. On the board it ran twice, on the verified kernel: once as an earlier program, with the views
+in the console's own code, and once with them in the description, when each client said its own
+letter under its own mark and then what its view shows. Both runs were before the reader was proved:
+the program with the proved reader has run on QEMU only ("Step 4 has begun"). What the board is for
+first is a guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24).
+Every claim here about the computer itself is `unknown` until a step below earns it a grade
 (`verification.md`).
 
 ## The goal, layer by layer
@@ -664,8 +666,11 @@ retroactively". And its lessons, each with where it lands here:
 - "The trusted layer grew larger than the verified one": the size of what is trusted is counted in
   CI from step 0. seL4 counts as one entry in `trusted-base.toml`, and our code that nothing proves
   by its lines, which its entries give and `our_trusted_code_has_the_lines_its_entry_gives`
-  (`crates/records`) recounts. Our unproved code is to be kept smaller than our proved code, which
-  can hold only once code of ours is proved: step 4 is the first step with a proof of ours.
+  (`crates/records`) recounts. Our unproved code is to be kept smaller than our proved code. Step
+  4 has the first proof of ours, of the reader of 9P's frames, and the count does not tell the two
+  apart yet: that reader, its contracts and the proof's lemmas are counted with the code that
+  nothing proves, in the entries of the files they are in (`riscv-computer-partition`,
+  `nine-p-layout`).
 - "Verify per-architecture, per-board, per-component": every claim names its board and
   configuration.
 - "Check that revocation actually bites": a probe for each revocation, run, once namespaces change
@@ -708,7 +713,8 @@ Outside any proof here, each to be an entry in `trusted-base.toml`, or measured:
 - timing channels, which seL4's confidentiality proof leaves out ("Built on seL4");
 - the tools: Atmosphere's trusted base lists "The Verus frontend", "The underlying SMT solver
   (Z3)" and "The Rust compiler", and so does this list, with a nightly compiler, beside the C
-  compiler that builds seL4.
+  compiler that builds seL4. Verus and its solver have had their entry since step 4's proof
+  (`verus`).
 
 ## Post-quantum readiness
 
@@ -1086,7 +1092,9 @@ this repo can take (`prior-art.md`; "What was searched"), so this one is ours, w
 9's manual and its C. Its second piece is three partitions that speak it to each other, a
 console and two clients, on QEMU and on the board; it is below, after the first. Its third
 is each client's namespace, moved from the console's program into the description, on QEMU
-and, once, on the board; it is in the bullets of the second.
+and, once, on the board; it is in the bullets of the second. Its fourth is a proof, with Verus,
+of the first piece's reader; it is in the bullets of the first, and the images that ran on the
+board are from before it.
 
 - **What is read as a message** (`tested`). The format is the Plan 9 manual's, section 5: a
   frame is `size[4] type[1] tag[2]` and then its type's fields. A frame is read only when its
@@ -1120,14 +1128,60 @@ and, once, on the board; it is in the bullets of the second.
   field. The thirteen harnesses took 264 s in each of two runs on an arm64 Mac, and the
   crate's twenty-three, with the ten of the second piece below, 633 s in one, which read
   6.8 GB of memory at the most (2026-12-27). On the gate's runner the step that runs the
-  twenty-three took 25 min 13 s in one run (2026-12-28); the memory it read there is not
-  measured.
-- **What those bounds leave.** Longer frames, strings, walks and stats. Whether a frame that is
+  twenty-three took 25 min 13 s in one run and 21 min 22 s in another (2026-12-28); the memory
+  it read there is not measured. With the reader as Verus proves it (below) the twenty-three
+  took 829 s and 809 s in two runs on that Mac, which read 7.1 GB and 7.9 GB (2026-12-28); on
+  the runner that is not measured.
+- **What those bounds leave.** Longer frames, strings, walks and stats; of those the proof,
+  next, has the reading of a frame of any length. Whether a frame that is
   read is written back as the same bytes: only the tests' thirty frames show it. And the
   harnesses that know their frame's type read it by the reader's own three steps with the type
   given, not through its entry: down the entry Kani took 21 s over a frame whose type the
   harness had set, and 1 s this way (each measured once; `read_as`, in the crate). Only the
   harness of any frame goes through the entry.
+- **The reader of a frame is proved** (`proven`, `nine-p-proved`). Verus, at release
+  0.2026.07.12.0b42f4c, ends "125 verified, 0 errors" over the crate. That is its count of what it
+  checked, and not all of it bears on the reader: thirty constants and six derived `clone`s are in
+  it, by its own report (2026-12-28). What bears is in two places. Beside the code, each function of
+  the reader that carries a contract returns what the contract says, for a frame of any length:
+  `read`, `size`, and the cursor and the readers of fields under them. `Message::read` carries none:
+  it is one call of `read`. A contract is attributes that only Verus sees, so the compilers that
+  build the crate are given the same functions, and the crate still depends on nothing. And in
+  `firmware/ninep/src/layout.rs` there is a layout written out forwards from the manual, with no
+  word of the reader in it, and the theorem that what the contract on `read` says is that layout and
+  nothing else: `read` gives a tag and a message exactly when the message can be written, the frame
+  is no longer than a size field can say, and the frame is that message's with that tag
+  (`a_frame_is_read_as_the_message_it_is`). So every other frame is refused, with which refusal the
+  proof does not say; no two messages have one frame, and no two lists of names the same bytes
+  (`a_frame_is_one_message_s`, `names_are_one_list`); and the size that `size` reads at a frame's
+  start is the frame's length (`the_size_at_a_frame_s_start_is_its_length`). It took 10 s on an
+  arm64 Mac (2026-12-28); on the gate's runner it is not measured.
+- **What holds the proof in the gate** (`tested`, `nine-p-proof-held`). The Quality Gate runs Verus
+  in a step that fails on any other last line, so on a contract or a lemma taken away. A contract or
+  a theorem made to say less it would pass, and so would one that Verus was told to take unproved.
+  So a test holds the crate to have, word for word, the function that is proved, the one call of it
+  that `Message::read` is, the theorem and its corollary; to have nothing on a list of what tells
+  Verus to take a thing unproved, or shows it a thing the other compilers are not given; and holds
+  the step to read the crate under the edition Cargo builds it under. The list is a list: that Verus
+  has no other way is not shown.
+- **What the proof rests on, and leaves.** That the layout written there is the manual's is
+  `trusted` (`nine-p-layout`): nothing holds it to the manual but reading the two, and so with what
+  a contract takes a message to be. It was read against the manual twice, the second time by a
+  script that compares each type's number, the order of its fields and the kind of each with the
+  manual's list, its pages and `fcall.h` (2026-12-28). The script is not in the repo, so nothing
+  runs that reading again. On the tests' thirty frames it is Plan 9's own bytes, since the reader
+  reads those as the tests say (`nine-p-frames`, `nine-p-plan-9`). A message there is one by its
+  layout alone: its strings are any bytes, and nothing of a session is in it, such as a version's
+  text, a tag in use, a fid, or the size agreed. Verus and the solver it brings are `trusted`
+  (`nine-p-prover`), and with them that a `usize` is 32 bits or 64, and that the reader means to the
+  compiler that builds it what it meant to the one Verus read it with. In the proof a walk's names
+  are their count and their bytes, which are that many strings and nothing more; the qids of a
+  walk's reply are their count and thirteen bytes for each; and a stat is its bytes. So what the
+  iterators over the names and the qids give, and the reader of a stat, are not in it: Kani has
+  those to its bounds. Nor is the writer, the server's side of a channel, the page, or the console.
+  The reader's code was changed to be proved, after both runs on the board (the record of each names
+  its commit): the program with the proved reader is built for the board (`step4-for-board`) and has
+  not been loaded into it.
 
 The second piece is a console and two clients, each a partition, on QEMU and, twice, on the
 board. The console is the first of the plan's services that are 9P servers, and the start of
@@ -1272,14 +1326,16 @@ step 5's trusted console; the clients are there to show it.
   the console from the other: the console takes one request from each in turn, and sends a client's
   whole write down the port before it looks at the other's page (`exchange-held-back`, `unknown`).
   And the console takes no input: the port's other direction is not served.
-- **Not begun** (`unknown`). No proof of the reader, or of the server: Verus, which the step's
-  row names, is not among this repo's tools yet (`nine-p-proved`). And `pbit-fw-core` in a
-  partition (`pbit-fw-core`).
+- **Not begun** (`unknown`). `pbit-fw-core` in a partition (`pbit-fw-core`). And nothing
+  proves the writer, the server or the console: the step's row asks a proof of the parser,
+  which is the reader's, above.
 
 Step 4's own code is in the trusted base, as step 0's is: the partitions' program, 9P's
 messages and the console (`riscv-computer-partition`), the description and its check
-(`riscv-computer-description`), and the build tool (`riscv-computer-build`). None of it is
-proved.
+(`riscv-computer-description`), and the build tool (`riscv-computer-build`). Of it the reader
+of a frame is proved. Its lines are still counted in that first entry, with its contracts,
+because the count takes a file whole; the layout the proof holds it to has an entry of its own,
+which counts the proof's lemmas with it (`nine-p-layout`), and so has Verus (`verus`).
 
 ## How it is reviewed
 

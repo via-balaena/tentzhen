@@ -476,6 +476,11 @@ cargo test -p tentzhen-ninep -- --ignored    # fetches Plan 9's converters, buil
 cargo test -p tentzhen-console               # the console and its two clients, on the host
 cargo kani -p tentzhen-ninep                 # Kani 0.68.0, to the bounds each harness says;
                                              # it takes minutes, and gigabytes of memory
+verus --crate-type=lib --edition=2024 firmware/ninep/src/lib.rs
+                                             # Verus 0.2026.07.12.0b42f4c, its makers' build
+                                             # (github.com/verus-lang/verus, releases), with
+                                             # rustup's 1.96.0 toolchain: the proof of the
+                                             # reader. It ends "125 verified, 0 errors"
 ```
 
 Here, three partitions from one program (`step4/`), in three domains of a kernel tick each: the

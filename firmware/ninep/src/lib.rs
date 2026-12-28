@@ -14,11 +14,14 @@
 //! - a walk has sixteen names at the most, and its reply sixteen qids;
 //! - the count of a read's reply, or of a write, is the data that follows it.
 //!
-//! So a frame that is read is to have one writing, the bytes it was read from, which
-//! [`Message::write`] gives back: the tests hold that of Plan 9's frames, and nothing holds it
-//! of every frame. That is narrower than Plan 9's own reader, which takes a buffer with more
-//! after the message (`sys/src/libc/9sys/convM2S.c`); here the transport is to cut the frame
-//! ([`size`]).
+//! So a frame that is read has one writing, the bytes it was read from. Verus proves that of the
+//! function [`Message::read`] is one call of, for every frame: it gives a tag and a message exactly
+//! when the message can be written, the frame is no longer than a size field can say, and the frame
+//! is that message's with that tag, by the layout that `layout.rs` writes out from the manual
+//! (below). That [`Message::write`] gives those bytes back, the tests hold of Plan 9's frames and
+//! Kani to a bound; nothing holds it of every message. That is narrower than Plan 9's own reader,
+//! which takes a buffer with more after the message (`sys/src/libc/9sys/convM2S.c`); here the
+//! transport is to cut the frame ([`size`]).
 //!
 //! What it doesn't do: check a string's text, which is any bytes here ([`text`] is the check, for
 //! a server to make of the names it acts on); look inside the stat of a stat's reply or of a
@@ -30,12 +33,27 @@
 //! `the_frames_are_what_plan_9_s_own_c_writes` builds to see (`plan9/driver.c`). Kani checks,
 //! to a bound, that no frame makes it panic, that a message is written into room for it and
 //! refused any less, and that what is written is read back as the message (`checks`, below).
-//! None of it is proved.
+//!
+//! The reader of a frame is proved, with Verus: the function [`Message::read`] is one call
+//! of, [`size`] and the cursor under them each return what their contract says, for a frame of
+//! any length. `Message::read` itself carries no contract. A contract is the attributes on its
+//! function, which only Verus sees (`cfg(verus_keep_ghost)`): the compilers that build this
+//! crate read the functions and nothing more, and the crate depends on nothing. What the
+//! contracts hold the reader to is written after the cursor (`s_read`), and `layout.rs` proves
+//! that it is the layout written there and nothing else. That the layout there is the manual's
+//! is read, not proved. Not in the proof: the writer; what the iterators over a walk's names
+//! and its reply's qids give; [`Stat`]; a server's side of a channel ([`serve`]); the page
+//! ([`page`]) and the channel ([`channel`]).
 
 #![no_std]
 #![forbid(unsafe_code)]
 
+#[cfg(verus_keep_ghost)]
+use vstd::prelude::*;
+
 pub mod channel;
+#[cfg(verus_keep_ghost)]
+mod layout;
 pub mod page;
 pub mod serve;
 
@@ -46,10 +64,13 @@ pub const NOTAG: u16 = 0xffff;
 /// The fid that is none: an attach's `afid` where nothing was authenticated (`NOFID`).
 pub const NOFID: u32 = 0xffff_ffff;
 /// The most names in a walk, and the most qids in its reply (`MAXWELEM`).
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const WALK: usize = 16;
 /// The bytes every message begins with: size\[4\], type\[1\], tag\[2\].
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const HEADER: usize = 7;
 /// A qid's bytes: type\[1\], version\[4\], path\[8\].
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 pub const QID: usize = 13;
 /// The bytes a read's reply has before its data: a header and count\[4\].
 pub const READ_REPLY: usize = HEADER + 4;
@@ -57,6 +78,7 @@ pub const READ_REPLY: usize = HEADER + 4;
 pub const STAT: usize = 49;
 
 /// Why a frame is not read, or a message not written.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Refused {
     /// The bytes end before a field does.
@@ -77,6 +99,7 @@ pub enum Refused {
 }
 
 /// The server's name for a file: two files of one server are the same when their qids are.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 #[cfg_attr(kani, derive(kani::Arbitrary))]
 pub struct Qid {
@@ -91,36 +114,67 @@ pub struct Qid {
 /// The message numbers (`fcall.h`). A request's is even, and its reply's one more. 106 would be
 /// a request of `Rerror`'s, and is no message.
 mod kind {
+    #[cfg(verus_keep_ghost)]
+    use vstd::prelude::*;
+
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TVERSION: u8 = 100;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RVERSION: u8 = 101;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TAUTH: u8 = 102;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RAUTH: u8 = 103;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TATTACH: u8 = 104;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RATTACH: u8 = 105;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RERROR: u8 = 107;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TFLUSH: u8 = 108;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RFLUSH: u8 = 109;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TWALK: u8 = 110;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RWALK: u8 = 111;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TOPEN: u8 = 112;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const ROPEN: u8 = 113;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TCREATE: u8 = 114;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RCREATE: u8 = 115;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TREAD: u8 = 116;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RREAD: u8 = 117;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TWRITE: u8 = 118;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RWRITE: u8 = 119;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TCLUNK: u8 = 120;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RCLUNK: u8 = 121;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TREMOVE: u8 = 122;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RREMOVE: u8 = 123;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TSTAT: u8 = 124;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RSTAT: u8 = 125;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const TWSTAT: u8 = 126;
+    #[cfg_attr(verus_keep_ghost, verus_verify)]
     pub const RWSTAT: u8 = 127;
 }
 
 /// One message, without its tag. A string or data is the frame's own bytes.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Message<'a> {
     Tversion {
@@ -221,92 +275,10 @@ pub enum Message<'a> {
 }
 
 impl<'a> Message<'a> {
-    /// Reads the message that `frame` is, and its tag.
+    /// Reads the message that `frame` is, and its tag. It is one call of the function Verus
+    /// proves, `read`, and carries no contract itself.
     pub fn read(frame: &'a [u8]) -> Result<(u16, Self), Refused> {
-        let (kind, tag, mut r) = header(frame)?;
-        let message = Self::fields(kind, &mut r)?;
-        r.end()?;
-        Ok((tag, message))
-    }
-
-    /// Reads the fields of the message whose type is `kind`: what follows the header.
-    fn fields(kind: u8, r: &mut Reader<'a>) -> Result<Self, Refused> {
-        Ok(match kind {
-            kind::TVERSION => Message::Tversion {
-                msize: r.u32()?,
-                version: r.string()?,
-            },
-            kind::RVERSION => Message::Rversion {
-                msize: r.u32()?,
-                version: r.string()?,
-            },
-            kind::TAUTH => Message::Tauth {
-                afid: r.u32()?,
-                uname: r.string()?,
-                aname: r.string()?,
-            },
-            kind::RAUTH => Message::Rauth { aqid: r.qid()? },
-            kind::RERROR => Message::Rerror { ename: r.string()? },
-            kind::TFLUSH => Message::Tflush { oldtag: r.u16()? },
-            kind::RFLUSH => Message::Rflush,
-            kind::TATTACH => Message::Tattach {
-                fid: r.u32()?,
-                afid: r.u32()?,
-                uname: r.string()?,
-                aname: r.string()?,
-            },
-            kind::RATTACH => Message::Rattach { qid: r.qid()? },
-            kind::TWALK => Message::Twalk {
-                fid: r.u32()?,
-                newfid: r.u32()?,
-                names: Names::read(r)?,
-            },
-            kind::RWALK => Message::Rwalk {
-                qids: Qids::read(r)?,
-            },
-            kind::TOPEN => Message::Topen {
-                fid: r.u32()?,
-                mode: r.u8()?,
-            },
-            kind::ROPEN => Message::Ropen {
-                qid: r.qid()?,
-                iounit: r.u32()?,
-            },
-            kind::TCREATE => Message::Tcreate {
-                fid: r.u32()?,
-                name: r.string()?,
-                perm: r.u32()?,
-                mode: r.u8()?,
-            },
-            kind::RCREATE => Message::Rcreate {
-                qid: r.qid()?,
-                iounit: r.u32()?,
-            },
-            kind::TREAD => Message::Tread {
-                fid: r.u32()?,
-                offset: r.u64()?,
-                count: r.u32()?,
-            },
-            kind::RREAD => Message::Rread { data: r.data()? },
-            kind::TWRITE => Message::Twrite {
-                fid: r.u32()?,
-                offset: r.u64()?,
-                data: r.data()?,
-            },
-            kind::RWRITE => Message::Rwrite { count: r.u32()? },
-            kind::TCLUNK => Message::Tclunk { fid: r.u32()? },
-            kind::RCLUNK => Message::Rclunk,
-            kind::TREMOVE => Message::Tremove { fid: r.u32()? },
-            kind::RREMOVE => Message::Rremove,
-            kind::TSTAT => Message::Tstat { fid: r.u32()? },
-            kind::RSTAT => Message::Rstat { stat: r.string()? },
-            kind::TWSTAT => Message::Twstat {
-                fid: r.u32()?,
-                stat: r.string()?,
-            },
-            kind::RWSTAT => Message::Rwstat,
-            _ => return Err(Refused::Kind),
-        })
+        read(frame)
     }
 
     /// Writes the message with `tag` at the start of `out`, and gives its length. A message
@@ -457,22 +429,184 @@ impl<'a> Message<'a> {
 
 /// Reads a frame's header: its type, its tag, and a reader of the fields after them. The size
 /// field is to be the frame's length.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        match s_header(frame@) {
+            Ok((kind, tag, rest)) => r is Ok && r->Ok_0.0 == kind && r->Ok_0.1 == tag && r->Ok_0.2.0@ == rest,
+            Err(e) => r is Err && r->Err_0 == e,
+        },
+))]
 fn header(frame: &[u8]) -> Result<(u8, u16, Reader<'_>), Refused> {
     let mut r = Reader(frame);
     let size = r.u32()?;
     let kind = r.u8()?;
     let tag = r.u16()?;
-    if usize::try_from(size) != Ok(frame.len()) {
-        return Err(Refused::Size);
+    match usize::try_from(size) {
+        Ok(size) if size == frame.len() => Ok((kind, tag, r)),
+        _ => Err(Refused::Size),
     }
-    Ok((kind, tag, r))
+}
+
+/// Reads the message that `frame` is, and its tag: [`Message::read`].
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        match s_read(frame@) {
+            Ok((tag, message)) => r is Ok && r->Ok_0.0 == tag && message_view(r->Ok_0.1) == message,
+            Err(e) => r is Err && r->Err_0 == e,
+        },
+))]
+fn read<'a>(frame: &'a [u8]) -> Result<(u16, Message<'a>), Refused> {
+    let (kind, tag, mut r) = header(frame)?;
+    let message = fields(kind, &mut r)?;
+    r.end()?;
+    Ok((tag, message))
+}
+
+/// Reads the fields of the message whose type is `kind`: what follows the header.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+// Every type's fields are in this one function, and Verus's usual allowance for a function
+// ran out on it: it stops a function at 30 million of its prover's units, and this one took
+// 42.5 to 46.6 million over six of the prover's seeds (2026-12-28). So it is allowed ten times
+// the usual.
+#[cfg_attr(verus_keep_ghost, verifier::rlimit(100))]
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    ensures
+        match s_fields(kind, old(r).0@) {
+            Ok((message, rest)) => res is Ok && message_view(res->Ok_0) == message && final(r).0@ == rest,
+            Err(e) => res is Err && res->Err_0 == e,
+        },
+))]
+fn fields<'a>(kind: u8, r: &mut Reader<'a>) -> Result<Message<'a>, Refused> {
+    Ok(match kind {
+        kind::TVERSION => Message::Tversion {
+            msize: r.u32()?,
+            version: r.string()?,
+        },
+        kind::RVERSION => Message::Rversion {
+            msize: r.u32()?,
+            version: r.string()?,
+        },
+        kind::TAUTH => Message::Tauth {
+            afid: r.u32()?,
+            uname: r.string()?,
+            aname: r.string()?,
+        },
+        kind::RAUTH => Message::Rauth { aqid: r.qid()? },
+        kind::RERROR => Message::Rerror { ename: r.string()? },
+        kind::TFLUSH => Message::Tflush { oldtag: r.u16()? },
+        kind::RFLUSH => Message::Rflush,
+        kind::TATTACH => Message::Tattach {
+            fid: r.u32()?,
+            afid: r.u32()?,
+            uname: r.string()?,
+            aname: r.string()?,
+        },
+        kind::RATTACH => Message::Rattach { qid: r.qid()? },
+        kind::TWALK => Message::Twalk {
+            fid: r.u32()?,
+            newfid: r.u32()?,
+            names: names(r)?,
+        },
+        kind::RWALK => Message::Rwalk { qids: qids(r)? },
+        kind::TOPEN => Message::Topen {
+            fid: r.u32()?,
+            mode: r.u8()?,
+        },
+        kind::ROPEN => Message::Ropen {
+            qid: r.qid()?,
+            iounit: r.u32()?,
+        },
+        kind::TCREATE => Message::Tcreate {
+            fid: r.u32()?,
+            name: r.string()?,
+            perm: r.u32()?,
+            mode: r.u8()?,
+        },
+        kind::RCREATE => Message::Rcreate {
+            qid: r.qid()?,
+            iounit: r.u32()?,
+        },
+        kind::TREAD => Message::Tread {
+            fid: r.u32()?,
+            offset: r.u64()?,
+            count: r.u32()?,
+        },
+        kind::RREAD => Message::Rread { data: r.data()? },
+        kind::TWRITE => Message::Twrite {
+            fid: r.u32()?,
+            offset: r.u64()?,
+            data: r.data()?,
+        },
+        kind::RWRITE => Message::Rwrite { count: r.u32()? },
+        kind::TCLUNK => Message::Tclunk { fid: r.u32()? },
+        kind::RCLUNK => Message::Rclunk,
+        kind::TREMOVE => Message::Tremove { fid: r.u32()? },
+        kind::RREMOVE => Message::Rremove,
+        kind::TSTAT => Message::Tstat { fid: r.u32()? },
+        kind::RSTAT => Message::Rstat { stat: r.string()? },
+        kind::TWSTAT => Message::Twstat {
+            fid: r.u32()?,
+            stat: r.string()?,
+        },
+        kind::RWSTAT => Message::Rwstat,
+        _ => return Err(Refused::Kind),
+    })
+}
+
+/// Reads a walk's names: a count of sixteen at the most, and that many strings.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    ensures
+        match s_names(old(r).0@) {
+            Ok((names, rest)) => res is Ok && names_view(res->Ok_0) == names && final(r).0@ == rest,
+            Err(e) => res is Err && res->Err_0 == e,
+        },
+))]
+fn names<'a>(r: &mut Reader<'a>) -> Result<Names<'a>, Refused> {
+    let count = r.u16()?;
+    if count as usize > WALK {
+        return Err(Refused::Many);
+    }
+    let mut names = *r;
+    r.strings(count)?;
+    let bytes = names.bytes(names.0.len() - r.0.len())?;
+    Ok(Names { count, bytes })
+}
+
+/// Reads a walk's reply's qids: a count of sixteen at the most, and that many qids.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(res =>
+    ensures
+        match s_qids(old(r).0@) {
+            Ok((qids, rest)) => res is Ok && qids_view(res->Ok_0) == qids && final(r).0@ == rest,
+            Err(e) => res is Err && res->Err_0 == e,
+        },
+))]
+fn qids<'a>(r: &mut Reader<'a>) -> Result<Qids<'a>, Refused> {
+    let count = r.u16()?;
+    if count as usize > WALK {
+        return Err(Refused::Many);
+    }
+    let bytes = r.bytes(count as usize * QID)?;
+    Ok(Qids { count, bytes })
 }
 
 /// The length of the message that begins with `start`, by its size field: where a transport is
 /// to cut the frame. Refused before the field's four bytes are there, and under a header's
 /// length, which no message is.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        match s_u32(start@) {
+            Ok((size, _)) => if size >= HEADER { r == Ok::<usize, Refused>(size as usize) } else { r == Err::<usize, Refused>(Refused::Size) },
+            Err(e) => r == Err::<usize, Refused>(e),
+        },
+))]
 pub fn size(start: &[u8]) -> Result<usize, Refused> {
-    let size = Reader(start).u32()?;
+    let mut r = Reader(start);
+    let size = r.u32()?;
     match usize::try_from(size) {
         Ok(size) if size >= HEADER => Ok(size),
         _ => Err(Refused::Size),
@@ -489,6 +623,7 @@ pub fn text(string: &[u8]) -> Option<&str> {
 }
 
 /// The names of a walk, as they are in its message: sixteen at the most.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Names<'a> {
     count: u16,
@@ -502,19 +637,6 @@ impl<'a> Names<'a> {
         count: 0,
         bytes: &[],
     };
-
-    fn read(r: &mut Reader<'a>) -> Result<Self, Refused> {
-        let count = r.u16()?;
-        if usize::from(count) > WALK {
-            return Err(Refused::Many);
-        }
-        let mut names = *r;
-        for _ in 0..count {
-            r.string()?;
-        }
-        let bytes = names.bytes(names.0.len().saturating_sub(r.0.len()))?;
-        Ok(Self { count, bytes })
-    }
 
     /// Writes `names` into `out` as a walk carries them, for [`Message::Twalk`].
     pub fn pack(names: &[&[u8]], out: &'a mut [u8]) -> Result<Self, Refused> {
@@ -563,6 +685,7 @@ impl<'a> Iterator for NamesIter<'a> {
 }
 
 /// The qids of a walk's reply, as they are in its message: sixteen at the most.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Qids<'a> {
     count: u16,
@@ -576,15 +699,6 @@ impl<'a> Qids<'a> {
         count: 0,
         bytes: &[],
     };
-
-    fn read(r: &mut Reader<'a>) -> Result<Self, Refused> {
-        let count = r.u16()?;
-        if usize::from(count) > WALK {
-            return Err(Refused::Many);
-        }
-        let bytes = r.bytes(usize::from(count) * QID)?;
-        Ok(Self { count, bytes })
-    }
 
     /// Writes `qids` into `out` as a walk's reply carries them, for [`Message::Rwalk`].
     pub fn pack(qids: &[Qid], out: &'a mut [u8]) -> Result<Self, Refused> {
@@ -718,60 +832,140 @@ impl<'a> Stat<'a> {
 }
 
 /// The bytes not yet read.
+#[cfg_attr(verus_keep_ghost, verus_verify)]
 #[derive(Clone, Copy, Debug)]
 struct Reader<'a>(&'a [u8]);
 
 impl<'a> Reader<'a> {
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            match s_bytes(old(self).0@, count as int) {
+                Ok((bytes, rest)) => r is Ok && r->Ok_0@ == bytes && final(self).0@ == rest,
+                Err(e) => r is Err && r->Err_0 == e,
+            },
+    ))]
     fn bytes(&mut self, count: usize) -> Result<&'a [u8], Refused> {
-        let (bytes, rest) = self.0.split_at_checked(count).ok_or(Refused::Short)?;
+        if self.0.len() < count {
+            return Err(Refused::Short);
+        }
+        let (bytes, rest) = self.0.split_at(count);
         self.0 = rest;
         Ok(bytes)
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            match s_u8(old(self).0@) {
+                Ok((value, rest)) => r is Ok && r->Ok_0 == value && final(self).0@ == rest,
+                Err(e) => r is Err && r->Err_0 == e,
+            },
+    ))]
     fn u8(&mut self) -> Result<u8, Refused> {
-        let [a, rest @ ..] = self.0 else {
-            return Err(Refused::Short);
-        };
-        self.0 = rest;
-        Ok(*a)
+        let b = self.bytes(1)?;
+        Ok(b[0])
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            match s_u16(old(self).0@) {
+                Ok((value, rest)) => r is Ok && r->Ok_0 == value && final(self).0@ == rest,
+                Err(e) => r is Err && r->Err_0 == e,
+            },
+    ))]
     fn u16(&mut self) -> Result<u16, Refused> {
-        let [a, b, rest @ ..] = self.0 else {
-            return Err(Refused::Short);
-        };
-        self.0 = rest;
-        Ok(u16::from_le_bytes([*a, *b]))
+        let b = self.bytes(2)?;
+        Ok((b[0] as u16) | ((b[1] as u16) << 8))
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            match s_u32(old(self).0@) {
+                Ok((value, rest)) => r is Ok && r->Ok_0 == value && final(self).0@ == rest,
+                Err(e) => r is Err && r->Err_0 == e,
+            },
+    ))]
     fn u32(&mut self) -> Result<u32, Refused> {
-        let [a, b, c, d, rest @ ..] = self.0 else {
-            return Err(Refused::Short);
-        };
-        self.0 = rest;
-        Ok(u32::from_le_bytes([*a, *b, *c, *d]))
+        let b = self.bytes(4)?;
+        Ok((b[0] as u32) | ((b[1] as u32) << 8) | ((b[2] as u32) << 16) | ((b[3] as u32) << 24))
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            match s_u64(old(self).0@) {
+                Ok((value, rest)) => r is Ok && r->Ok_0 == value && final(self).0@ == rest,
+                Err(e) => r is Err && r->Err_0 == e,
+            },
+    ))]
     fn u64(&mut self) -> Result<u64, Refused> {
-        let [a, b, c, d, e, f, g, h, rest @ ..] = self.0 else {
-            return Err(Refused::Short);
-        };
-        self.0 = rest;
-        Ok(u64::from_le_bytes([*a, *b, *c, *d, *e, *f, *g, *h]))
+        let b = self.bytes(8)?;
+        Ok((b[0] as u64)
+            | ((b[1] as u64) << 8)
+            | ((b[2] as u64) << 16)
+            | ((b[3] as u64) << 24)
+            | ((b[4] as u64) << 32)
+            | ((b[5] as u64) << 40)
+            | ((b[6] as u64) << 48)
+            | ((b[7] as u64) << 56))
     }
 
     /// A two-byte count and that many bytes: a string, or a stat.
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            match s_string(old(self).0@) {
+                Ok((bytes, rest)) => r is Ok && r->Ok_0@ == bytes && final(self).0@ == rest,
+                Err(e) => r is Err && r->Err_0 == e,
+            },
+    ))]
     fn string(&mut self) -> Result<&'a [u8], Refused> {
         let count = self.u16()?;
-        self.bytes(usize::from(count))
+        self.bytes(count as usize)
     }
 
     /// A four-byte count and that many bytes: what is read or written.
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            match s_data(old(self).0@) {
+                Ok((bytes, rest)) => r is Ok && r->Ok_0@ == bytes && final(self).0@ == rest,
+                Err(e) => r is Err && r->Err_0 == e,
+            },
+    ))]
     fn data(&mut self) -> Result<&'a [u8], Refused> {
         let count = self.u32()?;
-        self.bytes(usize::try_from(count).map_err(|_| Refused::Short)?)
+        match usize::try_from(count) {
+            Ok(count) => self.bytes(count),
+            Err(_) => Err(Refused::Short),
+        }
     }
 
+    /// `count` strings, one after another: a walk's names.
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            match s_strings(count as nat, old(self).0@) {
+                Ok(rest) => r is Ok && final(self).0@ == rest,
+                Err(e) => r is Err && r->Err_0 == e,
+            },
+            r is Ok ==> final(self).0@.len() <= old(self).0@.len()
+                && final(self).0@ =~= old(self).0@.subrange(
+                    old(self).0@.len() - final(self).0@.len(),
+                    old(self).0@.len() as int,
+                ),
+        decreases count
+    ))]
+    fn strings(&mut self, count: u16) -> Result<(), Refused> {
+        if count == 0 {
+            return Ok(());
+        }
+        self.string()?;
+        self.strings(count - 1)
+    }
+
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            match s_qid(old(self).0@) {
+                Ok((qid, rest)) => r is Ok && r->Ok_0 == qid && final(self).0@ == rest,
+                Err(e) => r is Err && r->Err_0 == e,
+            },
+    ))]
     fn qid(&mut self) -> Result<Qid, Refused> {
         Ok(Qid {
             kind: self.u8()?,
@@ -780,6 +974,11 @@ impl<'a> Reader<'a> {
         })
     }
 
+    #[cfg_attr(verus_keep_ghost, verus_spec(r =>
+        ensures
+            self.0@.len() == 0 ==> r is Ok,
+            self.0@.len() != 0 ==> r is Err && r->Err_0 == Refused::Long,
+    ))]
     fn end(self) -> Result<(), Refused> {
         if self.0.is_empty() {
             Ok(())
@@ -788,6 +987,447 @@ impl<'a> Reader<'a> {
         }
     }
 }
+
+// What the reader is held to, for Verus alone: no other compiler sees this block.
+#[cfg(verus_keep_ghost)]
+verus! {
+
+/// Two bytes as a number, the low byte first.
+pub open spec fn le16(s: Seq<u8>) -> u16 {
+    (s[0] as u16) | ((s[1] as u16) << 8)
+}
+
+/// Four bytes as a number, the low byte first.
+pub open spec fn le32(s: Seq<u8>) -> u32 {
+    (s[0] as u32) | ((s[1] as u32) << 8) | ((s[2] as u32) << 16) | ((s[3] as u32) << 24)
+}
+
+/// Eight bytes as a number, the low byte first.
+pub open spec fn le64(s: Seq<u8>) -> u64 {
+    (s[0] as u64) | ((s[1] as u64) << 8) | ((s[2] as u64) << 16) | ((s[3] as u64) << 24)
+        | ((s[4] as u64) << 32) | ((s[5] as u64) << 40) | ((s[6] as u64) << 48)
+        | ((s[7] as u64) << 56)
+}
+
+/// The first `n` bytes and what is left.
+pub open spec fn s_bytes(s: Seq<u8>, n: int) -> Result<(Seq<u8>, Seq<u8>), Refused> {
+    if s.len() < n {
+        Err(Refused::Short)
+    } else {
+        Ok((s.subrange(0, n), s.subrange(n, s.len() as int)))
+    }
+}
+
+pub open spec fn s_u8(s: Seq<u8>) -> Result<(u8, Seq<u8>), Refused> {
+    if s.len() < 1 {
+        Err(Refused::Short)
+    } else {
+        Ok((s[0], s.subrange(1, s.len() as int)))
+    }
+}
+
+pub open spec fn s_u16(s: Seq<u8>) -> Result<(u16, Seq<u8>), Refused> {
+    if s.len() < 2 {
+        Err(Refused::Short)
+    } else {
+        Ok((le16(s), s.subrange(2, s.len() as int)))
+    }
+}
+
+pub open spec fn s_u32(s: Seq<u8>) -> Result<(u32, Seq<u8>), Refused> {
+    if s.len() < 4 {
+        Err(Refused::Short)
+    } else {
+        Ok((le32(s), s.subrange(4, s.len() as int)))
+    }
+}
+
+pub open spec fn s_u64(s: Seq<u8>) -> Result<(u64, Seq<u8>), Refused> {
+    if s.len() < 8 {
+        Err(Refused::Short)
+    } else {
+        Ok((le64(s), s.subrange(8, s.len() as int)))
+    }
+}
+
+/// One field and then the rest: what `?` is in the reader.
+pub open spec fn then<A, B>(
+    r: Result<(A, Seq<u8>), Refused>,
+    f: spec_fn(A, Seq<u8>) -> Result<(B, Seq<u8>), Refused>,
+) -> Result<(B, Seq<u8>), Refused> {
+    match r {
+        Ok((a, rest)) => f(a, rest),
+        Err(e) => Err(e),
+    }
+}
+
+/// A two-byte count and that many bytes.
+pub open spec fn s_string(s: Seq<u8>) -> Result<(Seq<u8>, Seq<u8>), Refused> {
+    then(s_u16(s), |count: u16, s: Seq<u8>| s_bytes(s, count as int))
+}
+
+/// A four-byte count and that many bytes.
+pub open spec fn s_data(s: Seq<u8>) -> Result<(Seq<u8>, Seq<u8>), Refused> {
+    then(s_u32(s), |count: u32, s: Seq<u8>| s_bytes(s, count as int))
+}
+
+pub open spec fn s_qid(s: Seq<u8>) -> Result<(Qid, Seq<u8>), Refused> {
+    then(s_u8(s), |kind: u8, s: Seq<u8>|
+        then(s_u32(s), |version: u32, s: Seq<u8>|
+            then(s_u64(s), |path: u64, s: Seq<u8>| Ok((Qid { kind, version, path }, s)))))
+}
+
+/// What is left after `n` strings.
+pub open spec fn s_strings(n: nat, s: Seq<u8>) -> Result<Seq<u8>, Refused>
+    decreases n,
+{
+    if n == 0 {
+        Ok(s)
+    } else {
+        match s_string(s) {
+            Ok((_, rest)) => s_strings((n - 1) as nat, rest),
+            Err(e) => Err(e),
+        }
+    }
+}
+
+/// A walk's names as they are in its message.
+pub struct NamesV {
+    pub count: u16,
+    pub bytes: Seq<u8>,
+}
+
+/// A walk's reply's qids as they are in its message.
+pub struct QidsV {
+    pub count: u16,
+    pub bytes: Seq<u8>,
+}
+
+pub closed spec fn names_view(names: Names) -> NamesV {
+    NamesV { count: names.count, bytes: names.bytes@ }
+}
+
+pub closed spec fn qids_view(qids: Qids) -> QidsV {
+    QidsV { count: qids.count, bytes: qids.bytes@ }
+}
+
+/// A count of sixteen at the most, and that many strings.
+pub open spec fn s_names(s: Seq<u8>) -> Result<(NamesV, Seq<u8>), Refused> {
+    then(s_u16(s), |count: u16, s: Seq<u8>|
+        if count > 16 {
+            Err(Refused::Many)
+        } else {
+            match s_strings(count as nat, s) {
+                Ok(rest) => Ok((NamesV { count, bytes: s.subrange(0, s.len() - rest.len()) }, rest)),
+                Err(e) => Err(e),
+            }
+        })
+}
+
+/// A count of sixteen at the most, and that many qids, of thirteen bytes each.
+pub open spec fn s_qids(s: Seq<u8>) -> Result<(QidsV, Seq<u8>), Refused> {
+    then(s_u16(s), |count: u16, s: Seq<u8>|
+        if count > 16 {
+            Err(Refused::Many)
+        } else {
+            then(s_bytes(s, count * 13), |bytes: Seq<u8>, s: Seq<u8>| Ok((QidsV { count, bytes }, s)))
+        })
+}
+
+/// A message, with its strings and data as the bytes they are.
+pub enum MessageV {
+    Tversion { msize: u32, version: Seq<u8> },
+    Rversion { msize: u32, version: Seq<u8> },
+    Tauth { afid: u32, uname: Seq<u8>, aname: Seq<u8> },
+    Rauth { aqid: Qid },
+    Rerror { ename: Seq<u8> },
+    Tflush { oldtag: u16 },
+    Rflush,
+    Tattach { fid: u32, afid: u32, uname: Seq<u8>, aname: Seq<u8> },
+    Rattach { qid: Qid },
+    Twalk { fid: u32, newfid: u32, names: NamesV },
+    Rwalk { qids: QidsV },
+    Topen { fid: u32, mode: u8 },
+    Ropen { qid: Qid, iounit: u32 },
+    Tcreate { fid: u32, name: Seq<u8>, perm: u32, mode: u8 },
+    Rcreate { qid: Qid, iounit: u32 },
+    Tread { fid: u32, offset: u64, count: u32 },
+    Rread { data: Seq<u8> },
+    Twrite { fid: u32, offset: u64, data: Seq<u8> },
+    Rwrite { count: u32 },
+    Tclunk { fid: u32 },
+    Rclunk,
+    Tremove { fid: u32 },
+    Rremove,
+    Tstat { fid: u32 },
+    Rstat { stat: Seq<u8> },
+    Twstat { fid: u32, stat: Seq<u8> },
+    Rwstat,
+}
+
+pub open spec fn message_view(m: Message) -> MessageV {
+    match m {
+        Message::Tversion { msize, version } => MessageV::Tversion { msize, version: version@ },
+        Message::Rversion { msize, version } => MessageV::Rversion { msize, version: version@ },
+        Message::Tauth { afid, uname, aname } => MessageV::Tauth { afid, uname: uname@, aname: aname@ },
+        Message::Rauth { aqid } => MessageV::Rauth { aqid },
+        Message::Rerror { ename } => MessageV::Rerror { ename: ename@ },
+        Message::Tflush { oldtag } => MessageV::Tflush { oldtag },
+        Message::Rflush => MessageV::Rflush,
+        Message::Tattach { fid, afid, uname, aname } => MessageV::Tattach { fid, afid, uname: uname@, aname: aname@ },
+        Message::Rattach { qid } => MessageV::Rattach { qid },
+        Message::Twalk { fid, newfid, names } => MessageV::Twalk { fid, newfid, names: names_view(names) },
+        Message::Rwalk { qids } => MessageV::Rwalk { qids: qids_view(qids) },
+        Message::Topen { fid, mode } => MessageV::Topen { fid, mode },
+        Message::Ropen { qid, iounit } => MessageV::Ropen { qid, iounit },
+        Message::Tcreate { fid, name, perm, mode } => MessageV::Tcreate { fid, name: name@, perm, mode },
+        Message::Rcreate { qid, iounit } => MessageV::Rcreate { qid, iounit },
+        Message::Tread { fid, offset, count } => MessageV::Tread { fid, offset, count },
+        Message::Rread { data } => MessageV::Rread { data: data@ },
+        Message::Twrite { fid, offset, data } => MessageV::Twrite { fid, offset, data: data@ },
+        Message::Rwrite { count } => MessageV::Rwrite { count },
+        Message::Tclunk { fid } => MessageV::Tclunk { fid },
+        Message::Rclunk => MessageV::Rclunk,
+        Message::Tremove { fid } => MessageV::Tremove { fid },
+        Message::Rremove => MessageV::Rremove,
+        Message::Tstat { fid } => MessageV::Tstat { fid },
+        Message::Rstat { stat } => MessageV::Rstat { stat: stat@ },
+        Message::Twstat { fid, stat } => MessageV::Twstat { fid, stat: stat@ },
+        Message::Rwstat => MessageV::Rwstat,
+    }
+}
+
+
+/// `Tversion`'s fields.
+pub open spec fn s_tversion(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |msize: u32, s: Seq<u8>|
+        then(s_string(s), |version: Seq<u8>, s: Seq<u8>| Ok((MessageV::Tversion { msize, version }, s))))
+}
+
+/// `Rversion`'s fields.
+pub open spec fn s_rversion(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |msize: u32, s: Seq<u8>|
+        then(s_string(s), |version: Seq<u8>, s: Seq<u8>| Ok((MessageV::Rversion { msize, version }, s))))
+}
+
+/// `Tauth`'s fields.
+pub open spec fn s_tauth(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |afid: u32, s: Seq<u8>|
+        then(s_string(s), |uname: Seq<u8>, s: Seq<u8>|
+            then(s_string(s), |aname: Seq<u8>, s: Seq<u8>| Ok((MessageV::Tauth { afid, uname, aname }, s)))))
+}
+
+/// `Rauth`'s fields.
+pub open spec fn s_rauth(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_qid(s), |aqid: Qid, s: Seq<u8>| Ok((MessageV::Rauth { aqid }, s)))
+}
+
+/// `Tattach`'s fields.
+pub open spec fn s_tattach(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>|
+        then(s_u32(s), |afid: u32, s: Seq<u8>|
+            then(s_string(s), |uname: Seq<u8>, s: Seq<u8>|
+                then(s_string(s), |aname: Seq<u8>, s: Seq<u8>| Ok((MessageV::Tattach { fid, afid, uname, aname }, s))))))
+}
+
+/// `Rattach`'s fields.
+pub open spec fn s_rattach(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_qid(s), |qid: Qid, s: Seq<u8>| Ok((MessageV::Rattach { qid }, s)))
+}
+
+/// `Rerror`'s fields.
+pub open spec fn s_rerror(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_string(s), |ename: Seq<u8>, s: Seq<u8>| Ok((MessageV::Rerror { ename }, s)))
+}
+
+/// `Tflush`'s fields.
+pub open spec fn s_tflush(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u16(s), |oldtag: u16, s: Seq<u8>| Ok((MessageV::Tflush { oldtag }, s)))
+}
+
+/// `Twalk`'s fields.
+pub open spec fn s_twalk(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>|
+        then(s_u32(s), |newfid: u32, s: Seq<u8>|
+            then(s_names(s), |names: NamesV, s: Seq<u8>| Ok((MessageV::Twalk { fid, newfid, names }, s)))))
+}
+
+/// `Rwalk`'s fields.
+pub open spec fn s_rwalk(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_qids(s), |qids: QidsV, s: Seq<u8>| Ok((MessageV::Rwalk { qids }, s)))
+}
+
+/// `Topen`'s fields.
+pub open spec fn s_topen(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>|
+        then(s_u8(s), |mode: u8, s: Seq<u8>| Ok((MessageV::Topen { fid, mode }, s))))
+}
+
+/// `Ropen`'s fields.
+pub open spec fn s_ropen(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_qid(s), |qid: Qid, s: Seq<u8>|
+        then(s_u32(s), |iounit: u32, s: Seq<u8>| Ok((MessageV::Ropen { qid, iounit }, s))))
+}
+
+/// `Tcreate`'s fields.
+pub open spec fn s_tcreate(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>|
+        then(s_string(s), |name: Seq<u8>, s: Seq<u8>|
+            then(s_u32(s), |perm: u32, s: Seq<u8>|
+                then(s_u8(s), |mode: u8, s: Seq<u8>| Ok((MessageV::Tcreate { fid, name, perm, mode }, s))))))
+}
+
+/// `Rcreate`'s fields.
+pub open spec fn s_rcreate(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_qid(s), |qid: Qid, s: Seq<u8>|
+        then(s_u32(s), |iounit: u32, s: Seq<u8>| Ok((MessageV::Rcreate { qid, iounit }, s))))
+}
+
+/// `Tread`'s fields.
+pub open spec fn s_tread(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>|
+        then(s_u64(s), |offset: u64, s: Seq<u8>|
+            then(s_u32(s), |count: u32, s: Seq<u8>| Ok((MessageV::Tread { fid, offset, count }, s)))))
+}
+
+/// `Rread`'s fields.
+pub open spec fn s_rread(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_data(s), |data: Seq<u8>, s: Seq<u8>| Ok((MessageV::Rread { data }, s)))
+}
+
+/// `Twrite`'s fields.
+pub open spec fn s_twrite(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>|
+        then(s_u64(s), |offset: u64, s: Seq<u8>|
+            then(s_data(s), |data: Seq<u8>, s: Seq<u8>| Ok((MessageV::Twrite { fid, offset, data }, s)))))
+}
+
+/// `Rwrite`'s fields.
+pub open spec fn s_rwrite(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |count: u32, s: Seq<u8>| Ok((MessageV::Rwrite { count }, s)))
+}
+
+/// `Tclunk`'s fields.
+pub open spec fn s_tclunk(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>| Ok((MessageV::Tclunk { fid }, s)))
+}
+
+/// `Tremove`'s fields.
+pub open spec fn s_tremove(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>| Ok((MessageV::Tremove { fid }, s)))
+}
+
+/// `Tstat`'s fields.
+pub open spec fn s_tstat(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>| Ok((MessageV::Tstat { fid }, s)))
+}
+
+/// `Rstat`'s fields.
+pub open spec fn s_rstat(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_string(s), |stat: Seq<u8>, s: Seq<u8>| Ok((MessageV::Rstat { stat }, s)))
+}
+
+/// `Twstat`'s fields.
+pub open spec fn s_twstat(s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    then(s_u32(s), |fid: u32, s: Seq<u8>|
+        then(s_string(s), |stat: Seq<u8>, s: Seq<u8>| Ok((MessageV::Twstat { fid, stat }, s))))
+}
+
+/// A message's fields, by its type's number (`fcall.h`).
+pub open spec fn s_fields(kind: u8, s: Seq<u8>) -> Result<(MessageV, Seq<u8>), Refused> {
+    if kind == 100 {
+        s_tversion(s)
+    } else if kind == 101 {
+        s_rversion(s)
+    } else if kind == 102 {
+        s_tauth(s)
+    } else if kind == 103 {
+        s_rauth(s)
+    } else if kind == 104 {
+        s_tattach(s)
+    } else if kind == 105 {
+        s_rattach(s)
+    } else if kind == 107 {
+        s_rerror(s)
+    } else if kind == 108 {
+        s_tflush(s)
+    } else if kind == 109 {
+        Ok((MessageV::Rflush, s))
+    } else if kind == 110 {
+        s_twalk(s)
+    } else if kind == 111 {
+        s_rwalk(s)
+    } else if kind == 112 {
+        s_topen(s)
+    } else if kind == 113 {
+        s_ropen(s)
+    } else if kind == 114 {
+        s_tcreate(s)
+    } else if kind == 115 {
+        s_rcreate(s)
+    } else if kind == 116 {
+        s_tread(s)
+    } else if kind == 117 {
+        s_rread(s)
+    } else if kind == 118 {
+        s_twrite(s)
+    } else if kind == 119 {
+        s_rwrite(s)
+    } else if kind == 120 {
+        s_tclunk(s)
+    } else if kind == 121 {
+        Ok((MessageV::Rclunk, s))
+    } else if kind == 122 {
+        s_tremove(s)
+    } else if kind == 123 {
+        Ok((MessageV::Rremove, s))
+    } else if kind == 124 {
+        s_tstat(s)
+    } else if kind == 125 {
+        s_rstat(s)
+    } else if kind == 126 {
+        s_twstat(s)
+    } else if kind == 127 {
+        Ok((MessageV::Rwstat, s))
+    } else {
+        Err(Refused::Kind)
+    }
+}
+
+/// A frame's header: its size, which is to be the frame's length, its type and its tag.
+pub open spec fn s_header(f: Seq<u8>) -> Result<(u8, u16, Seq<u8>), Refused> {
+    match s_u32(f) {
+        Err(e) => Err(e),
+        Ok((size, s)) => match s_u8(s) {
+            Err(e) => Err(e),
+            Ok((kind, s)) => match s_u16(s) {
+                Err(e) => Err(e),
+                Ok((tag, s)) => if size as int == f.len() {
+                    Ok((kind, tag, s))
+                } else {
+                    Err(Refused::Size)
+                },
+            },
+        },
+    }
+}
+
+/// The message a frame is, and its tag: a header, the fields of its type, and nothing more.
+pub open spec fn s_read(f: Seq<u8>) -> Result<(u16, MessageV), Refused> {
+    match s_header(f) {
+        Err(e) => Err(e),
+        Ok((kind, tag, s)) => match s_fields(kind, s) {
+            Err(e) => Err(e),
+            Ok((message, rest)) => if rest.len() == 0 {
+                Ok((tag, message))
+            } else {
+                Err(Refused::Long)
+            },
+        },
+    }
+}
+
+} // verus!
 
 /// A buffer, and how much of it is written.
 struct Writer<'a> {
@@ -892,7 +1532,7 @@ mod checks {
     fn read_as(kind: u8, frame: &[u8]) -> Result<(u16, Message<'_>), Refused> {
         let (said, tag, mut r) = header(frame)?;
         assert!(said == kind);
-        let message = Message::fields(kind, &mut r)?;
+        let message = fields(kind, &mut r)?;
         r.end()?;
         Ok((tag, message))
     }

@@ -1772,8 +1772,9 @@ mod tests {
         );
     }
 
-    /// Project #7's code is ours and nothing proves it, so each of its Rust files is in an entry
-    /// of trusted-base.toml, which gives its lines (docs/riscv-computer.md, "The proof bar"). A
+    /// Project #7's code is ours, and nothing proves it but for the reader of a 9P frame, whose
+    /// files are counted whole all the same. So each of its Rust files is in an entry of
+    /// trusted-base.toml, which gives its lines (docs/riscv-computer.md, "The proof bar"). A
     /// `tests.rs` holds tests, not code that runs or builds the system, and is left out when
     /// [`only_tests`] says so. So that the files Cargo builds are the ones found here by name, and
     /// laid out as rustfmt lays them out, no file uses what [`escapes_the_count`] lists, and what
@@ -2055,10 +2056,68 @@ mod tests {
         }
     }
 
+    /// The first thing in a Rust source that tells Verus to take something without proving
+    /// it, or shows Verus something the other compilers are not given, or that this list does
+    /// not know: an assumption that is not Kani's, an admission, an axiom, anything put
+    /// outside verification, a use of Verus's builtins by name, an argument to
+    /// `verus_verify`, an attribute of Verus's but the two the crate has (`opaque`, which
+    /// hides a definition from the prover, and `rlimit(100)`, which gives it more room), and
+    /// a thing kept for Verus alone, or from Verus alone, but its library's names, its block
+    /// of specifications, the module of the layout, and the attributes that are contracts.
+    /// It is a list: it does not show that Verus has no other way.
+    fn unproved(source: &str) -> Option<&'static str> {
+        let ours = source.matches("assume(").count() - source.matches("kani::assume(").count();
+        if ours > 0 {
+            return Some("assume(");
+        }
+        let words = [
+            "assume_",
+            "admit(",
+            "axiom",
+            "external",
+            "verus_builtin",
+            "not(verus_keep_ghost",
+        ];
+        if let Some(word) = words.into_iter().find(|word| source.contains(word)) {
+            return Some(word);
+        }
+        let after = |mark: &'static str, allowed: &[&str]| {
+            source
+                .split(mark)
+                .skip(1)
+                .any(|rest| !allowed.iter().any(|a| rest.starts_with(a)))
+                .then_some(mark)
+        };
+        after("verus_verify", &[")]"])
+            .or_else(|| after("verifier::", &["opaque]", "rlimit(100))]"]))
+            .or_else(|| {
+                after(
+                    "cfg_attr(verus_keep_ghost, ",
+                    &["verus_verify)]", "verus_spec(", "verifier::rlimit(100))]"],
+                )
+            })
+            .or_else(|| {
+                after(
+                    "#[cfg(verus_keep_ghost)]\n",
+                    &[
+                        "use vstd::prelude::*;\n",
+                        "    use vstd::prelude::*;\n",
+                        "verus! {\n",
+                        "mod layout;\n",
+                    ],
+                )
+            })
+    }
+
     /// The Quality Gate's Kani step for 9P's messages counts a summary of satisfied covers for
     /// each harness the crate has, in whichever of its files, so one that reaches none of its
     /// covers, or has none, fails it. And the gate runs the crate's one ignored test, which
-    /// holds the tests' frames to Plan 9's own C, and fails unless one test ran.
+    /// holds the tests' frames to Plan 9's own C, and fails unless one test ran. And its Verus
+    /// step runs its makers' build of the release it names, held to a sha256, over the crate
+    /// under the edition Cargo builds it under, and passes on one count alone, which the spec
+    /// and the README give as the gate has it. The crate has none of what [`unproved`] lists,
+    /// and what the proof is read for, the proved function, the theorem and its corollary, is
+    /// in the crate word for word as it is here.
     #[test]
     fn the_gate_runs_every_check_of_the_9p_messages() {
         let mut files: Vec<PathBuf> = fs::read_dir(root().join("firmware/ninep/src"))
@@ -2067,7 +2126,10 @@ mod tests {
             .collect();
         files.sort();
         let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap()).collect();
-        assert_eq!(names, ["channel.rs", "lib.rs", "page.rs", "serve.rs"]);
+        assert_eq!(
+            names,
+            ["channel.rs", "layout.rs", "lib.rs", "page.rs", "serve.rs"]
+        );
         let source: String = files
             .iter()
             .map(|file| fs::read_to_string(file).unwrap())
@@ -2097,6 +2159,158 @@ mod tests {
           grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' \"$RUNNER_TEMP/ninep-plan9.txt\"
 ";
         assert!(gate.contains(ignored), "the gate lacks:\n{ignored}");
+        // Verus's count would pass a thing it was told to take unproved, and a function that
+        // Verus is shown and the other compilers are not, so the crate has none of what
+        // `unproved` lists: its only `assume(`s are Kani's, in the harnesses.
+        assert_eq!(unproved(&source), None);
+        for (told, word) in [
+            ("proof fn a() {\n    assume(false);\n}\n", "assume("),
+            ("proof fn a() {\n    assume_(false);\n}\n", "assume_"),
+            ("pub assume_specification[ a ]() -> u8;\n", "assume_"),
+            ("proof fn a() {\n    admit();\n}\n", "admit("),
+            ("pub broadcast axiom fn a()\n    ensures false;\n", "axiom"),
+            ("#[verifier::external_body]\nfn a() {}\n", "external"),
+            (
+                "#[cfg_attr(verus_keep_ghost, verifier::external)]\n",
+                "external",
+            ),
+            ("    verus_builtin::ensures(false);\n", "verus_builtin"),
+            (
+                "#[cfg(not(verus_keep_ghost))]\nfn a() {}\n",
+                "not(verus_keep_ghost",
+            ),
+            (
+                "#[cfg_attr(verus_keep_ghost, verus_verify(spinoff_prover))]\n",
+                "verus_verify",
+            ),
+            (
+                "#[verifier::exec_allows_no_decreases_clause]\n",
+                "verifier::",
+            ),
+            ("#[verifier::rlimit(100)]\n", "verifier::"),
+            (
+                "#[cfg_attr(verus_keep_ghost, allow(unused))]\n",
+                "cfg_attr(verus_keep_ghost, ",
+            ),
+            (
+                "#[cfg(verus_keep_ghost)]\nfn read() {}\n",
+                "#[cfg(verus_keep_ghost)]\n",
+            ),
+        ] {
+            assert_eq!(unproved(told), Some(word), "{told}");
+        }
+        for kept in [
+            "    kani::assume(len <= 8);\n",
+            "#[cfg(verus_keep_ghost)]\nuse vstd::prelude::*;\n",
+            "mod kind {\n    #[cfg(verus_keep_ghost)]\n    use vstd::prelude::*;\n",
+            "#[cfg(verus_keep_ghost)]\nverus! {\n",
+            "#[cfg(verus_keep_ghost)]\nmod layout;\n",
+            "#[cfg_attr(verus_keep_ghost, verus_verify)]\n",
+            "#[cfg_attr(verus_keep_ghost, verus_spec(r =>\n    ensures r == 1,\n))]\n",
+            "#[cfg_attr(verus_keep_ghost, verifier::rlimit(100))]\n",
+            "#[verifier::opaque]\n",
+        ] {
+            assert_eq!(unproved(kept), None, "{kept}");
+        }
+        // The count is of things Verus checked, whatever they say: a contract or a theorem
+        // made to say less is counted the same. So what the proof is read for is held here
+        // word for word, and a change to it shows in this test: the function that is proved
+        // and the one call of it that `Message::read` is, the theorem, and its corollary.
+        for held in [
+            "impl<'a> Message<'a> {
+    /// Reads the message that `frame` is, and its tag. It is one call of the function Verus
+    /// proves, `read`, and carries no contract itself.
+    pub fn read(frame: &'a [u8]) -> Result<(u16, Self), Refused> {
+        read(frame)
+    }
+",
+            "#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        match s_read(frame@) {
+            Ok((tag, message)) => r is Ok && r->Ok_0.0 == tag && message_view(r->Ok_0.1) == message,
+            Err(e) => r is Err && r->Err_0 == e,
+        },
+))]
+fn read<'a>(frame: &'a [u8]) -> Result<(u16, Message<'a>), Refused> {
+    let (kind, tag, mut r) = header(frame)?;
+    let message = fields(kind, &mut r)?;
+    r.end()?;
+    Ok((tag, message))
+}
+",
+            "pub proof fn a_frame_is_read_as_the_message_it_is(f: Seq<u8>, tag: u16, m: MessageV)
+    ensures
+        s_read(f) == Ok::<(u16, MessageV), Refused>((tag, m)) <==> (wf(m) && f.len() <= 0xffff_ffff
+            && f == frame(tag, m)),
+{
+",
+            "pub proof fn a_frame_is_one_message_s(tag: u16, m: MessageV, other_tag: u16, other: MessageV)
+    requires
+        wf(m),
+        wf(other),
+        frame(tag, m).len() <= 0xffff_ffff,
+        frame(tag, m) == frame(other_tag, other),
+    ensures
+        tag == other_tag,
+        m == other,
+{
+",
+        ] {
+            assert_eq!(source.matches(held).count(), 1, "the crate is to have, once:\n{held}");
+        }
+        // Verus: its makers' build of the release the gate names, held to a sha256, run over the
+        // crate under the edition Cargo builds it under, and nothing passes but one count
+        // verified with none failed. The spec gives that count once, as the gate has it.
+        let verus = verus_version();
+        let before = "          grep -qx 'verification results:: ";
+        let after = " verified, 0 errors' \"$RUNNER_TEMP/verus-ninep.txt\"\n";
+        let (_, rest) = gate
+            .split_once(before)
+            .expect("the gate holds Verus's count");
+        let (count, _) = rest
+            .split_once(after)
+            .expect("the gate holds Verus's count");
+        assert!(count.parse::<u32>().is_ok_and(|n| n > 0), "{count:?}");
+        let workspace = fs::read_to_string(root().join("Cargo.toml")).unwrap();
+        let (_, rest) = workspace
+            .split_once("\nedition = \"")
+            .expect("the workspace names its edition");
+        let (edition, _) = rest.split_once('"').unwrap();
+        let ninep = fs::read_to_string(root().join("firmware/ninep/Cargo.toml")).unwrap();
+        assert!(ninep.contains("\nedition.workspace = true\n"));
+        let step = format!(
+            "        env:
+          VERUS: {verus}
+        run: |
+          set -o pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          f=\"$RUNNER_TEMP/verus-$VERUS-x86-linux.zip\"
+          curl -sSfL -o \"$f\" \"https://github.com/verus-lang/verus/releases/download/release/$VERUS/verus-$VERUS-x86-linux.zip\"
+          echo \"f6f4f5d08e07d3e1ad721d775bda5ba96b9dd0c73b48fc17f2e071866fbd01c0  $f\" | sha256sum -c -
+          unzip -q \"$f\" -d \"$RUNNER_TEMP/verus\"
+          \"$RUNNER_TEMP/verus/verus-x86-linux/verus\" --crate-type=lib --edition={edition} firmware/ninep/src/lib.rs 2>&1 | tee \"$RUNNER_TEMP/verus-ninep.txt\"
+{before}{count}{after}"
+        );
+        assert!(gate.contains(&step), "the gate lacks:\n{step}");
+        let spec = fs::read_to_string(root().join("docs/riscv-computer.md")).unwrap();
+        let last = format!("\"{count} verified, 0 errors\"");
+        assert_eq!(
+            spec.matches(&last).count(),
+            1,
+            "docs/riscv-computer.md is to give Verus's last line once, as {last}"
+        );
+        assert_eq!(spec.matches(" verified, 0 errors").count(), 1);
+        let readme = fs::read_to_string(root().join("riscv-computer/README.md")).unwrap();
+        assert!(
+            readme.contains(&last),
+            "riscv-computer/README.md is to give Verus's last line, {last}"
+        );
+        let run = format!("verus --crate-type=lib --edition={edition} firmware/ninep/src/lib.rs");
+        assert!(
+            readme.contains(&run),
+            "riscv-computer/README.md is to run Verus as the gate does: {run}"
+        );
     }
 
     /// The fab verifier's judge goes into the verifier's firmware on the Pico 2, so at run time it
@@ -2430,10 +2644,21 @@ mod tests {
         rest.split_whitespace().next().unwrap().to_string()
     }
 
+    /// The Verus release the Quality Gate installs.
+    fn verus_version() -> String {
+        let workflow =
+            fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
+        let (_, rest) = workflow
+            .split_once("\n          VERUS: ")
+            .expect("the Quality Gate installs Verus");
+        rest.lines().next().unwrap().trim().to_string()
+    }
+
     /// What is wrong with a claim's referent of `kind` (`check`, `test` or `proof`), if anything.
     /// A check is `<package> <harness>; Kani <version>; <bound>`, naming a harness in that package
     /// and the version the Quality Gate runs. A test is `<package> <test>`. A proof is
-    /// `<path>; <tool> <version>`, naming a file in the repo.
+    /// `<path>; <tool> <version>`, naming a file in the repo, and a proof by Verus the release
+    /// the Quality Gate runs.
     fn referent_problem(kind: &str, referent: &str, code: &Code, kani: &str) -> Option<String> {
         let fields: Vec<&str> = referent.split("; ").collect();
         let named = |set: &BTreeMap<String, BTreeSet<String>>| match fields[0].split_once(' ') {
@@ -2457,7 +2682,16 @@ mod tests {
             }
             "test" => named(&code.tests),
             "proof" => match fields.as_slice() {
-                [path, tool] if !tool.is_empty() && root().join(path).is_file() => None,
+                [path, tool] if !tool.is_empty() && root().join(path).is_file() => {
+                    let verus = verus_version();
+                    match tool.strip_prefix("Verus") {
+                        Some(version) if version != format!(" {verus}") => Some(format!(
+                            "proof {referent:?} names {tool}, but the Quality Gate runs Verus \
+                             {verus}"
+                        )),
+                        _ => None,
+                    }
+                }
                 _ => Some(format!(
                     "proof {referent:?} is not `<path>; <tool> <version>` naming a file"
                 )),
@@ -2591,6 +2825,22 @@ mod tests {
                 "naming a file",
             ),
             ("proof", "Cargo.toml".into(), "naming a file"),
+            // A proof by Verus names the release the gate runs, whole.
+            (
+                "proof",
+                "firmware/ninep/src/layout.rs; Verus 0.2026.07.12".into(),
+                "the Quality Gate runs",
+            ),
+            (
+                "proof",
+                format!("firmware/ninep/src/layout.rs; Verus{}", verus_version()),
+                "the Quality Gate runs",
+            ),
+            (
+                "proof",
+                format!("firmware/ninep/src/none.rs; Verus {}", verus_version()),
+                "naming a file",
+            ),
         ] {
             let problem = referent_problem(kind, &bad, &code, &kani).unwrap_or_default();
             assert!(problem.contains(why), "{bad}: {problem}");
@@ -2606,6 +2856,15 @@ mod tests {
         );
         assert_eq!(
             referent_problem("proof", "Cargo.toml; a tool 1.0", &code, &kani),
+            None
+        );
+        assert_eq!(
+            referent_problem(
+                "proof",
+                &format!("firmware/ninep/src/layout.rs; Verus {}", verus_version()),
+                &code,
+                &kani
+            ),
             None
         );
         // A cocotb test is named as `gateware <name>`.

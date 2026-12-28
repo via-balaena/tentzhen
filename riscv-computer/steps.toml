@@ -1039,7 +1039,23 @@ test = "xtask the_board_s_console_is_started_with_no_write_typed_and_its_clients
 
 [[step.claim]]
 id = "nine-p-proved"
-says = "The reader of 9P's messages is proved, for a frame of any length: what it reads is the message the frame is, and every other frame is refused."
+says = "Verus proves the reader of 9P's messages, for a frame of any length: the function `Message::read` is one call of (`read`, in `lib.rs`) gives a tag and a message exactly when the message can be written, the frame is no longer than a size field can say, and the frame is that message's with that tag, by the layout that `firmware/ninep/src/layout.rs` writes out (`a_frame_is_read_as_the_message_it_is` there, with the contract on `read`), and it refuses every other frame, with which refusal the proof does not say. No two messages have one frame (`a_frame_is_one_message_s`), nor two lists of names the same bytes (`names_are_one_list`), and the size read at a frame's start is its length (`the_size_at_a_frame_s_start_is_its_length`, with the contract on `size`). In the proof a walk's names are their count and their bytes, which are that many strings and nothing more, the qids of a walk's reply their count and thirteen bytes for each, and a stat its bytes. Not in it: `Message::read` itself, which carries no contract and is that one call, what the iterators over the names and the qids give, the reader of a stat, the writer, and the server."
+proof = "firmware/ninep/src/layout.rs; Verus 0.2026.07.12.0b42f4c"
+
+[[step.claim]]
+id = "nine-p-proof-held"
+says = "The Quality Gate's Verus step passes on one last line of Verus's alone, with Verus reading the crate under the edition Cargo builds it under. The crate has, word for word, the function that is proved, the one call of it that `Message::read` is, the theorem and its corollary, and it has nothing on a list of what tells Verus to take a thing unproved or shows it a thing the other compilers are not given. That the list is whole is not shown."
+test = "tentzhen-repo the_gate_runs_every_check_of_the_9p_messages"
+
+[[step.claim]]
+id = "nine-p-layout"
+says = "The layout the proof holds the reader to is the manual's, and what the reader's contract takes a message to be is that message."
+trusted = "nine-p-layout"
+
+[[step.claim]]
+id = "nine-p-prover"
+says = "What Verus accepts is so, and the reader means to the compiler that builds it what it meant to Verus."
+trusted = "verus"
 
 [[step.claim]]
 id = "serve-whole-frame"

@@ -184,6 +184,34 @@ jobs:
         run: |
           cargo build -p tentzhen-ninep -p tentzhen-console \
             --target thumbv8m.main-none-eabi --locked
+      # Verus proves the reader of 9P's frames (firmware/ninep; docs/riscv-computer.md, "Step 4
+      # has begun"): each function of the reader that carries a contract returns what it says,
+      # and what the contract on `read` says is the layout that layout.rs writes out from the
+      # manual, and nothing else. Verus is its makers' build for this runner, at the release
+      # the claim's referent names (riscv-computer/steps.toml, `nine-p-proved`), held to the
+      # sha256 GitHub lists for that file (read 2026-12-28), and it runs the compiler it was
+      # built with, 1.96.0, which builds nothing that runs. It is told the edition Cargo
+      # builds the crate under: told none, it does not read a file under that one (measured
+      # 2026-12-28: it took `gen` for a name). The step fails unless Verus's last line is
+      # this count verified and none failed, so a contract or a lemma that is taken away
+      # fails it. A contract or a theorem made to say less would pass it, and so would a
+      # thing Verus was told to take unproved: a test in crates/repo holds the words of the
+      # proved function, the theorem and its corollary, and a list of what the crate may not
+      # have (`the_gate_runs_every_check_of_the_9p_messages`). On an arm64 Mac it took 10 s
+      # (2026-12-28); on the runner it is not measured.
+      - name: Verus proves the reader of 9P's messages
+        timeout-minutes: 15
+        env:
+          VERUS: 0.2026.07.12.0b42f4c
+        run: |
+          set -o pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          f="$RUNNER_TEMP/verus-$VERUS-x86-linux.zip"
+          curl -sSfL -o "$f" "https://github.com/verus-lang/verus/releases/download/release/$VERUS/verus-$VERUS-x86-linux.zip"
+          echo "f6f4f5d08e07d3e1ad721d775bda5ba96b9dd0c73b48fc17f2e071866fbd01c0  $f" | sha256sum -c -
+          unzip -q "$f" -d "$RUNNER_TEMP/verus"
+          "$RUNNER_TEMP/verus/verus-x86-linux/verus" --crate-type=lib --edition=2024 firmware/ninep/src/lib.rs 2>&1 | tee "$RUNNER_TEMP/verus-ninep.txt"
+          grep -qx 'verification results:: 125 verified, 0 errors' "$RUNNER_TEMP/verus-ninep.txt"
       # Project #7's workspace (riscv-computer/), on rust-sel4's nightly compiler, which its own
       # rust-toolchain.toml pins: the serial driver, the system's description and the build tool,
       # on the host. Our changes to rust-sel4's initializer and loader are in no workspace: here
@@ -349,9 +377,12 @@ jobs:
         # As the two steps above: it fails on a cover that is never satisfied, and each of the
         # twenty-three harnesses has some. The twenty-three took 633 s in one run on an arm64
         # Mac, which read 6.8 GB of memory at the most (2026-12-27), and the step 25 min 13 s
-        # on the runner in one run (52223834479, 2026-12-28); the memory it read there is not
-        # measured. A run past 45 minutes fails.
-        timeout-minutes: 45
+        # and 21 min 22 s on the runner in two runs (52223834479 and 52234982931,
+        # 2026-12-28); the memory it read there is not measured. With the reader as Verus
+        # proves it they took 829 s and 809 s in two runs on that Mac, which read 7.1 GB and
+        # 7.9 GB (2026-12-28); on the runner that is not measured, so the limit, 45 minutes
+        # until then, is 60.
+        timeout-minutes: 60
         run: |
           set -o pipefail
           cargo kani -p tentzhen-ninep | tee "$RUNNER_TEMP/kani-ninep.txt"
