@@ -37,13 +37,13 @@ the serial port, serves two client partitions over 9P, through pages each shares
 client says through the console what its own view of it shows, and one's walk to a file its view
 lacks is refused. And what each client is shown is in the system's description, which the policy
 holds: the same program under a description with the two the other way round says the other way
-round. On the board it ran twice, on the verified kernel: once as an earlier program, with the views
-in the console's own code, and once with them in the description, when each client said its own
-letter under its own mark and then what its view shows. Both runs were before the reader was proved
-and before a review changed the console, the server and the channel: the program as it is has run on
-QEMU only ("Step 4 has begun"). What the board is for first is a guard for a small town's pump, on
-the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim here about the computer itself is
-`unknown` until a step below earns it a grade (`verification.md`).
+round. On the board it ran three times, on the verified kernel: once as an earlier program, with the
+views in the console's own code; once with them in the description, when each client said its own
+letter under its own mark and then what its view shows; and once with the proved reader and a
+review's changes to the console, the server, the page and the channel, when each said the same
+("Step 4 has begun"). What the board is for first is a guard for a small town's pump, on the bench
+only (`pump-guard.md`; Jon, 2026-12-24). Every claim here about the computer itself is `unknown`
+until a step below earns it a grade (`verification.md`).
 
 ## The goal, layer by layer
 
@@ -1110,9 +1110,9 @@ this repo can take (`prior-art.md`; "What was searched"), so this one is ours, w
 9's manual and its C. Its second piece is three partitions that speak it to each other, a
 console and two clients, on QEMU and on the board; it is below, after the first. Its third
 is each client's namespace, moved from the console's program into the description, on QEMU
-and, once, on the board; it is in the bullets of the second. Its fourth is a proof, with Verus,
-of the first piece's reader; it is in the bullets of the first, and the images that ran on the
-board are from before it.
+and, twice, on the board; it is in the bullets of the second. Its fourth is a proof, with Verus,
+of the first piece's reader; it is in the bullets of the first, and the last of the three images
+that ran on the board has it.
 
 - **What is read as a message** (`tested`). The format is the Plan 9 manual's, section 5: a
   frame is `size[4] type[1] tag[2]` and then its type's fields. A frame is read only when its
@@ -1208,11 +1208,11 @@ board are from before it.
   walk's reply are their count and thirteen bytes for each; and a stat is its bytes. So what the
   iterators over the names and the qids give, and the reader of a stat, are not in it: Kani has
   those to its bounds. Nor is the writer, the server's side of a channel, the page, or the console.
-  The reader's code was changed to be proved, after both runs on the board (the record of each names
-  its commit), and the console, the server and the channel's caller after it: the program as it is
-  is built for the board (`step4-for-board`) and has not been loaded into it.
+  The reader's code was changed to be proved after the first two runs on the board (the record of
+  each names its commit), and the console, the server and the channel's caller after it. The third
+  run is of the program with all of that (`reviewed-on-board`).
 
-The second piece is a console and two clients, each a partition, on QEMU and, twice, on the
+The second piece is a console and two clients, each a partition, on QEMU and, three times, on the
 board. The console is the first of the plan's services that are 9P servers, and the start of
 step 5's trusted console; the clients are there to show it.
 
@@ -1353,6 +1353,22 @@ step 5's trusted console; the clients are there to show it.
   were of clauses that said more than a kept file shows, and of wording carried over from the
   earlier run's log entries that their correction had already put right once; the record now says
   which, and the log has a correction (lab log 91).
+- **On the board, as merged, it ran once** (`measured`,
+  `lab/records/2026-12-28-vf2-step4-as-merged-on-the-board.toml`, lab log 93 to 95;
+  `reviewed-on-board`). This is the program with the proved reader and with what a review changed in
+  the console, the server, the page and the channel's caller. The same firmware and then the
+  verified kernel's image were loaded into the board's RAM; U-Boot's CRC-32 of the image there was
+  the built file's; U-Boot said where its device tree then was; and the tool started the image. Each
+  client said the same eight lines as in the run before, under its own mark, and nothing else came
+  until a second after the last, when the tool stops listening. The two clients' lines came in
+  another order. That is one run, on one kernel. By the program, the proved reader read every
+  request and every reply. No case came up that the review's changes were made for: by the clients'
+  script no line is longer than 36 characters without its mark, each has its end, no client lets
+  `cons` go, no error's text is too long, no call stops waiting, and none has too little room for
+  its reply. Those are `tested` alone (`console-rows`, `console-ended`, `serve-let-go`,
+  `serve-long-error`, `channel-late`, `page-long`). A second reader checked the record and the log
+  against the recordings and the source, with a script of its own: no number was wrong. Its findings
+  were of wording and of limits left out, and the record now has them.
 - **What it doesn't show.** On the board, that the views are the description's and not the
   program's: the control is not built for the board (`namespace-on-board`). What a client that keeps
   to no script can do, beyond the tests' cases and Kani's bounds: one that said another's letter
