@@ -306,8 +306,9 @@ mod checks {
 
     /// From a page holding anything, a frame of eight bytes or fewer that is sent is taken as
     /// it was sent, with a count the page did not have, by a reader whose last count is the
-    /// page's before; and a writer stopped before its last write leaves a page that gives
-    /// nothing but that a write is under way. The longest loop is the comparing of eight bytes.
+    /// page's before; and a writer stopped after its first write and before its last leaves a
+    /// page that gives nothing but that a write is under way. The longest loop is the comparing
+    /// of eight bytes.
     #[kani::proof]
     #[kani::unwind(10)]
     fn a_frame_sent_is_taken_as_it_was_sent_and_one_cut_short_is_not_taken() {
@@ -395,6 +396,31 @@ mod tests {
             );
             last = count;
         }
+        // On pages of each size, whatever is in them and whatever their count is, up to the
+        // last, where it goes round: a page filled, and one with a byte less.
+        fn filled<const N: usize>() {
+            assert_eq!(room(N), 4 * (N - 2));
+            for start in [0, 7, 0x7fff_fffe, u32::MAX - 1, u32::MAX] {
+                for less in [0, 1] {
+                    let bytes: Vec<u8> = (0..room(N)).map(|at| (at % 251) as u8 + 1).collect();
+                    let bytes = &bytes[..room(N).saturating_sub(less)];
+                    let mut words = [0xdead_beef; N];
+                    words[COUNT] = start;
+                    let mut shared = page(words);
+                    let sent = send(&mut shared, bytes).unwrap();
+                    assert_eq!(sent, (start | 1).wrapping_add(1), "{N} {start}");
+                    assert_ne!(sent, start);
+                    let mut out = [0xaa; 4096];
+                    let taken = take(&shared, start, &mut out);
+                    assert_eq!(taken, Ok((sent, bytes)), "{N} {start} {less}");
+                }
+            }
+        }
+        filled::<2>();
+        filled::<3>();
+        filled::<5>();
+        filled::<64>();
+        filled::<1024>();
         // The words are the count, the length, and the bytes four to a word, least byte first.
         let mut shared = page([0; 4]);
         send(&mut shared, &[1, 2, 3, 4, 5]).unwrap();

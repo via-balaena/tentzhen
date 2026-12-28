@@ -204,7 +204,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 4472
+lines = 4491
 
 [[entry]]
 id = "nine-p-layout"
@@ -323,7 +323,7 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 4690
+lines = 4691
 
 [[entry]]
 id = "board-firmware"
@@ -394,6 +394,6 @@ proof = ["firmware/ninep/src/spec.rs", "firmware/ninep/src/lemmas.rs"]
 proof_lines = 1296
 
 [count]
-unproved = 11985
+unproved = 12005
 proved = 186
 proof = 1296

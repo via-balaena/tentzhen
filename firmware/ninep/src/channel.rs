@@ -353,6 +353,40 @@ mod tests {
         assert_eq!(wired.listener.session().msize(), ROOM as u32);
     }
 
+    /// A call goes on waiting while its server doesn't look, and while a reply is under way,
+    /// and then has its reply, which is taken once.
+    #[test]
+    fn a_call_waits_for_a_server_that_is_slow_to_look() {
+        for slow in 0..5 {
+            let (requests, replies) = (fresh(), fresh());
+            let wired = Wired::new();
+            let waits = Cell::new(0);
+            let wait = patient(|| {
+                let count = replies[0].get();
+                if waits.get() == slow {
+                    // The reply is written, but for its last word.
+                    let heard = wired.borrow_mut().poll(&requests, &replies);
+                    assert_eq!(heard, Heard::Answered);
+                    replies[0].set(count + 1);
+                } else if waits.get() > slow {
+                    replies[0].set(count + 1);
+                }
+                waits.set(waits.get() + 1);
+            });
+            let mut frame = [0; ROOM];
+            let mut caller = Caller::new(&requests[..], &replies[..], wait, &mut frame);
+            let mut reply = [0; ROOM];
+            for call in 1..=4 {
+                waits.set(0);
+                let flush = Message::Tflush { oldtag: 0 };
+                assert_eq!(caller.call(&flush, &mut reply), Ok(Message::Rflush));
+                assert_eq!(in_page(&replies).0, call);
+                assert_eq!(waits.get(), slow + 2, "the reply is taken when it is whole");
+            }
+            assert_eq!(wired.borrow().heard, [Heard::Answered; 4]);
+        }
+    }
+
     /// The tag after 0xfffe is 1: no call but a version's goes under 0xffff.
     #[test]
     fn a_call_s_tag_is_never_a_version_s() {

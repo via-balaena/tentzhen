@@ -746,7 +746,9 @@ mod checks {
     /// What an answer from the session that has begun is held to, with room of 300 bytes for
     /// it: there is one, and it is one message, no longer than the 256 bytes agreed, under the
     /// request's tag, and an error or the reply to the request's type. The session's fids are
-    /// still each its own.
+    /// still each its own. That a reply's fields are all there is not held here: the tests read
+    /// each reply back, and with that asked here too the harness of an attach, an open and a
+    /// create took 426 s (once, an arm64 Mac, 2026-12-28).
     fn held(
         session: &Session<'_, 5>,
         answered: Option<usize>,
@@ -767,6 +769,9 @@ mod checks {
     /// The fids the harnesses below ask about: the session's four, and two it does not hold,
     /// the next number and the one that 9P keeps for no fid.
     const ASKED: [u32; 6] = [0, 1, 2, 3, 4, NOFID];
+
+    /// A read's place in [`any_message_of`]'s list.
+    const READ: u8 = 13;
 
     /// Sends a session that has begun ([`begun`]) any message of the type that `which` is the
     /// place of in [`any_message_of`]'s list, about `fid`, with any other fields, a first
@@ -798,6 +803,20 @@ mod checks {
             any_start(&second),
             |message, _| {
                 let mut session = begun(FILES);
+                if which == READ {
+                    let entry: usize = kani::any();
+                    kani::assume(entry <= FILES.len());
+                    session.fids[1] = Some(Fid {
+                        fid: 1,
+                        at: At::Root,
+                        open: Some(Open {
+                            read: true,
+                            write: false,
+                            offset: kani::any(),
+                            entry,
+                        }),
+                    });
+                }
                 let mut reply = [0; 300];
                 let answered = session.respond(&mut Any, length, tag, message, &mut reply);
                 covers(&session, answered, &reply, message);
@@ -889,13 +908,19 @@ mod checks {
 
     /// Any read, from any offset and of any count, about each of six fids ([`ASKED`]) is
     /// answered without a panic, as [`held`] says ([`of`]). One of them is of a file of more
-    /// bytes than the size agreed, which is what cuts its reply. The longest loop is the
-    /// comparing of eight bytes.
+    /// bytes than the size agreed, which is what cuts its reply. The root's last read may have
+    /// ended at any offset and before any of its files, or after the last. The longest loop is
+    /// the comparing of eight bytes.
     #[kani::proof]
     #[kani::unwind(10)]
     fn a_read_is_answered_under_its_tag_within_the_size_agreed() {
         for fid in ASKED {
-            of(13, fid, |_, answered, reply, _| {
+            of(READ, fid, |_, answered, reply, message| {
+                // The root read on from its second file: that one's stat, and no more.
+                kani::cover!(
+                    answered == Some(crate::READ_REPLY + STAT + 5 + 9)
+                        && matches!(message, Message::Tread { offset, .. } if offset != 0)
+                );
                 kani::cover!(answered == Some(256) && reply[4] == kind::RREAD);
                 kani::cover!(answered == Some(crate::READ_REPLY + 1) && reply[4] == kind::RREAD);
                 kani::cover!(
@@ -1374,6 +1399,9 @@ mod tests {
         for reply in replies() {
             served.refused(reply, b"not a request");
         }
+        // None of them did anything: the session is a new one's.
+        assert_eq!(served.session, Session::new(FILES, 4096).unwrap());
+        assert!(served.taken.writes.is_empty());
         let mut served = Served::started(FILES);
         for reply in replies() {
             served.refused(reply, b"not a request");

@@ -977,7 +977,14 @@ mod tests {
 
         // The word of names: a name that is no file's, a name twice, a channel too many.
         assert_eq!(views_word(&[(b'b', &["cons", "new"])]), None);
-        assert_eq!(views_word(&[(b'b', &["cons", "cons"])]), None);
+        for twice in [
+            &["cons", "cons"][..],
+            &["hello", "hello"],
+            &["cons", "hello", "cons"],
+            &["hello", "cons", "hello"],
+        ] {
+            assert_eq!(views_word(&[(b'b', twice)]), None, "{twice:?}");
+        }
         let none: &[&str] = &[];
         assert_eq!(views_word(&[(b'b', none); 5]), None);
         assert!(views_word(&[(b'b', none); 4]).is_some());
@@ -1260,13 +1267,60 @@ mod tests {
     }
 
     /// A client whose view has no `cons` says nothing, and can't: its script stops where it
-    /// would open it. A client whose console never looks stops when its wait says so.
+    /// would open it, and one that keeps to no script gets nothing out either, by a walk to
+    /// each of the console's files, an open of what it reaches in every mode there is, and a
+    /// write through every fid it holds. A client whose console never looks stops when its
+    /// wait says so.
     #[test]
     fn a_client_with_no_cons_says_nothing() {
         let wired: Wired<2> = Wired::new(viewing(&[(b'x', &["hello"]), (b'y', &[])]));
         assert_eq!(wired.run(0), Err(Stopped::Refused));
         assert_eq!(wired.run(1), Err(Stopped::Refused));
         assert_eq!(*wired.out.borrow(), b"");
+        // `write` through a fid that was opened to read, or to nothing, or never.
+        let tries = |views: &'static Views<2>, index: usize| {
+            let wired = Wired::new(views);
+            let (to, from) = &wired.pages[index];
+            let (mut frame, mut reply) = ([0; MSIZE], [0; MSIZE]);
+            let mut caller = Caller::new(&to[..], &from[..], patient(|| wired.poll()), &mut frame);
+            let mut wrote = 0;
+            for name in [&b"cons"[..], b"hello", b".."] {
+                for mode in 0..=255 {
+                    let version = Message::Tversion {
+                        msize: MSIZE as u32,
+                        version: VERSION,
+                    };
+                    caller.call(&version, &mut reply).unwrap();
+                    let attach = Message::Tattach {
+                        fid: ROOT,
+                        afid: NOFID,
+                        uname: b"",
+                        aname: b"",
+                    };
+                    caller.call(&attach, &mut reply).unwrap();
+                    let _ = walk(&mut caller, SAID, &[name], &mut reply).unwrap();
+                    let open = Message::Topen { fid: SAID, mode };
+                    caller.call(&open, &mut reply).unwrap();
+                    for fid in [ROOT, SAID, ASKED] {
+                        let write = Message::Twrite {
+                            fid,
+                            offset: 0,
+                            data: b"said\n",
+                        };
+                        let said = caller.call(&write, &mut reply).unwrap();
+                        wrote += u32::from(matches!(said, Message::Rwrite { .. }));
+                    }
+                }
+            }
+            (wrote, wired.out.take())
+        };
+        let none = viewing(&[(b'x', &["hello"]), (b'y', &[])]);
+        assert_eq!(tries(none, 0), (0, vec![]));
+        assert_eq!(tries(none, 1), (0, vec![]));
+        // The same tries by a client that does see `cons`: opened to write, and to write and
+        // truncate, each in every way the mode's bits that say nothing leave.
+        let (wrote, out) = tries(views(), 0);
+        assert!(wrote > 0 && out == b"b| said\r\n".repeat(wrote as usize));
         let (to, from) = (fresh(), fresh());
         let mut frame = [0; MSIZE];
         let mut caller = Caller::new(&to[..], &from[..], || false, &mut frame);
@@ -1278,7 +1332,7 @@ mod tests {
 
     /// What a client that keeps to no script puts in its page, the `n`th time: an odd count,
     /// a length past the page, a frame too short for a header, bytes that are no message, and
-    /// a write of `cons` through a fid it never opened.
+    /// a write of `cons` through a fid it never opened, before any version.
     fn litter(page: &Page, n: u32) {
         let words: &[u32] = match n % 5 {
             0 => &[2 * n + 1, 7, 0x7800_0000, 0],
@@ -1287,15 +1341,14 @@ mod tests {
             3 => &[2 * n, 7, 7, 0x0001_0063],
             _ => &[
                 2 * n,
-                27,
-                27,
+                28,
+                28,
                 0x0100_0176,
                 0,
                 0,
-                0,
-                0x0400_0000,
-                0x6f66_0000,
-                0x000a_6772,
+                0x0500_0000,
+                0x6600_0000,
+                0x0a67_726f,
             ],
         };
         for (word, &value) in page.iter().zip(words) {
@@ -1319,19 +1372,52 @@ mod tests {
         let mut caller = Caller::new(&to[..], &from[..], wait, &mut frame);
         assert_eq!(client(&mut caller, &mut [0; MSIZE], b'b'), Ok(()));
         assert_eq!(String::from_utf8_lossy(&wired.out.borrow()), marked(0));
-        // The console did answer c where there was a header to answer: with errors.
-        let mut reply = [0; MSIZE];
-        let (_, frame) = page::take(&&wired.pages[1].1[..], 0, &mut reply).unwrap();
-        assert!(matches!(
-            Message::read(frame),
-            Ok((_, Message::Rerror { .. }))
-        ));
+        assert!(turn.get() > 10, "each kind of litter came round");
+        // The console did answer c where there was a header to answer: with an error, for what
+        // is no message and for the one that is a write.
+        for (n, said) in [(3, &b"not a 9P2000 message"[..]), (4, b"no version agreed")] {
+            let wired = Wired::new(views());
+            let (c_s, its) = &wired.pages[1];
+            litter(c_s, 5 + n);
+            if n == 4 {
+                let mut request = [0; MSIZE];
+                let (_, frame) = page::take(&&c_s[..], 0, &mut request).unwrap();
+                let write = Message::Twrite {
+                    fid: 1,
+                    offset: 0,
+                    data: b"forg\n",
+                };
+                assert_eq!(Message::read(frame), Ok((1, write)));
+            }
+            wired.poll();
+            let mut reply = [0; MSIZE];
+            let (_, frame) = page::take(&&its[..], 0, &mut reply).unwrap();
+            let (_, answer) = Message::read(frame).unwrap();
+            assert_eq!(answer, Message::Rerror { ename: said }, "{n}");
+            assert_eq!(*wired.out.borrow(), b"");
+        }
+    }
+
+    /// Fills `page` with the longest write a page carries, the `n`th time, of one byte again
+    /// and again, through a fid never opened: a request that fills the console's scratch.
+    fn longest(page: &Page, n: u32) {
+        let mut frame = [0; MSIZE];
+        let write = Message::Twrite {
+            fid: 1,
+            offset: u64::MAX,
+            data: &[b'Z'; MSIZE - WRITE_REQUEST],
+        };
+        let len = write.write(0x5a5a, &mut frame).unwrap();
+        assert_eq!(len, MSIZE);
+        page[0].set(2 * n);
+        page::send(&mut &page[..], &frame).unwrap();
     }
 
     /// What the console tells a client is the same whatever the other does: the client's
     /// page from the console, every word of it, each time it changes, is the same when the
     /// other does nothing, when it runs the script first, when it runs it in the middle of
-    /// the client's own, and when it fills its page with what is no request. So nothing of
+    /// the client's own, when it fills its page with what is no request, and when it fills it
+    /// with the longest request a page carries, which fills the scratch. So nothing of
     /// the other's reaches a client through the console's answers, the scratch they are
     /// written in among them, which is one for both.
     #[test]
@@ -1376,6 +1462,8 @@ mod tests {
             assert!(alone == first, "{index}: the other ran first");
             assert!(alone == amid, "{index}: the other ran in the middle");
             assert!(alone == littered, "{index}: the other littered its page");
+            let filled = told(index, &|wired, turn| longest(&wired.pages[other].0, turn));
+            assert!(alone == filled, "{index}: the other filled the scratch");
         }
         // The two clients are told different things: the comparison is not of empty pages.
         assert_ne!(told(0, &|_, _| ()), told(1, &|_, _| ()));

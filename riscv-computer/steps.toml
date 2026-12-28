@@ -619,12 +619,12 @@ test = "tentzhen-ninep a_count_is_what_follows_it"
 
 [[step.claim]]
 id = "nine-p-room"
-says = "Each of those thirty messages is refused every room smaller than its frame, and is written into room of just its length."
+says = "Each of those thirty messages is refused every room smaller than its frame, and is written into room of just its length; and so is a read's reply written around data that is there already, of no bytes, one and five."
 test = "tentzhen-ninep a_message_is_written_only_into_room_for_it"
 
 [[step.claim]]
 id = "nine-p-too-long"
-says = "What is too long for a two-byte count is not written: a string or a stat of 65,536 bytes in a message, a name of that length in a walk, and a stat whose own size would pass 65,535; each is written one byte shorter. A message or data past a four-byte count is not tried."
+says = "What is too long for a two-byte count is not written: a string or a stat of 65,536 bytes in a message, a name of that length in a walk, and a stat whose own size would pass 65,535; each is written one byte shorter, and read back as it was. A stat of 65,536 or 65,537 bytes says its own size and is written, and no message carries it. A message or data past a four-byte count is not tried."
 test = "tentzhen-ninep what_is_too_long_for_its_count_is_not_written"
 
 [[step.claim]]
@@ -644,7 +644,7 @@ test = "tentzhen-ninep a_stat_is_refused_when_its_size_is_not_its_fields_length"
 
 [[step.claim]]
 id = "nine-p-walks"
-says = "A walk's names and its reply's qids come out one by one as they went in. They are packed sixteen at the most, and only into room for them."
+says = "A walk's names and its reply's qids come out one by one as they went in. They are packed sixteen at the most, and only into room for them. An empty name is a name, wherever it is."
 test = "tentzhen-ninep names_and_qids_are_packed_as_a_walk_carries_them"
 
 [[step.claim]]
@@ -724,7 +724,7 @@ check = "tentzhen-ninep the_size_field_is_a_frame_s_length_or_refused; Kani 0.68
 
 [[step.claim]]
 id = "page-sent"
-says = "A frame goes from one partition to another through a page of RAM the two share (firmware/ninep, `page`): a count, the frame's length, and its bytes, four to a word. The writer makes the count odd, writes the length and the bytes, and makes the count even; a reader takes a frame only when the count is even, is not the one it took last, and is the same after its reading. A frame that is sent is taken as it was sent, whatever its length up to the page's room, and each send gives a count the page did not have."
+says = "A frame goes from one partition to another through a page of RAM the two share (firmware/ninep, `page`): a count, the frame's length, and its bytes, four to a word. The writer makes the count odd, writes the length and the bytes, and makes the count even; a reader takes a frame only when the count is even, is not the one it took last, and is the same after its reading. A frame that is sent is taken as it was sent, and each send gives a count the page did not have: on a page of eight words for every length up to its room, and on pages of 2, 3, 5, 64 and 1,024 words, the size step 4's have, for a full one and one a byte short, from five counts, the last there is among them."
 test = "tentzhen-ninep a_frame_sent_is_taken_as_it_was_sent"
 
 [[step.claim]]
@@ -754,7 +754,7 @@ check = "tentzhen-ninep a_reader_takes_a_whole_frame_or_none; Kani 0.68.0; a pag
 
 [[step.claim]]
 id = "page-sent-bound"
-says = "To a bound, by Kani: from a page of four words holding anything, a frame of eight bytes or fewer that is sent is taken as it was sent, with a count the page did not have; and a writer stopped before its last write leaves a page that gives nothing but that a write is under way."
+says = "To a bound, by Kani: from a page of four words holding anything, a frame of eight bytes or fewer that is sent is taken as it was sent, with a count the page did not have; and a writer stopped after its first write and before its last leaves a page that gives nothing but that a write is under way."
 check = "tentzhen-ninep a_frame_sent_is_taken_as_it_was_sent_and_one_cut_short_is_not_taken; Kani 0.68.0; a page of four words, frames of eight bytes or fewer"
 
 [[step.claim]]
@@ -769,7 +769,7 @@ test = "tentzhen-ninep a_root_is_files_each_with_a_name_and_a_number_of_its_own"
 
 [[step.claim]]
 id = "serve-before-version"
-says = "Before a version is agreed, every request but a version and a flush is answered with an error; and a reply sent as a request is answered with an error, before a version or after."
+says = "Before a version is agreed, every request but a version and a flush is answered with an error; and a reply sent as a request is answered with an error, before a version or after. None of them changes the session or writes to the partition."
 test = "tentzhen-ninep nothing_is_answered_before_a_version_but_a_version_and_a_flush"
 
 [[step.claim]]
@@ -844,7 +844,7 @@ test = "tentzhen-ninep a_reply_is_its_request_s_own_or_an_error"
 
 [[step.claim]]
 id = "serve-no-fid-bound"
-says = "To a bound, by Kani: any version, auth or flush, and any reply sent as if it were a request, with any fields, a first string of eight bytes or fewer and a second of two or fewer, that came under any tag in a frame of any length to a session of five fids over two files, is answered without a panic. The session has a version agreed at 256 bytes, a fid at the root, one at the root open to read, one at a file open to write and one at a file of 300 bytes open to read, and its partition takes any number of the bytes written or refuses them. The answer is one message, no longer than the size agreed though there is room for 300 bytes, under the message's tag, and is an error or the reply to the message's type, for a reply an error; and no two of the session's fids are then the same. It is of the session's answer to a message it has read (`respond`), not to a frame."
+says = "To a bound, by Kani: any version, auth or flush, and any reply sent as if it were a request, with any fields, a first string of eight bytes or fewer and a second of two or fewer, that came under any tag in a frame of any length to a session of five fids over two files, is answered without a panic. The session has a version agreed at 256 bytes, a fid at the root, one at the root open to read, one at a file open to write and one at a file of 300 bytes open to read, and its partition takes any number of the bytes written or refuses them. The answer is one frame by its size field, no longer than the size agreed though there is room for 300 bytes, under the message's tag, and is an error or the reply to the message's type, for a reply an error; and no two of the session's fids are then the same. That the answer's fields are all there is held by the tests, which read each reply back, and not here. It is of the session's answer to a message it has read (`respond`), not to a frame."
 check = "tentzhen-ninep a_message_that_names_no_fid_is_answered_under_its_tag_within_the_size_agreed; Kani 0.68.0; strings of 8 and of 2 bytes or fewer, a session of five fids over two files"
 
 [[step.claim]]
@@ -864,7 +864,7 @@ check = "tentzhen-ninep a_stat_or_a_wstat_is_answered_under_its_tag_within_the_s
 
 [[step.claim]]
 id = "serve-read-bound"
-says = "To a bound, by Kani: any read, from any offset and of any count, sent to that session about each of those six fids, is answered so. One of the six is at the file of 300 bytes, more than the size agreed, which is what cuts that read's reply."
+says = "To a bound, by Kani: any read, from any offset and of any count, sent to that session about each of those six fids, is answered so. One of the six is at the file of 300 bytes, more than the size agreed, which is what cuts that read's reply; and one is at the root, whose last read may have ended at any offset, before any of its files or after the last."
 check = "tentzhen-ninep a_read_is_answered_under_its_tag_within_the_size_agreed; Kani 0.68.0; six fids, a file of 300 bytes and a root of two files"
 
 [[step.claim]]
@@ -884,8 +884,13 @@ test = "tentzhen-ninep the_session_kani_starts_from_is_what_its_requests_make"
 
 [[step.claim]]
 id = "channel-calls"
-says = "A client's calls are answered by a server that looks at its page (firmware/ninep, `channel`): each request once, each reply its request's own, a version under no tag and each other call under a tag the one before didn't have. What the client writes to a file reaches the server's partition. Both ends look at their pages when they run; neither is woken."
+says = "A client's calls are answered by a server that looks at its page (firmware/ninep, `channel`): each request once, each reply its request's own, a version under no tag and each other call under a tag the one before didn't have. What the client writes to a file reaches the server's partition. Both ends look at their pages when they run; neither is woken (`channel-slow`)."
 test = "tentzhen-ninep a_client_s_calls_are_answered_through_the_two_pages"
+
+[[step.claim]]
+id = "channel-slow"
+says = "A call goes on waiting while its server doesn't look, and while a reply is under way, and has its reply at the look after the reply is whole."
+test = "tentzhen-ninep a_call_waits_for_a_server_that_is_slow_to_look"
 
 [[step.claim]]
 id = "channel-tags"
@@ -964,17 +969,17 @@ test = "tentzhen-console each_client_says_what_its_view_shows_through_the_consol
 
 [[step.claim]]
 id = "console-mute"
-says = "A client whose view has no `cons` says nothing, and can't: its script stops where it would open it. A client whose console never looks stops when its wait says so."
+says = "A client whose view has no `cons` says nothing, and can't: its script stops where it would open it, and one that keeps to no script gets nothing out by a walk to each of the console's files, an open of what it reaches in each of the 256 modes, and a write through each fid; the same tries by a client whose view has `cons` do. A client whose console never looks stops when its wait says so."
 test = "tentzhen-console a_client_with_no_cons_says_nothing"
 
 [[step.claim]]
 id = "console-litter"
-says = "A client that fills its page with what is no request, each time the console looks, gets nothing said and keeps nothing from the other: the console answers the other's every call."
+says = "A client that fills its page with what is no request, or with a write before any version, each time the console looks, gets nothing said and keeps nothing from the other: the console answers the other's every call."
 test = "tentzhen-console a_client_that_sends_no_request_keeps_nothing_from_the_other"
 
 [[step.claim]]
 id = "console-same"
-says = "On the host, what the console tells a client is the same whatever the other does: the client's page from the console, every word of it, each time it changes, is the same when the other does nothing, when it runs the script first, when it runs it in the middle of the client's own, and when it fills its page with what is no request. The scratch the console writes its answers in is one for both. When an answer comes is not compared."
+says = "On the host, what the console tells a client is the same whatever the other does: the client's page from the console, every word of it, each time it changes, is the same when the other does nothing, when it runs the script first, when it runs it in the middle of the client's own, when it fills its page with what is no request, and when it fills it with the longest request a page carries. The scratch the console writes its answers in is one for both. When an answer comes is not compared."
 test = "tentzhen-console what_the_console_tells_a_client_is_the_same_whatever_the_other_does"
 
 [[step.claim]]

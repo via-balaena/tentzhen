@@ -39,11 +39,11 @@ lacks is refused. And what each client is shown is in the system's description, 
 holds: the same program under a description with the two the other way round says the other way
 round. On the board it ran twice, on the verified kernel: once as an earlier program, with the views
 in the console's own code, and once with them in the description, when each client said its own
-letter under its own mark and then what its view shows. Both runs were before the reader was proved:
-the program with the proved reader has run on QEMU only ("Step 4 has begun"). What the board is for
-first is a guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24).
-Every claim here about the computer itself is `unknown` until a step below earns it a grade
-(`verification.md`).
+letter under its own mark and then what its view shows. Both runs were before the reader was proved
+and before a review changed the console, the server and the channel: the program as it is has run on
+QEMU only ("Step 4 has begun"). What the board is for first is a guard for a small town's pump, on
+the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim here about the computer itself is
+`unknown` until a step below earns it a grade (`verification.md`).
 
 ## The goal, layer by layer
 
@@ -1136,20 +1136,21 @@ board are from before it.
   `cargo test` leaves it out, and the Quality Gate runs it in a step of its own. The fields are
   written twice, in C for Plan 9 and in Rust for the tests, and only the bytes compare the two.
 - **Kani, to a bound** (`checked`, the thirteen claims named `nine-p-…-bound`). Any frame of 40
-  bytes or fewer, whatever is in it, is read or refused without a panic, and one that is read
-  is written back at its length. A walk of 36 bytes or fewer that is read gives the names it
-  says it has, one by one, and a reply to a walk of 232 or fewer its qids. Any message but a
-  walk and its reply, with strings of four bytes or fewer; a walk of three names or fewer, each
-  of two bytes or fewer; a walk's reply of three qids or fewer; and a stat with strings of two
-  bytes or fewer: each is written into any room for it, refused any less, and read back as what
-  was written. Any 64 bytes or fewer are read as a stat or refused, and any nine as a size
-  field. The thirteen harnesses took 264 s in each of two runs on an arm64 Mac, and the
-  crate's twenty-three, with the ten of the second piece below, 633 s in one, which read
-  6.8 GB of memory at the most (2026-12-27). On the gate's runner the step that runs the
-  twenty-three took 25 min 13 s in one run and 21 min 22 s in another (2026-12-28); the memory
-  it read there is not measured. With the reader as Verus proves it (below) the twenty-three
-  took 829 s and 809 s in two runs on that Mac, which read 7.1 GB and 7.9 GB (2026-12-28), and
-  the step 25 min 28 s on the runner in one run.
+  bytes or fewer, whatever is in it, is read or refused without a panic, and one that is read is
+  written back at its length. A walk of 36 bytes or fewer that is read gives the names it says it
+  has, one by one, and a reply to a walk of 232 or fewer its qids. Any message but a walk and its
+  reply, with strings of four bytes or fewer; a walk of three names or fewer, each of two bytes or
+  fewer; a walk's reply of three qids or fewer; and a stat with strings of two bytes or fewer: each
+  is written into any room for it, refused any less, and read back as what was written. Any 64 bytes
+  or fewer are read as a stat or refused, and any nine as a size field. The thirteen harnesses took
+  264 s in each of two runs on an arm64 Mac, and the crate's twenty-three, with the ten of the
+  second piece below, 633 s in one, which read 6.8 GB of memory at the most (2026-12-27). On the
+  gate's runner the step that runs the twenty-three took 25 min 13 s in one run and 21 min 22 s in
+  another (2026-12-28); the memory it read there is not measured. With the reader as Verus proves it
+  (below) the twenty-three took 829 s and 809 s in two runs on that Mac, which read 7.1 GB and 7.9
+  GB (2026-12-28), and the step 25 min 28 s on the runner in one run. As a review left the server
+  and the page, they took 987 s of Kani's own time, in four runs two or three at once (2026-12-28);
+  the step has not run with those.
 - **What those bounds leave.** Longer frames, strings, walks and stats; of those the proof,
   next, has the reading of a frame of any length. Whether a frame that is
   read is written back as the same bytes: only the tests' thirty frames show it. And the
@@ -1225,16 +1226,16 @@ step 5's trusted console; the clients are there to show it.
   else: the console is the one way from one client to the other. A description in which a
   client maps a page of the other's channel, or the port, is refused. The description and its
   policy are the same on QEMU and on the board.
-- **A frame through a page** (`tested`, the five claims named `page-…`; `checked` by Kani, the three
-  named `page-…-bound`). A page carries one frame, as the pump guard's page carries its status: a
-  count, the frame's length, the frame. The writer makes the count odd, writes, and makes it even; a
-  reader takes a frame only when the count is even, new, and the same after its reading. A frame
-  sent is taken as it was sent, a write cut at any point is not taken, and a reader at any pace
-  against a writer gets a whole frame or none. Kani checks the same from a page holding anything, on
-  a page of four words, for a frame of eight bytes and then one of five. The pages are polled: each
-  end looks when its turn in the schedule comes, and no partition holds a notification
-  (`exchange-notified`, `unknown`). A channel carries one request at a time: a call that stops
-  waiting is answered and passed over before the next is sent (`channel-late`).
+- **A frame through a page** (`tested`, the claims named `page-…`; `checked` by Kani, those named
+  `page-…-bound`). A page carries one frame, as the pump guard's page carries its status: a count,
+  the frame's length, the frame. The writer makes the count odd, writes, and makes it even; a reader
+  takes a frame only when the count is even, new, and the same after its reading. A frame sent is
+  taken as it was sent, a write cut at any point is not taken, and a reader at any pace against a
+  writer gets a whole frame or none. Kani checks the same from a page holding anything, on a page of
+  four words, for a frame of eight bytes and then one of five. The pages are polled: each end looks
+  when its turn in the schedule comes, and no partition holds a notification (`exchange-notified`,
+  `unknown`). A channel carries one request at a time: a call that stops waiting is answered and
+  passed over before the next is sent (`channel-late`).
 - **A server's side of a channel** (`tested`, the claims named `serve-…` that have a test;
   `checked`, those named `serve-…-bound`). `firmware/ninep`'s `serve` answers one client's requests
   by the manual's section 5: version, attach, flush, walk, open, read, write, clunk, remove and

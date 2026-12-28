@@ -1,6 +1,6 @@
 //! 9P2000's messages as bytes: reading one from a frame, and writing one into a buffer, with no
 //! allocation and no `unsafe`. It is for the RISC-V computer's partitions, whose services are to
-//! be 9P servers (`docs/riscv-computer.md`, step 4). No partition speaks it yet.
+//! be 9P servers (`docs/riscv-computer.md`, step 4): the console's (`firmware/console`) is one.
 //!
 //! The format is the Plan 9 manual's, section 5 (plan9foundation/plan9 at ed1a9c21,
 //! `sys/man/5/0intro`, `stat` and `walk`, with the message numbers of `sys/include/fcall.h`): a
@@ -18,10 +18,11 @@
 //! function [`Message::read`] is one call of, for every frame: it gives a tag and a message exactly
 //! when the message can be written, the frame is no longer than a size field can say, and the frame
 //! is that message's with that tag, by the layout that `layout.rs` writes out from the manual
-//! (below). That [`Message::write`] gives those bytes back, the tests hold of Plan 9's frames and
-//! Kani to a bound; nothing holds it of every message. That is narrower than Plan 9's own reader,
-//! which takes a buffer with more after the message (`sys/src/libc/9sys/convM2S.c`); here the
-//! transport is to cut the frame ([`size`]).
+//! (below). That [`Message::write`] gives those bytes back, the tests hold of Plan 9's frames; and
+//! Kani holds, to a bound, that what is written is read as the message it was written from.
+//! Nothing holds either of every message. The reader is narrower than Plan 9's own, which takes a
+//! buffer with more after the message (`sys/src/libc/9sys/convM2S.c`); here the transport is to
+//! cut the frame ([`size`]).
 //!
 //! What it doesn't do: check a string's text, which is any bytes here ([`text`] is the check, for
 //! a server to make of the names it acts on); look inside the stat of a stat's reply or of a
@@ -74,7 +75,7 @@ use reader::{Reader, read};
 
 /// The protocol's name, in a version message.
 pub const VERSION: &[u8] = b"9P2000";
-/// The tag of a version message, which no request's is (`NOTAG`).
+/// The tag of a version message, which no other request's is (`NOTAG`).
 pub const NOTAG: u16 = 0xffff;
 /// The fid that is none: an attach's `afid` where nothing was authenticated (`NOFID`).
 pub const NOFID: u32 = 0xffff_ffff;
@@ -106,8 +107,8 @@ pub enum Refused {
     Kind,
     /// More than sixteen names in a walk, or qids in its reply.
     Many,
-    /// Writing: a string or a stat is past 65,535 bytes, or data or the message past a
-    /// four-byte count.
+    /// Writing: a string is past 65,535 bytes, or a stat past that and the two bytes of its own
+    /// size, or data or the message past a four-byte count.
     Big,
     /// Writing: the buffer is too small for the message.
     Room,
@@ -633,7 +634,9 @@ impl<'a> Stat<'a> {
         Ok(stat)
     }
 
-    /// Writes the stat at the start of `out`, and gives its length.
+    /// Writes the stat at the start of `out`, and gives its length. One of 65,536 bytes or
+    /// 65,537 can say its own size, and is written; no message carries it, whose count of the
+    /// stat's bytes is two bytes too ([`Message::write`] refuses it).
     pub fn write(&self, out: &mut [u8]) -> Result<usize, Refused> {
         let mut w = Writer { out, at: 0 };
         // The size, which is written when it is known.
@@ -1686,6 +1689,16 @@ mod tests {
             Ok(1)
         );
         assert_eq!(Names::pack(&[], &mut []), Ok(Names::NONE));
+        // An empty name is a name, wherever it is: its count of no bytes, and nothing after.
+        let empties = [&b""[..], b"usr", b"", b""];
+        assert_eq!(
+            Names::pack(&empties, &mut out[..10]).map(|_| ()),
+            Err(Refused::Room)
+        );
+        let names = Names::pack(&empties, &mut out[..11]).unwrap();
+        assert_eq!((names.len(), names.is_empty()), (4, false));
+        assert!(names.iter().eq(empties));
+        assert_eq!(names.bytes, b"\0\0\x03\0usr\0\0\0\0");
 
         let qid = Qid {
             kind: 1,
@@ -1886,6 +1899,29 @@ mod tests {
                 "{name}"
             );
         });
+        // A read's reply around data that is there already: into room for all of it, as the
+        // message itself is written, and refused less, with nothing written.
+        for count in [0, 1, 5] {
+            let data = &b"hello"[..count];
+            let mut whole = [0xee; 16];
+            let len = Message::Rread { data }.write(7, &mut whole).unwrap();
+            assert_eq!(len, READ_REPLY + count);
+            let mut out = [0xee; 16];
+            out[READ_REPLY..len].copy_from_slice(data);
+            let before = out;
+            for room in 0..len {
+                let refused = Message::write_read_reply(7, &mut out[..room], count);
+                assert_eq!(refused, Err(Refused::Room), "{count} {room}");
+            }
+            assert_eq!(out, before);
+            assert_eq!(
+                Message::write_read_reply(7, &mut out[..len], count),
+                Ok(len)
+            );
+            assert_eq!(out, whole);
+        }
+        let past = Message::write_read_reply(7, &mut [0; 16], usize::MAX);
+        assert_eq!(past, Err(Refused::Big));
     }
 
     /// A string's count is two bytes, and so is a stat's, in a message and in the stat itself:
@@ -1896,35 +1932,33 @@ mod tests {
         let long = [b'a'; 65_536];
         let mut out = [0; 65_536 + 128];
         let fits = &long[..65_535];
+        // What is written is read back: the count that goes out is the length.
+        fn back(message: Message, out: &mut [u8]) -> Result<usize, Refused> {
+            let len = message.write(1, out)?;
+            assert_eq!(Message::read(&out[..len]), Ok((1, message)));
+            Ok(len)
+        }
         for (string, written) in [
             (&long[..], Err(Refused::Big)),
             (fits, Ok(HEADER + 2 + 65_535)),
         ] {
-            assert_eq!(
-                Message::Rerror { ename: string }.write(1, &mut out),
-                written
-            );
-            assert_eq!(Message::Rstat { stat: string }.write(1, &mut out), written);
-            assert_eq!(
-                Message::Twstat {
-                    fid: 1,
-                    stat: string
-                }
-                .write(1, &mut out),
-                written.map(|n| n + 4)
-            );
-            assert_eq!(
-                Message::Tversion {
-                    msize: 1,
-                    version: string
-                }
-                .write(1, &mut out),
-                written.map(|n| n + 4)
-            );
-            assert_eq!(
-                Names::pack(&[b"a", string], &mut out).map(|names| names.len()),
-                written.map(|_| 2)
-            );
+            assert_eq!(back(Message::Rerror { ename: string }, &mut out), written);
+            assert_eq!(back(Message::Rstat { stat: string }, &mut out), written);
+            let wstat = Message::Twstat {
+                fid: 1,
+                stat: string,
+            };
+            assert_eq!(back(wstat, &mut out), written.map(|n| n + 4));
+            let version = Message::Tversion {
+                msize: 1,
+                version: string,
+            };
+            assert_eq!(back(version, &mut out), written.map(|n| n + 4));
+            let names = Names::pack(&[b"a", string], &mut out);
+            assert_eq!(names.map(|names| names.len()), written.map(|_| 2));
+            if let Ok(names) = names {
+                assert!(names.iter().eq([&b"a"[..], string]));
+            }
         }
         // A stat's size counts all but its own two bytes: 47 and its strings.
         let most = 65_535 - (STAT - 2);
@@ -1932,15 +1966,17 @@ mod tests {
             (&long[..most + 1], Err(Refused::Big)),
             (&long[..most], Ok(65_537)),
         ] {
-            assert_eq!(Stat { name, ..plain() }.write(&mut out), written);
-            assert_eq!(
-                Stat {
-                    muid: name,
-                    ..plain()
+            let muid = name;
+            for stat in [Stat { name, ..plain() }, Stat { muid, ..plain() }] {
+                assert_eq!(stat.write(&mut out), written);
+                if let Ok(len) = written {
+                    assert_eq!(Stat::read(&out[..len]), Ok(stat));
+                    // It says its own size, and is too long for a message to carry.
+                    let stat = &out[..len];
+                    let reply = Message::Rstat { stat }.write(1, &mut [0; 65_536 + 128]);
+                    assert_eq!(reply, Err(Refused::Big));
                 }
-                .write(&mut out),
-                written
-            );
+            }
         }
         assert_eq!(
             Stat {
