@@ -104,7 +104,7 @@ test = "xtask a_checkout_counts_only_at_its_commit_and_unchanged"
 
 [[step.claim]]
 id = "ours-listed"
-says = "Every Rust file of project #7 but its tests is in an entry of the trusted base."
+says = "Every Rust file of project #7 but its tests is in an entry of the trusted base, or is listed there as proved code or as its proof."
 test = "tentzhen-repo every_rust_file_of_project_7_is_in_the_trusted_base"
 
 [[step.claim]]
@@ -581,3 +581,579 @@ record = "2026-12-27-vf2-step3-turns-on-the-board"
 [[step.claim]]
 id = "delay-bound"
 says = "A bound on that delay on the board: over more runs than one, with a device interrupting or a partition calling the kernel while a measures, and on the debug kernel there."
+
+[[step]]
+step = 4
+closed = false
+shows = "9P between partitions: a server, clients, and a namespace for each partition fixed in the description; `pbit-fw-core` in a partition"
+
+[[step.claim]]
+id = "nine-p-frames"
+says = "9P2000's messages as bytes (firmware/ninep), with no allocation: thirty frames, one message of each of the twenty-seven kinds, a walk of no names and of sixteen, and a walk's reply of no qids, are each read as the fields and the tag the test holds beside them, and those fields are written as that frame and nothing past it. A message's number is its frame's fifth byte, and a request's is even."
+test = "tentzhen-ninep plan_9_s_frames_are_read_as_their_fields_and_written_back_the_same"
+
+[[step.claim]]
+id = "nine-p-plan-9"
+says = "Those thirty frames, and the two stats, are what Plan 9's own C writes (convS2M and convD2M of plan9foundation/plan9 at ed1a9c21, each file held to its git id there) for the fields a driver of ours gives it (firmware/ninep/plan9/driver.c), and Plan 9's own reader takes each frame back whole. Its writer refuses a walk of seventeen names, a reply of seventeen qids, and type 106. The fields are written once in C for Plan 9 and once in Rust for the tests, and only the bytes compare the two. The test fetches Plan 9's five files and builds them with the host's C compiler: the Quality Gate runs it in a step of its own."
+test = "tentzhen-ninep the_frames_are_what_plan_9_s_own_c_writes"
+
+[[step.claim]]
+id = "nine-p-frame-exact"
+says = "A frame is read only when its size field is its length and its fields are all of it. Each of those thirty frames is refused for its size with a size field one more or one less than its length, zero, or the largest there is, with a byte added to it, and with a byte cut from it where seven are left; with the size then put right, the cut frame is refused as ending before a field does, and the longer one as having a byte left over. Six bytes or fewer are refused as short, whatever their size field says."
+test = "tentzhen-ninep a_frame_is_refused_when_its_size_or_its_fields_are_not_its_length"
+
+[[step.claim]]
+id = "nine-p-kinds"
+says = "Of the 256 values a frame's type can have, a header alone is read as a message for the four kinds with no fields, refused as short for the other twenty-three kinds, and refused as no message for the remaining 229, 106 among them."
+test = "tentzhen-ninep no_other_type_is_a_message"
+
+[[step.claim]]
+id = "nine-p-sixteen"
+says = "A walk of sixteen names is read, and one of seventeen is refused though every name is there, and one of 65,535; and the same of a walk's reply and its qids."
+test = "tentzhen-ninep a_walk_has_sixteen_names_at_the_most_and_its_reply_sixteen_qids"
+
+[[step.claim]]
+id = "nine-p-counts"
+says = "A count is what follows it: with the count one more the frame is refused as short, and with it one less as having bytes left over, for the data of a read's reply and of a write, a walk's names, a reply's qids, a string, and the stat of a stat's reply."
+test = "tentzhen-ninep a_count_is_what_follows_it"
+
+[[step.claim]]
+id = "nine-p-room"
+says = "Each of those thirty messages is refused every room smaller than its frame, and is written into room of just its length; and so is a read's reply written around data that is there already, of no bytes, one and five."
+test = "tentzhen-ninep a_message_is_written_only_into_room_for_it"
+
+[[step.claim]]
+id = "nine-p-too-long"
+says = "What is too long for a two-byte count is not written: a string or a stat of 65,536 bytes in a message, a name of that length in a walk, and a stat whose own size would pass 65,535; each is written one byte shorter, and read back as it was. A stat of 65,536 or 65,537 bytes says its own size and is written, and no message carries it. A message or data past a four-byte count is not tried."
+test = "tentzhen-ninep what_is_too_long_for_its_count_is_not_written"
+
+[[step.claim]]
+id = "nine-p-size"
+says = "The size field gives a frame's length from its first four bytes, for a transport to cut the frame by: it is refused with fewer than four bytes, and when it says less than a header's seven."
+test = "tentzhen-ninep the_size_field_says_where_a_frame_ends"
+
+[[step.claim]]
+id = "nine-p-stats"
+says = "Two stats, one whose four strings each hold some bytes and one whose four are empty, which is 49 bytes, are each read as the fields the test holds beside them and written as those bytes, into room for them only; and the two one after the other, as a directory is read, are read one by one."
+test = "tentzhen-ninep plan_9_s_stats_are_read_as_their_fields_and_written_back_the_same"
+
+[[step.claim]]
+id = "nine-p-stat-exact"
+says = "A stat is read only when its own size field is its fields' length: a byte more or less in it is refused, a byte after it is the next stat's to the reader of a directory and too much to the reader of one stat, and a stat cut anywhere is refused as short."
+test = "tentzhen-ninep a_stat_is_refused_when_its_size_is_not_its_fields_length"
+
+[[step.claim]]
+id = "nine-p-walks"
+says = "A walk's names and its reply's qids come out one by one as they went in. They are packed sixteen at the most, and only into room for them. An empty name is a name, wherever it is."
+test = "tentzhen-ninep names_and_qids_are_packed_as_a_walk_carries_them"
+
+[[step.claim]]
+id = "nine-p-text"
+says = "A string is text when it is UTF-8 with no NUL in it. The reader takes a string that is neither: the check is a function of its own, for a server to make of the names it acts on."
+test = "tentzhen-ninep text_is_utf8_with_no_nul"
+
+[[step.claim]]
+id = "nine-p-alone"
+says = "firmware/ninep depends on no other crate, to build or to test."
+test = "tentzhen-repo the_9p_messages_depend_on_nothing"
+
+[[step.claim]]
+id = "nine-p-read-bound"
+says = "To a bound, by Kani: any frame of 40 bytes or fewer, whatever is in it, is read or refused without a panic. One that is read has the type its fifth byte says and the length its size field says, and is written back at that length; whether as the same bytes is not checked there."
+check = "tentzhen-ninep a_frame_is_read_or_refused; Kani 0.68.0; frames of 40 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-walk-bound"
+says = "To a bound, by Kani: any walk of 36 bytes or fewer, in which nine names can be, is read or refused without a panic, and one that is read gives its names one by one, as many as it says, they and their counts being all that follows its fixed fields. The harness reads the frame by the reader's own three steps with the walk's type given, not through the reader's entry, which the harness of any frame goes through for walks of 40 bytes or fewer."
+check = "tentzhen-ninep a_walk_is_read_or_refused_and_gives_its_names; Kani 0.68.0; walks of 36 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-reply-bound"
+says = "To a bound, by Kani: any reply to a walk of 232 bytes or fewer, in which sixteen qids can be, and seventeen, is read or refused without a panic, and one that is read gives as many qids as it says, which are all that follows their count. Read as the walk above is."
+check = "tentzhen-ninep a_walk_s_reply_is_read_or_refused_and_gives_its_qids; Kani 0.68.0; replies of 232 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-write-bound"
+says = "To a bound, by Kani: any message but a walk and its reply, with any fields and strings of four bytes or fewer, is as long as the manual's layout of it, is written into any room that long, and is refused any less, without a panic."
+check = "tentzhen-ninep a_message_is_written_into_room_for_it_or_refused; Kani 0.68.0; strings of 4 bytes or fewer, room of 27 bytes or less"
+
+[[step.claim]]
+id = "nine-p-back-bound"
+says = "To a bound, by Kani: any message but a walk and its reply, with any fields and strings of four bytes or fewer, is read back from what is written as that message and its tag. Read by the reader's three steps with the message's type given."
+check = "tentzhen-ninep a_message_that_is_written_is_read_back_the_same; Kani 0.68.0; strings of 4 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-names-bound"
+says = "To a bound, by Kani: three names or fewer, each of two bytes or fewer, are packed into any room for them and refused any less, and a walk of them is written into any room for it and refused any less."
+check = "tentzhen-ninep a_walk_s_names_are_packed_and_written_into_room_for_them_or_refused; Kani 0.68.0; 3 names or fewer, each of 2 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-names-back-bound"
+says = "To a bound, by Kani: a walk of three names or fewer, each of two bytes or fewer, is read back from what is written as a walk with its fids and its tag, and gives those names one by one as they went in."
+check = "tentzhen-ninep a_walk_that_is_written_is_read_back_with_its_names; Kani 0.68.0; 3 names or fewer, each of 2 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-qids-bound"
+says = "To a bound, by Kani: three qids or fewer are packed into any room for them and refused any less, and a walk's reply of them is written into any room for it and refused any less."
+check = "tentzhen-ninep a_walk_s_qids_are_packed_and_written_into_room_for_them_or_refused; Kani 0.68.0; 3 qids or fewer"
+
+[[step.claim]]
+id = "nine-p-qids-back-bound"
+says = "To a bound, by Kani: a walk's reply of three qids or fewer is read back from what is written as a reply with its tag, and gives those qids one by one as they went in."
+check = "tentzhen-ninep a_walk_s_reply_that_is_written_is_read_back_with_its_qids; Kani 0.68.0; 3 qids or fewer"
+
+[[step.claim]]
+id = "nine-p-stat-bound"
+says = "To a bound, by Kani: any 64 bytes or fewer are read as a stat and what follows it, or refused, without a panic. A stat that is read is as long as its size field says and two more, and is written back at that length; and it is the whole of the bytes to the reader of one stat when nothing follows it, and only then."
+check = "tentzhen-ninep a_stat_is_read_or_refused; Kani 0.68.0; 64 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-stat-write-bound"
+says = "To a bound, by Kani: a stat with any fields and four strings of two bytes or fewer is 49 bytes and its strings, is written into any room that long, and is refused any less."
+check = "tentzhen-ninep a_stat_is_written_into_room_for_it_or_refused; Kani 0.68.0; strings of 2 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-stat-back-bound"
+says = "To a bound, by Kani: a stat with any fields and four strings of two bytes or fewer is read back from what is written as that stat."
+check = "tentzhen-ninep a_stat_that_is_written_is_read_back_the_same; Kani 0.68.0; strings of 2 bytes or fewer"
+
+[[step.claim]]
+id = "nine-p-size-bound"
+says = "To a bound, by Kani: of any nine bytes or fewer, the size field is refused as short when fewer than four are there, refused when it says less than seven, and otherwise is the number its four bytes are, least byte first."
+check = "tentzhen-ninep the_size_field_is_a_frame_s_length_or_refused; Kani 0.68.0; 9 bytes or fewer"
+
+[[step.claim]]
+id = "page-sent"
+says = "A frame goes from one partition to another through a page of RAM the two share (firmware/ninep, `page`): a count, the frame's length, and its bytes, four to a word. The writer makes the count odd, writes the length and the bytes, and makes the count even; a reader takes a frame only when the count is even, is not the one it took last, and is the same after its reading. A frame that is sent is taken as it was sent, and each send gives a count the page did not have: on a page of eight words for every length up to its room, and on pages of 2, 3, 5, 64 and 1,024 words, the size step 4's have, for a full one and one a byte short, from five counts, the last there is among them."
+test = "tentzhen-ninep a_frame_sent_is_taken_as_it_was_sent"
+
+[[step.claim]]
+id = "page-long"
+says = "A frame longer than the page carries is not sent, and the page is as it was. A page with no room for a count and a length carries none, and is neither read nor written past its end."
+test = "tentzhen-ninep a_frame_longer_than_the_page_carries_is_not_sent"
+
+[[step.claim]]
+id = "page-cut"
+says = "A writer stopped after any of its writes but the last leaves a page that gives a reader nothing but that a write is under way; after the last, the frame."
+test = "tentzhen-ninep a_write_cut_at_each_point_is_not_taken"
+
+[[step.claim]]
+id = "page-pace"
+says = "While a reader takes, the writer goes on at every pace: before each word the reader reads, the writer has made any number more of its writes, through two frames, in each of the 2002 ways there are. The reader gets nothing, or a frame the writer finished: the one before, the first, or the second."
+test = "tentzhen-ninep a_reader_takes_a_whole_frame_or_none_at_every_pace"
+
+[[step.claim]]
+id = "page-any"
+says = "A page whose words no send wrote gives a frame of any bytes, or nothing: a length past the page's room, or past the reader's, is refused, and so is an odd count. What the bytes are is for the reader of 9P's messages to say."
+test = "tentzhen-ninep a_page_that_is_no_send_s_is_taken_or_refused"
+
+[[step.claim]]
+id = "page-whole-bound"
+says = "To a bound, by Kani: from a page of four words holding anything, a frame of eight bytes is sent and then one of five, and a reader takes once while the writer goes on at any pace. What the reader gets is nothing, or what one of the three whole pages gives: the one it began with, the first frame's, or the second's."
+check = "tentzhen-ninep a_reader_takes_a_whole_frame_or_none; Kani 0.68.0; a page of four words, a frame of eight bytes and then one of five"
+
+[[step.claim]]
+id = "page-sent-bound"
+says = "To a bound, by Kani: from a page of four words holding anything, a frame of eight bytes or fewer that is sent is taken as it was sent, with a count the page did not have; and a writer stopped after its first write and before its last leaves a page that gives nothing but that a write is under way."
+check = "tentzhen-ninep a_frame_sent_is_taken_as_it_was_sent_and_one_cut_short_is_not_taken; Kani 0.68.0; a page of four words, frames of eight bytes or fewer"
+
+[[step.claim]]
+id = "page-any-bound"
+says = "To a bound, by Kani: a frame longer than a page of four words carries is not sent, and the page is as it was; and such a page holding anything gives a reader with room for sixteen bytes, twice what the page carries, a frame of eight or fewer, or nothing, without a panic."
+check = "tentzhen-ninep a_long_frame_is_not_sent_and_any_page_is_taken_or_not; Kani 0.68.0; a page of four words, a reader with room for sixteen bytes"
+
+[[step.claim]]
+id = "serve-root"
+says = "A server's side of one client's channel (firmware/ninep, `serve`) shows what is fixed when it is made: a root directory and the files in it, one level deep. It is made only of files with names a walk can carry, each with a name and a number of its own, for a server whose messages can be 256 bytes."
+test = "tentzhen-ninep a_root_is_files_each_with_a_name_and_a_number_of_its_own"
+
+[[step.claim]]
+id = "serve-before-version"
+says = "Before a version is agreed, every request but a version and a flush is answered with an error; and a reply sent as a request is answered with an error, before a version or after. None of them changes the session or writes to the partition."
+test = "tentzhen-ninep nothing_is_answered_before_a_version_but_a_version_and_a_flush"
+
+[[step.claim]]
+id = "serve-version"
+says = "A version agrees the smaller of the two sizes, for 9P2000 or a 9P2000 with a suffix after a period, and starts the session again: the fids before it are gone. Another version is answered `unknown`, and a size under 256 with an error, and after either there is no session."
+test = "tentzhen-ninep a_version_agrees_the_smaller_size_and_starts_the_session_again"
+
+[[step.claim]]
+id = "serve-attach"
+says = "An attach makes its fid the root, with no authentication: an auth is refused, and so is an attach that names an auth's fid, or a fid in use."
+test = "tentzhen-ninep an_attach_makes_its_fid_the_root_and_there_is_no_auth"
+
+[[step.claim]]
+id = "serve-walk"
+says = "A walk goes from the root to a file by its name, whole, and the new fid is there; a name that is not in the root stops it, with an error if it is the first and the qids before it if not, and the new fid is as it was. No walk leaves a file, and none goes by a fid that is open, or to one in use. So a file that is not on a channel's list is not found through it."
+test = "tentzhen-ninep a_walk_goes_by_the_names_in_the_root_and_stops_at_one_that_is_not"
+
+[[step.claim]]
+id = "serve-open"
+says = "An open is for what the file holds: bytes are opened to read, a file that takes writes to write, with or without truncating, and the root to read. Nothing is opened to execute or to be removed on its close, or twice, or with a mode bit there is not."
+test = "tentzhen-ninep an_open_is_for_what_the_file_holds"
+
+[[step.claim]]
+id = "serve-read"
+says = "A file's bytes are read from the offset asked, as many as are asked for and are there, through a fid open to read, and through no other."
+test = "tentzhen-ninep a_file_s_bytes_are_read_from_the_offset_asked"
+
+[[step.claim]]
+id = "serve-root-read"
+says = "The root is read as its files' stats, whole and in order: from its start, or from where its last read ended, as many as fit in the count. An entry there is no room for is not passed over for a shorter one after it."
+test = "tentzhen-ninep the_root_is_read_as_its_files_stats_whole_and_in_order"
+
+[[step.claim]]
+id = "serve-write"
+says = "What is written through a fid open to write goes to the partition, with the file's place in the list, in order and wherever the write says; and the reply says how much the partition took, or what it said. Nothing is written through another fid."
+test = "tentzhen-ninep what_is_written_goes_to_the_partition_through_a_fid_open_to_write"
+
+[[step.claim]]
+id = "serve-clunk"
+says = "A clunk frees its fid, open or not, for another use; a remove does too, and removes nothing."
+test = "tentzhen-ninep a_clunk_frees_its_fid_and_a_remove_does_and_removes_nothing"
+
+[[step.claim]]
+id = "serve-let-go"
+says = "The partition is told when a fid open to write is let go, with the file's place in the list, once: by a clunk, by a remove, and by a version, whatever comes of it, for each such fid of the session it ends. It is told of no fid that is not open, or is open to read."
+test = "tentzhen-ninep the_partition_is_told_when_a_fid_open_to_write_is_let_go"
+
+[[step.claim]]
+id = "serve-long-error"
+says = "An error's text is cut to what the size agreed has room for, where a character ends, as the manual has it (`intro`). With less room for a reply than 256 bytes, the smallest size a session is made with, a request is not done and gets no answer: none is done and then answered with an error for want of room."
+test = "tentzhen-ninep a_long_error_is_cut_and_no_request_is_done_without_room_for_its_reply"
+
+[[step.claim]]
+id = "serve-stat"
+says = "A stat says what the file is: the root a directory named `/`, a file of bytes its length and that it is read, a file that takes writes that it is append-only and written. Nothing is created, and no stat is changed; and a flush is answered."
+test = "tentzhen-ninep a_stat_says_what_the_file_is_and_nothing_is_created_or_changed"
+
+[[step.claim]]
+id = "serve-no-message"
+says = "A frame that is no message is answered with an error under the tag its header gives, and changes nothing; one too short for a header gets no answer."
+test = "tentzhen-ninep a_frame_that_is_no_message_is_answered_with_an_error_under_its_tag"
+
+[[step.claim]]
+id = "serve-size"
+says = "No reply is longer than the size agreed, though more was asked for and there is room for more; and a request longer than it is answered with an error, and does nothing."
+test = "tentzhen-ninep no_reply_is_longer_than_the_size_agreed_and_no_request_longer_is_answered"
+
+[[step.claim]]
+id = "serve-own-reply"
+says = "Whatever the request and whatever its fid is, the reply is the request's own kind, one more than its number, or an error."
+test = "tentzhen-ninep a_reply_is_its_request_s_own_or_an_error"
+
+[[step.claim]]
+id = "serve-no-fid-bound"
+says = "To a bound, by Kani: any version, auth or flush, and any reply sent as if it were a request, with any fields, a first string of eight bytes or fewer and a second of two or fewer, that came under any tag in a frame of any length to a session of five fids over two files, is answered without a panic. The session has a version agreed at 256 bytes, a fid at the root, one at the root open to read, one at a file open to write and one at a file of 300 bytes open to read, and its partition takes any number of the bytes written or refuses them. The answer is one frame by its size field, no longer than the size agreed though there is room for 300 bytes, under the message's tag, and is an error or the reply to the message's type, for a reply an error; and no two of the session's fids are then the same. That the answer's fields are all there is held by the tests, which read each reply back, and not here. It is of the session's answer to a message it has read (`respond`), not to a frame."
+check = "tentzhen-ninep a_message_that_names_no_fid_is_answered_under_its_tag_within_the_size_agreed; Kani 0.68.0; strings of 8 and of 2 bytes or fewer, a session of five fids over two files"
+
+[[step.claim]]
+id = "serve-take-bound"
+says = "To a bound, by Kani: any attach, open or create sent to that session, about each of six fids, is answered so. The six are the session's four and two it does not hold, the next number and the one 9P keeps for no fid: the harnesses name a request's fid, and its other fields are any."
+check = "tentzhen-ninep an_attach_an_open_or_a_create_is_answered_under_its_tag_within_the_size_agreed; Kani 0.68.0; six fids, strings of 8 and of 2 bytes or fewer"
+
+[[step.claim]]
+id = "serve-leave-bound"
+says = "To a bound, by Kani: any write, clunk or remove sent to that session, about each of those six fids, is answered so."
+check = "tentzhen-ninep a_write_a_clunk_or_a_remove_is_answered_under_its_tag_within_the_size_agreed; Kani 0.68.0; six fids, data of 8 bytes or fewer"
+
+[[step.claim]]
+id = "serve-stat-bound"
+says = "To a bound, by Kani: any stat or wstat sent to that session, about each of those six fids, is answered so."
+check = "tentzhen-ninep a_stat_or_a_wstat_is_answered_under_its_tag_within_the_size_agreed; Kani 0.68.0; six fids, a wstat's stat of 8 bytes or fewer"
+
+[[step.claim]]
+id = "serve-read-bound"
+says = "To a bound, by Kani: any read, from any offset and of any count, sent to that session about each of those six fids, is answered so. One of the six is at the file of 300 bytes, more than the size agreed, which is what cuts that read's reply; and one is at the root, whose last read may have ended at any offset, before any of its files or after the last."
+check = "tentzhen-ninep a_read_is_answered_under_its_tag_within_the_size_agreed; Kani 0.68.0; six fids, a file of 300 bytes and a root of two files"
+
+[[step.claim]]
+id = "serve-walk-bound"
+says = "To a bound, by Kani: any walk of three names or fewer, the first two of five bytes or fewer and the third of two or fewer, from any fid to any, sent to that session is answered so, and a reply to it has no more qids than the walk had names."
+check = "tentzhen-ninep any_walk_of_three_names_is_answered_under_its_tag_within_the_size_agreed; Kani 0.68.0; 3 names or fewer, of 5, 5 and 2 bytes or fewer"
+
+[[step.claim]]
+id = "serve-refuse-bound"
+says = "To a bound, by Kani: what answers a frame that is no message (`refuse`), given any frame of 24 bytes or fewer and any room of 64 bytes or fewer, is the one error, whole, under the tag the frame's sixth and seventh bytes are, or nothing: nothing, only if the frame is shorter than a header or the room is less than the error."
+check = "tentzhen-ninep what_is_no_message_gets_an_error_under_its_tag_or_nothing; Kani 0.68.0; frames of 24 bytes or fewer, room of 64 bytes or less"
+
+[[step.claim]]
+id = "serve-begun"
+says = "The session those six harnesses start from, over the tests' two files, is what a version, an attach and three walks from the root, each opened, leave of a new one."
+test = "tentzhen-ninep the_session_kani_starts_from_is_what_its_requests_make"
+
+[[step.claim]]
+id = "channel-calls"
+says = "A client's calls are answered by a server that looks at its page (firmware/ninep, `channel`): each request once, each reply its request's own, a version under no tag and each other call under a tag the one before didn't have. What the client writes to a file reaches the server's partition. Both ends look at their pages when they run; neither is woken (`channel-slow`)."
+test = "tentzhen-ninep a_client_s_calls_are_answered_through_the_two_pages"
+
+[[step.claim]]
+id = "channel-slow"
+says = "A call goes on waiting while its server doesn't look, and while a reply is under way, and has its reply at the look after the reply is whole."
+test = "tentzhen-ninep a_call_waits_for_a_server_that_is_slow_to_look"
+
+[[step.claim]]
+id = "channel-tags"
+says = "The tag after 0xfffe is 1: no call but a version's goes under 0xffff."
+test = "tentzhen-ninep a_call_s_tag_is_never_a_version_s"
+
+[[step.claim]]
+id = "channel-reply"
+says = "What comes back is taken as the call's reply only if it is a message, a reply, under the call's tag, and the request's own kind or an error."
+test = "tentzhen-ninep what_is_not_the_call_s_reply_is_refused"
+
+[[step.claim]]
+id = "channel-stops"
+says = "A call whose wait says to stop has no reply, and its request is in the page; one too long for the caller's buffer or its page is not sent."
+test = "tentzhen-ninep a_call_stops_when_its_wait_says_so_and_a_long_request_is_not_sent"
+
+[[step.claim]]
+id = "channel-late"
+says = "A call that stops with no reply is done with before the next is sent: its request stays in the page and is answered, once, whenever the server looks, and that reply is waited for and passed over, so the next call's reply is its own. So it is of a version, whose reply has no tag to tell it by. It is held with the server looking between the two calls, only while the second waits, and with the first's reply half written when the second begins; and of a reply there was no room for. Until 2026-12-28 every call after one that stopped so could be refused, or be given an earlier version's reply for its own. A server that never answers a request is never sent another."
+test = "tentzhen-ninep a_call_that_stopped_is_done_with_before_the_next_is_sent"
+
+[[step.claim]]
+id = "channel-no-request"
+says = "A server answers nothing when the client's page holds no whole request: a write under way, a length no page carries, or one longer than a request may be. What is shorter than a header is taken, once, and has no reply."
+test = "tentzhen-ninep a_page_with_no_whole_request_is_not_answered"
+
+[[step.claim]]
+id = "console-lines"
+says = "The console (firmware/console) is a 9P server that holds the serial port and serves it as the file `cons`, which is written and not read. A line goes out whole when its end comes, with its writer's mark before it, however many writes it came in; and two clients' lines, written a piece at a time by turns, come out one after the other, each its own."
+test = "tentzhen-console a_line_goes_out_whole_with_its_writer_s_mark"
+
+[[step.claim]]
+id = "console-own-lines"
+says = "Every byte a client writes goes out in the client's own marked lines, once its line has its end: a byte that is no printing ASCII character as `?`, so that none moves the cursor, and a line longer than 76 characters broken into marked lines."
+test = "tentzhen-console what_a_client_writes_is_only_ever_its_own_marked_lines"
+
+[[step.claim]]
+id = "console-rows"
+says = "On a terminal of 80 columns or more, every row begins with its writer's mark or is the console's own: a client that pads a line so that another's mark, or the console's line, comes where a row would end gets neither at a row's start. It is held of a model of a terminal's rows, for every padding up to 240 spaces, on five widths from 80, whether a full row wraps at once or at the next character. On one of 78 columns the same client does get there. Until 2026-12-28 a line could be 103 columns with its mark, and on 80 columns one client's line could pass for another's."
+test = "tentzhen-console no_row_of_a_terminal_of_80_columns_begins_with_what_a_client_wrote"
+
+[[step.claim]]
+id = "console-ended"
+says = "A line a client has begun is kept for its next write, and goes out when the client lets `cons` go, by a clunk, a remove or a new version: once, as a line of its own, and joined to nothing it writes in its next session. What is kept of a client that does neither stays in."
+test = "tentzhen-console a_line_with_no_end_goes_out_when_its_client_lets_cons_go"
+
+[[step.claim]]
+id = "console-put-most"
+says = "One request to the console puts out 20,402 bytes at the most, and one does: 4,065 bytes of data, a byte and then lines' ends, after 76 bytes that were kept. The bound is counted a byte at a time: every byte value is tried on a line of every length."
+test = "tentzhen-console one_request_puts_out_no_more_than_a_bound"
+
+[[step.claim]]
+id = "console-views"
+says = "What each of the console's channels shows is not in its program. The console reads it from one word, sixteen bits a channel: the channel's mark, and a bit for each of the console's files, `cons` and `hello`. Every pair of two channels' sets of files is read back as it was packed. Of all 65,536 values of one channel's bits, beside a channel that is good, the ones taken have for a mark a lowercase letter or a digit the other channel doesn't have, and no bit for a file the console lacks. A bit past the last channel is refused, and a list that names a file the console has none of, or one twice, or more channels than a word holds, packs to no word."
+test = "tentzhen-console a_word_s_views_are_its_channels_marks_and_files"
+
+[[step.claim]]
+id = "console-shows"
+says = "What a channel shows is the word's: on the host, under each of four words, with other marks than step 4's, two clients that run the one script each say what their own channel's view gives, under its mark. With the two views the other way round, so are the lines."
+test = "tentzhen-console what_each_channel_shows_is_what_the_word_says"
+
+[[step.claim]]
+id = "console-says"
+says = "What a client is to say after its name is its view's: as many lines for a view with `cons` and `hello` as for one with `cons` alone, which differ in the root's names and in what came of `hello`, and nothing for a view without `cons`."
+test = "tentzhen-console what_a_client_is_to_say_is_its_view_s"
+
+[[step.claim]]
+id = "console-name"
+says = "A client's first line is its name, the letter it was told, and the mark before the line is its channel's: on the host a client told `c` on b's channel says `b| name: c`, and gets b's view. So a console that takes one client's pages for the other's channel shows in the lines."
+test = "tentzhen-console a_client_s_name_is_what_it_was_told_and_its_mark_is_its_channel_s"
+
+[[step.claim]]
+id = "console-script"
+says = "On the host, the two clients run one script, one and then the other, against the console: each says the lines it is to say, marked as its own, and the two differ where their views do. b makes 23 calls and c 20, and every request is answered once."
+test = "tentzhen-console each_client_says_what_its_view_shows_through_the_console"
+
+[[step.claim]]
+id = "console-mute"
+says = "A client whose view has no `cons` says nothing, and can't: its script stops where it would open it, and one that keeps to no script gets nothing out by a walk to each of the console's files, an open of what it reaches in each of the 256 modes, and a write through each fid; the same tries by a client whose view has `cons` do. A client whose console never looks stops when its wait says so."
+test = "tentzhen-console a_client_with_no_cons_says_nothing"
+
+[[step.claim]]
+id = "console-litter"
+says = "A client that fills its page with what is no request, or with a write before any version, each time the console looks, gets nothing said and keeps nothing from the other: the console answers the other's every call."
+test = "tentzhen-console a_client_that_sends_no_request_keeps_nothing_from_the_other"
+
+[[step.claim]]
+id = "console-same"
+says = "On the host, what the console tells a client is the same whatever the other does: the client's page from the console, every word of it, each time it changes, is the same when the other does nothing, when it runs the script first, when it runs it in the middle of the client's own, when it fills its page with what is no request, and when it fills it with the longest request a page carries. The scratch the console writes its answers in is one for both. When an answer comes is not compared."
+test = "tentzhen-console what_the_console_tells_a_client_is_the_same_whatever_the_other_does"
+
+[[step.claim]]
+id = "console-at-once"
+says = "On the host, the console and its two clients each in a thread of its own, with nothing between them but the pages, twenty times: every line comes out whole and marked, and each client's lines are the ones it is to say, in order."
+test = "tentzhen-console the_console_and_two_clients_run_at_once"
+
+[[step.claim]]
+id = "console-fresh"
+says = "A page nothing was ever sent through holds no request: the console starts by finding nothing."
+test = "tentzhen-console a_fresh_page_holds_no_request"
+
+[[step.claim]]
+id = "console-only-cons"
+says = "Only `cons` takes what is written: the console holds the place in the list that a write names to be that file's, though the session lets no other file be opened to write."
+test = "tentzhen-console only_cons_takes_what_is_written"
+
+[[step.claim]]
+id = "console-own-view"
+says = "What a client writes is held to its own view's files: with `cons` at another place in the first view's list than in the second's, each client's lines go out, the first's root in its list's order."
+test = "tentzhen-console a_client_s_writes_are_held_to_its_own_view_s_files"
+
+[[step.claim]]
+id = "console-alone"
+says = "firmware/console depends on firmware/ninep and on no other crate, to build or to test."
+test = "tentzhen-repo the_console_depends_on_the_9p_messages_alone"
+
+[[step.claim]]
+id = "step4-partitions"
+says = "Step 4's system is three partitions, each its own address space and scheduler domain, each with one thread: the console, which alone maps a device, the serial port, and two clients, b and c. Four pages are each in two partitions, the console and one client: the client's page, which the client maps to read and write and the console to read, and the console's page for it, the other way round. The clients share no page. Which channel a client has is fixed there: the console maps b's two pages and then c's, the order its program (riscv-computer/step4) takes them in. The schedule runs the console's domain, then b's, then c's, a kernel tick each, and round again. In one register more the console's thread is told the word of what its channels show, and each client's its letter (`namespace-described`)."
+test = "tentzhen-system step4_is_a_console_and_two_clients_each_with_a_channel_of_two_pages"
+
+[[step.claim]]
+id = "namespace-described"
+says = "What each of step 4's channels shows is one register of its description: the word its console's thread is told says b's channel shows `cons` and `hello` under b's letter, and c's `cons` under c's, and each client's thread is told its letter. The control's description, made with the two the other way round, differs from step 4's in that one register and in nothing else. No description is made for a file the console has none of, for a file named twice, for two clients of one letter, or for a letter that is no lowercase letter or digit."
+test = "tentzhen-system what_each_of_step4_s_channels_shows_is_one_register_of_its_description"
+
+[[step.claim]]
+id = "namespace-policy"
+says = "Step 4's policy names a namespace for each client: its label, its server's, the labels of the two pages it speaks by, its mark, and the files it is shown. The description's check holds the description to them. Each channel the console's thread is told of is to be one namespace's, the one with the channel's mark: the pages the console maps where its program finds that channel's are to be that namespace's two, and the files the word shows there the namespace's. Each client's thread is to be told its namespace's mark for its name, and to map that namespace's two pages where its program finds its own. Each namespace is to be one channel's and one client's. The page each writes is to be one it may write, there where its program does, and each page is to start as zeroes; and the console is to be told its serial port is where it may write a device's page. Step 4's description keeps to step 4's policy and the control's to the control's, and neither to the other's. Refused: a console told that a channel shows another file, or is another letter's, or told no views; a console told its pages are elsewhere, part way into a page, past the address space, or under a large page; a client told another letter, or other pages; a thread of a client's label that is told it is a console; a second thread that serves a namespace's channel, or is its client; a page that may not be written, or read, where its program does, though it may elsewhere; a page that starts with something in it; a console told its serial port is at no page, or at its own page for a client; and a description under a policy that leaves a namespace out."
+test = "tentzhen-system step4_keeps_to_the_namespaces_its_policy_names"
+
+[[step.claim]]
+id = "namespace-read"
+says = "A policy's namespace is read whole or refused: its four labels are to be four of the policy's, the client's and the server's each one that runs in a domain; a label has one namespace; a mark is one lowercase letter or digit, and no other namespace's at its server; no page is two namespaces'; and no file is shown twice."
+test = "tentzhen-system a_policy_s_namespace_is_read_whole_or_refused"
+
+[[step.claim]]
+id = "step4-policy"
+says = "Step 4's description keeps to its policy exactly, on QEMU's platform and on the board's, and is one for both. The policy lets a client write its own page and read the console's for it, and nothing else; the port is the console's alone. By the policy what a client does may change everything, through the console; with the console's allowances taken away it changes its own page and nothing else, so the console is the one way from one client to the other. A description in which a client maps a page of the other's channel, the console's page for it to write, or the port, or in which the console maps a client's page to write, is refused (every frame, with every choice of rights: `step4-frames`)."
+test = "tentzhen-system step4_keeps_to_its_policy_and_what_a_client_does_may_reach_the_other_only_through_the_console"
+
+[[step.claim]]
+id = "step4-frames"
+says = "Each frame of step 4's description, given to each of its three partitions, in a page table and as its thread's IPC buffer, with each choice of whether it may be read, written and run: the policy check passes the description where the machine would give the partition no more than step 4's policy does, and the page may be read, and refuses every other. What the machine gives is written in the test from seL4's source, and no such description was run. One capability is added or changed at a time. Until 2026-12-28 the check passed a page that may be run and not read, whoever's it was, and took a thread's IPC buffer at the rights the description gave it, where the initializer gives seL4 every right: no description built had either. What the check doesn't hold: that a page one partition writes and another reads may not be run by the reader, where a thread starts, and where its stack is. Step 4's description's test holds those for step 4's."
+test = "tentzhen-system no_frame_gives_a_partition_of_step4_s_more_than_its_policy"
+
+[[step.claim]]
+id = "policy-slots"
+says = "The policy check refuses a description that puts two capabilities in one slot of a CNode, a thread or a page table, one with a capability past a page table's 512th slot, and one that lists an interrupt or an ASID pool beside its objects."
+test = "tentzhen-system a_slot_holds_one_capability_and_nothing_is_said_beside_the_objects"
+
+[[step.claim]]
+id = "exchange-read"
+says = "What step 4's console says is read by each line's mark and held to what each client is to say, in whatever order the two clients' turns fall: the console's first line is to follow the machine's last before a thread runs, every line after it is to be a client's, and each client's lines, in the order they came, the ones its description gives it: its name, which is to be its mark's letter, and then what its view shows. A line with no mark or an unknown one, an empty line, a client's line that is another, out of order, missing or one too many, a client that says the other's lines, and one that says its own name and then the other view's lines, are each refused. The control's lines are held to the control's description, and step 4's lines don't pass for them."
+test = "xtask what_step4_s_clients_say_is_read_by_their_marks_and_held_to_what_each_is_to_say"
+
+[[step.claim]]
+id = "step4-named"
+says = "Step 4's system is built under its own name, from its own partition program, and checked against one policy on QEMU and on the board. A run of it that only reads lines in a fixed order is refused before anything is built, and it is not run on the kernel with the FPU."
+test = "xtask step4_has_its_own_name_and_one_policy_and_no_run_that_only_reads"
+
+[[step.claim]]
+id = "step4-turned-named"
+says = "Step 4's control is built under its own name, `step4-turned`, from step 4's partition program, and checked against a policy of its own, which is step 4's but for what the two namespaces show. Its run is held to what its own description shows its clients, and no other system's run is held so but step 4's. It is run on the verified kernel alone: on the others it is refused before anything is built."
+test = "xtask step4_s_control_has_its_own_name_and_policy_and_step4_s_program"
+
+[[step.claim]]
+id = "exchange-on-qemu"
+says = "On QEMU, on the verified kernel: step 4's console says it is up, and its two clients, which speak 9P to it through the pages they share with it, each say through it its name and what it answered them, every line under its client's mark. Each client's first line is the letter its thread was told, and it is its mark's. b, whose channel shows `cons` and `hello`, names both in its root and reads `hello`. c, whose channel shows `cons` alone, names that one, and its walk to `hello` is answered that there is no such file: a partition can't open what its channel doesn't show. Each is refused `cons` to read and a new file, and a write of two lines, the second made up as a line of the console's own with an escape in it, comes out as two lines under the writer's mark, the escape's first byte as `?`. The run's own lines with the two marks changed for each other are refused."
+test = "xtask on_qemu_step4_s_clients_each_say_through_the_console_what_their_view_of_it_shows"
+
+[[step.claim]]
+id = "exchange-on-debug"
+says = "The same on the debug kernel, whose console the console partition's lines share with the kernel's: nothing else is printed once the threads run, so the kernel reported no fault. On this kernel a line's mark doesn't show whose it is: seL4's debug kernel puts out a byte for any thread that asks (`SysDebugPutChar`, `src/api/syscall.c`), past the console. The verified kernel has no such call."
+test = "xtask on_the_debug_kernel_step4_s_clients_say_the_same"
+
+[[step.claim]]
+id = "step4-for-board"
+says = "Step 4's system is built for the board, on both kernels, under the policy it has on QEMU, with the serial port the one object it places at a fixed address, as an image U-Boot can place. A recording that ends before the console's first line is refused, one that goes on with what the clients are to say is taken, and one in which b says c's lines is refused. Nothing in the test runs on the board."
+test = "xtask step4_is_built_for_the_board_under_the_policy_it_has_on_qemu"
+
+[[step.claim]]
+id = "exchange-recording"
+says = "A recording of the board's serial port is held to what step 4's clients are to say by what came after its U-Boot last started an image: a run before that start is not read, a recording in which no image is started is refused, and what follows the recording's last line end is held as a line if there is any of it. From the console's first line on it is held to the byte: a blank before a line's end or after the last, and a last line cut short of its end, are refused. Before that line, a line that is a client's, or begins as the console's do, or tells of a panic, is refused, and no other: what the loader prints is not held. A recording that ends with the last line's end passes, and can't say what the port gave after it."
+test = "xtask a_recording_of_step4_is_held_by_what_came_after_the_last_start"
+
+[[step.claim]]
+id = "exchange-board-tool"
+says = "With a stand-in for the board, the build tool has U-Boot check what is in RAM against the image built, types the two commands that start it and no other, sends nothing more, listens until both clients say they are done, and holds what the port gave to what each client is to say. So it gives U-Boot no word to write; the two commands write RAM, `fdt move` the device tree's copy and `bootm` the image's. It refuses an image in RAM that is not the one built, a built one of no bytes, and a device tree U-Boot doesn't answer that it moved, and starts nothing then; and it refuses clients that don't both finish in the time given, and a line that is no client's, also one that comes within a second after the last client is done."
+test = "xtask the_board_s_console_is_started_by_three_commands_and_its_clients_held_to_their_lines"
+
+[[step.claim]]
+id = "nine-p-proved"
+says = "Verus proves the reader of 9P's messages, for a frame of any length: the function `Message::read` is one call of (`read`, in `reader.rs`) gives a tag and a message exactly when the message can be written, the frame is no longer than a size field can say, and the frame is that message's with that tag, by the layout that `firmware/ninep/src/layout.rs` writes out (`a_frame_is_read_as_the_message_it_is` there, with the contract on `read`), and it refuses every other frame, with which refusal the proof does not say. No two messages have one frame (`a_frame_is_one_message_s`), nor two lists of names the same bytes (`names_are_one_list`), and the size read at a frame's start is its length (`the_size_at_a_frame_s_start_is_its_length`, with the contract on `size`). In the proof a walk's names are their count and their bytes, which are that many strings and nothing more, the qids of a walk's reply their count and thirteen bytes for each, and a stat its bytes. Not in it: `Message::read` itself, which carries no contract and is that one call, what the iterators over the names and the qids give, the reader of a stat, the writer, and the server."
+proof = "firmware/ninep/src/layout.rs; Verus 0.2026.07.12.0b42f4c"
+
+[[step.claim]]
+id = "nine-p-proof-held"
+says = "The Quality Gate's Verus step passes on one last line of Verus's alone, with Verus reading the crate under the edition Cargo builds it under. The crate has, word for word, the function that is proved, `size` with its contract, the one call of the proved function that `Message::read` is, the theorem and its corollary, each in the file it is counted in. It names what Verus alone sets in two forms and no other, each followed by one of a list, and has nothing on a list of what tells Verus to take a thing unproved. That the lists are whole is not shown. The trusted base lists `reader.rs` as the proved code, `spec.rs` and `lemmas.rs` as its proof and `layout.rs` as trusted; what the theorem and the contract on `read` are read against is defined in `layout.rs` before its first statement, and those definitions use no function that a proof's file defines."
+test = "tentzhen-repo the_gate_runs_every_check_of_the_9p_messages"
+
+[[step.claim]]
+id = "nine-p-reader-file"
+says = "A file the trusted base lists as proved code holds functions, each under a contract, a struct and its `impl`, and nothing else, as rustfmt lays it out; its module is declared under no attribute, and each file of its proof is declared for Verus alone; and all of them, with the file its claim's `proof` names, are in the crate the Quality Gate runs Verus over. What a contract says is not held by this, and that a declaration means what it says rests on the lists of `nine-p-proof-held`."
+test = "tentzhen-repo a_proved_file_has_no_function_without_a_contract"
+
+[[step.claim]]
+id = "nine-p-counted"
+says = "The trusted base gives the lines of what it lists as proved code and as its proof, which the files hold: the code's without its lines for Verus alone (its contracts, the marks beside them, and what it uses of the proof), and the proof's with them. Its count is the sums of what it lists: the lines of our code that nothing proves, of our code that is proved, and of proof."
+test = "tentzhen-records our_proved_code_and_its_proof_have_the_lines_given"
+
+[[step.claim]]
+id = "nine-p-layout"
+says = "The layout the proof holds the reader to is the manual's, and what the reader's contract takes a message to be is that message."
+trusted = "nine-p-layout"
+
+[[step.claim]]
+id = "nine-p-prover"
+says = "What Verus accepts is so, and the reader means to the compiler that builds it what it meant to Verus."
+trusted = "verus"
+
+[[step.claim]]
+id = "serve-whole-frame"
+says = "A check, by Kani, of a frame read and answered in one (`Session::handle`), and of a request about any fid. A frame's reading and a message's answering are checked apart (`nine-p-read-bound`, the six claims from `serve-no-fid-bound` to `serve-walk-bound`), and what joins them is held by the tests. Given any frame of 24 bytes or fewer to read and answer, Kani was stopped after ten minutes. One harness of every type but a walk, about any fid, passed in 220 s, in a run of the crate's harnesses that took 17 GB of memory at the most, so it is not kept: the harnesses kept name six fids. Each was measured once, on an arm64 Mac, 2026-12-27."
+
+[[step.claim]]
+id = "exchange-image"
+says = "The build tool's runs on the board read the image they are checked against whole or refuse it, before the port is opened: its header by its checksum, as many bytes after it as the header says, and those by theirs. Until 2026-12-28 the file was taken as it was, and an empty one would have passed: U-Boot's CRC-32 of no bytes is 0, as the file's is."
+test = "xtask an_image_for_the_board_is_read_whole_or_refused"
+
+[[step.claim]]
+id = "exchange-moved"
+says = "The build tool starts nothing on the board unless U-Boot answered that it moved its device tree, in one of the two ways the board's two firmwares have: with nothing, or with where the tree now is."
+test = "xtask a_device_tree_is_moved_only_by_one_of_the_two_answers_seen"
+
+[[step.claim]]
+id = "exchange-on-board"
+says = "On the board, on the verified kernel, under the firmware built from source, in one run, the serial port gave after the console's first line the seven lines each client was to say then and no other, the two clients' in an order of its own. The program was the one before this step's namespaces: its console's views were in its program, and its clients said no name (`namespace-on-board`). By the programs and the description a client's line reaches the port only as a 9P write to `cons` through its page; and by those lines b's root named `cons` and `hello` and b read `hello`, c's root named `cons` alone and its walk to `hello` was answered `file not found`, and each was refused `cons` to read and a new file. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's, and started it, giving U-Boot no word to write, where step 3's start gives it one. The start still writes RAM: `fdt move` copies U-Boot's device tree there, and `bootm` the image. What U-Boot's own `bootm` does to the devices U-Boot had started is not measured. OpenSBI's boot hart was 2 in that start, where it was 1 in step 3's. Which partition is at which channel those lines don't say (`exchange-whose-lines`)."
+record = "2026-12-28-vf2-step4-exchange-on-the-board"
+
+[[step.claim]]
+id = "exchange-whose-lines"
+says = "On QEMU the lines marked b's are partition b's, and c's c's, as far as a client says the name it was told. A client's first line is the letter the description tells its thread, the mark before it is the console's for the channel the request came by, and the policy's check holds each partition's letter to the channel whose pages it maps (`namespace-policy`). The run is refused unless each mark's first line names that mark: its own lines with the two marks changed for each other are. With step 4's program changed so that the console took each client's pages for the other's channel, the runs on QEMU, step 4's on both kernels and the control's, were each refused, b's first line being `name: c` (2026-12-28, in each of two runs of the change, which was taken back). Before a client said its name, the same change passed (once, 2026-12-27). On the board, in one run, each mark's first line named that mark (`namespace-on-board`); the change was not run there."
+test = "xtask on_qemu_step4_s_clients_each_say_through_the_console_what_their_view_of_it_shows"
+
+[[step.claim]]
+id = "exchange-notified"
+says = "A partition that waits for a 9P message is woken by a notification. So far both ends look at their pages each time they run, and no partition of step 4's holds a notification."
+
+[[step.claim]]
+id = "exchange-held-back"
+says = "A bound on how long one client can hold the console from the other. By its program (riscv-computer/step4), the console takes one request from each client in turn, and sends all that a client's request puts out down the serial port before it looks at the other's page. How many bytes that is has a bound (`console-put-most`); how long the port takes over them, and how the console's turns in the schedule fall, is not measured."
+
+[[step.claim]]
+id = "namespace-fixed"
+says = "Each client's namespace is fixed in the description: which channel's pages its partition maps, the letter it is told, and what the console shows on that channel, which the console is told in one word. The policy names each, and the check holds the description to it (`namespace-policy`). On QEMU, on the verified kernel, step 4's control says so of the files: it is step 4's program under a description that gives the two channels each other's files, and there c names `cons` and `hello` in its root and reads `hello`, and b's walk to `hello` is answered `file not found`, each under its own name and mark. The two descriptions, as they were built, differ in the console's one word and in nothing else, and the program each maps is the same bytes. With the console's program changed to take no notice of its word and show step 4's views, step 4's own runs passed and the control's was refused (2026-12-28, in each of two runs of the change, which was taken back): the control is what holds the program to the word. The control is not built for the board. What this is not: a namespace here is one channel to one server, and its names are the files of one root. No partition has two servers, and nothing binds one name under another. That the console keeps to its word is its program's to do (`console-shows`, `serve-walk`), and is not proved."
+test = "xtask step4_s_control_s_clients_say_what_its_description_shows_them"
+
+[[step.claim]]
+id = "namespace-on-board"
+says = "On the board, on the verified kernel, under the firmware built from source, in one run of the program with the namespaces, the serial port gave after the console's first line the eight lines each client is to say and no other. Each client's first line is its name, `name: b` after b's mark and `name: c` after c's: so in that run the console took each client's pages for that client's channel, as far as a client says the name it was told (`exchange-whose-lines`). The seven after it are its view's, b's of `cons` and `hello` and c's of `cons` alone, which is what the word in the description built for the board gives the two channels. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's, and started it, giving U-Boot no word to write; `fdt move` and `bootm` copy the device tree and the image within RAM. OpenSBI's boot hart was 1 in that start, where it was 2 in the earlier program's (`exchange-on-board`). Not shown on the board: that the views are the word's and not the program's. The control (`namespace-fixed`) is not built for the board, and the program built for the board is other bytes than the one the control runs on QEMU. The debug kernel's image is built for the board (`step4-for-board`) and has not run there. The reader, the console, the server and the channel's caller have changed since that run, and the program as it is has not run on the board."
+record = "2026-12-28-vf2-step4-namespaces-on-the-board"
+
+[[step.claim]]
+id = "pbit-fw-core"
+says = "`pbit-fw-core` runs in a partition."

@@ -3733,10 +3733,11 @@ fn the_linker_wrapper_runs_our_linker_in_place_of_gcc_s_and_nothing_else() {
 /// line; and each byte it is sent once it is started is put among the commands typed, since in
 /// that run the build tool is to send nothing. `late` is text it sends a while after its first
 /// read. With `timekeeper` it is step 3's system, and says what its timekeeper is given to say,
-/// and sends no frame. It is not the board: it shows what the build tool does with a board that
-/// behaves, or doesn't.
+/// and sends no frame; or step 4's, with what its console is given to say there. It is not the
+/// board: it shows what the build tool does with a board that behaves, or doesn't.
 struct StandIn {
     kernel: Kernel,
+    uboot: UBoot,
     crc_in_ram: u32,
     stray: &'static str,
     timer: Timer,
@@ -3750,8 +3751,30 @@ struct StandIn {
     /// For step 3's system, which has no guard: what its timekeeper says once the threads run,
     /// in these parts, each after its pause, in place of the guard and all it sends. Each byte
     /// it is sent once it is started is put among the commands typed, since in that run the
-    /// build tool is to send nothing.
+    /// build tool is to send nothing. For step 4's system, the same with what its console
+    /// says.
     timekeeper: Option<Vec<(Duration, Vec<u8>)>>,
+}
+
+/// What the port gives before the stand-in's U-Boot gives its first prompt, and what it answers
+/// `fdt move`.
+#[derive(Clone, Copy)]
+struct UBoot {
+    before: &'static str,
+    fdt: &'static str,
+}
+
+impl UBoot {
+    /// The firmware the board arrived with says nothing when it has moved its device tree.
+    const AS_IT_ARRIVED: UBoot = UBoot {
+        before: "",
+        fdt: "",
+    };
+    /// The firmware built from source says where the tree now is.
+    const FROM_SOURCE: UBoot = UBoot {
+        before: "",
+        fdt: "Working FDT set to 46000000\r\n",
+    };
 }
 
 /// What the stand-in's U-Boot shows of the chip's timer: its two clocks' words, the word that
@@ -3836,7 +3859,7 @@ impl StandIn {
             loop {
                 let Ok(byte) = bytes.recv() else { return };
                 let answer = match byte {
-                    0x03 => "<INTERRUPT>\r\n".to_string(),
+                    0x03 => format!("{}<INTERRUPT>\r\n", self.uboot.before),
                     b'\r' => {
                         let line = String::from_utf8(std::mem::take(&mut command)).unwrap();
                         commands.lock().unwrap().push(line.clone());
@@ -3845,7 +3868,7 @@ impl StandIn {
                                 "crc32 for a0000000 ... a01fffff ==> {:08x}\r\n",
                                 self.crc_in_ram
                             ),
-                            "fdt" => String::new(),
+                            "fdt" => self.uboot.fdt.to_string(),
                             "md.l" | "mw.l" => {
                                 let mut numbers = line.split(' ').skip(1).map(|n| {
                                     u64::from_str_radix(n.trim_start_matches("0x"), 16).unwrap()
@@ -4079,6 +4102,7 @@ fn the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qem
     let image = b"an image, as the build left it".to_vec();
     let log = log_in("the_board_s_guard_is_started");
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -4152,6 +4176,7 @@ fn the_board_s_guard_is_held_to_both_conversations_on_the_debug_kernel() {
         (guard::Part::Silences, "the_board_s_guard_debug_silences"),
     ] {
         let board = StandIn {
+            uboot: UBoot::AS_IT_ARRIVED,
             kernel: Kernel::Debug,
             crc_in_ram: uimage::crc32(&image),
             stray: "",
@@ -4186,6 +4211,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
     let built = uimage::crc32(&image);
     let log = log_in("the_board_s_guard_is_refused_crc");
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: built ^ 1,
         stray: "",
@@ -4208,6 +4234,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
     assert!(fs::read(&log).unwrap().ends_with(guard::PROMPT.as_bytes()));
 
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: built,
         stray: "",
@@ -4238,6 +4265,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
             kernel.name()
         ));
         let board = StandIn {
+            uboot: UBoot::AS_IT_ARRIVED,
             kernel,
             crc_in_ram: built,
             stray: "hello\r\n",
@@ -4345,6 +4373,7 @@ fn the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try() {
         (Duration::from_millis(pause), text.into_bytes())
     };
     let board = |kernel, takeover: Option<Vec<(Duration, Vec<u8>)>>| StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -4618,6 +4647,7 @@ fn the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it() {
         ),
     ] {
         let board = StandIn {
+            uboot: UBoot::AS_IT_ARRIVED,
             kernel,
             crc_in_ram: uimage::crc32(b"an image"),
             stray: "",
@@ -4646,6 +4676,7 @@ fn the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it() {
 fn the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line() {
     let image = b"the control's image".to_vec();
     let board = |kernel, late| StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -4756,6 +4787,7 @@ fn the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line() {
 fn the_stand_in_s_takeover_lists_each_byte_it_is_sent() {
     let image = b"an image".to_vec();
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Debug,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -4837,6 +4869,7 @@ fn a_run_that_fails_and_can_t_keep_its_log_says_both() {
         .with_file_name("gone")
         .join("guard-board.raw");
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: uimage::crc32(&image) ^ 1,
         stray: "",
@@ -4916,6 +4949,7 @@ fn the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started() {
     let image = b"an image for a board whose timer runs".to_vec();
     let all = typed_for(image.len());
     let board = |timer| StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -5002,6 +5036,7 @@ fn the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset() {
     let [prompt, _, _, bootm] = guard::board_commands(image.len());
     let started = |timer, log: &str, within: Duration| {
         let stand_in = StandIn {
+            uboot: UBoot::AS_IT_ARRIVED,
             kernel: Kernel::Verified,
             crc_in_ram: uimage::crc32(&image),
             stray: "",
@@ -5916,6 +5951,7 @@ fn the_board_s_timekeeper_is_started_and_its_report_held_to_its_schedule() {
         ]
     };
     let board = |kernel, timekeeper| StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -6170,6 +6206,976 @@ fn step3_is_built_for_the_board_under_the_board_s_policy() {
     assert_eq!(
         build_board(&env, Kernel::WithFpu, System::Step3).unwrap_err(),
         "step3 isn't run on the with-fpu kernel"
+    );
+    assert!(!not_built.exists(), "{}", not_built.display());
+}
+
+/// What step 4's two clients are to say, b and then c, without their marks: each the letter
+/// it was told is its name, and then what the console answered it, as its channel shows.
+const SAYS: [&[&str]; 2] = [
+    &[
+        "name: b",
+        "root: cons hello",
+        "read hello: hello, from the console",
+        "open cons to read: permission denied",
+        "create new: permission denied",
+        "two lines in one write",
+        "console: not the console's line ?[2J",
+        "done",
+    ],
+    &[
+        "name: c",
+        "root: cons",
+        "walk hello: file not found",
+        "open cons to read: permission denied",
+        "create new: permission denied",
+        "two lines in one write",
+        "console: not the console's line ?[2J",
+        "done",
+    ],
+];
+
+/// What client `own` says with its own name and the other's channel's view: the lines of the
+/// control's clients.
+fn turned(own: usize) -> Vec<&'static str> {
+    [&SAYS[own][..1], &SAYS[1 - own][1..]].concat()
+}
+
+/// What the port gives of a run of step 4's in which each client says `says`, b's lines and
+/// then c's taken by turns, as `order` names the client of each line: the console's first
+/// line, and each client's lines with its mark, as `tentzhen-console` writes them.
+fn consoled(says: [&[&str]; 2], order: &[usize]) -> String {
+    let mut next = [0; 2];
+    let mut text = format!("{}\r\n", tentzhen_console::UP);
+    for &client in order {
+        let mark = char::from(tentzhen_system::STEP4_SHOWS[client].0);
+        text += &format!("{mark}| {}\r\n", says[client][next[client]]);
+        next[client] += 1;
+    }
+    text
+}
+
+/// Each client's lines whole, b's and then c's; c's and then b's; and one by one by turns.
+fn orders() -> [Vec<usize>; 3] {
+    let [b, c] = SAYS.map(<[&str]>::len);
+    let by_turns = (0..b.max(c)).flat_map(|i| [(i < b).then_some(0), (i < c).then_some(1)]);
+    [
+        [vec![0; b], vec![1; c]].concat(),
+        [vec![1; c], vec![0; b]].concat(),
+        by_turns.flatten().collect(),
+    ]
+}
+
+/// What step 4's console says is read by each line's mark and held to what each client is to
+/// say, on either kernel, in whatever order the two clients' turns fall: every line after the
+/// console's first is to be a client's, and each client's lines, in the order they came, the
+/// ones its description gives it: its name, which is its mark's letter, and what its view of
+/// the console shows. The control's clients are to say each the other's view under their own
+/// names, and neither system's lines pass for the other's.
+///
+/// Refused: a run in which the console never says it is up, or says so anywhere but on the
+/// line after the machine's last before a thread runs; a line with no mark, with a mark no
+/// client has, or with no space after the bar; an empty line; a client's line that is another
+/// line, out of its order, missing, or one too many; a client that says the other's lines, its
+/// name among them; one that says its own name and the other's view, so c naming a file its
+/// view has not, and b's walk to one its view has; and a client that says nothing.
+#[test]
+fn what_step4_s_clients_say_is_read_by_their_marks_and_held_to_what_each_is_to_say() {
+    assert_eq!(exchange::CLIENTS, 2);
+    let lines_of = |says: [&[&str]; 2]| {
+        says.map(|lines| lines.iter().map(|l| l.to_string()).collect::<Vec<_>>())
+    };
+    assert_eq!(
+        exchange::wanted(&tentzhen_system::STEP4_SHOWS),
+        Ok(lines_of(SAYS))
+    );
+    assert_eq!(
+        exchange::wanted(&tentzhen_system::STEP4_TURNED_SHOWS),
+        Ok(lines_of([&turned(0), &turned(1)]))
+    );
+    assert_eq!(
+        exchange::wanted(&[(b'b', &["hello"]), (b'c', &["cons"])]),
+        Ok([vec![], lines_of(SAYS)[1].clone()])
+    );
+    assert_eq!(
+        exchange::wanted(&[(b'b', &["cons"]), (b'b', &["cons"])]),
+        Err(r#"[(98, ["cons"]), (98, ["cons"])]: Shared(1)"#.to_string())
+    );
+    assert_eq!(
+        exchange::wanted(&[(b'b', &["cons"]), (b'c', &["new"])]),
+        Err(r#"[(98, ["cons"]), (99, ["new"])]: no views"#.to_string())
+    );
+    assert_eq!(exchange::marked("b| x"), Some((0, "x")));
+    assert_eq!(exchange::marked("c| b| x"), Some((1, "b| x")));
+    assert_eq!(exchange::marked("c|"), Some((1, "")));
+    assert_eq!(exchange::marked("b|  x"), Some((0, " x")));
+    for none in [
+        "b|x",
+        "d| x",
+        "| x",
+        "",
+        " b| x",
+        "b x",
+        "B| x",
+        "console: up",
+    ] {
+        assert_eq!(exchange::marked(none), None, "{none:?}");
+    }
+
+    let lines = |kernel: Kernel, said: &str| -> Vec<String> {
+        let all = format!("first\r\n{}{said}", guard::last_before_threads(kernel));
+        guard::whole_lines(all.as_bytes())
+    };
+    let held = |kernel: Kernel, said: &str| {
+        exchange::read(&lines(kernel, said), kernel).and_then(|said| exchange::holds(&said))
+    };
+    for kernel in [Kernel::Verified, Kernel::Debug] {
+        for order in orders() {
+            let said = consoled(SAYS, &order);
+            let read = exchange::read(&lines(kernel, &said), kernel).unwrap();
+            assert_eq!(read.0.len(), order.len());
+            assert_eq!(
+                read.0.iter().map(|(client, _)| *client).collect::<Vec<_>>(),
+                order
+            );
+            assert_eq!([read.of(0), read.of(1)], SAYS.map(<[&str]>::to_vec));
+            assert_eq!(exchange::holds(&read), Ok(()));
+            assert_eq!(read.lines().join("\r\n") + "\r\n", said[13..]);
+        }
+    }
+
+    let order = &orders()[2];
+    let good = consoled(SAYS, order);
+    let (loader, initializer) = (
+        guard::last_before_threads(Kernel::Verified).trim_end(),
+        guard::last_before_threads(Kernel::Debug).trim_end(),
+    );
+    let verified = |said: &str| held(Kernel::Verified, said);
+    assert_eq!(verified(&good), Ok(()));
+    // The console's first line.
+    assert_eq!(
+        verified(&good.replace("console: up", "console: down")),
+        Err("the console never said it was up".to_string())
+    );
+    assert_eq!(
+        exchange::read(&guard::whole_lines(good.as_bytes()), Kernel::Verified),
+        Err(format!(
+            "the line before the console's first is None, not {loader:?}"
+        ))
+    );
+    assert_eq!(
+        verified(&format!("b| early\r\n{good}")),
+        Err(format!(
+            "the line before the console's first is Some(\"b| early\"), not {loader:?}"
+        ))
+    );
+    assert_eq!(
+        held(
+            Kernel::Debug,
+            &good.replace("console: up", "x\r\nconsole: up")
+        ),
+        Err(format!(
+            "the line before the console's first is Some(\"x\"), not {initializer:?}"
+        ))
+    );
+    // On the debug kernel the line before is the initializer's, and the loader's is not it.
+    let on_the_other = exchange::read(&lines(Kernel::Verified, &good), Kernel::Debug);
+    assert_eq!(
+        on_the_other,
+        Err(format!(
+            "the line before the console's first is Some({loader:?}), not {initializer:?}"
+        ))
+    );
+    // A line that is no client's.
+    for (stray, read) in [
+        ("panicked at step4", "panicked at step4"),
+        ("d| root: cons", "d| root: cons"),
+        ("b|done", "b|done"),
+        ("", ""),
+        ("console: up", "console: up"),
+        (
+            "vm fault on data at address 0x0",
+            "vm fault on data at address 0x0",
+        ),
+    ] {
+        for at in ["b| root", "c| done"] {
+            let with = good.replacen(at, &format!("{stray}\r\n{at}"), 1);
+            assert_ne!(with, good);
+            assert_eq!(
+                verified(&with),
+                Err(format!("a line that is no client's: {read:?}")),
+                "{stray:?} before {at:?}"
+            );
+        }
+        assert_eq!(
+            verified(&format!("{good}{stray}\r\n")),
+            Err(format!("a line that is no client's: {read:?}"))
+        );
+    }
+    // A client's line that is another, is out of its order, is missing, or is one too many.
+    let changed = |from: &str, to: &str| {
+        let with = good.replacen(from, to, 1);
+        assert_ne!(with, good, "{from:?}");
+        verified(&with)
+    };
+    assert_eq!(
+        changed("b| done", "b| Done"),
+        Err("b's line 7 is \"Done\", and is to be \"done\"".to_string())
+    );
+    assert_eq!(
+        changed(
+            "c| walk hello: file not found",
+            "c| walk hello: file not found "
+        ),
+        Ok(()),
+        "a line read from the port has lost the spaces at its end"
+    );
+    assert_eq!(
+        changed(
+            "c| walk hello: file not found",
+            "c|  walk hello: file not found"
+        ),
+        Err(
+            "c's line 2 is \" walk hello: file not found\", and is to be \"walk hello: file not \
+             found\""
+                .to_string()
+        )
+    );
+    assert_eq!(
+        changed("c| done\r\n", ""),
+        Err("c said 7 lines, and is to say 8".to_string())
+    );
+    assert_eq!(
+        changed("b| root: cons hello\r\n", ""),
+        Err(
+            "b's line 1 is \"read hello: hello, from the console\", and is to be \"root: cons \
+             hello\""
+                .to_string()
+        )
+    );
+    assert_eq!(
+        verified(&format!("{good}b| done\r\n")),
+        Err("b said 9 lines, and is to say 8".to_string())
+    );
+    assert_eq!(
+        verified(&format!("{good}c|\r\n")),
+        Err("c said 9 lines, and is to say 8".to_string())
+    );
+    let swapped: Vec<usize> = order.iter().map(|client| 1 - client).collect();
+    assert_eq!(
+        verified(&consoled([SAYS[1], SAYS[1]], order)),
+        Err("b's line 0 is \"name: c\", and is to be \"name: b\"".to_string())
+    );
+    assert_eq!(
+        verified(&consoled([SAYS[0], SAYS[0]], order)),
+        Err("c's line 0 is \"name: b\", and is to be \"name: c\"".to_string())
+    );
+    // The clients' views, the other way round, each under its own name: b's walk to a file
+    // its view has, and c naming a file its view has not. They are the control's lines, and
+    // step 4's are not the control's.
+    assert_eq!(
+        verified(&consoled([&turned(0), SAYS[1]], order)),
+        Err("b's line 1 is \"root: cons\", and is to be \"root: cons hello\"".to_string())
+    );
+    assert_eq!(
+        verified(&consoled([SAYS[0], &turned(1)], order)),
+        Err("c's line 1 is \"root: cons hello\", and is to be \"root: cons\"".to_string())
+    );
+    let as_turned = |said: &str| {
+        exchange::read(&lines(Kernel::Verified, said), Kernel::Verified)
+            .and_then(|said| exchange::holds_to(&said, &tentzhen_system::STEP4_TURNED_SHOWS))
+    };
+    assert_eq!(
+        as_turned(&consoled([&turned(0), &turned(1)], order)),
+        Ok(())
+    );
+    assert_eq!(
+        as_turned(&good),
+        Err("b's line 1 is \"root: cons hello\", and is to be \"root: cons\"".to_string())
+    );
+    let mut reads = SAYS[1].to_vec();
+    reads[2] = SAYS[0][2];
+    assert_eq!(
+        verified(&consoled([SAYS[0], &reads], order)),
+        Err(
+            "c's line 2 is \"read hello: hello, from the console\", and is to be \"walk hello: \
+             file not found\""
+                .to_string()
+        )
+    );
+    assert_eq!(
+        verified(&consoled([SAYS[1], SAYS[0]], &swapped)),
+        Err("b's line 0 is \"name: c\", and is to be \"name: b\"".to_string())
+    );
+    // A client that says nothing, and no client.
+    let b_alone = consoled(SAYS, &[0; 8]);
+    assert_eq!(
+        verified(&b_alone),
+        Err("c said 0 lines, and is to say 8".to_string())
+    );
+    assert_eq!(
+        verified(&consoled(SAYS, &[])),
+        Err("b said 0 lines, and is to say 8".to_string())
+    );
+}
+
+/// A recording of the board's serial port is held to what step 4's clients are to say by what
+/// came after its U-Boot last started an image: a run before that start is not read, and a
+/// recording in which no image is started is refused. It needs none of the build's tools:
+/// `board-check`'s function, which does, is held in the test of the board's build.
+///
+/// From the console's first line on it is held to the byte: a line with anything between its
+/// text and its end, a last line cut short of its end, and anything after it, are refused.
+/// Before that line, a line that is a client's or begins as the console's do, or that tells of
+/// a panic, is refused; any other is let pass.
+#[test]
+fn a_recording_of_step4_is_held_by_what_came_after_the_last_start() {
+    let started = format!(
+        "U-Boot 2026.10\r\nStarting kernel ...\r\n\r\n{}",
+        guard::last_before_threads(Kernel::Verified)
+    );
+    let held_to = |recording: &str| {
+        exchange::recording_holds(recording.as_bytes(), Kernel::Verified).map(|said| said.0.len())
+    };
+    let [whole, _, by_turns] = orders();
+    let good = format!("{started}{}", consoled(SAYS, &by_turns));
+    let bad = format!("{started}{}", consoled([SAYS[1], SAYS[1]], &whole));
+    let refused = "b's line 0 is \"name: c\", and is to be \"name: b\"";
+    assert_eq!(held_to(&good), Ok(16));
+    assert_eq!(held_to(&bad), Err(refused.to_string()));
+    assert_eq!(held_to(&format!("{bad}{good}")), Ok(16));
+    assert_eq!(held_to(&format!("{good}{bad}")), Err(refused.to_string()));
+    assert_eq!(
+        held_to(&good.replace("Starting kernel ...", "Starting kernel")),
+        Err("no image is started in the recording".to_string())
+    );
+    assert_eq!(
+        held_to(&started),
+        Err("the console never said it was up".to_string())
+    );
+    // What follows the last line's end: nothing, an empty line, and a line with no end.
+    assert_eq!(
+        held_to(&format!("{good}\r\n")),
+        Err("a line that is no client's: \"\"".to_string())
+    );
+    assert_eq!(
+        held_to(&format!("{good}pani")),
+        Err("a line that is no client's: \"pani\"".to_string())
+    );
+    assert_eq!(
+        held_to(&format!("{good}b| do")),
+        Err("b said 9 lines, and is to say 8".to_string())
+    );
+    // Blanks after the last line's end, and the recording cut short of that end.
+    for tail in [" ", "\t\r", "\r", "\u{c}"] {
+        assert_eq!(
+            held_to(&format!("{good}{tail}")),
+            Err(format!("after the last line's end: {tail:?}"))
+        );
+    }
+    for cut in 1..=2 {
+        let short = &good[..good.len() - cut];
+        let last = &short[short.rfind('\n').unwrap() + 1..];
+        assert_eq!(
+            held_to(short),
+            Err(format!("after the last line's end: {last:?}"))
+        );
+    }
+    // Blanks before a line's end: in the console's first line, a client's among the others, and
+    // the last.
+    for blank in [" ", "\t", "\r", "\u{b}", "\u{85}", "\u{a0}", "\u{2028}"] {
+        for line in [tentzhen_console::UP, "b| name: b", "c| done"] {
+            let blanked = good.replacen(&format!("{line}\r\n"), &format!("{line}{blank}\r\n"), 1);
+            assert_ne!(blanked, good);
+            let line = format!("{line}{blank}\r");
+            assert_eq!(
+                held_to(&blanked),
+                Err(format!(
+                    "a line that doesn't end as the console's do: {line:?}"
+                ))
+            );
+        }
+    }
+    let no_return = good.replacen("b| name: b\r\n", "b| name: b\n", 1);
+    assert_eq!(
+        held_to(&no_return),
+        Err("a line that doesn't end as the console's do: \"b| name: b\"".to_string())
+    );
+    // A line between the start and the console's first.
+    let early = |line: &str| {
+        let begun = "Starting kernel ...\r\n";
+        held_to(&good.replacen(begun, &format!("{begun}{line}\r\n"), 1))
+    };
+    for line in [
+        "b| name: c",
+        "c|",
+        "console: UP",
+        "a thread panicked at main.rs",
+    ] {
+        assert_eq!(
+            early(line),
+            Err(format!("before the console said it was up: {line:?}"))
+        );
+    }
+    assert_eq!(early("    memory: ["), Ok(16));
+    // An earlier run's lines aren't held, so nor are their ends.
+    let blanked = good.replace("\r\n", " \r\n");
+    assert_ne!(blanked, good);
+    assert_eq!(held_to(&format!("{blanked}{good}")), Ok(16));
+}
+
+/// What U-Boot answers `fdt move` is read as the board's two firmwares gave it, in every
+/// recording kept of a start there: the command, and then nothing, or where the tree now is.
+/// Anything else is refused: an error's text, a second line, a place that is no number, and an
+/// answer without the command.
+#[test]
+fn a_device_tree_is_moved_only_by_one_of_the_two_answers_seen() {
+    let command = "fdt move ${fdtcontroladdr} ${fdt_addr_r} 0x20000\r";
+    let answered = |said: &str| guard::fdt_moved(command, &format!("{said}{}", guard::PROMPT));
+    let echo = "fdt move ${fdtcontroladdr} ${fdt_addr_r} 0x20000\r\n";
+    assert_eq!(answered(echo), Ok(()));
+    let placed = format!("{echo}Working FDT set to 46000000\r\n");
+    assert_eq!(answered(&placed), Ok(()));
+    for said in [
+        format!("{echo}libfdt fdt_open_into(): FDT_ERR_NOSPACE\r\n"),
+        format!("{placed}libfdt fdt_open_into(): FDT_ERR_NOSPACE\r\n"),
+        format!("{echo}Working FDT set to \r\n"),
+        format!("{echo}Working FDT set to nowhere\r\n"),
+        "Working FDT set to 46000000\r\n".to_string(),
+        "Unknown command 'fdt'\r\nWorking FDT set to 46000000\r\n".to_string(),
+        String::new(),
+    ] {
+        let e = answered(&said).unwrap_err();
+        assert!(e.contains("didn't move its device tree"), "{said:?}: {e}");
+    }
+}
+
+/// The image a run on the board is checked against is read whole or refused: a file cut short
+/// anywhere, one with a byte more, one with a byte changed in its header or after it, and none.
+#[test]
+fn an_image_for_the_board_is_read_whole_or_refused() {
+    let flat = uimage::Flat {
+        load: 0x4020_0000,
+        entry: 0x4020_0000,
+        bytes: (0..200).collect(),
+    };
+    let image = uimage::uimage(&flat, "a test's").unwrap();
+    assert_eq!(uimage::whole(&image), Ok(()));
+    for cut in 0..image.len() {
+        assert!(uimage::whole(&image[..cut]).is_err(), "{cut}");
+    }
+    assert_eq!(
+        uimage::whole(&[&image[..], &[0]].concat()),
+        Err("its header says 0xc8 bytes follow it, and 0xc9 do".to_string())
+    );
+    // Another kind of file, whose header's checksum is right.
+    let mut other = image.clone();
+    other[0] ^= 1;
+    other[4..8].fill(0);
+    let checksum = uimage::crc32(&other[..uimage::HEADER]);
+    other[4..8].copy_from_slice(&checksum.to_be_bytes());
+    assert_eq!(
+        uimage::whole(&other),
+        Err("it doesn't begin with an image's header".to_string())
+    );
+    for at in 0..image.len() {
+        let mut changed = image.clone();
+        changed[at] ^= 1;
+        assert!(uimage::whole(&changed).is_err(), "{at}");
+    }
+
+    let file = log_in("an_image_for_the_board");
+    let dir = file.parent().unwrap();
+    let path = dir.join("image.uimage");
+    assert!(crate::image_in(dir).unwrap_err().contains("image.uimage"));
+    fs::write(&path, &image).unwrap();
+    assert_eq!(crate::image_in(dir), Ok(image.clone()));
+    fs::write(&path, &image[..100]).unwrap();
+    assert_eq!(
+        crate::image_in(dir),
+        Err(format!(
+            "{}: its header says 0xc8 bytes follow it, and 0x24 do",
+            path.display()
+        ))
+    );
+    fs::write(&path, []).unwrap();
+    assert_eq!(
+        crate::image_in(dir),
+        Err(format!("{}: 0 bytes, which is no image", path.display()))
+    );
+}
+
+/// Step 4's system is built under its own name, from its own partition program, and checked
+/// against one policy on QEMU and on the board, which is none of the other systems'. It has no
+/// lines to wait for on any kernel: a run that only reads is refused before anything is
+/// built, since its clients' lines come in the order their turns fall
+/// ([`exchange::check`]), which is refused on the control before anything is built too. It is
+/// run on the verified and the debug kernel, is none of the guard's, and `board-guard` runs
+/// no part of it.
+#[test]
+fn step4_has_its_own_name_and_one_policy_and_no_run_that_only_reads() {
+    let system = System::Step4;
+    assert_eq!(
+        (system.name(), system.partition()),
+        ("step4", "tentzhen-step4")
+    );
+    assert!(!system.is_the_guard_s());
+    assert_eq!(system.policy(Machine::Virt), policy::STEP4);
+    assert_eq!(system.policy(Machine::Star64), policy::STEP4);
+    for other in [policy::STEP1, policy::STEP3, policy::STEP3_STAR64] {
+        assert_ne!(policy::STEP4, other);
+    }
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+        assert_eq!(system.markers(kernel, &[], &[]), None);
+        assert_eq!(
+            build_and_boot(kernel, system),
+            Err("step4's run is held to what its clients are to say: exchange::check".to_string())
+        );
+        for part in [
+            guard::Part::Silences,
+            guard::Part::Page,
+            guard::Part::Tries,
+            guard::Part::Breach,
+        ] {
+            assert_eq!(
+                guard::board_part(system, kernel, part),
+                Err(
+                    "board-guard runs the guard, its Takeover and the Takeover's control, and \
+                     no other system"
+                        .to_string()
+                )
+            );
+        }
+    }
+    assert!(system.runs_on(Kernel::Verified) && system.runs_on(Kernel::Debug));
+    assert!(!system.runs_on(Kernel::WithFpu));
+    assert_eq!(
+        exchange::check(Kernel::WithFpu).map(|_| ()),
+        Err("step4 isn't run on the with-fpu kernel".to_string())
+    );
+    assert_eq!(
+        exchange::board(Kernel::WithFpu, Path::new("/dev/null")).map(|_| ()),
+        Err("step 4 is run on the board on the verified kernel and the debug kernel".to_string())
+    );
+}
+
+/// Step 4's control is built under its own name, from step 4's partition program, and
+/// checked against a policy of its own. Its run is held to what its clients are to say, as
+/// step 4's is, and by what its own description shows them; no other system has clients to
+/// hold so. It is run on the verified kernel alone: on the others it is refused before
+/// anything is built. It is none of the guard's, and `board-guard` runs no part of it.
+#[test]
+fn step4_s_control_has_its_own_name_and_policy_and_step4_s_program() {
+    let system = System::Step4Turned;
+    assert_eq!(
+        (system.name(), system.partition()),
+        ("step4-turned", System::Step4.partition())
+    );
+    assert!(!system.is_the_guard_s());
+    assert_eq!(system.policy(Machine::Virt), policy::STEP4_TURNED);
+    assert_ne!(policy::STEP4_TURNED, policy::STEP4);
+    assert_eq!(system.shows(), Some(&tentzhen_system::STEP4_TURNED_SHOWS));
+    assert_eq!(System::Step4.shows(), Some(&tentzhen_system::STEP4_SHOWS));
+    assert_ne!(
+        tentzhen_system::STEP4_TURNED_SHOWS,
+        tentzhen_system::STEP4_SHOWS
+    );
+    for other in [
+        System::Step0,
+        System::Step1,
+        System::Step3,
+        System::Guard1,
+        System::Guard1Takeover,
+        System::Guard1Breached,
+    ] {
+        assert_eq!(other.shows(), None, "{}", other.name());
+        assert_eq!(
+            exchange::check_of(Kernel::Verified, other).map(|_| ()),
+            Err(format!("{} has no console and clients", other.name()))
+        );
+    }
+    for kernel in [Kernel::Verified, Kernel::WithFpu, Kernel::Debug] {
+        assert_eq!(system.markers(kernel, &[], &[]), None);
+        assert_eq!(
+            build_and_boot(kernel, system),
+            Err(
+                "step4-turned's run is held to what its clients are to say: exchange::check"
+                    .to_string()
+            )
+        );
+        for part in [
+            guard::Part::Silences,
+            guard::Part::Page,
+            guard::Part::Tries,
+            guard::Part::Breach,
+        ] {
+            assert_eq!(
+                guard::board_part(system, kernel, part),
+                Err(
+                    "board-guard runs the guard, its Takeover and the Takeover's control, and \
+                     no other system"
+                        .to_string()
+                )
+            );
+        }
+    }
+    assert!(system.runs_on(Kernel::Verified));
+    for kernel in [Kernel::Debug, Kernel::WithFpu] {
+        assert!(!system.runs_on(kernel));
+        assert_eq!(
+            exchange::check_of(kernel, system).map(|_| ()),
+            Err(format!(
+                "step4-turned isn't run on the {} kernel",
+                kernel.name()
+            ))
+        );
+    }
+}
+
+/// What the build tool does with a stand-in for a board that runs step 4's system
+/// ([`StandIn`]), on either kernel: it types the check of what is in RAM and the two commands
+/// that start it, and no other, so it gives U-Boot no word to write, the reset controller's
+/// among them; then it sends nothing. It listens until both clients have said they are done,
+/// keeps every byte the port gave as its log, and holds what came after the start to what
+/// each client is to say. An earlier run's lines, come before U-Boot's prompt, don't end the
+/// listening.
+///
+/// Refused, with nothing started: an image in RAM that is not the one built, a built one of no
+/// bytes, though U-Boot's CRC-32 of none is the same, and a device tree U-Boot says it didn't
+/// move. Refused once started: clients that
+/// don't both say they are done within the time given; a line that is no client's, also one
+/// that comes within a second after the last client is done; and a client that says another
+/// view's lines. Each failure after the start names the log, which holds what the port gave.
+/// A log with two starts in it is held by what came after the last, as a recording is.
+#[test]
+fn the_board_s_console_is_started_by_three_commands_and_its_clients_held_to_their_lines() {
+    let image = b"step 4's image, as the build left it".to_vec();
+    let [whole, _, by_turns] = orders();
+    let pause = Duration::from_millis(40);
+    // The console's lines in three parts, the last line cut across two of them.
+    let parts = |said: String| {
+        let (first, rest) = said.split_at(said.len() / 3);
+        let (second, last) = rest.split_at(rest.len() - 3);
+        vec![
+            (Duration::ZERO, first.as_bytes().to_vec()),
+            (pause, second.as_bytes().to_vec()),
+            (pause, last.as_bytes().to_vec()),
+        ]
+    };
+    let board = |kernel, console| StandIn {
+        uboot: UBoot::FROM_SOURCE,
+        kernel,
+        crc_in_ram: uimage::crc32(&image),
+        stray: "",
+        timer: Timer::IN_RESET,
+        takeover: None,
+        late: "",
+        timekeeper: Some(console),
+    };
+    let run = |board: StandIn, name: &str, within: Duration| {
+        let log = log_in(name);
+        let (c, typed) = board.start(&log);
+        let went = exchange::board_exchange(c, &image, within);
+        let typed = typed.lock().unwrap().clone();
+        (went, typed, log)
+    };
+    let long = Duration::from_secs(10);
+    let all = typed_for(image.len());
+    let typed_untimed = [all[0].clone(), all[5].clone(), all[6].clone()];
+    assert!(typed_untimed[1].starts_with("fdt move ") && typed_untimed[2].starts_with("bootm "));
+    assert_eq!(all.len(), 7);
+
+    for (kernel, name) in [
+        (Kernel::Verified, "the_board_s_console_verified"),
+        (Kernel::Debug, "the_board_s_console_debug"),
+    ] {
+        let said = consoled(SAYS, &by_turns);
+        let (went, typed, log) = run(board(kernel, parts(said.clone())), name, long);
+        let went = went.unwrap();
+        assert_eq!([went.of(0), went.of(1)], SAYS.map(<[&str]>::to_vec));
+        assert_eq!(typed, typed_untimed);
+        let raw = fs::read(&log).unwrap();
+        assert!(raw.starts_with(b"<INTERRUPT>\r\nStarFive # crc32 0xa0000000 0x24\r\n"));
+        assert!(raw.ends_with(said.as_bytes()));
+        assert_eq!(exchange::recording_holds(&raw, kernel), Ok(went));
+    }
+
+    let name = "the_board_s_console_refused";
+    let other = StandIn {
+        crc_in_ram: uimage::crc32(&image) ^ 1,
+        ..board(Kernel::Verified, parts(consoled(SAYS, &whole)))
+    };
+    let (went, typed, _) = run(other, name, long);
+    assert!(went.unwrap_err().contains("nothing was started"));
+    assert_eq!(typed, typed_untimed[..1]);
+
+    // The firmware the board arrived with says nothing of the device tree it moved; and one that
+    // says it could not is given nothing more.
+    for (fdt, starts) in [
+        ("", true),
+        ("libfdt fdt_open_into(): FDT_ERR_NOSPACE\r\n", false),
+    ] {
+        let stand_in = StandIn {
+            uboot: UBoot { before: "", fdt },
+            ..board(Kernel::Verified, parts(consoled(SAYS, &whole)))
+        };
+        let (went, typed, _) = run(stand_in, name, long);
+        assert_eq!(went.is_ok(), starts, "{fdt:?}: {went:?}");
+        assert_eq!(typed, typed_untimed[..2 + usize::from(starts)]);
+        if let Err(e) = went {
+            assert!(e.contains("didn't move its device tree") && e.contains("nothing was started"));
+        }
+    }
+
+    // Nothing built, and nothing asked of U-Boot.
+    let nothing = StandIn {
+        crc_in_ram: uimage::crc32(&[]),
+        ..board(Kernel::Verified, parts(consoled(SAYS, &whole)))
+    };
+    let (c, typed) = nothing.start(&log_in(name));
+    let went = exchange::board_exchange(c, &[], long).unwrap_err();
+    assert!(went.starts_with("the image built is empty: nothing was started"));
+    assert!(typed.lock().unwrap().is_empty());
+
+    // An earlier run's last lines come before the prompt, and this run's console is slow.
+    let mut slow = parts(consoled(SAYS, &by_turns));
+    slow[0].0 = Duration::from_millis(1500);
+    let after_another = StandIn {
+        uboot: UBoot {
+            before: "b| done\r\nc| done\r\n",
+            ..UBoot::FROM_SOURCE
+        },
+        ..board(Kernel::Verified, slow)
+    };
+    let (went, _, _) = run(after_another, name, long);
+    assert_eq!(went.map(|said| said.0.len()), Ok(16));
+
+    // c never says it is done; and neither does.
+    let short = Duration::from_millis(300);
+    for unfinished in [
+        consoled(SAYS, &by_turns[..by_turns.len() - 1]),
+        consoled(SAYS, &by_turns[..by_turns.len() - 2]),
+        consoled(SAYS, &[]),
+    ] {
+        let ends = unfinished.clone();
+        let (went, typed, log) = run(board(Kernel::Verified, parts(unfinished)), name, short);
+        assert_eq!(
+            went.unwrap_err(),
+            format!(
+                "the clients did not both say they were done within 300ms ({})",
+                log.display()
+            )
+        );
+        assert_eq!(typed, typed_untimed);
+        assert!(fs::read(&log).unwrap().ends_with(ends.as_bytes()));
+    }
+
+    // A line that is no client's, among the clients' and after the last is done.
+    let stray = "vm fault on data at address 0x10000000\r\n";
+    let among = consoled(SAYS, &by_turns).replacen("c| done", &format!("{stray}c| done"), 1);
+    let mut after = parts(consoled(SAYS, &by_turns));
+    after.push((Duration::from_millis(400), stray.as_bytes().to_vec()));
+    for said in [parts(among), after] {
+        let (went, _, log) = run(board(Kernel::Verified, said), name, long);
+        assert_eq!(
+            went.unwrap_err(),
+            format!(
+                "a line that is no client's: \"vm fault on data at address 0x10000000\" ({})",
+                log.display()
+            )
+        );
+    }
+
+    let views_swapped = consoled([SAYS[1], SAYS[0]], &by_turns);
+    let (went, _, log) = run(board(Kernel::Verified, parts(views_swapped)), name, long);
+    assert_eq!(
+        went.unwrap_err(),
+        format!(
+            "b's line 0 is \"name: c\", and is to be \"name: b\" ({})",
+            log.display()
+        )
+    );
+
+    // What the port gave is held as a recording is, by what came after the last start in it.
+    let started = format!(
+        "Starting kernel ...\r\n\r\n{}",
+        guard::last_before_threads(Kernel::Verified)
+    );
+    let mut twice = parts(consoled([SAYS[1], SAYS[1]], &[1; 6]));
+    twice.push((Duration::ZERO, started.into_bytes()));
+    twice.extend(parts(consoled(SAYS, &whole)));
+    let (went, _, log) = run(board(Kernel::Verified, twice), name, long);
+    assert_eq!(went.map(|said| said.0.len()), Ok(16));
+    let raw = String::from_utf8(fs::read(&log).unwrap()).unwrap();
+    assert_eq!(raw.matches(tentzhen_console::UP).count(), 2);
+}
+
+/// Step 4's test (`docs/riscv-computer.md`, "The steps"), on QEMU with the verified kernel:
+/// the console says it is up, and its two clients, which reach it only by 9P through pages
+/// they share with it, each say through it what it answered them, every line under its
+/// client's mark ([`exchange::holds`]): b, whose channel shows `cons` and `hello`, names both
+/// and reads `hello`; c, whose channel shows `cons` alone, names that one, and its walk to
+/// `hello` is answered that there is no such file. The run's own lines, with the two marks
+/// changed for each other, are refused.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_qemu_step4_s_clients_each_say_through_the_console_what_their_view_of_it_shows() {
+    step4_s_clients_say_their_lines_on_qemu(Kernel::Verified);
+}
+
+/// The same on the debug kernel, whose console the console partition's lines share with the
+/// kernel's: nothing else is printed once the threads run, so no thread faulted.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn on_the_debug_kernel_step4_s_clients_say_the_same() {
+    step4_s_clients_say_their_lines_on_qemu(Kernel::Debug);
+}
+
+fn step4_s_clients_say_their_lines_on_qemu(kernel: Kernel) {
+    let said = exchange::check(kernel).unwrap();
+    assert_eq!([said.of(0), said.of(1)], SAYS.map(<[&str]>::to_vec));
+    assert_eq!(SAYS[1][2], "walk hello: file not found");
+    let (env, _) = Env::new().unwrap();
+    let log = System::Step4
+        .dir(&env, kernel, Machine::Virt)
+        .join("qemu.log");
+    let printed: Vec<String> = fs::read_to_string(&log)
+        .unwrap()
+        .lines()
+        .map(String::from)
+        .collect();
+    let read = exchange::read(&printed, kernel).unwrap();
+    assert_eq!(read, said);
+    assert_eq!(exchange::holds(&read), Ok(()));
+    let swapped = exchange::Said(
+        read.0
+            .iter()
+            .map(|(client, line)| (1 - client, line.clone()))
+            .collect(),
+    );
+    assert_eq!(
+        exchange::holds(&swapped),
+        Err("b's line 0 is \"name: c\", and is to be \"name: b\"".to_string())
+    );
+}
+
+/// Step 4's control, on QEMU with the verified kernel: step 4's program under a description
+/// that gives the two clients' channels each other's files. Each client says its own name
+/// under its own mark, as in step 4's run, and then what the other says there: c names `cons`
+/// and `hello` and reads `hello`, and b's walk to `hello` is answered `file not found`. So
+/// what a channel shows is the description's to say: the two systems' descriptions, as they
+/// were built, differ in the console's views and in nothing else, and the program each maps
+/// is the same bytes. The control is not built for the board.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn step4_s_control_s_clients_say_what_its_description_shows_them() {
+    let said = exchange::check_of(Kernel::Verified, System::Step4Turned).unwrap();
+    assert_eq!([said.of(0), said.of(1)], [turned(0), turned(1)]);
+    assert_eq!(
+        (turned(0)[0], turned(0)[2]),
+        ("name: b", "walk hello: file not found")
+    );
+    assert_eq!(
+        (turned(1)[0], turned(1)[2]),
+        ("name: c", "read hello: hello, from the console")
+    );
+    // They are not step 4's lines.
+    assert_eq!(
+        exchange::holds(&said),
+        Err("b's line 1 is \"root: cons\", and is to be \"root: cons hello\"".to_string())
+    );
+
+    let (env, _) = Env::new().unwrap();
+    build(&env, Kernel::Verified, System::Step4).unwrap();
+    let dir = |system: System| system.dir(&env, Kernel::Verified, Machine::Virt);
+    let program = |system: System| fs::read(dir(system).join("fill/tentzhen-step4.elf")).unwrap();
+    assert!(program(System::Step4) == program(System::Step4Turned));
+    let spec = |system: System| -> Value {
+        serde_json::from_str(&fs::read_to_string(dir(system).join("spec.json")).unwrap()).unwrap()
+    };
+    let (step4, mut control) = (spec(System::Step4), spec(System::Step4Turned));
+    assert_ne!(step4, control);
+    let views = |spec: &Value| -> Vec<(usize, u64)> {
+        let objects = spec["objects"].as_array().unwrap().iter();
+        objects
+            .enumerate()
+            .filter(|(_, o)| o["name"] == "console_tcb_main")
+            .map(|(at, o)| (at, o["object"]["Tcb"]["extra"]["gprs"][4].as_u64().unwrap()))
+            .collect()
+    };
+    let [(at, ours)] = views(&step4)[..] else {
+        panic!("not one console's thread")
+    };
+    assert_eq!(ours, 0x0163_0362);
+    assert_eq!(views(&control), [(at, 0x0363_0162)]);
+    control["objects"][at]["object"]["Tcb"]["extra"]["gprs"][4] = ours.into();
+    assert_eq!(step4, control);
+
+    let not_built = System::Step4Turned.dir(&env, Kernel::Verified, Machine::Star64);
+    assert_eq!(
+        build_board(&env, Kernel::Verified, System::Step4Turned).unwrap_err(),
+        "step4-turned is built for QEMU alone"
+    );
+    assert!(!not_built.exists(), "{}", not_built.display());
+}
+
+/// Step 4's system is built for the board, on both kernels: its description keeps to its
+/// policy, the one it is held to on QEMU, on the Star64's platform, with the serial port the
+/// one frame it places, and the image is one U-Boot can place. A recording that ends at the
+/// machine's last line before a thread runs is refused, one that goes on with what the
+/// clients are to say is taken, and one in which b says c's lines is refused
+/// ([`check_recording`]). It is not built for the control. Nothing here runs on the board.
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn step4_is_built_for_the_board_under_the_policy_it_has_on_qemu() {
+    let (env, _) = Env::new().unwrap();
+    for kernel in [Kernel::Verified, Kernel::Debug] {
+        let dir = build_board(&env, kernel, System::Step4).unwrap();
+        let kernel_dir = env.kernel_dir(kernel, Machine::Star64);
+        is_an_image_u_boot_can_place(&dir, &kernel_dir);
+        let spec = fs::read_to_string(dir.join("spec.json")).unwrap();
+        let spec: Value = serde_json::from_str(&spec).unwrap();
+        let fixed: Vec<(&str, u64)> = spec["objects"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter_map(|o| {
+                let at = o["object"]["Frame"]["paddr"].as_u64()?;
+                Some((o["name"].as_str().unwrap(), at))
+            })
+            .collect();
+        assert_eq!(
+            fixed,
+            [("uart", tentzhen_system::UART_PADDR)],
+            "{}",
+            kernel.name()
+        );
+        let started = format!(
+            "Starting kernel ...\r\n\r\nseL4 kernel loader | INFO   Entering kernel\r\n{}",
+            match kernel {
+                Kernel::Debug => guard::last_before_threads(Kernel::Debug),
+                _ => "",
+            }
+        );
+        let recording = format!("{started}{}", consoled(SAYS, &orders()[2]));
+        assert_eq!(
+            check_recording(&env, kernel, System::Step4, recording.as_bytes()),
+            Ok(())
+        );
+        assert_eq!(
+            check_recording(&env, kernel, System::Step4, started.as_bytes()),
+            Err("the console never said it was up".to_string())
+        );
+        let other = format!("{started}{}", consoled([SAYS[1], SAYS[1]], &orders()[0]));
+        assert_eq!(
+            check_recording(&env, kernel, System::Step4, other.as_bytes()),
+            Err("b's line 0 is \"name: c\", and is to be \"name: b\"".to_string())
+        );
+    }
+    let not_built = System::Step4.dir(&env, Kernel::WithFpu, Machine::Star64);
+    assert_eq!(
+        build_board(&env, Kernel::WithFpu, System::Step4).unwrap_err(),
+        "step4 isn't run on the with-fpu kernel"
     );
     assert!(!not_built.exists(), "{}", not_built.display());
 }

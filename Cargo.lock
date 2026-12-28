@@ -2775,6 +2775,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-console"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-ninep",
+]
+
+[[package]]
 name = "tentzhen-enforcer"
 version = "0.0.0"
 dependencies = [
@@ -2801,6 +2808,10 @@ dependencies = [
  "sha2",
  "toml",
 ]
+
+[[package]]
+name = "tentzhen-ninep"
+version = "0.0.0"
 
 [[package]]
 name = "tentzhen-pump-guard"

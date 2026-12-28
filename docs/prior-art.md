@@ -856,6 +856,35 @@ parser, a file server or a namespace was found in what was read of any of these.
 built from parts that speak 9P to each other on seL4, or on one of seL4's verified configurations,
 are in nothing we found.
 
+Searched 2026-12-25 and read again 2026-12-27, for the first piece of step 4, 9P's messages as
+bytes (`riscv-computer.md`, "What was searched", which lists each query, version and file):
+crates.io's search, GitHub's repository search, and seven web searches. The published crates
+below were downloaded and read by script, and the two repositories by their files; none was built
+or run, and no crate's tests were run. Not read: 9front's and plan9port's `lib9p`, and Inferno's
+`libstyx`.
+
+| work | closest part | different | source |
+|---|---|---|---|
+| Plan 9's `convM2S`, `convS2M`, `convM2D` and `convD2M` (MIT) | the reference: 9P2000's messages and stats read from bytes and written to them, in Plan 9's own C library; with the manual's section 5 they are what `firmware/ninep` was written from, and its tests read and write the bytes these wrote | in C; `convM2S` takes a buffer with more after the message, and its comment says "no syntactic checks" | plan9foundation/plan9 at ed1a9c21, `sys/src/libc/9sys/`, `sys/include/fcall.h`, `sys/man/5/` |
+| ninep-rs's `p9-wire` (MIT) | 9P2000 in Rust with `#![no_std]` and no dependency: "`Request` covers all 13 base requests and `Reply` all 14 base replies", which "validate counts, UTF-8/NUL string rules, directions, exact consumption" | "owned base protocol records": it is "`#![no_std]` (requiring `alloc`)", and its `lib.rs` uses `alloc`'s `String` and `Vec`; GitHub dates the repository's creation and its last push both 2026-12-13; not on crates.io | silvertree-audio/ninep-rs at 19f9be81, `README.md`, `p9-wire/README.md`, `p9-wire/Cargo.toml` and the first 70 lines of `p9-wire/src/lib.rs` |
+| `ninep-proto` 0.4.0, from ZeroFS (AGPL-3.0) | a codec that "encodes into caller-owned buffers and decodes borrowed views without allocating" and, "With default features disabled", "requires only `core`" | "9P2000.L wire protocol", Linux's dialect, with "the ZeroFS-private `Trebind`/`Rrebind` reconnect extension"; AGPL-3.0 | crates.io, `ninep-proto-0.4.0.crate`: `Cargo.toml` and the head of `src/lib.rs` |
+| `ldlt-arm9p` 0.1.3 (MIT OR GPL-2.0-only) | a "no_std 9P2000.u protocol engine", "a *pure state machine*": "bytes in (one 9P request frame) -> bytes out (one 9P reply frame)", with no dependency | 9P2000.u, Unix's dialect; a server's engine and not the messages alone; `extern crate alloc` | crates.io, `ldlt-arm9p-0.1.3.crate`: `Cargo.toml` and the head of `src/lib.rs` |
+| `ninep` 0.6.0, by sminez (MIT) | plain 9P2000 (`VERSION: &str = "9P2000"`), with a layer that does no input or output of its own (`src/sansio`), a client and a server | for a host: no `no_std` in it, and its dependencies are `bitflags`, `jiff`, `parking_lot`, `simple_coro`, `tokio` and `uzers` | crates.io, `ninep-0.6.0.crate`: `Cargo.toml`, the head of `src/lib.rs`, the paths of `src/` |
+| `p9` 0.3.2, from Google (BSD-3-Clause) | "Server implementation of the 9p file system protocol" | 9P2000.L (`src/server/mod.rs`); its dependencies are under `cfg(unix)` | crates.io, `p9-0.3.2.crate`: `Cargo.toml` and `src/server/mod.rs`'s lines on the version |
+| c9 ("Public domain.") | 9P in C, "targetting mainly low-resource MCUs": "zero external dependencies, no POSIX, just C", "no dynamic memory allocation", "no crashes due to incoming data"; `proto.[ch]` "contains nothing but (de)serealization of the protocol messages and tag (de)allocation" | in C; its README says its API "is getting completely revamped" (a note dated 2022-06-27), and doesn't say which dialect | git.sr.ht/~ft/c9 at 8a4304a4, `README.md` and `LICENSE` |
+
+Of these, the ones in Rust that need no allocation are `ninep-proto`'s codec, which is for
+9P2000.L and under the AGPL, and TriOS's `lib/ninep` (the table above), which is for plain 9P2000
+and under the GPL: neither is a licence this repo's code can take. `p9-wire` is plain 9P2000 under
+MIT, and allocates. No proof and no bounded check of a 9P reader was found: no file of the four
+crates downloaded names Kani or Verus (`ldlt-arm9p` has a test, `arbitrary_bytes_do_not_panic`),
+and what was read of ninep-rs and c9 names no proof. So the reader is ours (`firmware/ninep`):
+proving it is step 4's point, and it is written from Plan 9's manual and its C, with none of these
+crates' source copied. Of TriOS's `lib/ninep`, the head and the
+names of its public items were read on 2026-12-25 (`riscv-computer.md`, "What was searched"), and
+it was not opened while ours was written. sminez's `ninep` is the candidate for a client on the
+Mac, later.
+
 ## Guards for pump controls
 
 Searched 2026-12-24, for the guard project #7's board is for (`pump-guard.md`): 16 web searches, in

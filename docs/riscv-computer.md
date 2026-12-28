@@ -29,10 +29,21 @@ one load under each of three builds of it ("Step 2 has begun"). Step 3 runs on Q
 measures its own turns in the schedule, and each of three domains gets its turn in every round, for
 as long as the schedule says. On the board it ran once, on the verified kernel: in 3,000 rounds
 each domain got its turn, and the timekeeper's turns and waits were each within 5.2 µs of the
-schedule's 10 ms, by the chip's timer ("Step 3 has begun"). What the board is for first is a
-guard for a small town's pump, on the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim
-here about the computer itself is `unknown` until a step below earns it a grade
-(`verification.md`).
+schedule's 10 ms, by the chip's timer ("Step 3 has begun"). Step 4 has four pieces. 9P's messages
+as bytes, read and written with no allocation, are tested on frames Plan 9's own C writes and
+checked by Kani to a bound; and their reader is proved, with Verus, to read a frame as a layout
+written out from the manual has it, and no other way. And on QEMU a console partition, which holds
+the serial port, serves two client partitions over 9P, through pages each shares with it: each
+client says through the console what its own view of it shows, and one's walk to a file its view
+lacks is refused. And what each client is shown is in the system's description, which the policy
+holds: the same program under a description with the two the other way round says the other way
+round. On the board it ran twice, on the verified kernel: once as an earlier program, with the views
+in the console's own code, and once with them in the description, when each client said its own
+letter under its own mark and then what its view shows. Both runs were before the reader was proved
+and before a review changed the console, the server and the channel: the program as it is has run on
+QEMU only ("Step 4 has begun"). What the board is for first is a guard for a small town's pump, on
+the bench only (`pump-guard.md`; Jon, 2026-12-24). Every claim here about the computer itself is
+`unknown` until a step below earns it a grade (`verification.md`).
 
 ## The goal, layer by layer
 
@@ -322,8 +333,9 @@ On seL4, each becomes a partition, and the parts meet:
   shown on the trusted console. Split GPG also asks the user first; here that waits until the
   console takes input.
 - **A trusted console** marks which partition each line of output comes from, the serial port's
-  answer to Qubes' window borders. It removes control characters and terminal escape sequences
-  from what partitions send, so that none can forge another's mark or write over one.
+  answer to Qubes' window borders. It removes control characters and terminal escape sequences from
+  what partitions send, and breaks a long line, marked again, before a terminal of 80 columns would
+  wrap it, so that none can forge another's mark or write over one.
 - **Disposable partitions** start again from their image.
 - **One description and one policy,** written in the terms seL4's integrity proof is stated in:
   labels, the objects each holds, and what one label may do to another, in l4v's `auth`
@@ -337,7 +349,14 @@ On seL4, each becomes a partition, and the parts meet:
   for, among them every interrupt's and ASID's, and a capability naming an object of another kind:
   of the 21 kinds of capability in rust-sel4's capDL types, it takes eight, and the types have none
   for IRQ control or ASID control, which l4v's capDL has
-  (`no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check`). The check is ours,
+  (`no_global_capability_nor_untyped_one_beyond_the_policy_passes_the_check`). In two places it
+  departs from l4v's definition, which ignores whether a page may be run
+  (`proof/access-control/RISCV64/ArchAccess.thy`). It refuses a page that may not be read, since
+  seL4 maps one that may only be run (`makeUserPTE`, `src/arch/riscv/kernel/vspace.c`). And it
+  takes a thread's IPC buffer to be read and written, whatever the description says, since the
+  initializer gives seL4 the frame with every right. Until 2026-12-28 it did neither, and a
+  description in which one partition could run another's page would have passed; a reader of the
+  check found that, and no description built had such a page (`step4-frames`). The check is ours,
   written from l4v's definitions and `tested`, not proved to match them. The build tool runs it on
   the description it builds, which no test sees (`build-runs-checks` in `riscv-computer/steps.toml`,
   `trusted`). So a change to what one label can reach of another is a change to the policy file,
@@ -655,8 +674,20 @@ retroactively". And its lessons, each with where it lands here:
 - "The trusted layer grew larger than the verified one": the size of what is trusted is counted in
   CI from step 0. seL4 counts as one entry in `trusted-base.toml`, and our code that nothing proves
   by its lines, which its entries give and `our_trusted_code_has_the_lines_its_entry_gives`
-  (`crates/records`) recounts. Our unproved code is to be kept smaller than our proved code, which
-  can hold only once code of ours is proved: step 4 is the first step with a proof of ours.
+  (`crates/records`) recounts. Our unproved code is to be kept smaller than our proved code. Step 4
+  has the first proof of ours, of the reader of 9P's frames, and since it the file counts three
+  things apart. Our code that nothing proves is in its entries. Our code that is proved is listed
+  beside them: files that hold functions, each under a contract, and nothing else
+  (`a_proved_file_has_no_function_without_a_contract`, `crates/repo`), counted without their lines
+  that are for Verus alone, the contracts first among them. And proof is those lines and the files
+  that only the prover reads. A contract that says little counts like one that says much: what the
+  contracts come to is read in the theorem, not in the count. The file's `[count]` gives the three
+  sums; the load refuses it unless each is the sum of what the file lists, and
+  `our_proved_code_and_its_proof_have_the_lines_given` (`crates/records`) recounts what it lists
+  from the files. What a proof is read against is trusted, so it is counted with the unproved: for
+  the reader, the layout and the statement of the theorem (`nine-p-layout`), which a test keeps
+  apart from the proof's files (`nine-p-proof-held`). By that count the rule is not kept today: the
+  unproved is the larger.
 - "Verify per-architecture, per-board, per-component": every claim names its board and
   configuration.
 - "Check that revocation actually bites": a probe for each revocation, run, once namespaces change
@@ -699,7 +730,8 @@ Outside any proof here, each to be an entry in `trusted-base.toml`, or measured:
 - timing channels, which seL4's confidentiality proof leaves out ("Built on seL4");
 - the tools: Atmosphere's trusted base lists "The Verus frontend", "The underlying SMT solver
   (Z3)" and "The Rust compiler", and so does this list, with a nightly compiler, beside the C
-  compiler that builds seL4.
+  compiler that builds seL4. Verus and its solver have had their entry since step 4's proof
+  (`verus`).
 
 ## Post-quantum readiness
 
@@ -806,9 +838,10 @@ is an entry in `trusted-base.toml`, its size counted in CI against the proved co
 0's own code is proved, and each part of it is an entry, with its lines, which CI recounts: the
 partition, its driver and what its threads start with (`riscv-computer-partition`), the system's
 description (`riscv-computer-description`), and the build tool (`riscv-computer-build`). Nothing of
-ours is proved for them to count against. `every_rust_file_of_project_7_is_in_the_trusted_base`
-(`crates/repo`) holds each Rust file in `riscv-computer/` but its tests to an entry, and each of
-a crate its manifests name outside it. So step 0
+ours was proved for them to count against until step 4.
+`every_rust_file_of_project_7_is_in_the_trusted_base` (`crates/repo`) holds each Rust file in
+`riscv-computer/` but its tests to an entry, or to the file's list of proved code and its proof,
+and each of a crate its manifests name outside it. So step 0
 closes, and `riscv-computer/steps.toml` has it closed, with none of its claims `unknown`. Of what
 "The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
 built here (`sel4`), the tools its build runs (`sel4-build`), rust-sel4 (`rust-sel4`), QEMU and its
@@ -1068,6 +1101,277 @@ count rose, and the run refused.
 Step 3's own code is in the trusted base, as step 0's is: the partitions and the measure
 (`riscv-computer-partition`), the description and its check (`riscv-computer-description`), and
 the build tool (`riscv-computer-build`). None of it is proved.
+
+**Step 4 has begun.** Its first piece is 9P's messages as bytes (`firmware/ninep`), a crate
+with no allocation, no `unsafe` and no dependency (`nine-p-alone`). It reads a 9P2000 message
+from a frame and writes one into a buffer, for the partitions whose services are to be 9P
+servers. No reader of plain 9P2000 in Rust that needs no allocation was found under a licence
+this repo can take (`prior-art.md`; "What was searched"), so this one is ours, written from Plan
+9's manual and its C. Its second piece is three partitions that speak it to each other, a
+console and two clients, on QEMU and on the board; it is below, after the first. Its third
+is each client's namespace, moved from the console's program into the description, on QEMU
+and, once, on the board; it is in the bullets of the second. Its fourth is a proof, with Verus,
+of the first piece's reader; it is in the bullets of the first, and the images that ran on the
+board are from before it.
+
+- **What is read as a message** (`tested`). The format is the Plan 9 manual's, section 5: a
+  frame is `size[4] type[1] tag[2]` and then its type's fields. A frame is read only when its
+  size field is its length and its fields are all of it (`nine-p-frame-exact`, `nine-p-counts`),
+  its type is one of 9P2000's twenty-seven (`nine-p-kinds`), and a walk has sixteen names at the
+  most, or its reply sixteen qids (`nine-p-sixteen`). That is narrower than Plan 9's own reader,
+  which takes a buffer with more after the message (`convM2S.c`, read): here whatever carries
+  the frames is to cut them by the size field (`nine-p-size`). A message is written only into
+  room for it (`nine-p-room`), and nothing too long for its count is written
+  (`nine-p-too-long`). A walk's names and its reply's qids are packed, and come out, one by one
+  (`nine-p-walks`). A file's stat, which a stat's reply and a directory's data carry, has a
+  reader and a writer of its own (`nine-p-stats`, `nine-p-stat-exact`). A string is any bytes
+  to the reader. Whether it is text, UTF-8 with no NUL, is a check of its own, for a server to
+  make of the names it acts on (`nine-p-text`).
+- **The tests' frames are Plan 9's own bytes** (`tested`, `nine-p-frames`, `nine-p-plan-9`).
+  Thirty frames, one of each kind and three more walks, are read as their fields and written
+  back as their bytes. A test builds Plan 9's own converters (plan9foundation/plan9 at
+  ed1a9c21, each file held to its git id there) around a driver of ours
+  (`firmware/ninep/plan9/driver.c`), and holds those frames, and two stats, to what Plan 9
+  writes for the driver's fields. It fetches Plan 9's files and needs a C compiler, so
+  `cargo test` leaves it out, and the Quality Gate runs it in a step of its own. The fields are
+  written twice, in C for Plan 9 and in Rust for the tests, and only the bytes compare the two.
+- **Kani, to a bound** (`checked`, the thirteen claims named `nine-p-…-bound`). Any frame of 40
+  bytes or fewer, whatever is in it, is read or refused without a panic, and one that is read is
+  written back at its length. A walk of 36 bytes or fewer that is read gives the names it says it
+  has, one by one, and a reply to a walk of 232 or fewer its qids. Any message but a walk and its
+  reply, with strings of four bytes or fewer; a walk of three names or fewer, each of two bytes or
+  fewer; a walk's reply of three qids or fewer; and a stat with strings of two bytes or fewer: each
+  is written into any room for it, refused any less, and read back as what was written. Any 64 bytes
+  or fewer are read as a stat or refused, and any nine as a size field. The thirteen harnesses took
+  264 s in each of two runs on an arm64 Mac, and the crate's twenty-three, with the ten of the
+  second piece below, 633 s in one, which read 6.8 GB of memory at the most (2026-12-27). On the
+  gate's runner the step that runs the twenty-three took 25 min 13 s in one run and 21 min 22 s in
+  another (2026-12-28); the memory it read there is not measured. With the reader as Verus proves it
+  (below) the twenty-three took 829 s and 809 s in two runs on that Mac, which read 7.1 GB and 7.9
+  GB (2026-12-28), and the step 25 min 28 s on the runner in one run. As a review left the server
+  and the page, they took 987 s of Kani's own time, in four runs two or three at once (2026-12-28);
+  the step has not run with those.
+- **What those bounds leave.** Longer frames, strings, walks and stats; of those the proof,
+  next, has the reading of a frame of any length. Whether a frame that is
+  read is written back as the same bytes: only the tests' thirty frames show it. And the
+  harnesses that know their frame's type read it by the reader's own three steps with the type
+  given, not through its entry: down the entry Kani took 21 s over a frame whose type the
+  harness had set, and 1 s this way (each measured once; `read_as`, in the crate). Only the
+  harness of any frame goes through the entry.
+- **The reader of a frame is proved** (`proven`, `nine-p-proved`). Verus, at release
+  0.2026.07.12.0b42f4c, ends "125 verified, 0 errors" over the crate. That is its count of what it
+  checked, and not all of it bears on the reader: thirty constants and six derived `clone`s are in
+  it, by its own report (2026-12-28). What bears is in two places. In
+  `firmware/ninep/src/reader.rs`, which is the reader and nothing else, each function carries a
+  contract and returns what the contract says, for a frame of any length: `read`, `size`, and the
+  cursor and the readers of fields under them. `Message::read` carries none: it is one call of
+  `read`. A contract is attributes that only Verus sees, so the compilers that build the crate are
+  given the same functions, and the crate still depends on nothing. What the contracts are written
+  in, and the lemmas, are two files that only Verus is given (`spec.rs`, `lemmas.rs`). And in
+  `firmware/ninep/src/layout.rs` there is a layout written out forwards from the manual, with no
+  word of the reader in it, and the theorem that what the contract on `read` says is that layout and
+  nothing else: `read` gives a tag and a message exactly when the message can be written, the frame
+  is no longer than a size field can say, and the frame is that message's with that tag
+  (`a_frame_is_read_as_the_message_it_is`). So every other frame is refused, with which refusal the
+  proof does not say; no two messages have one frame, and no two lists of names the same bytes
+  (`a_frame_is_one_message_s`, `names_are_one_list`); and the size that `size` reads at a frame's
+  start is the frame's length (`the_size_at_a_frame_s_start_is_its_length`). It took 10 s on an
+  arm64 Mac, and the gate's step 28 s on its runner with fetching Verus, in one run (2026-12-28).
+- **What holds the proof in the gate** (`tested`, `nine-p-proof-held`). The Quality Gate runs Verus
+  in a step that fails on any other last line, so on a contract or a lemma taken away. A contract or
+  a theorem made to say less it would pass, and so would one that Verus was told to take unproved.
+  So a test holds the crate to have, word for word, the function that is proved, `size` with its
+  contract, the one call of the proved function that `Message::read` is, the theorem and its
+  corollary, each in the file it is counted in; to name what Verus alone sets in two forms and no
+  other, each followed by one of a list, so that Verus is shown no code the other compilers are not
+  given; to have nothing on a list of what tells Verus to take a thing unproved; and holds the step
+  to read the crate under the edition Cargo builds it under. The lists are lists: that Verus has no
+  other way is not shown. The same test keeps what is trusted apart from what is proof: the layout's
+  file is the layout's entry and no proof's, and what the theorem and the contract on `read` are
+  read against is defined there, with no use of a function that a proof's file defines. Another test
+  holds a file listed as proved code to hold functions, each under a contract, a struct and its
+  `impl`, and nothing else; to be declared under no attribute, and its proof's files for Verus
+  alone; and all of them to be in the crate the gate runs Verus over (`tested`,
+  `nine-p-reader-file`). What a contract says it does not hold.
+- **What the proof rests on, and leaves.** That the layout written there is the manual's is
+  `trusted` (`nine-p-layout`): nothing holds it to the manual but reading the two, and so with what
+  a contract takes a message to be. It was read against the manual twice, the second time by a
+  script that compares each type's number, the order of its fields and the kind of each with the
+  manual's list, its pages and `fcall.h` (2026-12-28). The script is not in the repo, so nothing
+  runs that reading again. On the tests' thirty frames it is Plan 9's own bytes, since the reader
+  reads those as the tests say (`nine-p-frames`, `nine-p-plan-9`). A message there is one by its
+  layout alone: its strings are any bytes, and nothing of a session is in it, such as a version's
+  text, a tag in use, a fid, or the size agreed. Verus and the solver it brings are `trusted`
+  (`nine-p-prover`), and with them that a `usize` is 32 bits or 64, and that the reader means to the
+  compiler that builds it what it meant to the one Verus read it with. In the proof a walk's names
+  are their count and their bytes, which are that many strings and nothing more; the qids of a
+  walk's reply are their count and thirteen bytes for each; and a stat is its bytes. So what the
+  iterators over the names and the qids give, and the reader of a stat, are not in it: Kani has
+  those to its bounds. Nor is the writer, the server's side of a channel, the page, or the console.
+  The reader's code was changed to be proved, after both runs on the board (the record of each names
+  its commit), and the console, the server and the channel's caller after it: the program as it is
+  is built for the board (`step4-for-board`) and has not been loaded into it.
+
+The second piece is a console and two clients, each a partition, on QEMU and, twice, on the
+board. The console is the first of the plan's services that are 9P servers, and the start of
+step 5's trusted console; the clients are there to show it.
+
+- **Three partitions, and four pages between them** (`tested`, `step4-partitions`,
+  `step4-policy`). The system is three partitions from one program (`riscv-computer/step4`),
+  each its own address space and scheduler domain with one thread, in a schedule of a tick
+  each. The console alone maps a device, the serial port. Each client, b and c, shares two
+  pages with the console and nothing with the other client: its own page, which it writes and
+  the console reads, and the console's page for it, the other way round. By the policy, with
+  the console's allowances taken away, what a client does changes its own page and nothing
+  else: the console is the one way from one client to the other. A description in which a
+  client maps a page of the other's channel, or the port, is refused. The description and its
+  policy are the same on QEMU and on the board.
+- **A frame through a page** (`tested`, the claims named `page-…`; `checked` by Kani, those named
+  `page-…-bound`). A page carries one frame, as the pump guard's page carries its status: a count,
+  the frame's length, the frame. The writer makes the count odd, writes, and makes it even; a reader
+  takes a frame only when the count is even, new, and the same after its reading. A frame sent is
+  taken as it was sent, a write cut at any point is not taken, and a reader at any pace against a
+  writer gets a whole frame or none. Kani checks the same from a page holding anything, on a page of
+  four words, for a frame of eight bytes and then one of five. The pages are polled: each end looks
+  when its turn in the schedule comes, and no partition holds a notification (`exchange-notified`,
+  `unknown`). A channel carries one request at a time: a call that stops waiting is answered and
+  passed over before the next is sent (`channel-late`).
+- **A server's side of a channel** (`tested`, the claims named `serve-…` that have a test;
+  `checked`, those named `serve-…-bound`). `firmware/ninep`'s `serve` answers one client's requests
+  by the manual's section 5: version, attach, flush, walk, open, read, write, clunk, remove and
+  stat. What the channel shows is a list of files fixed when the session is made, a root and the
+  files in it. A name not on the list is not found (`serve-walk`), and nothing is created, removed
+  or changed (`serve-stat`, `serve-clunk`). A frame that is no message is answered with an error
+  under its tag (`serve-no-message`), and no reply is longer than the size agreed (`serve-size`).
+  Kani checks, to a bound, the answer to a message the session has read. Any message of each type,
+  with strings of eight and of two bytes or fewer, sent to a session with fids at the root and at
+  two files, one of them longer than the size agreed, is answered without a panic, with one message
+  under its tag, no longer than the size agreed, and leaves no two fids the same. A request that
+  names a fid is tried about six: the session's four and two it does not hold. A walk, of three
+  short names, is tried from any fid to any. Kani checks apart what answers a frame that is no
+  message. It does not check a frame read and answered in one, nor a request about any fid: given
+  any frame of 24 bytes or fewer to read and answer, it was stopped after ten minutes, and the one
+  harness that passed about any fid was in a run that took 17 GB of memory (`serve-whole-frame`,
+  `unknown`). So what joins the reading to the answering is held by the tests.
+- **The console** (`tested`, the claims named `console-…`). `firmware/console` holds the port and
+  serves it as `cons`, a file that is written and not read. Each line a client writes goes out
+  whole, after the mark of the channel it came by, a letter, a bar and a space; a byte that is no
+  printing ASCII character goes out as `?`, and a line of more than 76 characters is broken into
+  marked lines (`console-own-lines`). So on a terminal of 80 columns or more no row begins with what
+  a client wrote, and none passes for another's line or the console's (`console-rows`). On a
+  narrower one a client can make a row that does, since the terminal wraps a line with no mark.
+  Until 2026-12-28 lines were broken at 100 characters, and a reader of the code showed it done at
+  80 columns. A line with no end is kept until the client lets `cons` go (`console-ended`), and one
+  request puts out no more than 20,402 bytes (`console-put-most`). What a channel shows is not in
+  the console's program: it reads its channels' views from one word it is told, a mark and a set of
+  its files for each, and refuses a word that is none (`console-views`, `console-shows`). On the
+  host, every word the console writes to one client's page is the same whatever the other client
+  does, with the scratch its answers are written in one for both (`console-same`). When an answer
+  comes is not compared.
+- **A namespace for each client, in the description** (`tested`, `namespace-described`,
+  `namespace-policy`, `namespace-read`, `namespace-fixed`). A client's namespace is what it can
+  name: the channel its partition maps, and the files the console shows on that channel. Both are
+  the description's. It tells the console's thread, in one register, the word of its channels'
+  views: b's shows `cons` and `hello`, c's `cons` alone. It tells each client's thread its letter.
+  The policy names a namespace for each client, its two pages, its mark and its files, and the check
+  holds the description to it by the page tables: the pages the console maps where its program finds
+  a channel's are to be that namespace's, the files the word shows there the namespace's, and the
+  client that maps those pages the one told that letter. A description that says another file,
+  another letter or other pages is refused. To show that the views are the description's and not the
+  program's there is a control, `step4-turned`: the same program, under a description and a policy
+  that give the two channels each other's files. On QEMU its c names `cons` and `hello` and reads
+  `hello`, and its b's walk to `hello` is answered `file not found`; the two descriptions, as built,
+  differ in the console's one word, and the program each maps is the same bytes. With the console's
+  program changed to take no notice of its word and show step 4's views, step 4's own runs passed
+  and the control's was refused (2026-12-28, in each of two runs of the change, which was taken
+  back): the control is what holds the program to the word. What this is not: a namespace here is
+  one channel to one server, and its names are the files of one root. No partition has two servers
+  yet, and nothing binds one name under another.
+- **On QEMU** (`tested`, `exchange-on-qemu`, `exchange-on-debug`). Both clients run one script: each
+  says, by writing lines to `cons`, the letter it was told is its name, and then what the console
+  answered it. b names `cons` and `hello` in its root and reads `hello`. c names `cons`, and its
+  walk to `hello` is answered `file not found`: the step's probe that a partition can't open what
+  isn't in its namespace, held by the console. Beneath it, c maps no page of b's
+  (`step4-partitions`), and that is seL4's to hold. Each client is refused `cons` to read, and a new
+  file. A write of two lines, the second made up as a line of the console's own with an escape in
+  it, comes out as two lines under the writer's mark. The build tool holds every line after the
+  console's first to be a client's, and each client's lines to be its name, the letter of its mark,
+  and then its view's, in whatever order their turns fall (`exchange-read`). On the debug kernel the
+  lines are the same and nothing else is printed, so the kernel reported no fault.
+- **Whose lines they are** (`tested`, `exchange-whose-lines`, `console-name`). The mark before a
+  line is the console's, for the channel a request came by. The name in a client's first line is the
+  client's own, the letter the description told its thread, and the check holds that letter to the
+  channel whose pages the partition maps. So a run in which each mark's first line names that mark
+  shows the console took each client's pages for that client's channel, as far as a client says the
+  name it was told. With the program changed so that the console took each client's pages for the
+  other's channel, the runs on QEMU were each refused, b's first line being `name: c` (2026-12-28,
+  in each of two runs of the change, which was taken back). Before a client said its name the same
+  change passed (once, 2026-12-27).
+- **On the board the earlier program ran once** (`measured`,
+  `lab/records/2026-12-28-vf2-step4-exchange-on-the-board.toml`, lab log 84 to 87;
+  `exchange-on-board`). What ran was the program before the namespaces above: its console's views
+  were in its program, and its clients said no name, seven lines each. The program with the
+  namespaces ran there after it, in the next entry. The system is built for the board on both
+  kernels, under the same policy (`step4-for-board`). The build tool starts it there as it starts
+  step 3's, but gives U-Boot no word to write, since nothing in it reads a clock, and holds what the
+  port gives to the same lines (`tested` against a stand-in, `exchange-board-tool`). With the
+  firmware built from source and then the verified kernel's image in the board's RAM, U-Boot's
+  CRC-32 of the image there was the built file's, and the tool started it. After the console's first
+  line the port gave the seven lines each client was to say then, and no other. By them b's root
+  names `cons` and `hello`, and b read `hello`; c's root names `cons`, and its walk to `hello` was
+  answered `file not found`; each was refused `cons` to read, and a new file; and, by the script,
+  each one's line made up as the console's came out after its own mark, the escape's first byte as
+  `?`. OpenSBI's boot hart was 2 in this load, where it was 1 in step 3's, and by its lines the
+  loader started on hart 2 and started hart 1. That is one run, on one kernel: the debug kernel's
+  image is built for the board and has not run there. What it doesn't show is below, and that what
+  crossed the pages was 9P: the run records the port. A second reader checked the record and the log
+  against the recordings and the source, with a script of its own: no hash, count, line or time was
+  wrong. It found that "writes no word of the board's", as this section and the build tool said of
+  the start, had nothing behind it. They said next that no memory write is typed, which a later
+  reader found false too: `fdt move`, which every start types, has U-Boot copy its device tree to
+  another place in RAM. What a run shows is that U-Boot is given no word to write (`mw`); and by
+  U-Boot's source its `bootm` removes, before it jumps, the devices it had started whose drivers ask
+  for that, the USB controller's among them, which writes that controller's registers
+  (`boot/bootm.c`, `bootm_final`, at 5508406582f6; not measured). The same holds of step 3's start,
+  whose log entry counts the words typed to be written. The record and the tool now say which, and
+  the log has two corrections (lab log 87 and 92).
+- **On the board, with the namespaces, it ran once** (`measured`,
+  `lab/records/2026-12-28-vf2-step4-namespaces-on-the-board.toml`, lab log 88 to 91;
+  `namespace-on-board`). The same firmware and then the verified kernel's image of the program with
+  the namespaces were loaded into the board's RAM. U-Boot's CRC-32 of the image there was the built
+  file's, and the tool started it, giving U-Boot no word to write. After the console's first line
+  the port gave the eight lines each client is to say, and no other. Each one's first is its name:
+  `name: b` after b's mark, `name: c` after c's. So in that run the console took each client's pages
+  for that client's channel, as far as a client says the name it was told. The seven after it are
+  its view's: b's of `cons` and `hello`, c's of `cons` alone, which is what the word in the
+  description built for the board gives the two channels. OpenSBI's boot hart was 1 in this load,
+  and by its lines the loader started on hart 1 and names no other. That is one run, on one kernel.
+  It doesn't show, on the board, that the views are the word's and not the program's: the control is
+  not built for the board, and the program built for the board is other bytes than the one the
+  control runs on QEMU. A second reader checked the record and the log against the recordings and
+  the source, with a script of its own: no hash, count, line, time or order was wrong. Its findings
+  were of clauses that said more than a kept file shows, and of wording carried over from the
+  earlier run's log entries that their correction had already put right once; the record now says
+  which, and the log has a correction (lab log 91).
+- **What it doesn't show.** On the board, that the views are the description's and not the
+  program's: the control is not built for the board (`namespace-on-board`). What a client that keeps
+  to no script can do, beyond the tests' cases and Kani's bounds: one that said another's letter
+  would still come out under its own channel's mark (`console-name`). How long one client can hold
+  the console from the other: the console takes one request from each in turn, and sends all that a
+  client's request puts out down the port before it looks at the other's page. That is a bound in
+  bytes (`console-put-most`) and none in time (`exchange-held-back`, `unknown`). And the console
+  takes no input: the port's other direction is not served.
+- **Not begun** (`unknown`). `pbit-fw-core` in a partition (`pbit-fw-core`). And nothing
+  proves the writer, the server or the console: the step's row asks a proof of the parser,
+  which is the reader's, above.
+
+Step 4's own code is in the trusted base, as step 0's is: the partitions' program, 9P's
+messages and the console (`riscv-computer-partition`), the description and its check
+(`riscv-computer-description`), and the build tool (`riscv-computer-build`). Of it the reader
+of a frame is proved, and is no entry: it is a file of its own, listed there as proved code with
+the proof's two files (`nine-p-reader`), and counted so (`tested`, `nine-p-counted`; "What
+carries from baleen"). The layout the proof holds it to has an entry (`nine-p-layout`), and so
+has Verus (`verus`).
 
 ## How it is reviewed
 
@@ -1358,6 +1662,26 @@ On 2026-12-25, for the system layer again:
   then a check for robots, which was left alone; and Gitee, whose search API returned an empty list
   for each of four queries.
 - None of these projects was built or run.
+- **9P's messages as a library, for step 4's first piece,** searched 2026-12-25 and read again
+  2026-12-27. crates.io's search for `9p`, `9p2000`, `styx`, `plan 9` and `ninep`; GitHub's
+  repository search, nine queries; seven web searches. On 2026-12-25 the published files of
+  thirteen 9P crates were downloaded and read by a script, for each its licence, dependencies,
+  `no_std` line and counts of lines and tests; that script's output was not kept. Read again on
+  2026-12-27, from crates.io's index and each published `.crate` file: `ninep-proto` 0.4.0
+  (`Cargo.toml`, the first 30 lines of `src/lib.rs`), `ldlt-arm9p` 0.1.3 (`Cargo.toml`, the first
+  32 lines of `src/lib.rs`), `ninep` 0.6.0 (`Cargo.toml`, the first 25 lines of `src/lib.rs`, the
+  paths of `src/`, its lines that name 9P2000) and `p9` 0.3.2 (`Cargo.toml`, `src/server/mod.rs`'s
+  lines that name 9P2000); every file of those four searched for Kani and Verus by name, and for
+  fuzzing. From GitHub, silvertree-audio/ninep-rs at 19f9be81: its `README.md`, its paths, and of
+  `p9-wire` the `README.md`, `Cargo.toml` and the first 70 lines of `src/lib.rs`; `p9-wire` is not
+  a name on crates.io (its index answered 404). From sourcehut, ~ft/c9 at 8a4304a4: `README.md`
+  and `LICENSE`. And Plan 9's own, plan9foundation/plan9 at ed1a9c21, MIT by its `LICENSE`:
+  `sys/include/fcall.h` and, of `sys/man/5`, `0intro`, `attach`, `clunk`, `error`, `flush`,
+  `open`, `read` and `remove` whole and the descriptions in `stat`, `version` and `walk`; and
+  `convM2S.c`, `convS2M.c`, `convM2D.c` and `convD2M.c` of `sys/src/libc/9sys`, which were also
+  compiled on the Mac to write the bytes `firmware/ninep`'s tests hold. Not read: the nine crates
+  of the thirteen not named in `prior-art.md`, again; 9front's and plan9port's `lib9p`; Inferno's
+  `libstyx`. None of the crates was built or run.
 
 Not seen: seL4's, Redox's and Asterinas's mailing lists and chat; the theories of seL4's proofs
 beyond those above, and so what they assume beyond seL4's own pages on them, and why the MCS

@@ -1145,8 +1145,9 @@ mod tests {
 
     /// The Quality Gate's step "Which steps this run needs": on a pull request, project #7's QEMU
     /// tests run when it changes one of the paths the step lists, and only then: `riscv-computer/`,
-    /// the pump guard's pump side, which a partition there runs, the root `Cargo.toml`, which that
-    /// crate's manifest takes its edition from, the workflows, a .cargo folder at the root, which
+    /// the pump guard's pump side, 9P's messages and the console, which partitions there run,
+    /// the simulated well, which the build tool plays, the root `Cargo.toml`, which those
+    /// crates' manifests take their edition from, the workflows, a .cargo folder at the root, which
     /// Cargo reads from every folder below it, or `.gitattributes`, which changes the bytes git
     /// checks out; on a push to main or a run started by hand, always. That the step lists each
     /// crate project #7's manifests name outside `riscv-computer/` is
@@ -1192,6 +1193,11 @@ mod tests {
             "riscv-computer/loader/tentzhen.rs",
             "firmware/pump-guard/src/lib.rs",
             "firmware/pump-guard/Cargo.toml",
+            "firmware/ninep/src/serve.rs",
+            "firmware/ninep/Cargo.toml",
+            "firmware/ninep/plan9/driver.c",
+            "firmware/console/src/lib.rs",
+            "firmware/console/Cargo.toml",
             "crates/well/src/modbus.rs",
             "crates/well/Cargo.toml",
             "Cargo.toml",
@@ -1674,9 +1680,43 @@ mod tests {
     /// What in a Rust file of project #7 would build code the walk doesn't find by its name, or
     /// keep rustfmt's layout, which the line count reads, off a part of it.
     fn escapes_the_count(text: &str) -> Option<&'static str> {
-        ["#[path", "include!", "rustfmt::skip"]
+        if let Some(word) = ["#[path", "include!", "rustfmt::skip"]
             .into_iter()
             .find(|p| text.contains(p))
+        {
+            return Some(word);
+        }
+        // A `path` given inside another attribute, as `#[cfg_attr(all(), path = "a.rs")]`: the
+        // word `path`, and then `=`, between the `#[` or `#![` that begins a line, as rustfmt
+        // lays an item's attribute out, and the `]` that closes it.
+        let mut at = 0;
+        for line in text.split_inclusive('\n') {
+            let from = at + (line.len() - line.trim_start().len());
+            at += line.len();
+            let Some(rest) = text[from..]
+                .strip_prefix("#[")
+                .or_else(|| text[from..].strip_prefix("#!["))
+            else {
+                continue;
+            };
+            let mut depth = 1;
+            let end = rest.find(|ch| {
+                depth += i32::from(ch == '[') - i32::from(ch == ']');
+                depth == 0
+            });
+            let attribute = &rest[..end.unwrap_or(rest.len())];
+            let named = attribute.match_indices("path").any(|(at, word)| {
+                let word_before = attribute[..at]
+                    .chars()
+                    .next_back()
+                    .is_some_and(|ch| ch.is_alphanumeric() || ch == '_');
+                !word_before && attribute[at + word.len()..].trim_start().starts_with('=')
+            });
+            if named {
+                return Some("path =");
+            }
+        }
+        None
     }
 
     /// The files and folders a Cargo manifest names: every `path` and `build` string, at any depth,
@@ -1732,8 +1772,35 @@ mod tests {
             ("#[path = \"tests.rs\"]\nmod helpers;\n", "#[path"),
             ("include!(\"code.in\");\n", "include!"),
             ("#[rustfmt::skip]\nfn a() {}\n", "rustfmt::skip"),
+            ("#[cfg_attr(all(), path = \"../a.rs\")]\nmod a;\n", "path ="),
+            (
+                "#[cfg_attr(\n    all(),\n    path=\"a.rs\"\n)]\nmod a;\n",
+                "path =",
+            ),
+            (
+                "#![cfg_attr(feature = \"a\", allow(b), path = \"a.rs\")]\n",
+                "path =",
+            ),
+            (
+                "#[cfg_attr(a, derive(B), cfg_attr(c, d([e]), path = \"a.rs\"))]\nmod a;\n",
+                "path =",
+            ),
+            (
+                "mod b {\n    #[cfg_attr(all(), path = \"a.rs\")]\n    mod a;\n}\n",
+                "path =",
+            ),
         ] {
             assert_eq!(escapes_the_count(text), Some(what), "{text}");
+        }
+        for text in [
+            "#[derive(Debug)]\nstruct A;\nfn a() {\n    let path = \"a.rs\";\n}\n",
+            "#[arg(value_name = \"path\")]\nfile: String,\n",
+            "#[serde(rename = \"a\")]\nlet xpath = [0];\nlet path = xpath[0];\n",
+            "#[cfg_attr(test, allow(unused))]\nconst DEPATH: &str = \"path = 1\";\n",
+            "let a = line.starts_with(\"#[\");\nlet path = 1;\nlet b = c[0];\n",
+            "#[cfg_attr(a, b(xpath = \"c\", my_path = \"d\"))]\nmod a;\n",
+        ] {
+            assert_eq!(escapes_the_count(text), None, "{text}");
         }
 
         let manifest: Value = toml::from_str(
@@ -1766,14 +1833,18 @@ mod tests {
         );
     }
 
-    /// Project #7's code is ours and nothing proves it, so each of its Rust files is in an entry
-    /// of trusted-base.toml, which gives its lines (docs/riscv-computer.md, "The proof bar"). A
+    /// Project #7's code is ours, and nothing proves it but for the reader of a 9P frame. So each
+    /// of its Rust files is in an entry of trusted-base.toml, which gives its lines, or is listed
+    /// there as proved code or as its proof, which are counted beside the entries
+    /// (docs/riscv-computer.md, "The proof bar"; [`a_proved_file_has_no_function_without_a_contract`]
+    /// for what a proved file is held to). A
     /// `tests.rs` holds tests, not code that runs or builds the system, and is left out when
     /// [`only_tests`] says so. So that the files Cargo builds are the ones found here by name, and
     /// laid out as rustfmt lays them out, no file uses what [`escapes_the_count`] lists, and what
     /// each manifest names ([`manifest_paths`]) is in the repo and is no `tests.rs`. A manifest may
     /// name a crate's folder outside `riscv-computer/`, as the pump guard's partition names its
-    /// pump side and the build tool the simulated well: that crate is then project #7's code too, so its files are held to all of the
+    /// pump side, step 4's partitions 9P's messages and the console, and the build tool the
+    /// simulated well: that crate is then project #7's code too, so its files are held to all of the
     /// above, and since the QEMU tests then build it, the Quality Gate's step "Which steps this
     /// run needs" is to list its folder, and the root `Cargo.toml` if its manifest takes anything
     /// from the workspace's. The workspace's `target/`, which its builds write, is not walked.
@@ -1799,7 +1870,15 @@ mod tests {
             .unwrap()
             .iter()
             .filter_map(|e| e.get("code"))
-            .flat_map(|code| code.as_array().unwrap())
+            .chain(
+                base["proved"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .flat_map(|p| [p.get("code"), p.get("proof")])
+                    .flatten(),
+            )
+            .flat_map(|files| files.as_array().unwrap())
             .map(|file| file.as_str().unwrap())
             .collect();
         let repo = root().canonicalize().unwrap();
@@ -1868,7 +1947,12 @@ mod tests {
                 }
             }
         }
-        for outside in ["firmware/pump-guard", "crates/well"] {
+        for outside in [
+            "firmware/pump-guard",
+            "firmware/ninep",
+            "firmware/console",
+            "crates/well",
+        ] {
             assert!(
                 walked.contains(&repo.join(outside)),
                 "{outside} is no longer walked: {walked:?}"
@@ -1902,10 +1986,315 @@ mod tests {
             }
             assert!(
                 listed.contains(rel.as_str()),
-                "{rel} is in no entry of trusted-base.toml"
+                "{rel} is in no entry of trusted-base.toml, and is not listed there as proved \
+                 code or as proof"
             );
         }
         assert!(rust > 0 && manifests > 0);
+    }
+
+    /// The first function in a Rust source that carries no contract: a line that is no comment
+    /// and has the word `fn`, and is not the line after the end of a `verus_spec` attribute,
+    /// which is `))]` as a contract is written. It reads the source as rustfmt lays it out, and
+    /// takes a contract's own line with that word in it for a function too.
+    fn bare_function(source: &str) -> Option<&str> {
+        let mut open = false;
+        let mut contract = false;
+        for line in source.lines().map(str::trim) {
+            let function = !line.starts_with("//") && line.split_whitespace().any(|w| w == "fn");
+            if function && !contract {
+                return Some(line);
+            }
+            contract = open && line == "))]";
+            open =
+                (open && !contract) || line.starts_with("#[cfg_attr(verus_keep_ghost, verus_spec(");
+        }
+        None
+    }
+
+    /// The first line of a Rust source that a proved file may not have, as rustfmt lays the
+    /// source out. At the file's left edge a line begins a `use`, an attribute for Verus, a
+    /// `derive`, a function, a struct or an `impl`, or ends one of those; in an `impl`, one
+    /// step in, it begins a `verus_spec` or a function, or ends one. A deeper line is a
+    /// contract's, a signature's or a body's. So a constant, a static, a macro, a module, a
+    /// trait or a type's alias is no part of a proved file. Comments and blank lines are left
+    /// out.
+    fn not_of_a_proved_file(source: &str) -> Option<&str> {
+        const VERUS: [&str; 3] = [
+            "#[cfg_attr(verus_keep_ghost, ",
+            "))]",
+            "#[cfg(verus_keep_ghost)]",
+        ];
+        const FUNCTION: [&str; 5] = ["fn ", "pub fn ", "pub(crate) fn ", "}", ") "];
+        const ITEM: [&str; 7] = [
+            "use ",
+            "#[derive(",
+            "struct ",
+            "pub struct ",
+            "pub(crate) struct ",
+            "impl ",
+            "impl<",
+        ];
+        let mut in_impl = false;
+        for line in source.lines() {
+            let text = line.trim_start();
+            if text.is_empty() || text.starts_with("//") {
+                continue;
+            }
+            let begins = |words: &[&str]| words.iter().any(|word| text.starts_with(word));
+            let allowed = match line.len() - text.len() {
+                0 => begins(&VERUS) || begins(&FUNCTION) || begins(&ITEM),
+                4 if in_impl => begins(&VERUS[..2]) || begins(&FUNCTION),
+                _ => true,
+            };
+            if !allowed {
+                return Some(line);
+            }
+            if line.len() == text.len() {
+                in_impl = text.starts_with("impl") && text.ends_with('{');
+            }
+        }
+        None
+    }
+
+    /// Whether a Rust file is a module that only Verus is given: the `lib.rs` beside it names it
+    /// once, as `mod <name>;` on the line after `#[cfg(verus_keep_ghost)]`. `None` when another
+    /// attribute is on the line before, which this does not read.
+    fn for_verus_alone(file: &str) -> Option<bool> {
+        let path = root().join(file);
+        let name = path.file_stem().unwrap().to_str().unwrap();
+        let lib = fs::read_to_string(path.with_file_name("lib.rs"))
+            .unwrap_or_else(|e| panic!("{file} has no lib.rs beside it: {e}"));
+        let lines: Vec<&str> = lib.lines().collect();
+        let named: Vec<usize> = (0..lines.len())
+            .filter(|&i| {
+                let line = lines[i].strip_prefix("pub ").unwrap_or(lines[i]);
+                line.strip_prefix("mod ")
+                    .and_then(|l| l.strip_suffix(';'))
+                    .is_some_and(|l| l == name)
+            })
+            .collect();
+        assert_eq!(named.len(), 1, "{file}: lib.rs beside it names it once");
+        let before = if named[0] > 0 {
+            lines[named[0] - 1].trim()
+        } else {
+            ""
+        };
+        match before {
+            "#[cfg(verus_keep_ghost)]" => Some(true),
+            _ if before.starts_with('#') => None,
+            _ => Some(false),
+        }
+    }
+
+    /// What the trusted base lists as proved is counted as proved code, and not as code that
+    /// nothing proves. So a proved file holds functions, each under a contract, a struct and
+    /// its `impl`, and nothing else ([`not_of_a_proved_file`], [`bare_function`]); its module
+    /// is declared in the `lib.rs` beside it under no attribute, so to every compiler; and it
+    /// is in the folder of the crate that the Quality Gate's Verus step is run over, as its
+    /// proof's files are and the file its claim's `proof` names. Its proof's files are declared
+    /// for Verus alone, so nothing in them is built. That a declaration means what it says
+    /// rests on [`unproved`], which holds 9P's crate to name what Verus alone sets in two
+    /// forms and no other. What a contract says is not held here: a contract of `true` would
+    /// pass. For 9P's reader the contracts on `read` and `size` are held word for word by
+    /// [`the_gate_runs_every_check_of_the_9p_messages`].
+    #[test]
+    fn a_proved_file_has_no_function_without_a_contract() {
+        let base = manifest(&root().join("trusted-base.toml"));
+        let proved = base["proved"].as_array().unwrap();
+        assert!(!proved.is_empty());
+        // The one crate the gate's Verus step is run over, by its root.
+        let gate = fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
+        let runs: Vec<&str> = gate
+            .split("/verus\" --crate-type=lib --edition=")
+            .skip(1)
+            .collect();
+        assert_eq!(runs.len(), 1, "the gate runs Verus over one crate");
+        let crate_root = Path::new(runs[0].split_whitespace().nth(1).unwrap());
+        assert!(crate_root.ends_with("src/lib.rs") && root().join(crate_root).is_file());
+        let folder = crate_root.parent();
+        let steps = manifest(&root().join("riscv-computer/steps.toml"));
+        let files = |p: &Value, key: &str| -> Vec<String> {
+            let list = p.get(key).and_then(Value::as_array);
+            let list = list.map(|l| l.iter().map(|f| f.as_str().unwrap().to_string()));
+            list.map(Iterator::collect).unwrap_or_default()
+        };
+        for p in proved {
+            let id = p["id"].as_str().unwrap();
+            let claim = steps["step"]
+                .as_array()
+                .unwrap()
+                .iter()
+                .flat_map(|s| s["claim"].as_array().unwrap())
+                .find(|c| c["id"].as_str() == p["claim"].as_str())
+                .unwrap_or_else(|| panic!("{id}: no step has its claim"));
+            let (theorem, _) = claim["proof"].as_str().unwrap().split_once(';').unwrap();
+            assert_eq!(
+                Path::new(theorem).parent(),
+                folder,
+                "{id}: its claim's proof is not in the crate the gate runs Verus over"
+            );
+            for file in files(p, "code").iter().chain(&files(p, "proof")) {
+                assert_eq!(
+                    Path::new(file).parent(),
+                    folder,
+                    "{id}: {file} is not in the crate the gate runs Verus over"
+                );
+            }
+            for file in &files(p, "code") {
+                let text = fs::read_to_string(root().join(file)).unwrap();
+                assert!(
+                    text.contains("\nfn ") || text.contains(" fn "),
+                    "{id}: {file}"
+                );
+                assert_eq!(bare_function(&text), None, "{id}: {file}");
+                assert_eq!(not_of_a_proved_file(&text), None, "{id}: {file}");
+                assert_eq!(
+                    for_verus_alone(file),
+                    Some(false),
+                    "{id}: {file} is listed as code, and its module is declared under an attribute"
+                );
+            }
+            for file in &files(p, "proof") {
+                assert_eq!(
+                    for_verus_alone(file),
+                    Some(true),
+                    "{id}: {file} is listed as proof, and is not declared for Verus alone"
+                );
+            }
+        }
+        let contract = "#[cfg_attr(verus_keep_ghost, verus_verify)]\n\
+                        #[cfg_attr(verus_keep_ghost, verus_spec(r =>\n\
+                        \x20   ensures r == 1,\n\
+                        ))]\n";
+        for (source, bare) in [
+            (format!("{contract}fn a() -> u8 {{\n    1\n}}\n"), None),
+            (
+                format!(
+                    "impl A {{\n    {contract}    pub(crate) fn a(&self) -> u8 {{\n        1\n    }}\n}}\n"
+                ),
+                None,
+            ),
+            ("struct A(u8);\n\nconst B: u8 = 1;\n".to_string(), None),
+            ("fn a() {}\n".to_string(), Some("fn a() {}")),
+            (
+                format!("{contract}fn a() -> u8 {{\n    1\n}}\n\npub fn b() {{}}\n"),
+                Some("pub fn b() {}"),
+            ),
+            (format!("{contract}\nfn a() {{}}\n"), Some("fn a() {}")),
+            (
+                format!("{contract}#[inline]\nfn a() {{}}\n"),
+                Some("fn a() {}"),
+            ),
+            (
+                "#[cfg_attr(verus_keep_ghost, verus_verify)]\nfn a() {}\n".to_string(),
+                Some("fn a() {}"),
+            ),
+            (
+                "#[cfg_attr(kani, kani::requires((a,\n    b\n))]\npub(crate) const fn a() {}\n"
+                    .to_string(),
+                Some("pub(crate) const fn a() {}"),
+            ),
+            (
+                "    ))]\n    unsafe fn a() {}\n".to_string(),
+                Some("unsafe fn a() {}"),
+            ),
+            (
+                format!("{contract}fn a() {{}}\n\npub(super) async fn b() {{}}\n"),
+                Some("pub(super) async fn b() {}"),
+            ),
+            (
+                "extern \"C\" fn a() {}\n".to_string(),
+                Some("extern \"C\" fn a() {}"),
+            ),
+            (
+                format!("/// A fn that is one.\n{contract}fn a() {{}}\n// fn b() {{}}\n"),
+                None,
+            ),
+            ("type F = fn(u8) -> u8;\n".to_string(), None),
+        ] {
+            assert_eq!(bare_function(&source), bare, "{source}");
+        }
+        assert_eq!(for_verus_alone("firmware/ninep/src/layout.rs"), Some(true));
+        assert_eq!(for_verus_alone("firmware/ninep/src/page.rs"), Some(false));
+        assert_eq!(for_verus_alone("crates/records/src/steps.rs"), Some(false));
+        assert_eq!(
+            for_verus_alone("riscv-computer/system/src/tests.rs"),
+            None,
+            "declared under #[cfg(test)]"
+        );
+
+        let reader = "//! A reader.\n\
+                      #[cfg(verus_keep_ghost)]\n\
+                      use vstd::prelude::*;\n\
+                      use crate::{\n\
+                      \x20   A, B,\n\
+                      };\n\
+                      \n\
+                      #[cfg_attr(verus_keep_ghost, verus_verify)]\n\
+                      #[cfg_attr(verus_keep_ghost, verus_spec(r =>\n\
+                      \x20   ensures r == 1,\n\
+                      ))]\n\
+                      pub(crate) fn a<'a>(\n\
+                      \x20   b: &'a [u8],\n\
+                      ) -> u8 {\n\
+                      \x20   const C: u8 = 1;\n\
+                      \x20   C\n\
+                      }\n\
+                      \n\
+                      #[derive(Clone, Copy)]\n\
+                      pub(crate) struct R<'a>(pub(crate) &'a [u8]);\n\
+                      \n\
+                      impl<'a> R<'a> {\n\
+                      \x20   /// A method.\n\
+                      \x20   #[cfg_attr(verus_keep_ghost, verus_spec(r =>\n\
+                      \x20       ensures r == 1,\n\
+                      \x20   ))]\n\
+                      \x20   pub(crate) fn d(\n\
+                      \x20       &self,\n\
+                      \x20   ) -> u8 {\n\
+                      \x20       1\n\
+                      \x20   }\n\
+                      }\n";
+        assert_eq!(not_of_a_proved_file(reader), None);
+        for (at, line) in [
+            ("\n#[derive(", "const A: u8 = 1;\n"),
+            (
+                "\n#[derive(",
+                "pub(crate) const SUM: fn(&[u8]) -> usize = |frame| frame.len();\n",
+            ),
+            ("\n#[derive(", "static A: u8 = 1;\n"),
+            ("\n#[derive(", "macro_rules! def {\n    () => {};\n}\n"),
+            ("\n#[derive(", "def!(fn, sum);\n"),
+            ("\n#[derive(", "mod inner {\n    pub fn a() {}\n}\n"),
+            ("\n#[derive(", "mod other;\n"),
+            ("\n#[derive(", "type A = u8;\n"),
+            (
+                "\n#[derive(",
+                "trait T {\n    fn a(&self) -> u8 {\n        1\n    }\n}\n",
+            ),
+            ("\n#[derive(", "enum E {\n    A,\n}\n"),
+            ("\n#[derive(", "#[inline]\n"),
+            ("\n#[derive(", "#[cfg(test)]\nmod tests;\n"),
+            ("\n#[derive(", "pub use crate::a::*;\n"),
+            ("    /// A method.", "    const A: u8 = 1;\n"),
+            ("    /// A method.", "    type B = u8;\n"),
+            ("    /// A method.", "    #[inline]\n"),
+            ("    /// A method.", "    #[cfg(verus_keep_ghost)]\n"),
+            ("    /// A method.", "    def!(fn, sum);\n"),
+        ] {
+            assert_eq!(reader.matches(at).count(), 1, "{at}");
+            let with = reader.replacen(
+                at,
+                &format!(
+                    "{at_}{line}{at}",
+                    at_ = &at[..usize::from(at.starts_with('\n'))]
+                ),
+                1,
+            );
+            let first = line.lines().next().unwrap();
+            assert_eq!(not_of_a_proved_file(&with), Some(first), "{line}");
+        }
     }
 
     /// Each Python project under models/, and seL4's build tools' packages and U-Boot's for
@@ -2012,6 +2401,455 @@ mod tests {
                 "{kind}"
             );
         }
+    }
+
+    /// 9P's messages go into partitions on seL4, so their crate depends on nothing at all.
+    #[test]
+    fn the_9p_messages_depend_on_nothing() {
+        for kind in ["dependencies", "build-dependencies", "dev-dependencies"] {
+            assert_eq!(
+                dependencies_of("firmware/ninep", kind),
+                Vec::<String>::new(),
+                "{kind}"
+            );
+        }
+    }
+
+    /// The console goes into a partition on seL4, which holds the serial port: its crate
+    /// depends on 9P's messages and nothing else.
+    #[test]
+    fn the_console_depends_on_the_9p_messages_alone() {
+        assert_eq!(
+            dependencies_of("firmware/console", "dependencies"),
+            ["tentzhen-ninep"]
+        );
+        for kind in ["build-dependencies", "dev-dependencies"] {
+            assert_eq!(
+                dependencies_of("firmware/console", kind),
+                Vec::<String>::new(),
+                "{kind}"
+            );
+        }
+    }
+
+    /// The first thing in a Rust source that tells Verus to take something without proving
+    /// it, or shows Verus something the other compilers are not given, or that this list does
+    /// not know: an assumption that is not Kani's, an admission, an axiom, anything put
+    /// outside verification, a use of Verus's builtins by name, an argument to
+    /// `verus_verify`, an attribute of Verus's but the two the crate has (`opaque`, which
+    /// hides a definition from the prover, and `rlimit(100)`, which gives it more room), and
+    /// a thing kept for Verus alone, or from Verus alone, but its library's names, the three
+    /// modules that only it reads (the layout, the specification and the lemmas) and their
+    /// names where the reader uses them, and the attributes that are contracts.
+    /// It is a list: it does not show that Verus has no other way.
+    fn unproved(source: &str) -> Option<&'static str> {
+        let ours = source.matches("assume(").count() - source.matches("kani::assume(").count();
+        if ours > 0 {
+            return Some("assume(");
+        }
+        let words = [
+            "assume_",
+            "admit(",
+            "axiom",
+            "external",
+            "verus_builtin",
+            "not(verus_keep_ghost",
+        ];
+        if let Some(word) = words.into_iter().find(|word| source.contains(word)) {
+            return Some(word);
+        }
+        // The name Verus alone sets is written in two forms and no other, each held below to
+        // what follows it: an attribute's line of its own, and the start of a `cfg_attr`.
+        let forms = source.matches("#[cfg(verus_keep_ghost)]\n").count()
+            + source.matches("#[cfg_attr(verus_keep_ghost, ").count();
+        if source.matches("verus_keep_ghost").count() != forms {
+            return Some("verus_keep_ghost");
+        }
+        let after = |mark: &'static str, allowed: &[&str]| {
+            source
+                .split(mark)
+                .skip(1)
+                .any(|rest| !allowed.iter().any(|a| rest.starts_with(a)))
+                .then_some(mark)
+        };
+        after("verus_verify", &[")]"])
+            .or_else(|| after("verifier::", &["opaque]", "rlimit(100))]"]))
+            .or_else(|| {
+                after(
+                    "cfg_attr(verus_keep_ghost, ",
+                    &["verus_verify)]", "verus_spec(", "verifier::rlimit(100))]"],
+                )
+            })
+            .or_else(|| {
+                after(
+                    "#[cfg(verus_keep_ghost)]\n",
+                    &[
+                        "use vstd::prelude::*;\n",
+                        "    use vstd::prelude::*;\n",
+                        "use crate::layout::*;\n",
+                        "use crate::spec::*;\n",
+                        "mod layout;\n",
+                        "mod lemmas;\n",
+                        "mod spec;\n",
+                    ],
+                )
+            })
+    }
+
+    /// The Quality Gate's Kani step for 9P's messages counts a summary of satisfied covers for
+    /// each harness the crate has, in whichever of its files, so one that reaches none of its
+    /// covers, or has none, fails it. And the gate runs the crate's one ignored test, which
+    /// holds the tests' frames to Plan 9's own C, and fails unless one test ran. And its Verus
+    /// step runs its makers' build of the release it names, held to a sha256, over the crate
+    /// under the edition Cargo builds it under, and passes on one count alone, which the spec
+    /// and the README give as the gate has it. The crate has none of what [`unproved`] lists,
+    /// and what the proof is read for, the proved function, `size`, the theorem and its
+    /// corollary, is in the crate word for word as it is here, each in the file it is counted
+    /// in. And what is trusted is kept apart from what is proof.
+    #[test]
+    fn the_gate_runs_every_check_of_the_9p_messages() {
+        let mut files: Vec<PathBuf> = fs::read_dir(root().join("firmware/ninep/src"))
+            .unwrap()
+            .map(|entry| entry.unwrap().path())
+            .collect();
+        files.sort();
+        let names: Vec<_> = files.iter().map(|f| f.file_name().unwrap()).collect();
+        assert_eq!(
+            names,
+            [
+                "channel.rs",
+                "layout.rs",
+                "lemmas.rs",
+                "lib.rs",
+                "page.rs",
+                "reader.rs",
+                "serve.rs",
+                "spec.rs"
+            ]
+        );
+        let source: String = files
+            .iter()
+            .map(|file| fs::read_to_string(file).unwrap())
+            .collect();
+        let marked = |mark: &str| {
+            source
+                .lines()
+                .filter(|l| l.trim().starts_with(mark))
+                .count()
+        };
+        let harnesses = marked("#[kani::proof");
+        assert!(harnesses >= 23);
+        assert_eq!(marked("#[ignore"), 1);
+        let gate = fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
+        let kani = format!(
+            "        run: |
+          set -o pipefail
+          cargo kani -p tentzhen-ninep | tee \"$RUNNER_TEMP/kani-ninep.txt\"
+          awk '/cover properties satisfied/ {{ n++; if ($2 != $4) bad = 1 }}
+               END {{ if (bad || n != {harnesses}) exit 1 }}' \"$RUNNER_TEMP/kani-ninep.txt\"
+"
+        );
+        assert!(gate.contains(&kani), "the gate lacks:\n{kani}");
+        let ignored = "        run: |
+          set -o pipefail
+          cargo test --locked -p tentzhen-ninep -- --ignored | tee \"$RUNNER_TEMP/ninep-plan9.txt\"
+          grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' \"$RUNNER_TEMP/ninep-plan9.txt\"
+";
+        assert!(gate.contains(ignored), "the gate lacks:\n{ignored}");
+        // Verus's count would pass a thing it was told to take unproved, and a function that
+        // Verus is shown and the other compilers are not, so the crate has none of what
+        // `unproved` lists: its only `assume(`s are Kani's, in the harnesses.
+        assert_eq!(unproved(&source), None);
+        for (told, word) in [
+            ("proof fn a() {\n    assume(false);\n}\n", "assume("),
+            ("proof fn a() {\n    assume_(false);\n}\n", "assume_"),
+            ("pub assume_specification[ a ]() -> u8;\n", "assume_"),
+            ("proof fn a() {\n    admit();\n}\n", "admit("),
+            ("pub broadcast axiom fn a()\n    ensures false;\n", "axiom"),
+            ("#[verifier::external_body]\nfn a() {}\n", "external"),
+            (
+                "#[cfg_attr(verus_keep_ghost, verifier::external)]\n",
+                "external",
+            ),
+            ("    verus_builtin::ensures(false);\n", "verus_builtin"),
+            (
+                "#[cfg(not(verus_keep_ghost))]\nfn a() {}\n",
+                "not(verus_keep_ghost",
+            ),
+            (
+                "#[cfg_attr(verus_keep_ghost, verus_verify(spinoff_prover))]\n",
+                "verus_verify",
+            ),
+            (
+                "#[verifier::exec_allows_no_decreases_clause]\n",
+                "verifier::",
+            ),
+            ("#[verifier::rlimit(100)]\n", "verifier::"),
+            (
+                "#[cfg_attr(verus_keep_ghost, allow(unused))]\n",
+                "cfg_attr(verus_keep_ghost, ",
+            ),
+            (
+                "#[cfg(verus_keep_ghost)]\nfn read() {}\n",
+                "#[cfg(verus_keep_ghost)]\n",
+            ),
+            (
+                "#[cfg(verus_keep_ghost)]\nverus! {\n",
+                "#[cfg(verus_keep_ghost)]\n",
+            ),
+            (
+                "#[cfg(all(verus_keep_ghost))]\nfn read() {}\n",
+                "verus_keep_ghost",
+            ),
+            (
+                "#[cfg(not(any(verus_keep_ghost)))]\nfn read() {}\n",
+                "verus_keep_ghost",
+            ),
+            (
+                "#[cfg(verus_keep_ghost)] // for Verus\nuse vstd::prelude::*;\n",
+                "verus_keep_ghost",
+            ),
+            (
+                "#![cfg(verus_keep_ghost)]\nuse vstd::prelude::*;\n",
+                "verus_keep_ghost",
+            ),
+            (
+                "#[cfg_attr(any(verus_keep_ghost), verus_verify)]\n",
+                "verus_keep_ghost",
+            ),
+            ("// Under verus_keep_ghost alone.\n", "verus_keep_ghost"),
+            (
+                "#[cfg(verus_keep_ghost)]\nmod reader;\n",
+                "#[cfg(verus_keep_ghost)]\n",
+            ),
+        ] {
+            assert_eq!(unproved(told), Some(word), "{told}");
+        }
+        for kept in [
+            "    kani::assume(len <= 8);\n",
+            "#[cfg(verus_keep_ghost)]\nuse vstd::prelude::*;\n",
+            "mod kind {\n    #[cfg(verus_keep_ghost)]\n    use vstd::prelude::*;\n",
+            "#[cfg(verus_keep_ghost)]\nuse crate::layout::*;\n",
+            "#[cfg(verus_keep_ghost)]\nuse crate::spec::*;\n",
+            "#[cfg(verus_keep_ghost)]\nmod layout;\n",
+            "#[cfg(verus_keep_ghost)]\nmod lemmas;\n",
+            "#[cfg(verus_keep_ghost)]\nmod spec;\n",
+            "#[cfg_attr(verus_keep_ghost, verus_verify)]\n",
+            "#[cfg_attr(verus_keep_ghost, verus_spec(r =>\n    ensures r == 1,\n))]\n",
+            "#[cfg_attr(verus_keep_ghost, verifier::rlimit(100))]\n",
+            "#[verifier::opaque]\n",
+        ] {
+            assert_eq!(unproved(kept), None, "{kept}");
+        }
+        // The count is of things Verus checked, whatever they say: a contract or a theorem
+        // made to say less is counted the same. So what the proof is read for is held here
+        // word for word, and a change to it shows in this test: the function that is proved
+        // and the one call of it that `Message::read` is, the theorem, and its corollary.
+        for held in [
+            "impl<'a> Message<'a> {
+    /// Reads the message that `frame` is, and its tag. It is one call of the function Verus
+    /// proves, `read`, and carries no contract itself.
+    pub fn read(frame: &'a [u8]) -> Result<(u16, Self), Refused> {
+        read(frame)
+    }
+",
+            "#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        match s_read(frame@) {
+            Ok((tag, message)) => r is Ok && r->Ok_0.0 == tag && message_view(r->Ok_0.1) == message,
+            Err(e) => r is Err && r->Err_0 == e,
+        },
+))]
+pub(crate) fn read<'a>(frame: &'a [u8]) -> Result<(u16, Message<'a>), Refused> {
+    let (kind, tag, mut r) = header(frame)?;
+    let message = fields(kind, &mut r)?;
+    r.end()?;
+    Ok((tag, message))
+}
+",
+            "#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        match s_u32(start@) {
+            Ok((size, _)) => if size >= HEADER { r == Ok::<usize, Refused>(size as usize) } else { r == Err::<usize, Refused>(Refused::Size) },
+            Err(e) => r == Err::<usize, Refused>(e),
+        },
+))]
+pub fn size(start: &[u8]) -> Result<usize, Refused> {
+    let mut r = Reader(start);
+    let size = r.u32()?;
+    match usize::try_from(size) {
+        Ok(size) if size >= HEADER => Ok(size),
+        _ => Err(Refused::Size),
+    }
+}
+",
+            "pub proof fn a_frame_is_read_as_the_message_it_is(f: Seq<u8>, tag: u16, m: MessageV)
+    ensures
+        s_read(f) == Ok::<(u16, MessageV), Refused>((tag, m)) <==> (wf(m) && f.len() <= 0xffff_ffff
+            && f == frame(tag, m)),
+{
+",
+            "pub proof fn a_frame_is_one_message_s(tag: u16, m: MessageV, other_tag: u16, other: MessageV)
+    requires
+        wf(m),
+        wf(other),
+        frame(tag, m).len() <= 0xffff_ffff,
+        frame(tag, m) == frame(other_tag, other),
+    ensures
+        tag == other_tag,
+        m == other,
+{
+",
+        ] {
+            assert_eq!(source.matches(held).count(), 1, "the crate is to have, once:\n{held}");
+        }
+        // Each is in the file it is counted in: the method in code that nothing proves, the
+        // proved function and `size` in the reader's file, and the theorem and its corollary
+        // in the layout's, which is trusted.
+        let text = |name: &str| fs::read_to_string(root().join("firmware/ninep/src").join(name));
+        let (lib, reader) = (text("lib.rs").unwrap(), text("reader.rs").unwrap());
+        let (layout, spec) = (text("layout.rs").unwrap(), text("spec.rs").unwrap());
+        let lemmas = text("lemmas.rs").unwrap();
+        for (file, begins) in [
+            (
+                &lib,
+                "    pub fn read(frame: &'a [u8]) -> Result<(u16, Self), Refused> {\n",
+            ),
+            (&reader, "\npub(crate) fn read<'a>(frame: &'a [u8]) -> "),
+            (
+                &reader,
+                "\npub fn size(start: &[u8]) -> Result<usize, Refused> {\n",
+            ),
+            (
+                &layout,
+                "\npub proof fn a_frame_is_read_as_the_message_it_is(",
+            ),
+            (&layout, "\npub proof fn a_frame_is_one_message_s("),
+        ] {
+            assert_eq!(file.matches(begins).count(), 1, "{begins}");
+        }
+        // What is trusted is kept apart from what is proof, which is counted apart
+        // (trusted-base.toml, `[count]`). The layout's file is the layout's entry, and no
+        // proof's; the reader's file is the proved code and the specification and the lemmas
+        // its proof. What the theorem and the contract on `read` are read against is defined
+        // in the layout's file, before its first statement, and those definitions use no
+        // function that a proof's file defines; the statements use two, the ones they are
+        // about. A proof's file defines no type.
+        let base = manifest(&root().join("trusted-base.toml"));
+        let list = |value: &Value| -> Vec<String> {
+            let list = value.as_array().unwrap().iter();
+            list.map(|f| f.as_str().unwrap().to_string()).collect()
+        };
+        let entries = base["entry"].as_array().unwrap();
+        let of_layout = |e: &&Value| e["id"].as_str() == Some("nine-p-layout");
+        let entry = entries.iter().find(of_layout).unwrap();
+        assert_eq!(list(&entry["code"]), ["firmware/ninep/src/layout.rs"]);
+        let proved = base["proved"].as_array().unwrap();
+        assert_eq!(
+            proved.len(),
+            1,
+            "another proof is to be held as this one is"
+        );
+        assert_eq!(proved[0]["id"].as_str(), Some("nine-p-reader"));
+        assert_eq!(proved[0]["claim"].as_str(), Some("nine-p-proved"));
+        assert_eq!(list(&proved[0]["rests_on"]), ["nine-p-layout", "verus"]);
+        assert_eq!(list(&proved[0]["code"]), ["firmware/ninep/src/reader.rs"]);
+        assert_eq!(
+            list(&proved[0]["proof"]),
+            ["firmware/ninep/src/spec.rs", "firmware/ninep/src/lemmas.rs"]
+        );
+        let (definitions, statements) = layout.split_once("proof fn ").unwrap();
+        for defined in [
+            "\npub struct NamesV {\n",
+            "\npub struct QidsV {\n",
+            "\npub enum MessageV {\n",
+            "\npub open(crate) spec fn names_view(",
+            "\npub open(crate) spec fn qids_view(",
+            "\npub open spec fn message_view(",
+            "\npub open spec fn names_are(",
+            "\npub open spec fn wf(",
+            "\npub open spec fn frame(",
+        ] {
+            assert_eq!(definitions.matches(defined).count(), 1, "{defined}");
+        }
+        let word = |ch: char| !(ch.is_alphanumeric() || ch == '_');
+        let of_proof: BTreeSet<&str> = [&spec, &lemmas]
+            .into_iter()
+            .flat_map(|file| file.split("spec fn ").skip(1))
+            .map(|rest| rest.split(word).next().unwrap())
+            .collect();
+        assert!(of_proof.len() >= 40 && of_proof.contains("s_read"));
+        let used = |text: &str| -> Vec<String> {
+            let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
+            let words: BTreeSet<&str> = code.flat_map(|l| l.split(word)).collect();
+            let used = words.into_iter().filter(|w| of_proof.contains(w));
+            used.map(str::to_string).collect()
+        };
+        assert_eq!(used(definitions), [""; 0]);
+        assert_eq!(used(statements), ["s_read", "s_u32"]);
+        for file in [&spec, &lemmas] {
+            let types = ["struct ", "enum ", "type ", "trait ", "impl ", "impl<"];
+            let defines = |l: &&str| {
+                let l = l.trim_start();
+                let l = l.strip_prefix("pub ").unwrap_or(l);
+                types.iter().any(|t| l.starts_with(t))
+            };
+            assert_eq!(file.lines().find(defines), None);
+        }
+        // Verus: its makers' build of the release the gate names, held to a sha256, run over the
+        // crate under the edition Cargo builds it under, and nothing passes but one count
+        // verified with none failed. The spec gives that count once, as the gate has it.
+        let verus = verus_version();
+        let before = "          grep -qx 'verification results:: ";
+        let after = " verified, 0 errors' \"$RUNNER_TEMP/verus-ninep.txt\"\n";
+        let (_, rest) = gate
+            .split_once(before)
+            .expect("the gate holds Verus's count");
+        let (count, _) = rest
+            .split_once(after)
+            .expect("the gate holds Verus's count");
+        assert!(count.parse::<u32>().is_ok_and(|n| n > 0), "{count:?}");
+        let workspace = fs::read_to_string(root().join("Cargo.toml")).unwrap();
+        let (_, rest) = workspace
+            .split_once("\nedition = \"")
+            .expect("the workspace names its edition");
+        let (edition, _) = rest.split_once('"').unwrap();
+        let ninep = fs::read_to_string(root().join("firmware/ninep/Cargo.toml")).unwrap();
+        assert!(ninep.contains("\nedition.workspace = true\n"));
+        let step = format!(
+            "        env:
+          VERUS: {verus}
+        run: |
+          set -o pipefail
+          rustup toolchain install 1.96.0 --profile minimal
+          f=\"$RUNNER_TEMP/verus-$VERUS-x86-linux.zip\"
+          curl -sSfL -o \"$f\" \"https://github.com/verus-lang/verus/releases/download/release/$VERUS/verus-$VERUS-x86-linux.zip\"
+          echo \"f6f4f5d08e07d3e1ad721d775bda5ba96b9dd0c73b48fc17f2e071866fbd01c0  $f\" | sha256sum -c -
+          unzip -q \"$f\" -d \"$RUNNER_TEMP/verus\"
+          \"$RUNNER_TEMP/verus/verus-x86-linux/verus\" --crate-type=lib --edition={edition} firmware/ninep/src/lib.rs 2>&1 | tee \"$RUNNER_TEMP/verus-ninep.txt\"
+{before}{count}{after}"
+        );
+        assert!(gate.contains(&step), "the gate lacks:\n{step}");
+        let spec = fs::read_to_string(root().join("docs/riscv-computer.md")).unwrap();
+        let last = format!("\"{count} verified, 0 errors\"");
+        assert_eq!(
+            spec.matches(&last).count(),
+            1,
+            "docs/riscv-computer.md is to give Verus's last line once, as {last}"
+        );
+        assert_eq!(spec.matches(" verified, 0 errors").count(), 1);
+        let readme = fs::read_to_string(root().join("riscv-computer/README.md")).unwrap();
+        assert!(
+            readme.contains(&last),
+            "riscv-computer/README.md is to give Verus's last line, {last}"
+        );
+        let run = format!("verus --crate-type=lib --edition={edition} firmware/ninep/src/lib.rs");
+        assert!(
+            readme.contains(&run),
+            "riscv-computer/README.md is to run Verus as the gate does: {run}"
+        );
     }
 
     /// The fab verifier's judge goes into the verifier's firmware on the Pico 2, so at run time it
@@ -2345,10 +3183,21 @@ mod tests {
         rest.split_whitespace().next().unwrap().to_string()
     }
 
+    /// The Verus release the Quality Gate installs.
+    fn verus_version() -> String {
+        let workflow =
+            fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
+        let (_, rest) = workflow
+            .split_once("\n          VERUS: ")
+            .expect("the Quality Gate installs Verus");
+        rest.lines().next().unwrap().trim().to_string()
+    }
+
     /// What is wrong with a claim's referent of `kind` (`check`, `test` or `proof`), if anything.
     /// A check is `<package> <harness>; Kani <version>; <bound>`, naming a harness in that package
     /// and the version the Quality Gate runs. A test is `<package> <test>`. A proof is
-    /// `<path>; <tool> <version>`, naming a file in the repo.
+    /// `<path>; <tool> <version>`, naming a file in the repo, and a proof by Verus the release
+    /// the Quality Gate runs.
     fn referent_problem(kind: &str, referent: &str, code: &Code, kani: &str) -> Option<String> {
         let fields: Vec<&str> = referent.split("; ").collect();
         let named = |set: &BTreeMap<String, BTreeSet<String>>| match fields[0].split_once(' ') {
@@ -2372,7 +3221,16 @@ mod tests {
             }
             "test" => named(&code.tests),
             "proof" => match fields.as_slice() {
-                [path, tool] if !tool.is_empty() && root().join(path).is_file() => None,
+                [path, tool] if !tool.is_empty() && root().join(path).is_file() => {
+                    let verus = verus_version();
+                    match tool.strip_prefix("Verus") {
+                        Some(version) if version != format!(" {verus}") => Some(format!(
+                            "proof {referent:?} names {tool}, but the Quality Gate runs Verus \
+                             {verus}"
+                        )),
+                        _ => None,
+                    }
+                }
                 _ => Some(format!(
                     "proof {referent:?} is not `<path>; <tool> <version>` naming a file"
                 )),
@@ -2506,6 +3364,22 @@ mod tests {
                 "naming a file",
             ),
             ("proof", "Cargo.toml".into(), "naming a file"),
+            // A proof by Verus names the release the gate runs, whole.
+            (
+                "proof",
+                "firmware/ninep/src/layout.rs; Verus 0.2026.07.12".into(),
+                "the Quality Gate runs",
+            ),
+            (
+                "proof",
+                format!("firmware/ninep/src/layout.rs; Verus{}", verus_version()),
+                "the Quality Gate runs",
+            ),
+            (
+                "proof",
+                format!("firmware/ninep/src/none.rs; Verus {}", verus_version()),
+                "naming a file",
+            ),
         ] {
             let problem = referent_problem(kind, &bad, &code, &kani).unwrap_or_default();
             assert!(problem.contains(why), "{bad}: {problem}");
@@ -2521,6 +3395,15 @@ mod tests {
         );
         assert_eq!(
             referent_problem("proof", "Cargo.toml; a tool 1.0", &code, &kani),
+            None
+        );
+        assert_eq!(
+            referent_problem(
+                "proof",
+                &format!("firmware/ninep/src/layout.rs; Verus {}", verus_version()),
+                &code,
+                &kani
+            ),
             None
         );
         // A cocotb test is named as `gateware <name>`.

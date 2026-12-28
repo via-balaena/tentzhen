@@ -573,6 +573,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-console"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-ninep",
+]
+
+[[package]]
 name = "tentzhen-goldfish-rtc"
 version = "0.0.0"
 
@@ -590,6 +597,10 @@ dependencies = [
 
 [[package]]
 name = "tentzhen-jh7110-timer"
+version = "0.0.0"
+
+[[package]]
+name = "tentzhen-ninep"
 version = "0.0.0"
 
 [[package]]
@@ -635,6 +646,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-step4"
+version = "0.0.0"
+dependencies = [
+ "sel4",
+ "tentzhen-console",
+ "tentzhen-ninep",
+ "tentzhen-ns16550",
+ "tentzhen-partition-abi",
+]
+
+[[package]]
 name = "tentzhen-system"
 version = "0.0.0"
 dependencies = [
@@ -643,6 +665,7 @@ dependencies = [
  "sel4-capdl-initializer-types",
  "serde",
  "serde_json",
+ "tentzhen-console",
  "tentzhen-ns16550",
  "tentzhen-partition-abi",
  "toml",
@@ -731,6 +754,7 @@ version = "0.0.0"
 dependencies = [
  "serde_json",
  "sha2",
+ "tentzhen-console",
  "tentzhen-jh7110-timer",
  "tentzhen-partition-abi",
  "tentzhen-pump-guard",

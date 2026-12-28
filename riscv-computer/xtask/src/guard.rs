@@ -465,6 +465,26 @@ pub fn crc_printed(answer: &str) -> Result<u32> {
     after.get(..8).and_then(hex_word).ok_or_else(none)
 }
 
+/// Refuses `answer`, what U-Boot gave after `command`, which is `fdt move`, unless the tree was
+/// moved. After the command itself, the firmware the board arrived with then says nothing, and
+/// the one built from source where the tree now is; anything else is an error's text
+/// (`cmd/fdt.c`).
+pub fn fdt_moved(command: &str, answer: &str) -> Result<()> {
+    let said = answer.strip_suffix(PROMPT).unwrap_or(answer);
+    let said: Vec<&str> = said.lines().collect();
+    let place = |line: &str| {
+        line.strip_prefix("Working FDT set to ")
+            .is_some_and(|at| !at.is_empty() && at.bytes().all(|b| b.is_ascii_hexdigit()))
+    };
+    match said[..] {
+        [echo] if echo == command.trim_end() => Ok(()),
+        [echo, line] if echo == command.trim_end() && place(line) => Ok(()),
+        _ => Err(format!(
+            "U-Boot didn't move its device tree: it gave {answer:?}: nothing was started"
+        )),
+    }
+}
+
 /// The word eight hex digits are, and nothing for any other text: `from_str_radix` alone would
 /// take a sign.
 fn hex_word(digits: &str) -> Option<u32> {
@@ -608,7 +628,10 @@ pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
         (System::Guard1Breached, _) => {
             Err("the Takeover's control has one run, breach: it is built to fail the check".into())
         }
-        (System::Step0 | System::Step1 | System::Step3, _) => Err(
+        (
+            System::Step0 | System::Step1 | System::Step3 | System::Step4 | System::Step4Turned,
+            _,
+        ) => Err(
             "board-guard runs the guard, its Takeover and the Takeover's control, and no other \
              system"
                 .into(),
@@ -620,10 +643,25 @@ pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
 pub const PROMPT_WITHIN: Duration = Duration::from_secs(20);
 
 /// Has U-Boot start the image that is to be in the board's RAM already, with U-Boot at its
-/// prompt: `image` is the image's file as it was built. U-Boot's CRC-32 of what is in RAM is to
-/// be the file's, or nothing is started; and the timer is taken out of reset first
-/// ([`timer_out_of_reset`]), or nothing is started.
+/// prompt: `image` is the image's file as it was built, which is to have something in it.
+/// U-Boot's CRC-32 of what is in RAM is to be the file's; the timer is taken out of reset
+/// ([`timer_out_of_reset`]); and U-Boot is to have copied its device tree to where `bootm` is
+/// given it ([`fdt_moved`]). Or nothing is started.
 pub(crate) fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
+    board_start_with(c, image, true)
+}
+
+/// [`board_start`] for a system that reads no clock: the chip's timer is left as it is, and
+/// U-Boot is given no word to write. What it is given still writes RAM: `fdt move` copies its
+/// device tree, and `bootm` the image.
+pub(crate) fn board_start_untimed(c: &mut Conversation, image: &[u8]) -> Result<()> {
+    board_start_with(c, image, false)
+}
+
+fn board_start_with(c: &mut Conversation, image: &[u8], timer: bool) -> Result<()> {
+    if image.is_empty() {
+        return Err("the image built is empty: nothing was started".into());
+    }
     let [interrupt, crc, fdt, bootm] = board_commands(image.len());
     c.typed(&interrupt, PROMPT_WITHIN)?;
     let (in_ram, built) = (
@@ -636,8 +674,10 @@ pub(crate) fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
              nothing was started"
         ));
     }
-    timer_out_of_reset(c)?;
-    c.typed(&fdt, PROMPT_WITHIN)?;
+    if timer {
+        timer_out_of_reset(c)?;
+    }
+    fdt_moved(&fdt, &c.typed(&fdt, PROMPT_WITHIN)?)?;
     c.send(bootm.as_bytes())
 }
 
@@ -752,8 +792,7 @@ pub fn board(system: System, kernel: Kernel, part: Part, port: &Path) -> Result<
     board_part(system, kernel, part)?;
     let (env, _) = Env::new()?;
     let dir = system.dir(&env, kernel, Machine::Star64);
-    let file = dir.join("image.uimage");
-    let image = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let image = crate::image_in(&dir)?;
     let log = dir.join("guard-board.raw");
     if part == Part::Tries {
         let (attempts, partition, elf) = board_takeover_tries(&dir)?;

@@ -1,0 +1,13 @@
+[package]
+name = "tentzhen-console"
+version = "0.0.0"
+description = "The console for Tentzhen's RISC-V computer: a 9P server that holds the serial port and marks each line with the partition that wrote it, and the script its clients run in step 4"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# 9P's messages, the pages they go through and the server's side of a session: it goes into
+# partitions on seL4, with no standard library.
+[dependencies]
+tentzhen-ninep = { path = "../ninep" }

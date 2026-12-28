@@ -279,7 +279,8 @@ pub const DOCS: &str = "docs";
 /// An entry for code of our own that nothing proves lists its files and how many lines of code
 /// they hold, which a test recounts from the files (`our_trusted_code_has_the_lines_its_entry_gives`):
 /// the size of what is trusted, counted in CI (`docs/riscv-computer.md`, "The proof bar"). Code that
-/// isn't ours isn't counted by lines: seL4 counts as one entry ("What carries from baleen").
+/// isn't ours isn't counted by lines: seL4 counts as one entry ("What carries from baleen"). Code of
+/// our own that a proof holds is no entry: it is a [`Proved`].
 #[derive(Debug, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct Trusted {
@@ -295,6 +296,52 @@ pub struct Trusted {
     pub record: String,
 }
 
+/// Code of ours that a proof holds, with the proof's own text: what the trusted base's entries
+/// for our code are counted against ("Our unproved code is to be kept smaller than our proved
+/// code", `docs/riscv-computer.md`, "What carries from baleen"). It is in the trusted base's file
+/// and is no entry of it: nothing rests on it as assumed.
+///
+/// `code` is files that are built, and every function in them is to carry a contract, which a
+/// test holds (`crates/repo`, `a_proved_file_has_no_function_without_a_contract`). `proof` is
+/// files that only the prover reads. A contract is the prover's too, and so is each other line
+/// of a code file that is for Verus alone, so those lines are counted with the proof and not
+/// with the code ([`lines_for_verus`]).
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Proved {
+    pub id: String,
+    /// What is proved of the code, in words.
+    pub proves: String,
+    /// The claim the proof grades `proven`, by its id in project #7's steps.
+    pub claim: String,
+    /// The entries the proof rests on: what it is read against, and its tools.
+    pub rests_on: Vec<String>,
+    /// The Rust files that are proved, from the repo root. A file is listed once in the file.
+    pub code: Vec<String>,
+    /// How many lines of code they hold: [`lines_of_code`] less [`lines_for_verus`].
+    pub lines: u32,
+    /// The Rust files that are the proof's own text, from the repo root.
+    #[serde(default)]
+    pub proof: Vec<String>,
+    /// How many lines the proof is: `proof`'s files by [`lines_of_code`], and `code`'s by
+    /// [`lines_for_verus`].
+    pub proof_lines: u32,
+    /// The file this came from, relative to the repo root. Set on load, never written in a record.
+    #[serde(skip)]
+    pub record: String,
+}
+
+/// The count: the lines of our code that nothing proves (every entry's `lines`), of our code
+/// that is proved (every [`Proved`]'s `lines`), and of proof (their `proof_lines`). Given in the
+/// file, and refused on load unless each is that sum.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Count {
+    pub unproved: u32,
+    pub proved: u32,
+    pub proof: u32,
+}
+
 /// How many lines of code a Rust file holds, as the trusted base counts them: its lines that,
 /// trimmed, are neither empty nor start with `//`, before its first line that is `#[cfg(test)]`.
 /// Only what [`tests_come_last`] allows after that line goes uncounted.
@@ -306,6 +353,37 @@ pub fn lines_of_code(text: &str) -> u32 {
         }
         if !line.is_empty() && !line.starts_with("//") {
             lines += 1;
+        }
+    }
+    lines
+}
+
+/// How many of the lines [`lines_of_code`] counts in a Rust file are for Verus alone, in a file
+/// that other compilers build too: each attribute that begins `#[cfg_attr(verus_keep_ghost,`,
+/// to its end, and each `#[cfg(verus_keep_ghost)]` with the next line of code after it, which it
+/// keeps from the other compilers. An attribute ends on its first line when that ends `)]`, and
+/// else on the next line that is `))]`, as a contract is written.
+pub fn lines_for_verus(text: &str) -> u32 {
+    let mut lines = 0;
+    let mut inside = false;
+    let mut next = false;
+    for line in text.lines().map(str::trim) {
+        if line == "#[cfg(test)]" {
+            break;
+        }
+        let counted = !line.is_empty() && !line.starts_with("//");
+        if inside {
+            lines += u32::from(counted);
+            inside = line != "))]";
+        } else if line.starts_with("#[cfg_attr(verus_keep_ghost,") {
+            lines += 1;
+            inside = !line.ends_with(")]");
+        } else if line == "#[cfg(verus_keep_ghost)]" {
+            lines += 1;
+            next = true;
+        } else if next && counted {
+            lines += 1;
+            next = false;
         }
     }
     lines
@@ -349,6 +427,9 @@ fn rust_file(path: &str) -> bool {
 struct TrustedBase {
     #[serde(default)]
     entry: Vec<Trusted>,
+    #[serde(default)]
+    proved: Vec<Proved>,
+    count: Option<Count>,
 }
 
 /// A key in snake case: lowercase words joined by underscores, starting with a letter.
@@ -458,6 +539,10 @@ pub struct Catalogue {
     pub builds: BTreeMap<String, Vec<Build>>,
     /// The trusted base's entries, in the file's order.
     pub trusted_base: Vec<Trusted>,
+    /// Our code that a proof holds, in the trusted base's file, in its order.
+    pub proved: Vec<Proved>,
+    /// The trusted base's count of lines, when the file gives one.
+    pub count: Option<Count>,
     /// Every file exactly as read, the trusted base then records then drawings then site documents
     /// (the disclaimer, then `docs/`'s Markdown, then the drawings in `docs/img/`)
     /// then the lab's limits then the lab-target list then the lab log then the measurement
@@ -623,8 +708,8 @@ impl Catalogue {
     }
 
     /// Adds project #7's steps, after the trusted base and the measurement records, refusing what
-    /// [`steps::parse`] refuses, a `trusted` that names no entry and a `record` that names no
-    /// measurement record.
+    /// [`steps::parse`] refuses, a `trusted` that names no entry, a `record` that names no
+    /// measurement record, and proved code whose claim no step has with a `proof`.
     pub fn with_steps(mut self, file: Source) -> Result<Self, String> {
         let steps = steps::parse(&file)?;
         for s in &steps {
@@ -646,6 +731,18 @@ impl Catalogue {
                 }
             }
         }
+        for p in &self.proved {
+            let proven = steps
+                .iter()
+                .flat_map(|s| &s.claim)
+                .any(|c| c.id == p.claim && c.proof.is_some());
+            if !proven {
+                return Err(format!(
+                    "{TRUSTED_BASE}: {} names claim {:?}, which no step has with a `proof`",
+                    p.id, p.claim
+                ));
+            }
+        }
         self.steps = steps;
         self.sources.push(file);
         Ok(self)
@@ -665,9 +762,14 @@ impl Catalogue {
     ) -> Result<Self, String> {
         let TrustedBase {
             entry: mut trusted_base,
+            mut proved,
+            count,
         } = toml::from_str(&base.text).map_err(|e| format!("{}: {e}", base.path))?;
         for e in &mut trusted_base {
             e.record = base.path.clone();
+        }
+        for p in &mut proved {
+            p.record = base.path.clone();
         }
         for (i, e) in trusted_base.iter().enumerate() {
             if !plain(&e.id) {
@@ -699,6 +801,70 @@ impl Catalogue {
                 if e.code[..j].contains(file) || earlier.any(|f| f == file) {
                     return Err(format!("{}: file {file} is listed twice", base.path));
                 }
+            }
+        }
+        for (i, p) in proved.iter().enumerate() {
+            if !plain(&p.id) {
+                return Err(format!(
+                    "{}: id {:?} must be lowercase letters, digits and hyphens",
+                    base.path, p.id
+                ));
+            }
+            if proved[..i].iter().any(|d| d.id == p.id) || trusted_base.iter().any(|e| e.id == p.id)
+            {
+                return Err(format!("{}: id {} is used twice", base.path, p.id));
+            }
+            if p.proves.is_empty() || !plain(&p.claim) {
+                return Err(format!(
+                    "{}: {} says what is proved, and names its claim",
+                    base.path, p.id
+                ));
+            }
+            if p.rests_on.is_empty() {
+                return Err(format!("{}: {} rests on nothing", base.path, p.id));
+            }
+            if let Some(r) = p
+                .rests_on
+                .iter()
+                .find(|r| !trusted_base.iter().any(|e| &e.id == *r))
+            {
+                return Err(format!(
+                    "{}: {} rests on {r:?}, which is no entry",
+                    base.path, p.id
+                ));
+            }
+            if p.code.is_empty() {
+                return Err(format!("{}: {} proves no code", base.path, p.id));
+            }
+            let files: Vec<&String> = p.code.iter().chain(&p.proof).collect();
+            for (j, file) in files.iter().enumerate() {
+                if !rust_file(file) {
+                    return Err(format!(
+                        "{}: {}'s file {file:?} must be a Rust file named from the repo root",
+                        base.path, p.id
+                    ));
+                }
+                let mut earlier = trusted_base.iter().flat_map(|d| &d.code).chain(
+                    proved[..i]
+                        .iter()
+                        .flat_map(|d| d.code.iter().chain(&d.proof)),
+                );
+                if files[..j].contains(file) || earlier.any(|f| f == *file) {
+                    return Err(format!("{}: file {file} is listed twice", base.path));
+                }
+            }
+        }
+        if let Some(count) = count {
+            let sums = Count {
+                unproved: trusted_base.iter().filter_map(|e| e.lines).sum(),
+                proved: proved.iter().map(|p| p.lines).sum(),
+                proof: proved.iter().map(|p| p.proof_lines).sum(),
+            };
+            if count != sums {
+                return Err(format!(
+                    "{}: its count is {count:?}, and what it lists comes to {sums:?}",
+                    base.path
+                ));
             }
         }
 
@@ -750,6 +916,8 @@ impl Catalogue {
             parts,
             builds,
             trusted_base,
+            proved,
+            count,
             sources: std::iter::once(base)
                 .chain(part_sources)
                 .chain(build_sources)
@@ -1451,6 +1619,115 @@ mod tests {
             ),
             "file a.rs is listed twice",
         );
+
+        // Code of ours that a proof holds, its proof, and the count of all three.
+        let item = "[[proved]]\nid = \"reader\"\nproves = \"x\"\nclaim = \"c\"\n\
+                    rests_on = [\"layout\"]\ncode = [\"r.rs\"]\nlines = 5\n\
+                    proof = [\"p.rs\"]\nproof_lines = 7\n";
+        let count = "[count]\nunproved = 3\nproved = 5\nproof = 7\n";
+        let whole = format!("{}{item}{count}", ours("layout", "\"l.rs\""));
+        let cat = Catalogue::from_sources(&src(TRUSTED_BASE, &whole), &[], &[]).unwrap();
+        assert_eq!(cat.proved.len(), 1);
+        assert_eq!(cat.proved[0].code, ["r.rs"]);
+        assert_eq!(cat.proved[0].proof, ["p.rs"]);
+        assert_eq!((cat.proved[0].lines, cat.proved[0].proof_lines), (5, 7));
+        assert_eq!(cat.proved[0].record, TRUSTED_BASE);
+        assert_eq!(
+            cat.count,
+            Some(Count {
+                unproved: 3,
+                proved: 5,
+                proof: 7
+            })
+        );
+        let no_count = whole.replace(count, "");
+        let cat = Catalogue::from_sources(&src(TRUSTED_BASE, &no_count), &[], &[]).unwrap();
+        assert_eq!(cat.count, None, "a file may give no count");
+        let no_proof = whole
+            .replace("proof = [\"p.rs\"]\nproof_lines = 7\n", "proof_lines = 0\n")
+            .replace("proof = 7", "proof = 0");
+        assert!(Catalogue::from_sources(&src(TRUSTED_BASE, &no_proof), &[], &[]).is_ok());
+        for (old, new, because) in [
+            ("id = \"reader\"", "id = \"Reader\"", "lowercase letters"),
+            (
+                "id = \"reader\"",
+                "id = \"layout\"",
+                "id layout is used twice",
+            ),
+            ("proves = \"x\"", "proves = \"\"", "says what is proved"),
+            ("claim = \"c\"", "claim = \"a claim\"", "names its claim"),
+            (
+                "rests_on = [\"layout\"]",
+                "rests_on = []",
+                "rests on nothing",
+            ),
+            (
+                "rests_on = [\"layout\"]",
+                "rests_on = [\"layout\", \"nothing\"]",
+                "rests on \"nothing\", which is no entry",
+            ),
+            ("code = [\"r.rs\"]", "code = []", "proves no code"),
+            (
+                "code = [\"r.rs\"]",
+                "code = [\"r.toml\"]",
+                "must be a Rust file named from the repo root",
+            ),
+            (
+                "proof = [\"p.rs\"]",
+                "proof = [\"../p.rs\"]",
+                "must be a Rust file named from the repo root",
+            ),
+            (
+                "code = [\"r.rs\"]",
+                "code = [\"l.rs\"]",
+                "file l.rs is listed twice",
+            ),
+            (
+                "proof = [\"p.rs\"]",
+                "proof = [\"r.rs\"]",
+                "file r.rs is listed twice",
+            ),
+            (
+                "code = [\"r.rs\"]",
+                "code = [\"r.rs\", \"r.rs\"]",
+                "file r.rs is listed twice",
+            ),
+            ("lines = 5\n", "", "missing field `lines`"),
+            ("proof_lines = 7\n", "", "missing field `proof_lines`"),
+            ("claim = \"c\"\n", "", "missing field `claim`"),
+            (
+                "proves = \"x\"",
+                "proves = \"x\"\nby = \"y\"",
+                "unknown field `by`",
+            ),
+            ("unproved = 3", "unproved = 4", "its count is"),
+            ("proved = 5", "proved = 6", "its count is"),
+            ("proof = 7", "proof = 8", "its count is"),
+            ("proof = 7", "proof = 7\nspecs = 1", "unknown field `specs`"),
+            ("proof = 7\n", "", "missing field `proof`"),
+        ] {
+            assert_eq!(whole.matches(old).count(), 1, "{old}");
+            refused(&whole.replace(old, new), because);
+        }
+        let its_code = item
+            .replace("id = \"reader\"", "id = \"other\"")
+            .replace("p.rs", "q.rs");
+        refused(
+            &format!("{}{item}{its_code}", ours("layout", "\"l.rs\"")),
+            "file r.rs is listed twice",
+        );
+        let twice = format!(
+            "{whole}{}",
+            item.replace("r.rs", "s.rs").replace("p.rs", "q.rs")
+        );
+        refused(&twice, "id reader is used twice");
+        let again = item
+            .replace("id = \"reader\"", "id = \"other\"")
+            .replace("r.rs", "s.rs");
+        refused(
+            &format!("{}{item}{again}", ours("layout", "\"l.rs\"")),
+            "file p.rs is listed twice",
+        );
     }
 
     #[test]
@@ -1535,6 +1812,116 @@ mod tests {
         );
         let record = "[[step.claim]]\nid = \"a\"\nsays = \"x\"\nrecord = \"nothing\"\n";
         assert!(with(record).is_err(), "a record naming no record");
+
+        // Proved code names a claim that some step has with a `proof`.
+        let proved = |claim: &str, claims: &str| {
+            let text = format!(
+                "{}[[proved]]\nid = \"reader\"\nproves = \"x\"\nclaim = \"{claim}\"\n\
+                 rests_on = [\"entry\"]\ncode = [\"r.rs\"]\nlines = 1\nproof_lines = 0\n",
+                base().text
+            );
+            Catalogue::from_sources(&src(TRUSTED_BASE, &text), &[], &[])
+                .unwrap()
+                .with_steps(src(steps::STEPS, &step(0, true, claims)))
+        };
+        let proven = "[[step.claim]]\nid = \"p\"\nsays = \"x\"\nproof = \"r.rs; Verus 1\"\n";
+        assert!(proved("p", &format!("{shown}{proven}")).is_ok());
+        for (claim, claims, why) in [
+            ("q", format!("{shown}{proven}"), "a claim no step has"),
+            (
+                "a",
+                format!("{shown}{proven}"),
+                "a claim that is tested, not proven",
+            ),
+            (
+                "p",
+                shown.to_string(),
+                "a claim no step has, with no proof in any",
+            ),
+        ] {
+            let err = proved(claim, &claims).err().unwrap_or_default();
+            assert!(
+                err.contains("which no step has with a `proof`"),
+                "{why}: {err}"
+            );
+        }
+    }
+
+    #[test]
+    fn a_line_for_verus_is_a_contract_s_or_one_kept_for_verus_alone() {
+        let file = "#[cfg(verus_keep_ghost)]\n\
+                    use vstd::prelude::*;\n\
+                    \n\
+                    /// A function.\n\
+                    #[cfg_attr(verus_keep_ghost, verus_verify)]\n\
+                    #[cfg_attr(verus_keep_ghost, verus_spec(r =>\n\
+                    \x20   ensures\n\
+                    \n\
+                    \x20       // why\n\
+                    \x20       r == f(a)[(0)],\n\
+                    ))]\n\
+                    fn a() -> u8 {\n\
+                    \x20   1\n\
+                    }\n";
+        assert_eq!(lines_of_code(file), 10);
+        assert_eq!(lines_for_verus(file), 7, "all but the function's three");
+        for (text, lines, why) in [
+            ("", 0, "nothing"),
+            ("fn a() {}\n", 0, "code"),
+            (
+                "#[cfg_attr(kani, derive(kani::Arbitrary))]\nstruct A;\n",
+                0,
+                "an attribute for another tool",
+            ),
+            (
+                "#[cfg(verus_keep_ghost)]\nmod layout;\nmod reader;\n",
+                2,
+                "a module kept for Verus, and not the one after it",
+            ),
+            (
+                "#[cfg(verus_keep_ghost)]\n// why\n\nuse a::*;\nuse b::*;\n",
+                2,
+                "a comment and a blank line between the two",
+            ),
+            (
+                "#[cfg(verus_keep_ghost)]\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nfn a() {}\n",
+                3,
+                "an attribute between the two",
+            ),
+            (
+                "#[cfg(verus_keep_ghost)]\n// why\n",
+                1,
+                "a comment after it, and no code",
+            ),
+            (
+                "#[cfg(not(verus_keep_ghost))]\nmod plain;\n",
+                0,
+                "a module kept from Verus",
+            ),
+            (
+                "    #[cfg_attr(verus_keep_ghost, verus_spec(r =>\n        ensures r == 1,\n    ))]\n    fn a() {}\n",
+                3,
+                "a contract in an impl, indented",
+            ),
+            (
+                "#[cfg_attr(verus_keep_ghost, verifier::rlimit(100))]\nfn a() {}\n",
+                1,
+                "an attribute on one line",
+            ),
+            (
+                "fn a() {}\n#[cfg(test)]\n#[cfg_attr(verus_keep_ghost, verus_verify)]\nmod tests;\n",
+                0,
+                "after the tests begin",
+            ),
+            (
+                "#[cfg_attr(verus_keep_ghost, verus_spec(r =>\n    ensures r == 1,\n)]\nfn a() {}\n",
+                4,
+                "a contract that does not end as one is written takes what follows",
+            ),
+        ] {
+            assert_eq!(lines_for_verus(text), lines, "{why}");
+            assert!(lines_for_verus(text) <= lines_of_code(text), "{why}");
+        }
     }
 
     /// The count stops at a file's first `#[cfg(test)]`, so nothing but its tests may follow it.
@@ -1627,6 +2014,62 @@ mod tests {
                 e.lines
             );
         }
+    }
+
+    /// The other side of the count (`docs/riscv-computer.md`, "What carries from baleen"): each
+    /// `[[proved]]` gives the lines of its code, which are its files' less their lines for Verus
+    /// alone ([`lines_for_verus`]), and of its proof, which are its proof's files' and those
+    /// lines; the files hold that many. And the file gives its count, which the load holds to
+    /// the sums of what it lists.
+    #[test]
+    fn our_proved_code_and_its_proof_have_the_lines_given() {
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+        let cat = repo();
+        assert!(
+            !cat.proved.is_empty(),
+            "nothing of ours is listed as proved"
+        );
+        for p in &cat.proved {
+            let read = |file: &String| {
+                let text = fs::read_to_string(root.join(file))
+                    .unwrap_or_else(|err| panic!("{TRUSTED_BASE}: {}: {file}: {err}", p.id));
+                assert!(
+                    tests_come_last(&text),
+                    "{TRUSTED_BASE}: {}: {file}: something besides its tests follows its first \
+                     #[cfg(test)], which the count stops at",
+                    p.id
+                );
+                text
+            };
+            let (mut code, mut proof) = (0, 0);
+            for file in &p.code {
+                let text = read(file);
+                let contracts = lines_for_verus(&text);
+                code += lines_of_code(&text) - contracts;
+                proof += contracts;
+            }
+            for file in &p.proof {
+                proof += lines_of_code(&read(file));
+            }
+            assert_eq!(
+                (p.lines, p.proof_lines),
+                (code, proof),
+                "{TRUSTED_BASE}: {} gives {} lines of code and {} of proof; its files hold \
+                 {code} and {proof}",
+                p.id,
+                p.lines,
+                p.proof_lines
+            );
+        }
+        let count = cat.count.expect("the trusted base gives its count");
+        assert_eq!(
+            count,
+            Count {
+                unproved: cat.trusted_base.iter().filter_map(|e| e.lines).sum(),
+                proved: cat.proved.iter().map(|p| p.lines).sum(),
+                proof: cat.proved.iter().map(|p| p.proof_lines).sum(),
+            }
+        );
     }
 
     fn repo() -> Catalogue {

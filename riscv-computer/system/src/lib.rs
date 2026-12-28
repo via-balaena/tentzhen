@@ -279,6 +279,44 @@ pub const STEP3_PRIORITY: u8 = 100;
 const _: () = assert!(abi::COUNT_STRIDE == 2 * PAGE);
 const _: () = assert!(abi::TURN_TAKERS == STEP3_TICKS.len() - 1);
 
+/// The scheduler domains step 4's three partitions run in, the console's and then each
+/// client's, b's and c's, which its policy names for them: none the initializer's, and no two
+/// the same.
+pub const STEP4_CONSOLE_DOMAIN: u8 = 1;
+pub const STEP4_CLIENT_DOMAINS: [u8; abi::CLIENTS] = [2, 3];
+const _: () = assert!(
+    STEP4_CONSOLE_DOMAIN != policy::INITIALIZER_DOMAIN
+        && STEP4_CLIENT_DOMAINS[0] != policy::INITIALIZER_DOMAIN
+        && STEP4_CLIENT_DOMAINS[1] != policy::INITIALIZER_DOMAIN
+        && STEP4_CONSOLE_DOMAIN != STEP4_CLIENT_DOMAINS[0]
+        && STEP4_CONSOLE_DOMAIN != STEP4_CLIENT_DOMAINS[1]
+        && STEP4_CLIENT_DOMAINS[0] != STEP4_CLIENT_DOMAINS[1]
+);
+/// Step 4's domain schedule: each domain, in the order the schedule runs them, and how many
+/// kernel ticks its turn lasts: a tick each, a round of three. A client's request waits for
+/// the console's next turn, and the reply for the client's.
+pub const STEP4_TICKS: [(u8, u64); 3] = [
+    (STEP4_CONSOLE_DOMAIN, 1),
+    (STEP4_CLIENT_DOMAINS[0], 1),
+    (STEP4_CLIENT_DOMAINS[1], 1),
+];
+/// The priority of each partition's one thread. It decides nothing: see [`STEP1_PRIORITY`].
+pub const STEP4_PRIORITY: u8 = 100;
+/// What each of step 4's clients' channels shows, b's and then c's: the letter the client is
+/// told is its partition's, which the console marks its lines with, and the names of the
+/// console's files in its root. With the pages a partition maps, it is the partition's
+/// namespace, which step 4's policy names for it.
+pub const STEP4_SHOWS: [(u8, &[&str]); abi::CLIENTS] =
+    [(b'b', &["cons", "hello"]), (b'c', &["cons"])];
+/// The same the other way round, for the control: b's channel shows `cons` alone, and c's
+/// `cons` and `hello`.
+pub const STEP4_TURNED_SHOWS: [(u8, &[&str]); abi::CLIENTS] =
+    [(b'b', &["cons"]), (b'c', &["cons", "hello"])];
+// A partition finds each next page it shares this far past the one before ([`partition`]).
+const _: () = assert!(abi::CHANNEL_STRIDE == 2 * PAGE);
+// What step 4's threads are told is in the register [`partition`] puts a counter's number in.
+const _: () = assert!(abi::ARG_VIEWS == abi::ARG_COUNTER && abi::ARG_NAME == abi::ARG_COUNTER);
+
 /// Each thread's CNode holds two slots: step 0's threads use slot [`abi::FAULT_ENDPOINT_SLOT`],
 /// and step 1's none.
 const CNODE_BITS: u8 = 1;
@@ -435,6 +473,25 @@ pub struct Step3Layout {
     pub read_at: [u64; abi::TURN_TAKERS],
     /// Where b maps its own count page, and c its own, each to read and write.
     pub counted_at: [u64; abi::TURN_TAKERS],
+}
+
+/// Where step 4's description puts each partition's thread's pieces, and where each partition
+/// maps what it holds or shares, for its tests.
+#[derive(Clone, Copy, Debug)]
+pub struct Step4Layout {
+    pub console: ThreadLayout,
+    /// b's thread's pieces, then c's.
+    pub clients: [ThreadLayout; abi::CLIENTS],
+    /// Where the console maps the serial port.
+    pub uart: u64,
+    /// Where the console maps b's page, and then c's, each to read.
+    pub heard_at: [u64; abi::CLIENTS],
+    /// Where the console maps its own page for b, and then for c, each to read and write.
+    pub answered_at: [u64; abi::CLIENTS],
+    /// Where b maps its own page, and c its own, each to read and write.
+    pub asked_at: [u64; abi::CLIENTS],
+    /// Where b maps the console's page for it, and c the console's for it, each to read.
+    pub told_at: [u64; abi::CLIENTS],
 }
 
 /// One thing a thread tries in the pump guard's Takeover: the thread's TCB's name, which the debug
@@ -742,7 +799,9 @@ struct Thread<'a> {
     fault_endpoint: u64,
     /// Where a page is that it is to try to read and doesn't map, or 0 ([`abi::ARG_PAGE`]).
     probe: u64,
-    /// The CSR number of a counter it is to try to read, or 0 ([`abi::ARG_COUNTER`]).
+    /// The CSR number of a counter it is to try to read, or 0 ([`abi::ARG_COUNTER`]). For
+    /// step 4's threads it is what that register tells them: the console its channels' views
+    /// ([`abi::ARG_VIEWS`]), a client its partition's letter ([`abi::ARG_NAME`]).
     counter: u64,
     /// The physical address its IPC buffer's frame is to be at, if one is given.
     ipc_paddr: Option<u64>,
@@ -1521,6 +1580,126 @@ pub fn step3(
     };
     let mut spec = b.finish(sizes)?;
     schedule(&mut spec, &STEP3_TICKS);
+    Ok((spec, layout))
+}
+
+/// Step 4's system (`docs/riscv-computer.md`, "The steps"), for the partition image `image`:
+/// three partitions, each its own address space, all from `image`, each with one thread, which
+/// the role register tells apart. The console holds the serial port, to read and write. The
+/// clients, b and c, hold no device. Four pages of RAM are each in two partitions, a channel
+/// of two for each client: the client's page, `asks_b` or `asks_c`, which the client maps to
+/// read and write and the console to read, and the console's page for that client, `told_b`
+/// or `told_c`, which the console maps to read and write and the client to read. The console
+/// maps b's two and then c's, each pair the client's page first, [`abi::CHANNEL_STRIDE`]
+/// apart, and its thread is told where the first is; each client maps its own page and then
+/// the console's for it, as far apart, and is told where its own is. The console's thread is
+/// told besides what each channel shows, in one word, and each client's its partition's
+/// letter ([`STEP4_SHOWS`]; `tentzhen-console`, `Views::from_word`). So which channel a client
+/// speaks through, and what the console shows it there, are both fixed here, and the program
+/// holds neither. Each partition's thread runs in a domain of its own, and the domain schedule
+/// runs them in turn, the console's first, a tick each ([`STEP4_TICKS`]). No thread has a
+/// capability in its CNode, nor a fault endpoint: a fault stops it.
+pub fn step4(image: &Image, sizes: &Sizes) -> Result<(InputSpec, Step4Layout), String> {
+    step4_showing(image, sizes, &STEP4_SHOWS)
+}
+
+/// [`step4`] with each client's channel showing what `shows` says, b's and then c's: a letter
+/// and the names of the console's files. Refused if the console would take no such views
+/// (`tentzhen-console`, `views_word`, `Views::from_word`).
+pub fn step4_showing(
+    image: &Image,
+    sizes: &Sizes,
+    shows: &[(u8, &[&str]); abi::CLIENTS],
+) -> Result<(InputSpec, Step4Layout), String> {
+    let views = tentzhen_console::views_word(shows).ok_or(format!(
+        "{shows:?}: a file the console has none of, or one twice"
+    ))?;
+    tentzhen_console::Views::<{ abi::CLIENTS }>::from_word(views)
+        .map_err(|e| format!("{shows:?}: no views of the console's: {e:?}"))?;
+    let mut b = Builder {
+        objects: Vec::new(),
+    };
+    let uart = b.frame("uart", Some(UART_PADDR), no_fill());
+    // Each client's page, and the console's for it.
+    let channels = [("asks_b", "told_b"), ("asks_c", "told_c")].map(|(asks, told)| {
+        (
+            b.frame(asks, None, no_fill()),
+            b.frame(told, None, no_fill()),
+        )
+    });
+    let thread = |role, told| Thread {
+        name: "main",
+        role,
+        priority: STEP4_PRIORITY,
+        caps: Vec::new(),
+        fault_endpoint: 0,
+        probe: 0,
+        counter: told,
+        ipc_paddr: None,
+        stack_paddr: None,
+        page: Some(0),
+        clock: None,
+    };
+    let shared = |frame, write| Extra {
+        frame,
+        write,
+        cached: true,
+    };
+    let extras: Vec<Extra> = channels
+        .iter()
+        .flat_map(|&(asks, told)| [shared(asks, false), shared(told, true)])
+        .collect();
+    let (console, console_uart, at) = partition(
+        &mut b,
+        "console_",
+        image,
+        vec![thread(abi::ROLE_CONSOLE, views)],
+        Some(uart),
+        &extras,
+        STEP4_CONSOLE_DOMAIN,
+    )?;
+    let apart = |at: &[u64]| {
+        (0..)
+            .zip(at)
+            .all(|(i, &page)| page == at[0] + i * abi::CHANNEL_STRIDE)
+    };
+    if !apart(&at) {
+        return Err(format!(
+            "the console's pages are at {at:#x?}, not {:#x} apart",
+            abi::CHANNEL_STRIDE
+        ));
+    }
+    let heard_at: [u64; abi::CLIENTS] = std::array::from_fn(|i| at[2 * i]);
+    let answered_at: [u64; abi::CLIENTS] = std::array::from_fn(|i| at[2 * i + 1]);
+    let mut clients = Vec::new();
+    for (((prefix, &(asks, told)), domain), &(name, _)) in ["b_", "c_"]
+        .into_iter()
+        .zip(&channels)
+        .zip(STEP4_CLIENT_DOMAINS)
+        .zip(shows)
+    {
+        let extras = [shared(asks, true), shared(told, false)];
+        let client = vec![thread(abi::ROLE_CLIENT, u64::from(name))];
+        let (threads, _, at) = partition(&mut b, prefix, image, client, None, &extras, domain)?;
+        if !apart(&at) {
+            return Err(format!(
+                "{prefix}'s pages are at {at:#x?}, not {:#x} apart",
+                abi::CHANNEL_STRIDE
+            ));
+        }
+        clients.push((threads[0], at[0], at[1]));
+    }
+    let layout = Step4Layout {
+        console: console[0],
+        clients: [clients[0].0, clients[1].0],
+        uart: console_uart,
+        heard_at,
+        answered_at,
+        asked_at: [clients[0].1, clients[1].1],
+        told_at: [clients[0].2, clients[1].2],
+    };
+    let mut spec = b.finish(sizes)?;
+    schedule(&mut spec, &STEP4_TICKS);
     Ok((spec, layout))
 }
 

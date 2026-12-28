@@ -13,6 +13,17 @@
 # (`tests_come_last` and `our_trusted_code_has_the_lines_its_entry_gives`, in crates/records).
 # Code that isn't ours isn't counted by lines: seL4 counts as one entry (docs/riscv-computer.md,
 # "What carries from baleen").
+#
+# Code of ours that a proof holds is no entry: it is listed under `[[proved]]`, after the entries,
+# with the claim its proof grades `proven` (`claim`), the entries the proof rests on (`rests_on`),
+# its files (`code`, every function of which is to carry a contract) and the proof's own files
+# (`proof`, which only the prover reads). `lines` is the code without its lines for Verus alone,
+# which are its contracts, the marks beside them and what it uses of the proof, and `proof_lines`
+# is the proof's files and those lines (`lines_for_verus`, in crates/records). A file is listed
+# once in this file. `[count]`, last, is the three sums: our code that nothing
+# proves, our code that is proved, and proof. crates/records refuses the file unless each is the
+# sum of what is listed, and CI recounts what is listed from the files
+# (`our_proved_code_and_its_proof_have_the_lines_given`).
 
 [[entry]]
 id = "silicon"
@@ -165,12 +176,21 @@ makes of the board's timer, which has counted there (jh7110-timer), the pump sid
 own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
-file), and what \
+file), step 4's partitions (riscv-computer/step4), a console and its two clients, with what they \
+run: 9P's messages, the page that carries a frame between two partitions, and a server's side of \
+a channel (firmware/ninep, but for its reader of a frame, which Verus proves and which is \
+counted as proved, `nine-p-reader` below: Kani checks some of each of the rest but the \
+client's side to a bound, docs/riscv-computer.md, "Step 4 has begun"; the lines counted here \
+include the Kani harnesses, which are in those files, and the attributes that mark its types \
+and constants for Verus), and the console that marks each line with its channel \
+and shows each channel the files a word says, \
+with the script its clients run (firmware/console), and what \
 their threads find in their registers at their first instruction (partition-abi)."""
 code = [
     "riscv-computer/step0/src/main.rs",
     "riscv-computer/step1/src/main.rs",
     "riscv-computer/step3/src/main.rs",
+    "riscv-computer/step4/src/main.rs",
     "riscv-computer/turns/src/lib.rs",
     "riscv-computer/guard1/src/main.rs",
     "riscv-computer/goldfish-rtc/src/lib.rs",
@@ -178,8 +198,48 @@ code = [
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
     "firmware/pump-guard/src/lib.rs",
+    "firmware/ninep/src/lib.rs",
+    "firmware/ninep/src/page.rs",
+    "firmware/ninep/src/serve.rs",
+    "firmware/ninep/src/channel.rs",
+    "firmware/console/src/lib.rs",
 ]
-lines = 1715
+lines = 4491
+
+[[entry]]
+id = "nine-p-layout"
+assumes = """
+That 9P's layout as firmware/ninep/src/layout.rs writes it is the manual's (plan9foundation/plan9 \
+at ed1a9c21, `sys/man/5/0intro` and the pages of its messages, with the numbers of \
+`sys/include/fcall.h`): what a message's frame is (`frame`, with `p_fields`, `kind_of` and what \
+they are written in), and which messages can be written (`wf`). And that what the reader's \
+contracts take a message to be is that message (`message_view`, `names_view` and `qids_view`, \
+with `MessageV`, `NamesV` and `QidsV`, at the head of layout.rs). The proof holds the \
+reader to that layout (`nine-p-proved`), and nothing holds the layout to the manual but \
+reading the two; on the frames the tests take from Plan 9's own C it is the same, since the \
+reader reads them as the tests say. A message there is one by its layout alone: the manual \
+has a string be UTF-8 with no NUL and a version's begin with 9P, and the layout takes any \
+bytes; and nothing of a session is in it. The lines counted here are the file's, which only \
+Verus reads: what a message is taken to be, the layout, and the statements of what is proved \
+of it. The lemmas under those are in another file, and are counted as proof (`nine-p-reader`)."""
+code = ["firmware/ninep/src/layout.rs"]
+lines = 309
+
+[[entry]]
+id = "verus"
+assumes = """
+Verus, in its makers' build of release 0.2026.07.12.0b42f4c, and the Z3 it brings: that what they \
+accept is so. That Z3 is 4.12.5 in the build for an arm64 Mac, which says so when run, and the \
+build the gate runs holds that version as a string (read 2026-12-28, not run). Verus's own \
+statements of what Rust's library does, where a proof of ours calls it (in firmware/ninep: a \
+slice's `len`, `split_at`, `is_empty` and indexing, and `usize::try_from`). That a `usize` is 32 \
+bits or 64, which Verus gives every proof (`a_word_is_32_or_64_bits`, \
+firmware/ninep/src/lemmas.rs, is where that shows). And that a function means to the compiler \
+that builds it what it meant to the one Verus read it with, rustc 1.96.0, under the edition Cargo \
+builds it under, which the gate's step tells Verus: a contract is attributes that only Verus \
+sees, so what is built is the function Verus read, by another compiler. That nothing in the crate \
+tells Verus to take a thing unproved, or shows it another function than is built, is held for a \
+list of ways and no further (`nine-p-proof-held`)."""
 
 [[entry]]
 id = "riscv-computer-description"
@@ -188,7 +248,8 @@ Project #7's system description, ours, which nothing proves (riscv-computer/syst
 it writes is what rust-sel4's initializer builds, every capability included; the check that it \
 keeps to its policy, written from l4v's definitions, which nothing proves it matches, with a \
 rule of the check's own for how long a label's domain is to run and to wait in the schedule, \
-read as seL4's source runs it; and the \
+read as seL4's source runs it, and one for what each client of a 9P server is shown, read \
+from the registers the description sets and the page tables it builds; and the \
 reader of the platform that check holds each object at a fixed address to, from the two files \
 seL4's build writes from QEMU's device tree (sel4-build, qemu), or for the board from seL4's own \
 for the Star64 (sel4), its RAM and device memory and the \
@@ -198,7 +259,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2118
+lines = 2471
 
 [[entry]]
 id = "riscv-computer-build"
@@ -228,7 +289,14 @@ section) (guard.rs), \
 and for step 3 reads what its timekeeper says it measured and holds it to the description's \
 schedule and the kernel's tick, on QEMU, whose time it sets to the count of instructions run, \
 and over the board's serial port, where it starts the image as it starts the guard's (tested \
-against the stand-in; nothing of step 3's has run on the board) (turns.rs), \
+against the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 3 has begun") \
+(turns.rs), \
+and for step 4 and its control reads what the console's port gives line by line, by each \
+line's mark, and holds each client's lines to its name and what the description's view of the \
+console is to give it, on QEMU and, for step 4, over the board's \
+serial port, where it starts the image and types no write to the reset controller (tested against \
+the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 4 has begun") \
+(exchange.rs), \
 and plays the simulated well as that controller, and for stage 1's Guard off stops the guard \
 with the controller part of the way through a frame (crates/well: its tank, its controller, its \
 Modbus answers and its serial line a byte at a time; levels.rs, its search for settings through CortenForge, is in the crate and is \
@@ -247,6 +315,7 @@ code = [
     "crates/well/src/levels.rs",
     "crates/well/src/lib.rs",
     "crates/well/src/modbus.rs",
+    "riscv-computer/xtask/src/exchange.rs",
     "riscv-computer/xtask/src/firmware.rs",
     "riscv-computer/xtask/src/guard.rs",
     "riscv-computer/xtask/src/lib.rs",
@@ -254,7 +323,7 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 4315
+lines = 4691
 
 [[entry]]
 id = "board-firmware"
@@ -307,3 +376,24 @@ the capabilities seL4 gives it at boot, its thread's master reply capability amo
 rust-sel4's `initialize.rs` and `hold_slots.rs`, and seL4's `boot.c`)."""
 code = ["riscv-computer/initializer/tentzhen.rs"]
 lines = 40
+
+[[proved]]
+id = "nine-p-reader"
+proves = """
+The reader of a 9P frame (firmware/ninep/src/reader.rs): each function in it returns what its \
+contract says, for a frame of any length, and what the contract on `read` says is the layout of \
+`nine-p-layout` and nothing else (docs/riscv-computer.md, "Step 4 has begun"). Proved means \
+that: a function is held to its contract, and what the contracts come to is read in the \
+theorem's statement. The proof's files are what the contracts are written in (spec.rs) and \
+the lemmas under the theorem (lemmas.rs)."""
+claim = "nine-p-proved"
+rests_on = ["nine-p-layout", "verus"]
+code = ["firmware/ninep/src/reader.rs"]
+lines = 186
+proof = ["firmware/ninep/src/spec.rs", "firmware/ninep/src/lemmas.rs"]
+proof_lines = 1296
+
+[count]
+unproved = 12005
+proved = 186
+proof = 1296

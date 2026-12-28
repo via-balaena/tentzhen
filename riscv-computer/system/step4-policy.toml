@@ -1,0 +1,140 @@
+# Step 4's policy, on QEMU's virt machine and on the board (docs/riscv-computer.md, "The steps",
+# step 4): what each part may do to another, the domain each part's threads run in, and how
+# long each domain is to run and to wait. `policy::check`, in system/src/policy.rs, holds the
+# description to it as it holds step 1's to step1-policy.toml, which says how to read this
+# file, and step 3's to step3-policy.toml, which says what `runs` and `waits` are.
+#
+# It ends with each client's namespace: the console is its server, by its channel's two pages,
+# and the console shows it the files named there, under its letter (`policy::namespaces`).
+#
+# Three partitions: the console, which holds the serial port and serves it as a 9P file, and
+# its clients, b and c. Five labels besides: the serial port, and for each client a channel of
+# two pages, the client's, which it writes and the console reads, and the console's for it,
+# which the console writes and the client reads. Nothing is allowed between b and c, and
+# neither holds the port.
+#
+# What this policy does not say is that b changes nothing of c's. Both speak to the console,
+# and the console writes to both: by the policy alone, what b writes may reach c through it
+# (`policy::changes`; tentzhen-system's
+# `step4_keeps_to_its_policy_and_what_a_client_does_may_reach_the_other_only_through_the_console`).
+# That the console passes nothing of one client's to the other is the console's to keep, and
+# is no part of what seL4's proof covers.
+
+# The console: its thread, its CNode, its address space.
+[[label]]
+name = "console"
+domain = 1
+objects = ["console_*"]
+runs = 1
+waits = 2
+
+# Client b: the same, in a domain of its own.
+[[label]]
+name = "b"
+domain = 2
+objects = ["b_*"]
+runs = 1
+waits = 2
+
+# Client c: the same, in a domain of its own.
+[[label]]
+name = "c"
+domain = 3
+objects = ["c_*"]
+runs = 1
+waits = 2
+
+# The serial port's page: QEMU's one ns16550a, and the board's first serial port, the one its
+# firmware prints through.
+[[label]]
+name = "serial"
+objects = ["uart"]
+devices = ["/soc/serial@10000000"]
+
+# b's page: its requests. A page of RAM, a label of its own.
+[[label]]
+name = "asks-b"
+objects = ["asks_b"]
+
+# The console's page for b: its replies.
+[[label]]
+name = "told-b"
+objects = ["told_b"]
+
+# c's page, and the console's for c.
+[[label]]
+name = "asks-c"
+objects = ["asks_c"]
+
+[[label]]
+name = "told-c"
+objects = ["told_c"]
+
+# The console's driver reads and writes the port.
+[[allow]]
+from = "console"
+to = "serial"
+auth = ["Read", "Write"]
+
+# It reads b's requests, and writes its replies: it reads that page too, as it maps it.
+[[allow]]
+from = "console"
+to = "asks-b"
+auth = ["Read"]
+
+[[allow]]
+from = "console"
+to = "told-b"
+auth = ["Read", "Write"]
+
+# The same for c.
+[[allow]]
+from = "console"
+to = "asks-c"
+auth = ["Read"]
+
+[[allow]]
+from = "console"
+to = "told-c"
+auth = ["Read", "Write"]
+
+# b writes its requests, and reads the console's replies.
+[[allow]]
+from = "b"
+to = "asks-b"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "b"
+to = "told-b"
+auth = ["Read"]
+
+# c the same, through its own two pages.
+[[allow]]
+from = "c"
+to = "asks-c"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "c"
+to = "told-c"
+auth = ["Read"]
+
+# b's namespace: the console, by b's channel, shows it both of its files, and marks its lines
+# with b's letter, which b is told is its name.
+[[namespace]]
+of = "b"
+at = "console"
+asks = "asks-b"
+told = "told-b"
+mark = "b"
+shows = ["cons", "hello"]
+
+# c's: the console, by c's channel, shows it `cons` alone.
+[[namespace]]
+of = "c"
+at = "console"
+asks = "asks-c"
+told = "told-c"
+mark = "c"
+shows = ["cons"]

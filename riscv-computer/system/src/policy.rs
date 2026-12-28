@@ -17,7 +17,13 @@
 //! It refuses what it has no case for, so that the case is written, from l4v, before a description
 //! uses it: an object of a kind [`slots`] has no case for, a capability [`conferred`] doesn't take,
 //! and a capability naming an object of another kind. Interrupts and ASIDs are among them: their
-//! capabilities and objects are refused.
+//! capabilities and objects are refused, and what a description says of either beside its objects.
+//!
+//! In two places it takes a frame's capability otherwise than l4v's definition, which is about the
+//! capabilities seL4 holds and not about a description of them. l4v ignores whether a page may be
+//! executed (`ArchAccess.thy`), so a capability to run a page and not to read it would confer
+//! nothing; [`conferred`] refuses a frame's capability without Read. And a thread's IPC buffer is
+//! given to seL4 with every right, whatever the description says, so it confers Read and Write.
 //!
 //! Domains are as `pcs_refined` and l4v's confidentiality theorem ask
 //! (`cdl_tcb_domain_map_wellformed`, `Dpolicy.thy`; `pas_domains_distinct`,
@@ -111,6 +117,17 @@
 //! (`create_domain_cap`, `src/kernel/boot.c`; `init_irqs`, `src/arch/riscv/kernel/boot.c`),
 //! deleting neither (`initialize.rs`; our change): read, not tested.
 //!
+//! A namespace is the check's own too, and nothing of l4v's. A policy may say, for a label whose
+//! thread speaks 9P to a server through two pages, which server, by which pages, under what
+//! letter, and which of the server's files are in its root ([`Namespace`]). What a server shows
+//! on a channel is the server's to keep, and it is told what in a register the description sets
+//! (`tentzhen-console`, `Views::from_word`); so [`namespaces`] holds each server's thread and
+//! each client's to what the policy says: the channel the server marks with a client's letter is
+//! by that client's pages, where the server finds them, and shows that client's files; and the
+//! client is told that letter, and maps those pages where it looks for them, to write where it
+//! writes. What more than that each may do to the pages is the authority graph's, above. That the
+//! server's program keeps to the word it is told is not the check's.
+//!
 //! This code is `tested` against l4v's definitions, not proved to match them.
 
 use std::collections::{BTreeMap, BTreeSet};
@@ -121,6 +138,8 @@ use sel4_capdl_initializer_types::{
     ObjectId, Rights, Word, cap, object as obj,
 };
 use serde::Deserialize;
+use tentzhen_console::Views;
+use tentzhen_partition_abi as abi;
 
 use crate::PAGE;
 use crate::platform::Platform;
@@ -171,6 +190,14 @@ pub const STEP3: &str = include_str!("../step3-policy.toml");
 /// which the timekeeper may write too.
 pub const STEP3_STAR64: &str = include_str!("../step3-star64-policy.toml");
 
+/// Step 4's policy, on QEMU and on the board alike: the two have their serial port at one
+/// place in their device trees, and step 4 holds no other device.
+pub const STEP4: &str = include_str!("../step4-policy.toml");
+
+/// The policy of step 4's control, whose description gives the two clients' channels each
+/// other's files: step 4's, but for what its two namespaces show.
+pub const STEP4_TURNED: &str = include_str!("../step4-turned-policy.toml");
+
 /// The pump guard's stage 1 policy, on QEMU.
 pub const GUARD1: &str = include_str!("../guard1-policy.toml");
 /// The pump guard's stage 1 policy, on the board: [`GUARD1`]'s, but for the clock, which is the
@@ -201,6 +228,27 @@ pub struct Policy {
     pub label: Vec<Label>,
     #[serde(default)]
     pub allow: Vec<Allow>,
+    #[serde(default)]
+    pub namespace: Vec<Namespace>,
+}
+
+/// One client's namespace: the server it reaches, the two pages it reaches it by, the letter
+/// the server knows it by, and the server's files in its root. See [`namespaces`].
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Namespace {
+    /// The client's label.
+    pub of: String,
+    /// The server's label.
+    pub at: String,
+    /// The label of the client's page, where it writes what it asks.
+    pub asks: String,
+    /// The label of the server's page for the client, where it writes what it tells it.
+    pub told: String,
+    /// The letter the server marks the client's lines with, and the client is told is its name.
+    pub mark: String,
+    /// The server's files in the client's root, by name.
+    pub shows: Vec<String>,
 }
 
 /// A label and the objects it holds, by name: a name ending in `*` is every object whose name
@@ -245,11 +293,17 @@ pub const INITIALIZER_DOMAIN: u8 = 0;
 /// `src/object/domain.c`).
 pub const NUM_DOMAINS: u8 = 16;
 
+/// How many slots a page table has: nine bits of an address choose one, at each level (Sv39).
+const TABLE_SLOTS: u32 = 512;
+
 /// Reads a policy, and refuses one that names a label twice, in other than lowercase, or
 /// [`INITIALIZER`], or gives two labels one domain, or a label [`INITIALIZER_DOMAIN`] or one past
 /// [`NUM_DOMAINS`], or says how long a label with no domain runs or waits, or names a device
 /// twice, in one label or in two, or allows between labels it doesn't name, from a label to
-/// itself, or nothing.
+/// itself, or nothing; or has a namespace that is not of four labels of the policy, the client
+/// and the server each with a domain, or a label's second, or whose mark is not one lowercase
+/// letter or digit that no other namespace at its server has, or that is by a page another
+/// namespace is by, or shows a file twice.
 pub fn load(text: &str) -> Result<Policy, String> {
     let policy: Policy = toml::from_str(text).map_err(|e| e.to_string())?;
     let mut names = BTreeSet::new();
@@ -319,6 +373,40 @@ pub fn load(text: &str) -> Result<Policy, String> {
             ));
         }
     }
+    let (mut clients, mut marks, mut paged) = (BTreeSet::new(), BTreeSet::new(), BTreeSet::new());
+    for n in &policy.namespace {
+        let (of, at) = (n.of.as_str(), n.at.as_str());
+        let parts = [of, at, n.asks.as_str(), n.told.as_str()];
+        let distinct: BTreeSet<&str> = parts.into_iter().collect();
+        if distinct.len() != parts.len() || parts.iter().any(|l| !names.contains(l)) {
+            return Err(format!("namespace of {of}: not four labels of this policy"));
+        }
+        if [of, at].iter().any(|l| !domains.values().any(|d| d == l)) {
+            return Err(format!(
+                "namespace of {of}: it and its server, {at}, are each to name a domain"
+            ));
+        }
+        if !clients.insert(of) {
+            return Err(format!("namespace of {of}: one to a label"));
+        }
+        let letter =
+            matches!(n.mark.as_bytes(), [b] if b.is_ascii_lowercase() || b.is_ascii_digit());
+        if !letter || !marks.insert((at, n.mark.as_str())) {
+            return Err(format!(
+                "namespace of {of}: its mark, {:?}, is to be one lowercase letter or digit, and no other's at {at}",
+                n.mark
+            ));
+        }
+        if !paged.insert(n.asks.as_str()) || !paged.insert(n.told.as_str()) {
+            return Err(format!(
+                "namespace of {of}: by a page another namespace is by"
+            ));
+        }
+        let shown: BTreeSet<&str> = n.shows.iter().map(String::as_str).collect();
+        if shown.len() != n.shows.len() {
+            return Err(format!("namespace of {of}: a file shown twice"));
+        }
+    }
     Ok(policy)
 }
 
@@ -358,14 +446,26 @@ pub fn conferred(cap: &Cap, in_tcb: bool, slot: CapSlot) -> Result<BTreeSet<Auth
             },
             false,
         ),
-        // `vspace_cap_rights_to_auth` (`ArchAccess.thy`, RISC-V).
+        // The initializer gives a thread its IPC buffer by the frame's original, which has every
+        // right, whatever the description's capability says (`init_tcbs`, `initialize.rs`), and
+        // seL4 reads and writes that frame for the thread (`lookupIPCBuffer`, `vspace.c`).
+        Cap::Frame(_) if in_tcb && slot == obj::Tcb::SLOT_IPC_BUFFER => {
+            BTreeSet::from([Auth::Read, Auth::Write])
+        }
+        // `vspace_cap_rights_to_auth` (`ArchAccess.thy`, RISC-V), which ignores whether the page
+        // may be executed. Without Read it would give a page nothing, or Write alone; but seL4
+        // maps such a page so that it may be executed and not read, if the capability says it may
+        // be (`maskVMRights`, `makeUserPTE`, `vspace.c`). With Read, running what is in a page
+        // takes no more from it than reading it does.
+        Cap::Frame(c) if !c.rights.read => {
+            return Err(format!(
+                "no case written for a frame that may not be read: {cap:?}"
+            ));
+        }
         Cap::Frame(c) => {
-            let mut auth = BTreeSet::new();
+            let mut auth = BTreeSet::from([Auth::Read]);
             if c.rights.write {
                 auth.insert(Auth::Write);
-            }
-            if c.rights.read {
-                auth.insert(Auth::Read);
             }
             auth
         }
@@ -438,8 +538,15 @@ fn slots<D>(object: &Object<D>) -> Option<&[CapTableEntry]> {
 
 /// What the description's capabilities confer, object to object: `(holder, auth, object)` for
 /// each capability an object holds in a slot (`csbta_caps`, `Dpolicy.thy`). Refuses an object of a
-/// kind [`slots`] has no case for and a capability that names an object of another kind.
+/// kind [`slots`] has no case for and a capability that names an object of another kind. Refuses
+/// two capabilities in one slot, of which seL4 would hold one, and a page table's slot past its
+/// last, whose address is in the next table's part of the address space (`init_vspace`,
+/// `initialize.rs`). And refuses what a description says of interrupts and ASID pools beside its
+/// objects, which this has no case for.
 pub fn graph(spec: &InputSpec) -> Result<BTreeSet<Edge<ObjectId>>, String> {
+    if !spec.irqs.is_empty() || !spec.asid_slots.is_empty() {
+        return Err("no case written for interrupts, nor for ASID pools".to_string());
+    }
     let mut edges = BTreeSet::new();
     for (i, named) in spec.objects.iter().enumerate() {
         let holder = ObjectId(i.try_into().unwrap());
@@ -447,7 +554,18 @@ pub fn graph(spec: &InputSpec) -> Result<BTreeSet<Edge<ObjectId>>, String> {
         let slots = slots(&named.object)
             .ok_or(format!("{name}: no case written for its kind of object"))?;
         let in_tcb = matches!(named.object, Object::Tcb(_));
+        let in_table = matches!(named.object, Object::PageTable(_));
+        let mut filled = BTreeSet::new();
         for entry in slots {
+            let slot = entry.slot.0;
+            if !filled.insert(slot) {
+                return Err(format!("{name} holds two capabilities in slot {slot}"));
+            }
+            if in_table && slot >= TABLE_SLOTS {
+                return Err(format!(
+                    "{name} holds a capability in slot {slot}, past its last"
+                ));
+            }
             let auth = conferred(&entry.cap, in_tcb, entry.slot)?;
             let target = spec
                 .objects
@@ -1102,6 +1220,194 @@ pub fn with_initializer<'p>(
     aag
 }
 
+/// What the description sets a thread's register `arg` to (`tentzhen-partition-abi`): 0 for
+/// one it doesn't set.
+fn told(tcb: &obj::Tcb, arg: usize) -> u64 {
+    tcb.extra.gprs.get(arg).map_or(0, |word| word.0)
+}
+
+/// The capability by which `tcb`'s address space maps a frame at `vaddr`, walked as the
+/// initializer maps it (`init_vspace`): three levels of page table, nine bits of the address
+/// each, and a frame at the last. Nothing for an address that is no page's, or that the walk
+/// finds no frame at. It takes a slot to hold one capability, as [`graph`] requires.
+fn mapped<'s>(spec: &'s InputSpec, tcb: &obj::Tcb, vaddr: u64) -> Option<&'s cap::Frame> {
+    let mut table = tcb.slots.iter().find_map(|e| match &e.cap {
+        Cap::PageTable(p) if e.slot == obj::Tcb::SLOT_VSPACE => Some(p.object),
+        _ => None,
+    })?;
+    if !vaddr.is_multiple_of(PAGE) || vaddr >> 39 != 0 {
+        return None;
+    }
+    for level in 0..3 {
+        let index = (vaddr >> (12 + 9 * (2 - level))) & 0x1ff;
+        let Object::PageTable(pt) = &spec.objects.get(usize::try_from(table.0).ok()?)?.object
+        else {
+            return None;
+        };
+        let entry = pt.slots.iter().find(|e| u64::from(e.slot.0) == index)?;
+        match (&entry.cap, level) {
+            (Cap::Frame(f), 2) => return Some(f),
+            (Cap::PageTable(p), 0 | 1) => table = p.object,
+            _ => return None,
+        }
+    }
+    None
+}
+
+/// Holds the description's 9P servers and their clients to `policy`'s namespaces
+/// ([`Namespace`]). A thread is a server if its role is the console's
+/// ([`abi::ROLE_CONSOLE`]), and a client if it is a client's ([`abi::ROLE_CLIENT`]).
+///
+/// A server's thread is told its channels' views in one word ([`abi::ARG_VIEWS`];
+/// `tentzhen-console`, `Views::from_word`) and where its first channel's pages are
+/// ([`abi::ARG_PAGE`]): each channel's are where the program finds them
+/// ([`abi::channel_pages`]), the client's page and then its own for that client. Each channel is to
+/// be one namespace's at the server's label: the one with the channel's mark. The frames the
+/// server maps at the channel's two pages are to be of that namespace's two labels, and the
+/// files the channel shows are to be the namespace's. And where it is told its serial port is
+/// ([`abi::ARG_UART`]), it is to map a frame of a label that names a device, to write: what
+/// every client writes goes there.
+///
+/// A client's thread is to be of a label that has a namespace: it is to be told the
+/// namespace's mark for its name ([`abi::ARG_NAME`]), and to map frames of the namespace's
+/// two labels at the two pages of its one channel.
+///
+/// Each is to map the page it writes so that it may, there where its program looks: a client
+/// its own, and a server its own for that client. And each page is to start as zeroes, as seL4
+/// makes a frame, with nothing filled in, which the other side would take for a message.
+///
+/// And each namespace is to be one channel's, and one client's. A description with no server
+/// and no client keeps to a policy with no namespace.
+pub fn namespaces(spec: &InputSpec, policy: &Policy) -> Result<(), String> {
+    let of = labels(spec, policy)?;
+    let label = |id: ObjectId| of.get(usize::try_from(id.0).ok()?).copied();
+    // A channel's two pages, as the thread maps them.
+    let pages = |tcb: &obj::Tcb, channel: u64| {
+        abi::channel_pages(told(tcb, abi::ARG_PAGE), channel).map(|at| mapped(spec, tcb, at))
+    };
+    let labelled = |pages: [Option<&cap::Frame>; 2]| pages.map(|f| f.and_then(|f| label(f.object)));
+    let by = |n: &Namespace, pages: [Option<&str>; 2]| pages == [Some(&*n.asks), Some(&*n.told)];
+    // Whether the thread may use a channel's two pages as its program does, `writes` being the
+    // one it writes, and each starts as zeroes.
+    let usable = |pages: [Option<&cap::Frame>; 2], writes: usize| {
+        for (i, f) in pages.into_iter().flatten().enumerate() {
+            let page = label(f.object).unwrap_or_default();
+            if !f.rights.read || (i == writes && !f.rights.write) {
+                let does = if i == writes { "write" } else { "read" };
+                return Err(format!("it may not {does} {page} where its program does"));
+            }
+            match spec.objects.get(usize::from(f.object)).map(|o| &o.object) {
+                Some(Object::Frame(o)) if o.init.entries.is_empty() => {}
+                _ => return Err(format!("{page} doesn't start as zeroes")),
+            }
+        }
+        Ok(())
+    };
+    let (mut served, mut spoke) = (BTreeSet::new(), BTreeSet::new());
+    for (named, &at) in spec.objects.iter().zip(&of) {
+        let Object::Tcb(tcb) = &named.object else {
+            continue;
+        };
+        let name = named.name.as_deref().unwrap_or("a thread with no name");
+        match told(tcb, abi::ARG_ROLE) {
+            abi::ROLE_CONSOLE => {
+                let word = told(tcb, abi::ARG_VIEWS);
+                let views = Views::<{ abi::CLIENTS }>::from_word(word)
+                    .map_err(|e| format!("{name}: it is told no views, {word:#x}: {e:?}"))?;
+                for (channel, view) in (0..).zip(views.each()) {
+                    let mark = char::from(view.mark()).to_string();
+                    let n = policy
+                        .namespace
+                        .iter()
+                        .find(|n| n.at == at && n.mark == mark)
+                        .ok_or(format!(
+                            "{name}: its channel {channel} is {mark}'s, and no namespace at {at} is"
+                        ))?;
+                    let maps = pages(tcb, channel);
+                    let found = labelled(maps);
+                    if !by(n, found) {
+                        return Err(format!(
+                            "{name}: its channel {channel}, {mark}'s, is by pages of {found:?}, and {}'s namespace by {} and {}",
+                            n.of, n.asks, n.told
+                        ));
+                    }
+                    usable(maps, 1)
+                        .map_err(|e| format!("{name}: its channel {channel}, {mark}'s: {e}"))?;
+                    let shown: BTreeSet<&[u8]> = view.files().iter().map(|f| f.name).collect();
+                    let wanted: BTreeSet<&[u8]> = n.shows.iter().map(String::as_bytes).collect();
+                    if shown != wanted {
+                        let [shown, wanted] = [shown, wanted].map(|names| {
+                            let names = names.into_iter().map(String::from_utf8_lossy);
+                            names.collect::<Vec<_>>()
+                        });
+                        return Err(format!(
+                            "{name}: its channel {channel}, {mark}'s, shows {shown:?}, and {}'s namespace {wanted:?}",
+                            n.of
+                        ));
+                    }
+                    if !served.insert(n.of.as_str()) {
+                        return Err(format!(
+                            "{name}: its channel {channel} is {}'s, which has one already",
+                            n.of
+                        ));
+                    }
+                }
+                let port = told(tcb, abi::ARG_UART);
+                let device = mapped(spec, tcb, port).filter(|f| {
+                    let of = label(f.object);
+                    let mut labels = policy.label.iter();
+                    f.rights.write && labels.any(|l| Some(&*l.name) == of && !l.devices.is_empty())
+                });
+                if device.is_none() {
+                    return Err(format!(
+                        "{name}: it is told its serial port is at {port:#x}, where it may write no device"
+                    ));
+                }
+            }
+            abi::ROLE_CLIENT => {
+                let n = policy.namespace.iter().find(|n| n.of == at).ok_or(format!(
+                    "{name}: a client, and its label, {at}, has no namespace"
+                ))?;
+                let its = told(tcb, abi::ARG_NAME);
+                if u8::try_from(its).ok().as_slice() != n.mark.as_bytes() {
+                    return Err(format!(
+                        "{name}: it is told its name is {its:#x}, and its namespace's mark is {:?}",
+                        n.mark
+                    ));
+                }
+                let maps = pages(tcb, 0);
+                let found = labelled(maps);
+                if !by(n, found) {
+                    return Err(format!(
+                        "{name}: it speaks by pages of {found:?}, and its namespace by {} and {}",
+                        n.asks, n.told
+                    ));
+                }
+                usable(maps, 0).map_err(|e| format!("{name}: {e}"))?;
+                if !spoke.insert(at) {
+                    return Err(format!("{name}: {at}'s second client"));
+                }
+            }
+            _ => {}
+        }
+    }
+    for n in &policy.namespace {
+        if !served.contains(n.of.as_str()) {
+            return Err(format!(
+                "namespace of {}: no channel of a thread of {} is its",
+                n.of, n.at
+            ));
+        }
+        if !spoke.contains(n.of.as_str()) {
+            return Err(format!(
+                "namespace of {}: no thread of {} is a client",
+                n.of, n.of
+            ));
+        }
+    }
+    Ok(())
+}
+
 /// Whether `spec` keeps to `policy`, on `platform`: see the module's doc.
 pub fn check(spec: &InputSpec, policy: &Policy, platform: &Platform) -> Result<(), String> {
     initializer_keeps(spec, &INITIALIZER_KEEPS.into())?;
@@ -1123,6 +1429,7 @@ pub fn check(spec: &InputSpec, policy: &Policy, platform: &Platform) -> Result<(
     domains(spec, policy)?;
     schedule(spec, policy)?;
     placed(spec, policy, platform)?;
+    namespaces(spec, policy)?;
     let aag = with_initializer(&allowed, policy);
     for subject in subjects {
         wellformed(&subject_graph(&aag, &own, subject), subject)?;
