@@ -312,7 +312,7 @@ pub struct Proved {
     pub id: String,
     /// What is proved of the code, in words.
     pub proves: String,
-    /// The claim the proof grades `proven`, by its id in project #7's steps.
+    /// The claim the proof grades `proven`, by its id in project #7's steps or the dock's stages.
     pub claim: String,
     /// The entries the proof rests on: what it is read against, and its tools.
     pub rests_on: Vec<String>,
@@ -572,6 +572,9 @@ pub struct Catalogue {
     /// Project #7's steps and what each shows. Set by [`Catalogue::with_steps`], which
     /// [`Catalogue::load`] calls; `from_sources` leaves it empty.
     pub steps: Vec<steps::Step>,
+    /// The dock's stages and what each shows. Set by [`Catalogue::with_dock`], which
+    /// [`Catalogue::load`] calls; `from_sources` leaves it empty.
+    pub dock: Vec<steps::Step>,
 }
 
 impl Catalogue {
@@ -641,6 +644,7 @@ impl Catalogue {
             .with_measurements(measurement::read(root)?)?
             .with_sourcing(sourcing::read(root)?)?
             .with_fab(fab::read(root)?)?
+            .with_dock(steps::read_dock(root)?)?
             .with_steps(steps::read(root)?)
     }
 
@@ -707,14 +711,56 @@ impl Catalogue {
         Ok(self)
     }
 
-    /// Adds project #7's steps, after the trusted base and the measurement records, refusing what
-    /// [`steps::parse`] refuses, a `trusted` that names no entry, a `record` that names no
-    /// measurement record, and proved code whose claim no step has with a `proof`.
+    /// Adds the dock's stages, after the trusted base and the measurement records and before the
+    /// steps, refusing what [`steps::parse_dock`] refuses and a claim's `trusted` or `record` as
+    /// [`Catalogue::with_steps`] does.
+    pub fn with_dock(mut self, file: Source) -> Result<Self, String> {
+        let dock = steps::parse_dock(&file)?;
+        self.check_steps(&file.path, "stage", &dock)?;
+        self.dock = dock;
+        self.sources.push(file);
+        Ok(self)
+    }
+
+    /// Adds project #7's steps, after the trusted base, the measurement records and the dock's
+    /// stages, refusing what [`steps::parse`] refuses, a `trusted` that names no entry, a `record`
+    /// that names no measurement record, a claim that a stage of the dock has by the same id, and
+    /// proved code whose claim no step and no stage has with a `proof`.
     pub fn with_steps(mut self, file: Source) -> Result<Self, String> {
         let steps = steps::parse(&file)?;
-        for s in &steps {
+        self.check_steps(&file.path, "step", &steps)?;
+        let claims = || steps.iter().chain(&self.dock).flat_map(|s| &s.claim);
+        for s in &self.dock {
             for c in &s.claim {
-                let at = format!("{}: step {}, claim {}", file.path, s.step, c.id);
+                if claims().filter(|other| other.id == c.id).count() > 1 {
+                    return Err(format!(
+                        "{}: claim {} is there and in {}",
+                        file.path,
+                        c.id,
+                        steps::DOCK
+                    ));
+                }
+            }
+        }
+        for p in &self.proved {
+            if !claims().any(|c| c.id == p.claim && c.proof.is_some()) {
+                return Err(format!(
+                    "{TRUSTED_BASE}: {} names claim {:?}, which no step has with a `proof`",
+                    p.id, p.claim
+                ));
+            }
+        }
+        self.steps = steps;
+        self.sources.push(file);
+        Ok(self)
+    }
+
+    /// Refuses a claim of a step, or of a stage of the dock, whose `trusted` names no entry or
+    /// whose `record` names no measurement record.
+    fn check_steps(&self, path: &str, what: &str, steps: &[steps::Step]) -> Result<(), String> {
+        for s in steps {
+            for c in &s.claim {
+                let at = format!("{path}: {what} {}, claim {}", s.step, c.id);
                 if let Some(t) = c.trusted.as_deref().filter(|t| self.trusted(t).is_none()) {
                     return Err(format!(
                         "{at} is trusted to {t:?}, which is no entry in {TRUSTED_BASE}"
@@ -731,21 +777,7 @@ impl Catalogue {
                 }
             }
         }
-        for p in &self.proved {
-            let proven = steps
-                .iter()
-                .flat_map(|s| &s.claim)
-                .any(|c| c.id == p.claim && c.proof.is_some());
-            if !proven {
-                return Err(format!(
-                    "{TRUSTED_BASE}: {} names claim {:?}, which no step has with a `proof`",
-                    p.id, p.claim
-                ));
-            }
-        }
-        self.steps = steps;
-        self.sources.push(file);
-        Ok(self)
+        Ok(())
     }
 
     /// Adds Hacker Fab's stack beside the industry's, refusing what [`fab::parse`] refuses.
@@ -930,6 +962,7 @@ impl Catalogue {
             sourcing: Vec::new(),
             fab: Vec::new(),
             steps: Vec::new(),
+            dock: Vec::new(),
         };
         for versions in cat.builds.values() {
             for b in versions {
@@ -1414,6 +1447,7 @@ mod tests {
             sourcing::SOURCING,
             fab::STACK,
             steps::STEPS,
+            steps::DOCK,
             DOCS,
         ] {
             copy(&repo.join(path), &root.join(path));
@@ -1462,6 +1496,8 @@ mod tests {
         let cat = Catalogue::load(&root).unwrap();
         assert_eq!(cat.log.len(), 1);
         assert_eq!(cat.measurements["2026-09-21-draw"].log.first, seen.sha256);
+        // The dock's stages load too.
+        assert!(!cat.dock.is_empty() && cat.dock[0].step == 1);
         // Project #7's steps load with the rest, so closing a step with a claim unknown stops them.
         assert!(cat.steps.len() >= 2 && cat.steps[0].closed && !cat.steps[1].closed);
         let steps_file = root.join(steps::STEPS);
@@ -1477,6 +1513,7 @@ mod tests {
             "lab/log/2026-09-21.jsonl",
             target::TARGETS,
             steps::STEPS,
+            steps::DOCK,
         ] {
             assert!(
                 cat.sources.iter().any(|s| s.path == file),
@@ -1845,6 +1882,76 @@ mod tests {
                 "{why}: {err}"
             );
         }
+    }
+
+    /// The dock's stages are held as the steps are, but begin at 1; proved code may name a claim of
+    /// theirs; and no claim's id is both a step's and a stage's.
+    #[test]
+    fn the_dock_s_stages_are_held_as_steps_are() {
+        let shown = "[[stage.claim]]\nid = \"a\"\nsays = \"x\"\ntest = \"p t\"\n";
+        let unknown = "[[stage.claim]]\nid = \"b\"\nsays = \"y\"\n";
+        let stage = |n: u32, closed: bool, claims: &str| {
+            format!("[[stage]]\nstage = {n}\nclosed = {closed}\nshows = \"s\"\n\n{claims}\n")
+        };
+        let with = |text: &str| {
+            Catalogue::from_sources(&base(), &[], &[])
+                .unwrap()
+                .with_dock(src(steps::DOCK, text))
+        };
+        let good = stage(1, true, shown) + &stage(2, false, unknown);
+        assert_eq!(with(&good).unwrap().dock.len(), 2);
+        for (text, why) in [
+            (stage(0, true, shown), "stages go 1, 2"),
+            (good.replace("stage = 2", "stage = 3"), "stages go 1, 2"),
+            (stage(1, true, unknown), "claim b is unknown"),
+            (
+                stage(1, false, unknown) + &stage(2, true, shown),
+                "closed after an open stage",
+            ),
+            (good.replace("[[stage", "[[step"), "unknown field `step`"),
+            (
+                stage(
+                    1,
+                    false,
+                    &shown.replace("test = \"p t\"", "trusted = \"no\""),
+                ),
+                "stage 1, claim a is trusted to \"no\"",
+            ),
+            (
+                stage(
+                    1,
+                    false,
+                    &shown.replace("test = \"p t\"", "record = \"no\""),
+                ),
+                "stage 1, claim a cites record \"no\"",
+            ),
+        ] {
+            let err = with(&text).err().unwrap_or_default();
+            assert!(err.contains(why), "{why}: {err}");
+        }
+        let text = format!(
+            "{}[[proved]]\nid = \"reader\"\nproves = \"x\"\nclaim = \"p\"\n\
+             rests_on = [\"entry\"]\ncode = [\"r.rs\"]\nlines = 1\nproof_lines = 0\n",
+            base().text
+        );
+        let both = |claim: &str, step_s: &str| {
+            Catalogue::from_sources(&src(TRUSTED_BASE, &text), &[], &[])
+                .unwrap()
+                .with_dock(src(steps::DOCK, &stage(1, true, claim)))
+                .unwrap()
+                .with_steps(src(
+                    steps::STEPS,
+                    &format!("[[step]]\nstep = 0\nclosed = true\nshows = \"s\"\n\n{step_s}\n"),
+                ))
+                .err()
+        };
+        let proven = "[[stage.claim]]\nid = \"p\"\nsays = \"x\"\nproof = \"r.rs; Verus 1\"\n";
+        let of_step = shown.replace("stage", "step");
+        assert_eq!(both(proven, &of_step), None);
+        let err = both(shown, &of_step.replace("\"a\"", "\"c\"")).unwrap();
+        assert!(err.contains("which no step has with a `proof`"), "{err}");
+        let err = both(proven, &of_step.replace("\"a\"", "\"p\"")).unwrap();
+        assert!(err.contains("claim p is there and in"), "{err}");
     }
 
     #[test]

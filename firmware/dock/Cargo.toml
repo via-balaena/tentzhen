@@ -1,0 +1,14 @@
+[package]
+name = "tentzhen-dock"
+version = "0.0.0"
+description = "What Tentzhen's dock says between a brain and a machine: six messages as bytes, how a frame is marked on the line, and both ends' rules about when the machine may move"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Nothing: it is for a partition on seL4 at one end and a microcontroller at the other.
+[dependencies]
+
+[lints.rust]
+unexpected_cfgs = { level = "warn", check-cfg = ["cfg(kani)", "cfg(verus_keep_ghost)"] }

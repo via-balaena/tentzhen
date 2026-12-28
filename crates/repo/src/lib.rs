@@ -2091,29 +2091,32 @@ mod tests {
     /// nothing proves. So a proved file holds functions, each under a contract, a struct and
     /// its `impl`, and nothing else ([`not_of_a_proved_file`], [`bare_function`]); its module
     /// is declared in the `lib.rs` beside it under no attribute, so to every compiler; and it
-    /// is in the folder of the crate that the Quality Gate's Verus step is run over, as its
-    /// proof's files are and the file its claim's `proof` names. Its proof's files are declared
-    /// for Verus alone, so nothing in them is built. That a declaration means what it says
-    /// rests on [`unproved`], which holds 9P's crate to name what Verus alone sets in two
-    /// forms and no other. What a contract says is not held here: a contract of `true` would
-    /// pass. For 9P's reader the contracts on `read` and `size` are held word for word by
-    /// [`the_gate_runs_every_check_of_the_9p_messages`].
+    /// is in the folder of one crate that the Quality Gate runs Verus over, as its proof's files
+    /// are and the file its claim's `proof` names. The gate runs it over no crate that has no
+    /// proved code here. Its proof's files are declared for Verus alone, so nothing in them is
+    /// built. That a declaration means what it says rests on [`unproved`], which holds each of the
+    /// two crates to name what Verus alone sets in two forms and no other. What a contract says is
+    /// not held here: a contract of `true` would pass. For 9P's reader the contracts on `read` and
+    /// `size` are held word for word by [`the_gate_runs_every_check_of_the_9p_messages`], and for
+    /// the dock's the one on `read` by [`the_gate_runs_every_check_of_the_dock_s_words`].
     #[test]
     fn a_proved_file_has_no_function_without_a_contract() {
         let base = manifest(&root().join("trusted-base.toml"));
         let proved = base["proved"].as_array().unwrap();
         assert!(!proved.is_empty());
-        // The one crate the gate's Verus step is run over, by its root.
+        // The crates the gate runs Verus over, by their folders.
         let gate = fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
-        let runs: Vec<&str> = gate
+        let folders: Vec<PathBuf> = gate
             .split("/verus\" --crate-type=lib --edition=")
             .skip(1)
+            .map(|run| {
+                let crate_root = Path::new(run.split_whitespace().nth(1).unwrap());
+                assert!(crate_root.ends_with("src/lib.rs") && root().join(crate_root).is_file());
+                crate_root.parent().unwrap().to_path_buf()
+            })
             .collect();
-        assert_eq!(runs.len(), 1, "the gate runs Verus over one crate");
-        let crate_root = Path::new(runs[0].split_whitespace().nth(1).unwrap());
-        assert!(crate_root.ends_with("src/lib.rs") && root().join(crate_root).is_file());
-        let folder = crate_root.parent();
-        let steps = manifest(&root().join("riscv-computer/steps.toml"));
+        let claims = claims();
+        let mut with_proof = Vec::new();
         let files = |p: &Value, key: &str| -> Vec<String> {
             let list = p.get(key).and_then(Value::as_array);
             let list = list.map(|l| l.iter().map(|f| f.as_str().unwrap().to_string()));
@@ -2121,24 +2124,22 @@ mod tests {
         };
         for p in proved {
             let id = p["id"].as_str().unwrap();
-            let claim = steps["step"]
-                .as_array()
-                .unwrap()
+            let (_, claim) = claims
                 .iter()
-                .flat_map(|s| s["claim"].as_array().unwrap())
-                .find(|c| c["id"].as_str() == p["claim"].as_str())
-                .unwrap_or_else(|| panic!("{id}: no step has its claim"));
+                .find(|(_, c)| c["id"].as_str() == p["claim"].as_str() && c.contains_key("proof"))
+                .unwrap_or_else(|| panic!("{id}: no step and no stage has its claim"));
             let (theorem, _) = claim["proof"].as_str().unwrap().split_once(';').unwrap();
-            assert_eq!(
-                Path::new(theorem).parent(),
-                folder,
-                "{id}: its claim's proof is not in the crate the gate runs Verus over"
+            let folder = Path::new(theorem).parent().unwrap();
+            assert!(
+                folders.iter().any(|f| f == folder),
+                "{id}: its claim's proof is not in a crate the gate runs Verus over"
             );
+            with_proof.push(folder.to_path_buf());
             for file in files(p, "code").iter().chain(&files(p, "proof")) {
                 assert_eq!(
                     Path::new(file).parent(),
-                    folder,
-                    "{id}: {file} is not in the crate the gate runs Verus over"
+                    Some(folder),
+                    "{id}: {file} is not in the crate its claim's proof is in"
                 );
             }
             for file in &files(p, "code") {
@@ -2163,6 +2164,10 @@ mod tests {
                 );
             }
         }
+        with_proof.sort();
+        let mut folders = folders;
+        folders.sort();
+        assert_eq!(with_proof, folders, "each crate Verus is run over, once");
         let contract = "#[cfg_attr(verus_keep_ghost, verus_verify)]\n\
                         #[cfg_attr(verus_keep_ghost, verus_spec(r =>\n\
                         \x20   ensures r == 1,\n\
@@ -2496,6 +2501,89 @@ mod tests {
             })
     }
 
+    /// A proof by Verus of a crate's reader, as [`kept_apart`] holds it.
+    struct Proof {
+        /// Its entry in the trusted base's `[[proved]]`, and that entry's claim.
+        id: &'static str,
+        claim: &'static str,
+        /// The trusted entry for its layout.
+        layout: &'static str,
+        folder: &'static str,
+        /// What the theorem and the contract on `read` are read against, as `layout.rs` begins to
+        /// define each.
+        defines: &'static [&'static str],
+        /// What the statements in `layout.rs` name of what the proof's files define.
+        states: &'static [&'static str],
+    }
+
+    /// What is trusted is kept apart from what is proof, which is counted apart
+    /// (trusted-base.toml, `[count]`). The layout's file is the layout's entry, and no proof's;
+    /// the reader's file is the proved code, and the specification and the lemmas its proof. What
+    /// the theorem and the contract on `read` are read against is defined in the layout's file,
+    /// before its first statement, and those definitions use no function that a proof's file
+    /// defines; the statements use the ones they are about. A proof's file defines no type.
+    fn kept_apart(proof: &Proof) {
+        let base = manifest(&root().join("trusted-base.toml"));
+        let list = |value: &Value| -> Vec<String> {
+            let list = value.as_array().unwrap().iter();
+            list.map(|f| f.as_str().unwrap().to_string()).collect()
+        };
+        let with_id = |table: &str, id: &str| -> Value {
+            let entries = base[table].as_array().unwrap();
+            let entry = entries.iter().find(|e| e["id"].as_str() == Some(id));
+            entry
+                .unwrap_or_else(|| panic!("no {id} in {table}"))
+                .clone()
+        };
+        let file = |name: &str| format!("{}/{name}", proof.folder);
+        let entry = with_id("entry", proof.layout);
+        assert_eq!(list(&entry["code"]), [file("layout.rs")]);
+        let proved = with_id("proved", proof.id);
+        assert_eq!(proved["claim"].as_str(), Some(proof.claim));
+        assert_eq!(list(&proved["rests_on"]), [proof.layout, "verus"]);
+        assert_eq!(list(&proved["code"]), [file("reader.rs")]);
+        assert_eq!(list(&proved["proof"]), [file("spec.rs"), file("lemmas.rs")]);
+        let text = |name: &str| fs::read_to_string(root().join(file(name))).unwrap();
+        let (layout, spec, lemmas) = (text("layout.rs"), text("spec.rs"), text("lemmas.rs"));
+        let (definitions, statements) = layout.split_once("proof fn ").unwrap();
+        for defined in proof.defines {
+            assert_eq!(definitions.matches(defined).count(), 1, "{defined}");
+        }
+        let word = |ch: char| !(ch.is_alphanumeric() || ch == '_');
+        let of_proof: BTreeSet<&str> = [&spec, &lemmas]
+            .into_iter()
+            .flat_map(|file| file.split("spec fn ").skip(1))
+            .map(|rest| rest.split(word).next().unwrap())
+            .collect();
+        assert!(of_proof.len() >= 30 && of_proof.contains("s_read"));
+        let used = |text: &str| -> Vec<String> {
+            let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
+            let words: BTreeSet<&str> = code.flat_map(|l| l.split(word)).collect();
+            let used = words.into_iter().filter(|w| of_proof.contains(w));
+            used.map(str::to_string).collect()
+        };
+        assert_eq!(used(definitions), [""; 0]);
+        assert_eq!(used(statements), proof.states);
+        for file in [&spec, &lemmas] {
+            let types = ["struct ", "enum ", "type ", "trait ", "impl ", "impl<"];
+            let defines = |l: &&str| {
+                let l = l.trim_start();
+                let l = l.strip_prefix("pub ").unwrap_or(l);
+                types.iter().any(|t| l.starts_with(t))
+            };
+            assert_eq!(file.lines().find(defines), None);
+        }
+    }
+
+    /// Every proof the trusted base lists is held by a test of its own, which names it here.
+    #[test]
+    fn each_proof_is_held_by_a_test() {
+        let base = manifest(&root().join("trusted-base.toml"));
+        let proved = base["proved"].as_array().unwrap().iter();
+        let ids: Vec<&str> = proved.map(|p| p["id"].as_str().unwrap()).collect();
+        assert_eq!(ids, ["nine-p-reader", "dock-reader"]);
+    }
+
     /// The Quality Gate's Kani step for 9P's messages counts a summary of satisfied covers for
     /// each harness the crate has, in whichever of its files, so one that reaches none of its
     /// covers, or has none, fails it. And the gate runs the crate's one ignored test, which
@@ -2710,8 +2798,7 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         // in the layout's, which is trusted.
         let text = |name: &str| fs::read_to_string(root().join("firmware/ninep/src").join(name));
         let (lib, reader) = (text("lib.rs").unwrap(), text("reader.rs").unwrap());
-        let (layout, spec) = (text("layout.rs").unwrap(), text("spec.rs").unwrap());
-        let lemmas = text("lemmas.rs").unwrap();
+        let layout = text("layout.rs").unwrap();
         for (file, begins) in [
             (
                 &lib,
@@ -2730,74 +2817,24 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         ] {
             assert_eq!(file.matches(begins).count(), 1, "{begins}");
         }
-        // What is trusted is kept apart from what is proof, which is counted apart
-        // (trusted-base.toml, `[count]`). The layout's file is the layout's entry, and no
-        // proof's; the reader's file is the proved code and the specification and the lemmas
-        // its proof. What the theorem and the contract on `read` are read against is defined
-        // in the layout's file, before its first statement, and those definitions use no
-        // function that a proof's file defines; the statements use two, the ones they are
-        // about. A proof's file defines no type.
-        let base = manifest(&root().join("trusted-base.toml"));
-        let list = |value: &Value| -> Vec<String> {
-            let list = value.as_array().unwrap().iter();
-            list.map(|f| f.as_str().unwrap().to_string()).collect()
-        };
-        let entries = base["entry"].as_array().unwrap();
-        let of_layout = |e: &&Value| e["id"].as_str() == Some("nine-p-layout");
-        let entry = entries.iter().find(of_layout).unwrap();
-        assert_eq!(list(&entry["code"]), ["firmware/ninep/src/layout.rs"]);
-        let proved = base["proved"].as_array().unwrap();
-        assert_eq!(
-            proved.len(),
-            1,
-            "another proof is to be held as this one is"
-        );
-        assert_eq!(proved[0]["id"].as_str(), Some("nine-p-reader"));
-        assert_eq!(proved[0]["claim"].as_str(), Some("nine-p-proved"));
-        assert_eq!(list(&proved[0]["rests_on"]), ["nine-p-layout", "verus"]);
-        assert_eq!(list(&proved[0]["code"]), ["firmware/ninep/src/reader.rs"]);
-        assert_eq!(
-            list(&proved[0]["proof"]),
-            ["firmware/ninep/src/spec.rs", "firmware/ninep/src/lemmas.rs"]
-        );
-        let (definitions, statements) = layout.split_once("proof fn ").unwrap();
-        for defined in [
-            "\npub struct NamesV {\n",
-            "\npub struct QidsV {\n",
-            "\npub enum MessageV {\n",
-            "\npub open(crate) spec fn names_view(",
-            "\npub open(crate) spec fn qids_view(",
-            "\npub open spec fn message_view(",
-            "\npub open spec fn names_are(",
-            "\npub open spec fn wf(",
-            "\npub open spec fn frame(",
-        ] {
-            assert_eq!(definitions.matches(defined).count(), 1, "{defined}");
-        }
-        let word = |ch: char| !(ch.is_alphanumeric() || ch == '_');
-        let of_proof: BTreeSet<&str> = [&spec, &lemmas]
-            .into_iter()
-            .flat_map(|file| file.split("spec fn ").skip(1))
-            .map(|rest| rest.split(word).next().unwrap())
-            .collect();
-        assert!(of_proof.len() >= 40 && of_proof.contains("s_read"));
-        let used = |text: &str| -> Vec<String> {
-            let code = text.lines().filter(|l| !l.trim_start().starts_with("//"));
-            let words: BTreeSet<&str> = code.flat_map(|l| l.split(word)).collect();
-            let used = words.into_iter().filter(|w| of_proof.contains(w));
-            used.map(str::to_string).collect()
-        };
-        assert_eq!(used(definitions), [""; 0]);
-        assert_eq!(used(statements), ["s_read", "s_u32"]);
-        for file in [&spec, &lemmas] {
-            let types = ["struct ", "enum ", "type ", "trait ", "impl ", "impl<"];
-            let defines = |l: &&str| {
-                let l = l.trim_start();
-                let l = l.strip_prefix("pub ").unwrap_or(l);
-                types.iter().any(|t| l.starts_with(t))
-            };
-            assert_eq!(file.lines().find(defines), None);
-        }
+        kept_apart(&Proof {
+            id: "nine-p-reader",
+            claim: "nine-p-proved",
+            layout: "nine-p-layout",
+            folder: "firmware/ninep/src",
+            defines: &[
+                "\npub struct NamesV {\n",
+                "\npub struct QidsV {\n",
+                "\npub enum MessageV {\n",
+                "\npub open(crate) spec fn names_view(",
+                "\npub open(crate) spec fn qids_view(",
+                "\npub open spec fn message_view(",
+                "\npub open spec fn names_are(",
+                "\npub open spec fn wf(",
+                "\npub open spec fn frame(",
+            ],
+            states: &["s_read", "s_u32"],
+        });
         // Verus: its makers' build of the release the gate names, held to a sha256, run over the
         // crate under the edition Cargo builds it under, and nothing passes but one count
         // verified with none failed. The spec gives that count once, as the gate has it.
@@ -2850,6 +2887,210 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
             readme.contains(&run),
             "riscv-computer/README.md is to run Verus as the gate does: {run}"
         );
+    }
+
+    /// What the dock says goes into a partition on seL4 at one end and a microcontroller at the
+    /// other, so its crate depends on nothing at all.
+    #[test]
+    fn the_dock_depends_on_nothing() {
+        for kind in ["dependencies", "build-dependencies", "dev-dependencies"] {
+            assert_eq!(
+                dependencies_of("firmware/dock", kind),
+                Vec::<String>::new(),
+                "{kind}"
+            );
+        }
+    }
+
+    /// The Quality Gate runs every check of the dock's crate: its build for both ends' chips,
+    /// Verus over it, by the Verus the step before installs, and Kani, with a summary of satisfied
+    /// covers for each harness. The crate has none of what [`unproved`] lists, and what the proof
+    /// is read for, the proved function with its contract, the one call of it, the theorem and its
+    /// two corollaries, is in it word for word, each in the file it is counted in. Every file of
+    /// it but its tests is in the trusted base, as code nothing proves, as the layout, or as the
+    /// proof. docs/machine-dock.md gives Verus's last line, and how to run it, as the gate has it.
+    #[test]
+    fn the_gate_runs_every_check_of_the_dock_s_words() {
+        let folder = "firmware/dock/src";
+        let mut names: Vec<String> = fs::read_dir(root().join(folder))
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into_string().unwrap())
+            .collect();
+        names.sort();
+        assert_eq!(
+            names,
+            [
+                "brain.rs",
+                "layout.rs",
+                "lemmas.rs",
+                "lib.rs",
+                "line.rs",
+                "machine.rs",
+                "reader.rs",
+                "spec.rs",
+                "tests.rs"
+            ]
+        );
+        let text = |name: &str| fs::read_to_string(root().join(folder).join(name)).unwrap();
+        let source: String = names.iter().map(|name| text(name)).collect();
+        assert_eq!(unproved(&source), None);
+        let marked = |mark: &str| {
+            let lines = source.lines().filter(|l| l.trim().starts_with(mark));
+            lines.count()
+        };
+        assert_eq!(marked("#[ignore"), 0);
+        let harnesses = marked("#[kani::proof");
+        assert!(harnesses >= 12);
+        for (name, held) in [
+            (
+                "lib.rs",
+                "    /// no contract itself.
+    pub fn read(frame: &[u8]) -> Result<Self, Refused> {
+        read(frame)
+    }
+",
+            ),
+            (
+                "reader.rs",
+                "#[cfg_attr(verus_keep_ghost, verus_verify)]
+#[cfg_attr(verus_keep_ghost, verus_spec(r =>
+    ensures
+        match s_read(frame@) {
+            Ok(message) => r is Ok && message_view(r->Ok_0) == message,
+            Err(e) => r is Err && r->Err_0 == e,
+        },
+))]
+pub(crate) fn read(frame: &[u8]) -> Result<Message, Refused> {
+    let mut r = Reader(checked(frame)?);
+    let code = r.u8()?;
+    let message = fields(code, &mut r)?;
+    r.end()?;
+    Ok(message)
+}
+",
+            ),
+            (
+                "layout.rs",
+                "pub proof fn a_frame_is_read_as_the_message_it_is(f: Seq<u8>, m: MessageV)
+    ensures
+        s_read(f) == Ok::<MessageV, Refused>(m) <==> (wf(m) && f == frame(m)),
+{
+",
+            ),
+            (
+                "layout.rs",
+                "pub proof fn a_frame_is_one_message_s(m: MessageV, other: MessageV)
+    requires
+        wf(m),
+        wf(other),
+        frame(m) == frame(other),
+    ensures
+        m == other,
+{
+",
+            ),
+            (
+                "layout.rs",
+                "pub proof fn a_frame_fits_the_line(m: MessageV)
+    requires
+        wf(m),
+    ensures
+        frame(m).len() <= 250 <= FRAME,
+{
+",
+            ),
+        ] {
+            assert_eq!(
+                text(name).matches(held).count(),
+                1,
+                "{name} has once:\n{held}"
+            );
+            assert_eq!(source.matches(held).count(), 1);
+        }
+        kept_apart(&Proof {
+            id: "dock-reader",
+            claim: "dock-proved",
+            layout: "dock-layout",
+            folder,
+            defines: &[
+                "\npub enum MessageV {\n",
+                "\npub open(crate) spec fn things_view(",
+                "\npub open(crate) spec fn aims_view(",
+                "\npub open(crate) spec fn readings_view(",
+                "\npub open spec fn message_view(",
+                "\npub open spec fn wf(",
+                "\npub open spec fn check_of(",
+                "\npub open spec fn frame(",
+            ],
+            states: &["s_read"],
+        });
+        let base = manifest(&root().join("trusted-base.toml"));
+        let entries = base["entry"].as_array().unwrap();
+        let rules = entries
+            .iter()
+            .find(|e| e["id"].as_str() == Some("dock-rules"))
+            .unwrap();
+        let files: Vec<&str> = rules["code"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|f| f.as_str().unwrap())
+            .collect();
+        let of = |name: &str| format!("{folder}/{name}");
+        assert_eq!(
+            files,
+            ["lib.rs", "line.rs", "machine.rs", "brain.rs"].map(of),
+            "with the layout, the reader and its proof, every file but the tests"
+        );
+
+        let gate = fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
+        let built = "        run: |
+          cargo build -p tentzhen-dock --target thumbv8m.main-none-eabi --locked
+          cargo build -p tentzhen-dock --target riscv64imac-unknown-none-elf --locked
+";
+        let kani = format!(
+            "        run: |
+          set -o pipefail
+          cargo kani -p tentzhen-dock | tee \"$RUNNER_TEMP/kani-dock.txt\"
+          awk '/cover properties satisfied/ {{ n++; if ($2 != $4) bad = 1 }}
+               END {{ if (bad || n != {harnesses}) exit 1 }}' \"$RUNNER_TEMP/kani-dock.txt\"
+"
+        );
+        let before = "          grep -qx 'verification results:: ";
+        let after = " verified, 0 errors' \"$RUNNER_TEMP/verus-dock.txt\"\n";
+        let (rest, _) = gate
+            .split_once(after)
+            .expect("the gate holds Verus's count");
+        let (_, count) = rest.rsplit_once(before).unwrap();
+        assert!(count.parse::<u32>().is_ok_and(|n| n > 0), "{count:?}");
+        let crate_manifest = fs::read_to_string(root().join("firmware/dock/Cargo.toml")).unwrap();
+        assert!(crate_manifest.contains("\nedition.workspace = true\n"));
+        let workspace = manifest(&root().join("Cargo.toml"));
+        let edition = workspace["workspace"]["package"]["edition"]
+            .as_str()
+            .unwrap();
+        let run = format!("--crate-type=lib --edition={edition} {folder}/lib.rs");
+        let verus = format!(
+            "        run: |
+          set -o pipefail
+          \"$RUNNER_TEMP/verus/verus-x86-linux/verus\" {run} 2>&1 | tee \"$RUNNER_TEMP/verus-dock.txt\"
+{before}{count}{after}"
+        );
+        for step in [built, &kani, &verus] {
+            assert!(gate.contains(step), "the gate lacks:\n{step}");
+        }
+        let installed = gate
+            .find("unzip -q \"$f\" -d \"$RUNNER_TEMP/verus\"")
+            .unwrap();
+        assert!(
+            installed < gate.find(&verus).unwrap(),
+            "Verus is there by then"
+        );
+        let doc = fs::read_to_string(root().join("docs/machine-dock.md")).unwrap();
+        let last = format!("\"{count} verified, 0 errors\"");
+        assert_eq!(doc.matches(&last).count(), 1, "the doc gives {last}, once");
+        assert_eq!(doc.matches(" verified, 0 errors").count(), 1);
+        assert!(doc.contains(&format!("verus {run}")), "and how to run it");
     }
 
     /// The fab verifier's judge goes into the verifier's firmware on the Pico 2, so at run time it
@@ -3239,7 +3480,8 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         }
     }
 
-    /// Every claim in parts/, builds/ and project #7's steps, as its record and its table.
+    /// Every claim in parts/, builds/, project #7's steps and the dock's stages, as its record and
+    /// its table.
     fn claims() -> Vec<(String, Table)> {
         let mut files: Vec<PathBuf> = fs::read_dir(root().join("parts"))
             .unwrap()
@@ -3267,16 +3509,13 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
                 out.push((at.clone(), c.as_table().unwrap().clone()));
             }
         }
-        let steps = manifest(&root().join("riscv-computer/steps.toml"));
-        for s in steps["step"].as_array().unwrap() {
-            let at = format!("riscv-computer/steps.toml, step {}", s["step"]);
-            for c in s
-                .get("claim")
-                .and_then(Value::as_array)
-                .into_iter()
-                .flatten()
-            {
-                out.push((at.clone(), c.as_table().unwrap().clone()));
+        for (file, what) in [("steps.toml", "step"), ("dock.toml", "stage")] {
+            let steps = manifest(&root().join("riscv-computer").join(file));
+            for s in steps[what].as_array().unwrap() {
+                let at = format!("riscv-computer/{file}, {what} {}", s[what]);
+                for c in s["claim"].as_array().unwrap() {
+                    out.push((at.clone(), c.as_table().unwrap().clone()));
+                }
             }
         }
         out

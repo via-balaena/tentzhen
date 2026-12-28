@@ -1,0 +1,175 @@
+# The dock's stages (docs/machine-dock.md, "The stages"), each as the claims it is to show, as
+# steps.toml has project #7's steps: a claim's grade comes from its referent, one with none is
+# unknown, and a stage is closed only when none of its claims is unknown. The schema, and what holds
+# it, is in crates/records/src/steps.rs. A stage that is not begun is not here. The crate is
+# firmware/dock.
+
+[[stage]]
+stage = 1
+closed = true
+shows = "the words: the dock's messages as bytes, a reader that is proved, and both ends' rules about when the machine may move, on the Mac"
+
+[[stage.claim]]
+id = "dock-proved"
+says = "Verus proves the reader of the dock's messages, for a frame of any length: the function `Message::read` is one call of (`read`, in `reader.rs`) gives a message exactly when the message can be written and the frame is that message's, with its check value, by the layout that `firmware/dock/src/layout.rs` writes out (`a_frame_is_read_as_the_message_it_is` there, with the contract on `read`), and it refuses every other frame. No two messages have one frame (`a_frame_is_one_message_s`), and none that can be written has one past 250 bytes (`a_frame_fits_the_line`). In the proof a list is the things in it, sixteen at the most. Not in it: `Message::read` itself, which carries no contract and is that one call, by which name a frame is refused, the writer, the line, and the two ends' rules."
+proof = "firmware/dock/src/layout.rs; Verus 0.2026.07.12.0b42f4c"
+
+[[stage.claim]]
+id = "dock-proof-held"
+says = "The Quality Gate builds the crate with no standard library for a Cortex-M33 and for a 64-bit RISC-V core; passes on one last line of Verus's alone, over the crate under the edition Cargo builds it under; and fails unless each of the crate's Kani harnesses reaches all its covers. The crate has, word for word, the function that is proved with its contract, the one call of it that `Message::read` is, the theorem and its two corollaries, each in the file it is counted in, and has nothing on a list of what tells Verus to take a thing unproved. That the list is whole is not shown. The trusted base lists every file of the crate but its tests, as proved code, as proof, as the layout, or as code nothing proves."
+test = "tentzhen-repo the_gate_runs_every_check_of_the_dock_s_words"
+
+[[stage.claim]]
+id = "dock-layout"
+says = "The layout the proof holds the reader to is the one `SHAPE` gives in words, and what the reader's contract takes a message to be is that message."
+trusted = "dock-layout"
+
+[[stage.claim]]
+id = "dock-written"
+says = "A message is written as `SHAPE` says, each field in its place at its width, and read back as itself: 20,000 messages thrown, more than 2,000 of each of the seven, each written also by a second writer that follows `SHAPE`'s text and knows no message, come out the same. The longest is 250 bytes. The version a Hello carries is the CRC-32C of that text, so a change to it is a new version. Of every message it is not shown."
+test = "tentzhen-dock every_message_is_laid_out_as_the_shape_says_and_read_back"
+
+[[stage.claim]]
+id = "dock-by-hand"
+says = "One frame of each of the seven messages, written out by hand with check values computed by another program, is what the writer writes, and is read as that message."
+test = "tentzhen-dock the_frames_written_by_hand_are_the_messages"
+
+[[stage.claim]]
+id = "dock-check-value"
+says = "The check value is the CRC-32C on the five examples of RFC 3720, B.4, byte for byte as the RFC prints them."
+test = "tentzhen-dock the_check_value_is_the_rfc_s"
+
+[[stage.claim]]
+id = "dock-refused"
+says = "A frame that is no message is refused by a name of its own for each way tried: cut short at each byte, one byte too long, a wrong check value, a first byte that is no message's, another version, a list of more than sixteen, and a byte that stands for no word."
+test = "tentzhen-dock a_frame_that_is_no_message_is_refused"
+
+[[stage.claim]]
+id = "dock-line"
+says = "A frame goes on the line with a 0 at each end and none between, for three bytes more, and comes off as it went on: every string of one to six bytes that are each 0, 1, 2 or 255, and for each length to 254 no 0s, nothing but 0s, one 0 at each place, and bytes thrown."
+test = "tentzhen-dock a_frame_of_any_bytes_comes_off_the_line_as_it_went_on"
+
+[[stage.claim]]
+id = "dock-line-any"
+says = "The same of every frame of one to six bytes."
+check = "tentzhen-dock a_short_frame_comes_off_the_line_as_it_went_on; Kani 0.68.0; frames of one to six bytes"
+
+[[stage.claim]]
+id = "dock-damage"
+says = "On the line, with each of the seven frames written by hand: each byte changed to each other, each byte lost, and each of the 256 bytes added at each place, the 0s that mark the ends among them. None is heard as another message. The message itself is still heard only where what was lost or added is outside it, and the next frame is always heard. One byte at a time, in those seven frames: more damage than that is caught by the check value or it is not, and its 32 bits let some through."
+test = "tentzhen-dock a_damaged_frame_is_never_another_message_and_the_next_is_heard"
+
+[[stage.claim]]
+id = "dock-bad-line"
+says = "The two ends talk for 60 stretches of 40 seconds, in the test's own time, over a line that loses, changes and adds bytes, goes dead, holds them back and says old frames again, while a person starts and stops, and the button, the wire, a fault and both ends' restarts come at any time. A judge, which keeps its own account of what was done, holds every millisecond the machine is driven: by a target that came whole, inside its time; in a run a person started after the last button, wire, fault, restart, Stop or Who; one run for each start; and for less than two holds after a person's stop. Of the brain's end it asks only whether a start was taken when a person pressed it. The test counts at least 1,000 runs and each kind of trouble. Bytes are held back for less than 12 ms, half the brain's turn, and old frames are said again one at a time. Both ends' first numbers are thrown anew at each restart, and with that either number alone keeps the old frames out here. It has no clock that goes back, and it does not hold that a refused target drives nothing or that a start waits for the machine to have stopped: other tests do."
+test = "tentzhen-dock on_a_bad_line_the_machine_never_moves_outside_a_run"
+
+[[stage.claim]]
+id = "dock-good-line"
+says = "The control: on a line that damages nothing, with nothing done to the machine, starts begin runs that the app's targets drive: at least 200 of them, driven for 100 seconds or more in all. The starts that came to nothing are no more than the person's stops, by their totals; which start came to nothing, and why, is not held."
+test = "tentzhen-dock on_a_good_line_a_start_begins_a_run"
+
+[[stage.claim]]
+id = "dock-tail"
+says = "What was sent before a person's stop drives the machine for less than two holds after it, though no Stop of the brain's ever comes: 4,000 runs thrown, with the frames held back up to two holds, in any order, some said three times. The longest comes within 10 ms of the two holds. It rests on the brain having one target on its way at a time."
+test = "tentzhen-dock what_was_sent_before_a_stop_drives_for_two_holds_at_the_most"
+
+[[stage.claim]]
+id = "dock-one-target"
+says = "The brain takes a target from an app only when its last message has been answered."
+test = "tentzhen-dock a_target_waits_for_the_last_message_s_answer"
+
+[[stage.claim]]
+id = "dock-swapped"
+says = "The machine is changed for another between one message and the next, alike in all but its serial number, or in all but its kind: the same two numbers, the same count, and a run of its own on. It refuses the next target, which the first machine obeys, goes on as it was, and is stopped by the brain's next message."
+test = "tentzhen-dock another_machine_in_its_place_refuses_what_was_for_the_first"
+
+[[stage.claim]]
+id = "dock-button"
+says = "The button is in, the wire open or a fault there at one look, in a run, with an app that goes on asking. The machine stops, and is not driven in the 993 turns after, until a person starts it."
+test = "tentzhen-dock a_button_or_a_plug_let_go_starts_nothing"
+
+[[stage.claim]]
+id = "dock-late-start"
+says = "A start sent before the button, the wire or a fault came and went, or while one was there, is refused when it arrives after."
+test = "tentzhen-dock a_start_from_before_a_button_was_let_go_is_refused"
+
+[[stage.claim]]
+id = "dock-every-stop"
+says = "Each of the seven things that end a run ends it at once: the button, the wire, a fault, the target's time run out, the clock gone back, a Stop, and a new Who. No start or target of that talk is obeyed after it, and a new Who and a new Start begin another run."
+test = "tentzhen-dock every_stop_ends_the_run_and_only_a_new_start_begins_another"
+
+[[stage.claim]]
+id = "dock-machine-limits"
+says = "The machine refuses a target past one of its own limits, by one in each direction tried, or without one aim for each thing it can move or switch, or held for no time or longer than its longest, and the last target goes on to the end of its time. On each limit it obeys."
+test = "tentzhen-dock the_machine_keeps_its_own_limits"
+
+[[stage.claim]]
+id = "dock-look"
+says = "The machine's end gives something to drive only in a run that was on, with the button out, the wire closed, no fault, a clock that did not go back, and the run's time not up; and a look begins no run. The talk goes with the run, and goes too when the button, the wire or a fault comes or goes and when the clock goes back; no other look ends it. It is shown of one look from any state in which a run has a talk and nothing is held, which every check here shows kept, so it holds after any number of messages and looks."
+check = "tentzhen-dock a_look_drives_only_in_a_run_that_was_on; Kani 0.68.0; one look from any such state"
+
+[[stage.claim]]
+id = "dock-start"
+says = "A Start begins a run only when it is for this machine, of its talk and past the last count heard in it, with nothing held, the machine stopped and no run on; and it leaves a run that is on as it was, but for what the look before it ends."
+check = "tentzhen-dock a_start_begins_a_run_only_in_this_talk_with_nothing_held; Kani 0.68.0; one Start from any such state"
+
+[[stage.claim]]
+id = "dock-target"
+says = "A Target begins no run, and changes one that is on only when it is for this machine, of its talk, past the last count, inside the machine's limits and no longer than its longest; and then the run is that target, for that long from then."
+check = "tentzhen-dock a_target_changes_only_a_run_that_is_on; Kani 0.68.0; one Target from any such state"
+
+[[stage.claim]]
+id = "dock-question"
+says = "A How begins no run and changes none, and after a Who there is none."
+check = "tentzhen-dock a_question_begins_no_run; Kani 0.68.0; one How and then one Who from any such state"
+
+[[stage.claim]]
+id = "dock-own-words"
+says = "A Hello and a Status, which only a machine says, do to the machine that hears them what a look does and no more, and it answers neither."
+check = "tentzhen-dock a_machine_s_own_words_are_only_a_look; Kani 0.68.0; one Hello and then one Status, with no things and no readings, from any such state"
+
+[[stage.claim]]
+id = "dock-stop"
+says = "A Stop is obeyed whatever its numbers, its machine and its count: after it there is no run, no talk and nothing to drive."
+check = "tentzhen-dock a_stop_always_ends_the_run; Kani 0.68.0; one Stop from any such state"
+
+[[stage.claim]]
+id = "dock-brain-asked"
+says = "The brain's end takes a start only with a machine there and no run on or asked for, and a target only in a run whose last message has been answered; what it refuses changes nothing."
+check = "tentzhen-dock a_start_or_a_target_is_taken_only_when_it_may_be_sent; Kani 0.68.0; one start or one target asked for, from any state in which a start waits only with no run on, a target only in a run with the last message answered, and a machine is there but while the brain stops it or asks"
+
+[[stage.claim]]
+id = "dock-brain-start"
+says = "The brain's end says a Start only when one was asked for with a machine there and no run on, and once; a Target only when one was asked for in a run whose last message had been answered; and nothing but Stop while it is stopping the machine."
+check = "tentzhen-dock a_start_is_said_only_when_a_person_asked; Kani 0.68.0; one message said, from any such state"
+
+[[stage.claim]]
+id = "dock-brain-stop"
+says = "The brain says Stop until an answer to one of its Stops says the machine has stopped with no run on, and asks who is there only then. It begins that way when it starts."
+test = "tentzhen-dock a_brain_says_stop_until_the_machine_says_it_has_stopped"
+
+[[stage.claim]]
+id = "dock-brain-fit"
+says = "An answer of another machine or another talk, or one that says a run is on when none should be or none when one should, makes the brain stop the machine."
+test = "tentzhen-dock an_answer_that_does_not_fit_stops_the_machine"
+
+[[stage.claim]]
+id = "dock-brain-last"
+says = "What the brain gives as the last Status is of the machine it gives as there: a Hello lets go of the one before it."
+test = "tentzhen-dock a_hello_lets_go_of_what_another_machine_said"
+
+[[stage.claim]]
+id = "dock-number-machine"
+says = "A limit of it. A machine that powers up with the number it had before is moved by an old Who, Start and Target that the line says again, though the brain there now has another number and no person has started anything. With a new number of its own it refuses them, whatever the brain's is. Nothing here makes the number new: that is asked of the controller."
+test = "tentzhen-dock with_its_number_the_same_again_an_old_talk_moves_the_machine"
+
+[[stage.claim]]
+id = "dock-number-brain"
+says = "A limit of it. A brain that starts with the number it had before takes an old answer for the answer to its own Stop, and goes on to ask who is there though the machine may be moving. With a new number it goes on saying Stop."
+test = "tentzhen-dock with_its_number_the_same_again_an_old_answer_ends_its_stops"
+
+[[stage.claim]]
+id = "dock-clock"
+says = "A limit of it. While the machine's clock stands still no time runs out, and the last target drives on. What cuts the motors then has to run off another clock."
+test = "tentzhen-dock on_a_clock_that_stands_still_a_target_never_runs_out"

@@ -42,10 +42,10 @@ views in the console's own code; once with them in the description, when each cl
 letter under its own mark and then what its view shows; and once with the proved reader and a
 review's changes to the console, the server, the page and the channel, when each said the same
 ("Step 4 has begun"). What the board is for first is a guard for a small town's pump, on the bench
-only (`pump-guard.md`; Jon, 2026-12-24). Jon wants it too as a brain that
-docks to machines, one at a time, with an app for each (2026-12-28; `machine-dock.md`, a plan with
-nothing built). Every claim here about the computer itself is `unknown` until a step below earns it
-a grade (`verification.md`).
+only (`pump-guard.md`; Jon, 2026-12-24). Jon wants it too as a brain that docks to machines, one at
+a time, with an app for each (2026-12-28; `machine-dock.md`, a plan whose first stage, what the dock
+says, is written and runs on the Mac). Every claim here about the computer itself is `unknown` until
+a step below earns it a grade (`verification.md`).
 
 ## The goal, layer by layer
 
