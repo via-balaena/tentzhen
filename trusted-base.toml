@@ -323,7 +323,7 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 4621
+lines = 4690
 
 [[entry]]
 id = "board-firmware"
@@ -394,6 +394,6 @@ proof = ["firmware/ninep/src/spec.rs", "firmware/ninep/src/lemmas.rs"]
 proof_lines = 1296
 
 [count]
-unproved = 11853
+unproved = 11922
 proved = 186
 proof = 1296

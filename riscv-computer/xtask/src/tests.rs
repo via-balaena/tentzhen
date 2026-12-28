@@ -3737,6 +3737,7 @@ fn the_linker_wrapper_runs_our_linker_in_place_of_gcc_s_and_nothing_else() {
 /// board: it shows what the build tool does with a board that behaves, or doesn't.
 struct StandIn {
     kernel: Kernel,
+    uboot: UBoot,
     crc_in_ram: u32,
     stray: &'static str,
     timer: Timer,
@@ -3753,6 +3754,27 @@ struct StandIn {
     /// build tool is to send nothing. For step 4's system, the same with what its console
     /// says.
     timekeeper: Option<Vec<(Duration, Vec<u8>)>>,
+}
+
+/// What the port gives before the stand-in's U-Boot gives its first prompt, and what it answers
+/// `fdt move`.
+#[derive(Clone, Copy)]
+struct UBoot {
+    before: &'static str,
+    fdt: &'static str,
+}
+
+impl UBoot {
+    /// The firmware the board arrived with says nothing when it has moved its device tree.
+    const AS_IT_ARRIVED: UBoot = UBoot {
+        before: "",
+        fdt: "",
+    };
+    /// The firmware built from source says where the tree now is.
+    const FROM_SOURCE: UBoot = UBoot {
+        before: "",
+        fdt: "Working FDT set to 46000000\r\n",
+    };
 }
 
 /// What the stand-in's U-Boot shows of the chip's timer: its two clocks' words, the word that
@@ -3837,7 +3859,7 @@ impl StandIn {
             loop {
                 let Ok(byte) = bytes.recv() else { return };
                 let answer = match byte {
-                    0x03 => "<INTERRUPT>\r\n".to_string(),
+                    0x03 => format!("{}<INTERRUPT>\r\n", self.uboot.before),
                     b'\r' => {
                         let line = String::from_utf8(std::mem::take(&mut command)).unwrap();
                         commands.lock().unwrap().push(line.clone());
@@ -3846,7 +3868,7 @@ impl StandIn {
                                 "crc32 for a0000000 ... a01fffff ==> {:08x}\r\n",
                                 self.crc_in_ram
                             ),
-                            "fdt" => String::new(),
+                            "fdt" => self.uboot.fdt.to_string(),
                             "md.l" | "mw.l" => {
                                 let mut numbers = line.split(' ').skip(1).map(|n| {
                                     u64::from_str_radix(n.trim_start_matches("0x"), 16).unwrap()
@@ -4080,6 +4102,7 @@ fn the_board_s_guard_is_started_once_its_image_is_the_one_in_ram_and_held_to_qem
     let image = b"an image, as the build left it".to_vec();
     let log = log_in("the_board_s_guard_is_started");
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -4153,6 +4176,7 @@ fn the_board_s_guard_is_held_to_both_conversations_on_the_debug_kernel() {
         (guard::Part::Silences, "the_board_s_guard_debug_silences"),
     ] {
         let board = StandIn {
+            uboot: UBoot::AS_IT_ARRIVED,
             kernel: Kernel::Debug,
             crc_in_ram: uimage::crc32(&image),
             stray: "",
@@ -4187,6 +4211,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
     let built = uimage::crc32(&image);
     let log = log_in("the_board_s_guard_is_refused_crc");
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: built ^ 1,
         stray: "",
@@ -4209,6 +4234,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
     assert!(fs::read(&log).unwrap().ends_with(guard::PROMPT.as_bytes()));
 
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: built,
         stray: "",
@@ -4239,6 +4265,7 @@ fn the_board_s_guard_is_refused_when_ram_holds_another_image_or_the_line_carries
             kernel.name()
         ));
         let board = StandIn {
+            uboot: UBoot::AS_IT_ARRIVED,
             kernel,
             crc_in_ram: built,
             stray: "hello\r\n",
@@ -4346,6 +4373,7 @@ fn the_board_s_takeover_is_held_to_the_kernel_s_report_of_each_try() {
         (Duration::from_millis(pause), text.into_bytes())
     };
     let board = |kernel, takeover: Option<Vec<(Duration, Vec<u8>)>>| StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -4619,6 +4647,7 @@ fn the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it() {
         ),
     ] {
         let board = StandIn {
+            uboot: UBoot::AS_IT_ARRIVED,
             kernel,
             crc_in_ram: uimage::crc32(b"an image"),
             stray: "",
@@ -4647,6 +4676,7 @@ fn the_board_has_each_part_of_the_run_on_the_kernel_that_can_show_it() {
 fn the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line() {
     let image = b"the control's image".to_vec();
     let board = |kernel, late| StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -4757,6 +4787,7 @@ fn the_board_s_control_passes_when_its_thread_s_byte_comes_down_the_line() {
 fn the_stand_in_s_takeover_lists_each_byte_it_is_sent() {
     let image = b"an image".to_vec();
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Debug,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -4838,6 +4869,7 @@ fn a_run_that_fails_and_can_t_keep_its_log_says_both() {
         .with_file_name("gone")
         .join("guard-board.raw");
     let board = StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: uimage::crc32(&image) ^ 1,
         stray: "",
@@ -4917,6 +4949,7 @@ fn the_board_s_timer_is_taken_out_of_reset_before_the_guard_is_started() {
     let image = b"an image for a board whose timer runs".to_vec();
     let all = typed_for(image.len());
     let board = |timer| StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel: Kernel::Verified,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -5003,6 +5036,7 @@ fn the_stand_in_s_guard_asks_nothing_with_its_timer_in_reset() {
     let [prompt, _, _, bootm] = guard::board_commands(image.len());
     let started = |timer, log: &str, within: Duration| {
         let stand_in = StandIn {
+            uboot: UBoot::AS_IT_ARRIVED,
             kernel: Kernel::Verified,
             crc_in_ram: uimage::crc32(&image),
             stray: "",
@@ -5917,6 +5951,7 @@ fn the_board_s_timekeeper_is_started_and_its_report_held_to_its_schedule() {
         ]
     };
     let board = |kernel, timekeeper| StandIn {
+        uboot: UBoot::AS_IT_ARRIVED,
         kernel,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -6488,6 +6523,11 @@ fn what_step4_s_clients_say_is_read_by_their_marks_and_held_to_what_each_is_to_s
 /// came after its U-Boot last started an image: a run before that start is not read, and a
 /// recording in which no image is started is refused. It needs none of the build's tools:
 /// `board-check`'s function, which does, is held in the test of the board's build.
+///
+/// From the console's first line on it is held to the byte: a line with anything between its
+/// text and its end, a last line cut short of its end, and anything after it, are refused.
+/// Before that line, a line that is a client's or begins as the console's do, or that tells of
+/// a panic, is refused; any other is let pass.
 #[test]
 fn a_recording_of_step4_is_held_by_what_came_after_the_last_start() {
     let started = format!(
@@ -6525,6 +6565,143 @@ fn a_recording_of_step4_is_held_by_what_came_after_the_last_start() {
     assert_eq!(
         held_to(&format!("{good}b| do")),
         Err("b said 9 lines, and is to say 8".to_string())
+    );
+    // Blanks after the last line's end, and the recording cut short of that end.
+    for tail in [" ", "\t\r", "\r", "\u{c}"] {
+        assert_eq!(
+            held_to(&format!("{good}{tail}")),
+            Err(format!("after the last line's end: {tail:?}"))
+        );
+    }
+    for cut in 1..=2 {
+        let short = &good[..good.len() - cut];
+        let last = &short[short.rfind('\n').unwrap() + 1..];
+        assert_eq!(
+            held_to(short),
+            Err(format!("after the last line's end: {last:?}"))
+        );
+    }
+    // Blanks before a line's end: in the console's first line, a client's among the others, and
+    // the last.
+    for blank in [" ", "\t", "\r", "\u{b}", "\u{85}", "\u{a0}", "\u{2028}"] {
+        for line in [tentzhen_console::UP, "b| name: b", "c| done"] {
+            let blanked = good.replacen(&format!("{line}\r\n"), &format!("{line}{blank}\r\n"), 1);
+            assert_ne!(blanked, good);
+            let line = format!("{line}{blank}\r");
+            assert_eq!(
+                held_to(&blanked),
+                Err(format!(
+                    "a line that doesn't end as the console's do: {line:?}"
+                ))
+            );
+        }
+    }
+    let no_return = good.replacen("b| name: b\r\n", "b| name: b\n", 1);
+    assert_eq!(
+        held_to(&no_return),
+        Err("a line that doesn't end as the console's do: \"b| name: b\"".to_string())
+    );
+    // A line between the start and the console's first.
+    let early = |line: &str| {
+        let begun = "Starting kernel ...\r\n";
+        held_to(&good.replacen(begun, &format!("{begun}{line}\r\n"), 1))
+    };
+    for line in [
+        "b| name: c",
+        "c|",
+        "console: UP",
+        "a thread panicked at main.rs",
+    ] {
+        assert_eq!(
+            early(line),
+            Err(format!("before the console said it was up: {line:?}"))
+        );
+    }
+    assert_eq!(early("    memory: ["), Ok(16));
+    // An earlier run's lines aren't held, so nor are their ends.
+    let blanked = good.replace("\r\n", " \r\n");
+    assert_ne!(blanked, good);
+    assert_eq!(held_to(&format!("{blanked}{good}")), Ok(16));
+}
+
+/// What U-Boot answers `fdt move` is read as the board's two firmwares gave it, in every
+/// recording kept of a start there: the command, and then nothing, or where the tree now is.
+/// Anything else is refused: an error's text, a second line, a place that is no number, and an
+/// answer without the command.
+#[test]
+fn a_device_tree_is_moved_only_by_one_of_the_two_answers_seen() {
+    let command = "fdt move ${fdtcontroladdr} ${fdt_addr_r} 0x20000\r";
+    let answered = |said: &str| guard::fdt_moved(command, &format!("{said}{}", guard::PROMPT));
+    let echo = "fdt move ${fdtcontroladdr} ${fdt_addr_r} 0x20000\r\n";
+    assert_eq!(answered(echo), Ok(()));
+    let placed = format!("{echo}Working FDT set to 46000000\r\n");
+    assert_eq!(answered(&placed), Ok(()));
+    for said in [
+        format!("{echo}libfdt fdt_open_into(): FDT_ERR_NOSPACE\r\n"),
+        format!("{placed}libfdt fdt_open_into(): FDT_ERR_NOSPACE\r\n"),
+        format!("{echo}Working FDT set to \r\n"),
+        format!("{echo}Working FDT set to nowhere\r\n"),
+        "Working FDT set to 46000000\r\n".to_string(),
+        "Unknown command 'fdt'\r\nWorking FDT set to 46000000\r\n".to_string(),
+        String::new(),
+    ] {
+        let e = answered(&said).unwrap_err();
+        assert!(e.contains("didn't move its device tree"), "{said:?}: {e}");
+    }
+}
+
+/// The image a run on the board is checked against is read whole or refused: a file cut short
+/// anywhere, one with a byte more, one with a byte changed in its header or after it, and none.
+#[test]
+fn an_image_for_the_board_is_read_whole_or_refused() {
+    let flat = uimage::Flat {
+        load: 0x4020_0000,
+        entry: 0x4020_0000,
+        bytes: (0..200).collect(),
+    };
+    let image = uimage::uimage(&flat, "a test's").unwrap();
+    assert_eq!(uimage::whole(&image), Ok(()));
+    for cut in 0..image.len() {
+        assert!(uimage::whole(&image[..cut]).is_err(), "{cut}");
+    }
+    assert_eq!(
+        uimage::whole(&[&image[..], &[0]].concat()),
+        Err("its header says 0xc8 bytes follow it, and 0xc9 do".to_string())
+    );
+    // Another kind of file, whose header's checksum is right.
+    let mut other = image.clone();
+    other[0] ^= 1;
+    other[4..8].fill(0);
+    let checksum = uimage::crc32(&other[..uimage::HEADER]);
+    other[4..8].copy_from_slice(&checksum.to_be_bytes());
+    assert_eq!(
+        uimage::whole(&other),
+        Err("it doesn't begin with an image's header".to_string())
+    );
+    for at in 0..image.len() {
+        let mut changed = image.clone();
+        changed[at] ^= 1;
+        assert!(uimage::whole(&changed).is_err(), "{at}");
+    }
+
+    let file = log_in("an_image_for_the_board");
+    let dir = file.parent().unwrap();
+    let path = dir.join("image.uimage");
+    assert!(crate::image_in(dir).unwrap_err().contains("image.uimage"));
+    fs::write(&path, &image).unwrap();
+    assert_eq!(crate::image_in(dir), Ok(image.clone()));
+    fs::write(&path, &image[..100]).unwrap();
+    assert_eq!(
+        crate::image_in(dir),
+        Err(format!(
+            "{}: its header says 0xc8 bytes follow it, and 0x24 do",
+            path.display()
+        ))
+    );
+    fs::write(&path, []).unwrap();
+    assert_eq!(
+        crate::image_in(dir),
+        Err(format!("{}: 0 bytes, which is no image", path.display()))
     );
 }
 
@@ -6657,18 +6834,21 @@ fn step4_s_control_has_its_own_name_and_policy_and_step4_s_program() {
 
 /// What the build tool does with a stand-in for a board that runs step 4's system
 /// ([`StandIn`]), on either kernel: it types the check of what is in RAM and the two commands
-/// that start it, and no other, so it types no memory write, the reset controller's word
-/// included; then it sends nothing. It listens until both clients have said they are done,
+/// that start it, and no other, so it gives U-Boot no word to write, the reset controller's
+/// among them; then it sends nothing. It listens until both clients have said they are done,
 /// keeps every byte the port gave as its log, and holds what came after the start to what
-/// each client is to say.
+/// each client is to say. An earlier run's lines, come before U-Boot's prompt, don't end the
+/// listening.
 ///
-/// Refused: an image in RAM that is not the one built, with nothing started; clients that
+/// Refused, with nothing started: an image in RAM that is not the one built, a built one of no
+/// bytes, though U-Boot's CRC-32 of none is the same, and a device tree U-Boot says it didn't
+/// move. Refused once started: clients that
 /// don't both say they are done within the time given; a line that is no client's, also one
 /// that comes within a second after the last client is done; and a client that says another
 /// view's lines. Each failure after the start names the log, which holds what the port gave.
 /// A log with two starts in it is held by what came after the last, as a recording is.
 #[test]
-fn the_board_s_console_is_started_with_no_write_typed_and_its_clients_held_to_their_lines() {
+fn the_board_s_console_is_started_by_three_commands_and_its_clients_held_to_their_lines() {
     let image = b"step 4's image, as the build left it".to_vec();
     let [whole, _, by_turns] = orders();
     let pause = Duration::from_millis(40);
@@ -6683,6 +6863,7 @@ fn the_board_s_console_is_started_with_no_write_typed_and_its_clients_held_to_th
         ]
     };
     let board = |kernel, console| StandIn {
+        uboot: UBoot::FROM_SOURCE,
         kernel,
         crc_in_ram: uimage::crc32(&image),
         stray: "",
@@ -6727,6 +6908,47 @@ fn the_board_s_console_is_started_with_no_write_typed_and_its_clients_held_to_th
     let (went, typed, _) = run(other, name, long);
     assert!(went.unwrap_err().contains("nothing was started"));
     assert_eq!(typed, typed_untimed[..1]);
+
+    // The firmware the board arrived with says nothing of the device tree it moved; and one that
+    // says it could not is given nothing more.
+    for (fdt, starts) in [
+        ("", true),
+        ("libfdt fdt_open_into(): FDT_ERR_NOSPACE\r\n", false),
+    ] {
+        let stand_in = StandIn {
+            uboot: UBoot { before: "", fdt },
+            ..board(Kernel::Verified, parts(consoled(SAYS, &whole)))
+        };
+        let (went, typed, _) = run(stand_in, name, long);
+        assert_eq!(went.is_ok(), starts, "{fdt:?}: {went:?}");
+        assert_eq!(typed, typed_untimed[..2 + usize::from(starts)]);
+        if let Err(e) = went {
+            assert!(e.contains("didn't move its device tree") && e.contains("nothing was started"));
+        }
+    }
+
+    // Nothing built, and nothing asked of U-Boot.
+    let nothing = StandIn {
+        crc_in_ram: uimage::crc32(&[]),
+        ..board(Kernel::Verified, parts(consoled(SAYS, &whole)))
+    };
+    let (c, typed) = nothing.start(&log_in(name));
+    let went = exchange::board_exchange(c, &[], long).unwrap_err();
+    assert!(went.starts_with("the image built is empty: nothing was started"));
+    assert!(typed.lock().unwrap().is_empty());
+
+    // An earlier run's last lines come before the prompt, and this run's console is slow.
+    let mut slow = parts(consoled(SAYS, &by_turns));
+    slow[0].0 = Duration::from_millis(1500);
+    let after_another = StandIn {
+        uboot: UBoot {
+            before: "b| done\r\nc| done\r\n",
+            ..UBoot::FROM_SOURCE
+        },
+        ..board(Kernel::Verified, slow)
+    };
+    let (went, _, _) = run(after_another, name, long);
+    assert_eq!(went.map(|said| said.0.len()), Ok(16));
 
     // c never says it is done; and neither does.
     let short = Duration::from_millis(300);

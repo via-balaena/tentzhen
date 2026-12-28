@@ -1307,39 +1307,41 @@ step 5's trusted console; the clients are there to show it.
   `exchange-on-board`). What ran was the program before the namespaces above: its console's views
   were in its program, and its clients said no name, seven lines each. The program as it is now ran
   there after it, in the next entry. The system is built for the board on both kernels, under the
-  same policy (`step4-for-board`). The build tool starts it there as it starts step 3's, but types
-  no memory write, since nothing in it reads a clock, and holds what the port gives to the same
-  lines (`tested` against a stand-in, `exchange-board-tool`). With the firmware built from source
-  and then the verified kernel's image in the board's RAM, U-Boot's CRC-32 of the image there was
-  the built file's, and the tool started it. After the console's first line the port gave the seven
-  lines each client was to say then, and no other. By them b's root names `cons` and `hello`, and b
-  read `hello`; c's root names `cons`, and its walk to `hello` was answered `file not found`; each
-  was refused `cons` to read, and a new file; and, by the script, each one's line made up as the
-  console's came out after its own mark, the escape's first byte as `?`. OpenSBI's boot hart was 2
-  in this load, where it was 1 in step 3's, and by its lines the loader started on hart 2 and
+  same policy (`step4-for-board`). The build tool starts it there as it starts step 3's, but gives
+  U-Boot no word to write, since nothing in it reads a clock, and holds what the port gives to the
+  same lines (`tested` against a stand-in, `exchange-board-tool`). With the firmware built from
+  source and then the verified kernel's image in the board's RAM, U-Boot's CRC-32 of the image there
+  was the built file's, and the tool started it. After the console's first line the port gave the
+  seven lines each client was to say then, and no other. By them b's root names `cons` and `hello`,
+  and b read `hello`; c's root names `cons`, and its walk to `hello` was answered `file not found`;
+  each was refused `cons` to read, and a new file; and, by the script, each one's line made up as
+  the console's came out after its own mark, the escape's first byte as `?`. OpenSBI's boot hart was
+  2 in this load, where it was 1 in step 3's, and by its lines the loader started on hart 2 and
   started hart 1. That is one run, on one kernel: the debug kernel's image is built for the board
   and has not run there. What it doesn't show is below, and that what crossed the pages was 9P: the
   run records the port. A second reader checked the record and the log against the recordings and
   the source, with a script of its own: no hash, count, line or time was wrong. It found that
   "writes no word of the board's", as this section and the build tool said of the start, had nothing
-  behind it. What a run shows is that no memory write is typed; and by U-Boot's source its `bootm`
+  behind it. They said next that no memory write is typed, which a later reader found false too:
+  `fdt move`, which every start types, has U-Boot copy its device tree to another place in RAM. What
+  a run shows is that U-Boot is given no word to write (`mw`); and by U-Boot's source its `bootm`
   removes, before it jumps, the devices it had started whose drivers ask for that, the USB
   controller's among them, which writes that controller's registers (`boot/bootm.c`, `bootm_final`,
-  at 5508406582f6; not measured). The same holds of step 3's start, whose log entry counts the
-  memory writes typed. The record and the tool now say which, and the log has a correction (lab log
-  87).
+  at 5508406582f6; not measured). The same holds of step 3's start, whose log entry counts the words
+  typed to be written. The record and the tool now say which, and the log has two corrections (lab
+  log 87 and 92).
 - **On the board, with the namespaces, it ran once** (`measured`,
   `lab/records/2026-12-28-vf2-step4-namespaces-on-the-board.toml`, lab log 88 to 91;
   `namespace-on-board`). The same firmware and then the verified kernel's image of the program as it
   is now were loaded into the board's RAM. U-Boot's CRC-32 of the image there was the built file's,
-  and the tool started it, typing no memory write. After the console's first line the port gave the
-  eight lines each client is to say, and no other. Each one's first is its name: `name: b` after b's
-  mark, `name: c` after c's. So in that run the console took each client's pages for that client's
-  channel, as far as a client says the name it was told. The seven after it are its view's: b's of
-  `cons` and `hello`, c's of `cons` alone, which is what the word in the description built for the
-  board gives the two channels. OpenSBI's boot hart was 1 in this load, and by its lines the loader
-  started on hart 1 and names no other. That is one run, on one kernel. It doesn't show, on the
-  board, that the views are the word's and not the program's: the control is not built for the
+  and the tool started it, giving U-Boot no word to write. After the console's first line the port
+  gave the eight lines each client is to say, and no other. Each one's first is its name: `name: b`
+  after b's mark, `name: c` after c's. So in that run the console took each client's pages for that
+  client's channel, as far as a client says the name it was told. The seven after it are its view's:
+  b's of `cons` and `hello`, c's of `cons` alone, which is what the word in the description built
+  for the board gives the two channels. OpenSBI's boot hart was 1 in this load, and by its lines the
+  loader started on hart 1 and names no other. That is one run, on one kernel. It doesn't show, on
+  the board, that the views are the word's and not the program's: the control is not built for the
   board, and the program built for the board is other bytes than the one the control runs on QEMU. A
   second reader checked the record and the log against the recordings and the source, with a script
   of its own: no hash, count, line, time or order was wrong. Its findings were of clauses that said

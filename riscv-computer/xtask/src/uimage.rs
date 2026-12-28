@@ -133,6 +133,33 @@ pub fn uimage(flat: &Flat, name: &str) -> Result<Vec<u8>> {
     Ok(out)
 }
 
+/// Refuses a file that isn't a whole image: a header of [`uimage`]'s, by its first four bytes
+/// and its checksum, and after it as many bytes as it says, by theirs. A file cut short says it
+/// is longer than it is; and one of no bytes has a CRC-32, 0, which U-Boot gives for no bytes
+/// too.
+pub fn whole(file: &[u8]) -> Result<()> {
+    let (header, bytes) = file
+        .split_at_checked(HEADER)
+        .ok_or(format!("{} bytes, which is no image", file.len()))?;
+    let word = |at: usize| u32::from_be_bytes(header[at..at + 4].try_into().unwrap());
+    let mut unsigned = header.to_vec();
+    unsigned[4..8].fill(0);
+    if word(0) != IH_MAGIC || word(4) != crc32(&unsigned) {
+        return Err("it doesn't begin with an image's header".into());
+    }
+    if u64::from(word(12)) != bytes.len() as u64 {
+        return Err(format!(
+            "its header says {:#x} bytes follow it, and {:#x} do",
+            word(12),
+            bytes.len()
+        ));
+    }
+    if word(24) != crc32(bytes) {
+        return Err("its bytes are not the ones its header was made for".into());
+    }
+    Ok(())
+}
+
 /// The CRC-32 of zlib and Ethernet, which U-Boot's `crc32` is: polynomial 0x04c11db7, its bits
 /// reversed, from all ones and inverted at the end.
 pub fn crc32(bytes: &[u8]) -> u32 {

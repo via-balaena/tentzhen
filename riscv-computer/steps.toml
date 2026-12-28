@@ -1029,7 +1029,7 @@ test = "xtask on_qemu_step4_s_clients_each_say_through_the_console_what_their_vi
 
 [[step.claim]]
 id = "exchange-on-debug"
-says = "The same on the debug kernel, whose console the console partition's lines share with the kernel's: nothing else is printed once the threads run, so the kernel reported no fault."
+says = "The same on the debug kernel, whose console the console partition's lines share with the kernel's: nothing else is printed once the threads run, so the kernel reported no fault. On this kernel a line's mark doesn't show whose it is: seL4's debug kernel puts out a byte for any thread that asks (`SysDebugPutChar`, `src/api/syscall.c`), past the console. The verified kernel has no such call."
 test = "xtask on_the_debug_kernel_step4_s_clients_say_the_same"
 
 [[step.claim]]
@@ -1039,13 +1039,13 @@ test = "xtask step4_is_built_for_the_board_under_the_policy_it_has_on_qemu"
 
 [[step.claim]]
 id = "exchange-recording"
-says = "A recording of the board's serial port is held to what step 4's clients are to say by what came after its U-Boot last started an image: a run before that start is not read, a recording in which no image is started is refused, and what follows the recording's last line end is held as a line if there is any of it."
+says = "A recording of the board's serial port is held to what step 4's clients are to say by what came after its U-Boot last started an image: a run before that start is not read, a recording in which no image is started is refused, and what follows the recording's last line end is held as a line if there is any of it. From the console's first line on it is held to the byte: a blank before a line's end or after the last, and a last line cut short of its end, are refused. Before that line, a line that is a client's, or begins as the console's do, or tells of a panic, is refused, and no other: what the loader prints is not held. A recording that ends with the last line's end passes, and can't say what the port gave after it."
 test = "xtask a_recording_of_step4_is_held_by_what_came_after_the_last_start"
 
 [[step.claim]]
 id = "exchange-board-tool"
-says = "With a stand-in for the board, the build tool has U-Boot check what is in RAM against the image built, types the two commands that start it and no other, so no memory write, sends nothing more, listens until both clients say they are done, and holds what the port gave to what each client is to say. It refuses an image in RAM that is not the one built, and starts nothing then; and it refuses clients that don't both finish in the time given, and a line that is no client's, also one that comes within a second after the last client is done."
-test = "xtask the_board_s_console_is_started_with_no_write_typed_and_its_clients_held_to_their_lines"
+says = "With a stand-in for the board, the build tool has U-Boot check what is in RAM against the image built, types the two commands that start it and no other, sends nothing more, listens until both clients say they are done, and holds what the port gave to what each client is to say. So it gives U-Boot no word to write; the two commands write RAM, `fdt move` the device tree's copy and `bootm` the image's. It refuses an image in RAM that is not the one built, a built one of no bytes, and a device tree U-Boot doesn't answer that it moved, and starts nothing then; and it refuses clients that don't both finish in the time given, and a line that is no client's, also one that comes within a second after the last client is done."
+test = "xtask the_board_s_console_is_started_by_three_commands_and_its_clients_held_to_their_lines"
 
 [[step.claim]]
 id = "nine-p-proved"
@@ -1082,8 +1082,18 @@ id = "serve-whole-frame"
 says = "A check, by Kani, of a frame read and answered in one (`Session::handle`), and of a request about any fid. A frame's reading and a message's answering are checked apart (`nine-p-read-bound`, the six claims from `serve-no-fid-bound` to `serve-walk-bound`), and what joins them is held by the tests. Given any frame of 24 bytes or fewer to read and answer, Kani was stopped after ten minutes. One harness of every type but a walk, about any fid, passed in 220 s, in a run of the crate's harnesses that took 17 GB of memory at the most, so it is not kept: the harnesses kept name six fids. Each was measured once, on an arm64 Mac, 2026-12-27."
 
 [[step.claim]]
+id = "exchange-image"
+says = "The build tool's runs on the board read the image they are checked against whole or refuse it, before the port is opened: its header by its checksum, as many bytes after it as the header says, and those by theirs. Until 2026-12-28 the file was taken as it was, and an empty one would have passed: U-Boot's CRC-32 of no bytes is 0, as the file's is."
+test = "xtask an_image_for_the_board_is_read_whole_or_refused"
+
+[[step.claim]]
+id = "exchange-moved"
+says = "The build tool starts nothing on the board unless U-Boot answered that it moved its device tree, in one of the two ways the board's two firmwares have: with nothing, or with where the tree now is."
+test = "xtask a_device_tree_is_moved_only_by_one_of_the_two_answers_seen"
+
+[[step.claim]]
 id = "exchange-on-board"
-says = "On the board, on the verified kernel, under the firmware built from source, in one run, the serial port gave after the console's first line the seven lines each client was to say then and no other, the two clients' in an order of its own. The program was the one before this step's namespaces: its console's views were in its program, and its clients said no name (`namespace-on-board`). By the programs and the description a client's line reaches the port only as a 9P write to `cons` through its page; and by those lines b's root named `cons` and `hello` and b read `hello`, c's root named `cons` alone and its walk to `hello` was answered `file not found`, and each was refused `cons` to read and a new file. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's, and started it, typing no memory write, where step 3's start types one. What U-Boot's own `bootm` does to the devices U-Boot had started is not measured. OpenSBI's boot hart was 2 in that start, where it was 1 in step 3's. Which partition is at which channel those lines don't say (`exchange-whose-lines`)."
+says = "On the board, on the verified kernel, under the firmware built from source, in one run, the serial port gave after the console's first line the seven lines each client was to say then and no other, the two clients' in an order of its own. The program was the one before this step's namespaces: its console's views were in its program, and its clients said no name (`namespace-on-board`). By the programs and the description a client's line reaches the port only as a 9P write to `cons` through its page; and by those lines b's root named `cons` and `hello` and b read `hello`, c's root named `cons` alone and its walk to `hello` was answered `file not found`, and each was refused `cons` to read and a new file. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's, and started it, giving U-Boot no word to write, where step 3's start gives it one. The start still writes RAM: `fdt move` copies U-Boot's device tree there, and `bootm` the image. What U-Boot's own `bootm` does to the devices U-Boot had started is not measured. OpenSBI's boot hart was 2 in that start, where it was 1 in step 3's. Which partition is at which channel those lines don't say (`exchange-whose-lines`)."
 record = "2026-12-28-vf2-step4-exchange-on-the-board"
 
 [[step.claim]]
@@ -1106,7 +1116,7 @@ test = "xtask step4_s_control_s_clients_say_what_its_description_shows_them"
 
 [[step.claim]]
 id = "namespace-on-board"
-says = "On the board, on the verified kernel, under the firmware built from source, in one run of the program as it is now, the serial port gave after the console's first line the eight lines each client is to say and no other. Each client's first line is its name, `name: b` after b's mark and `name: c` after c's: so in that run the console took each client's pages for that client's channel, as far as a client says the name it was told (`exchange-whose-lines`). The seven after it are its view's, b's of `cons` and `hello` and c's of `cons` alone, which is what the word in the description built for the board gives the two channels. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's, and started it, typing no memory write. OpenSBI's boot hart was 1 in that start, where it was 2 in the earlier program's (`exchange-on-board`). Not shown on the board: that the views are the word's and not the program's. The control (`namespace-fixed`) is not built for the board, and the program built for the board is other bytes than the one the control runs on QEMU. The debug kernel's image is built for the board (`step4-for-board`) and has not run there."
+says = "On the board, on the verified kernel, under the firmware built from source, in one run of the program as it is now, the serial port gave after the console's first line the eight lines each client is to say and no other. Each client's first line is its name, `name: b` after b's mark and `name: c` after c's: so in that run the console took each client's pages for that client's channel, as far as a client says the name it was told (`exchange-whose-lines`). The seven after it are its view's, b's of `cons` and `hello` and c's of `cons` alone, which is what the word in the description built for the board gives the two channels. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's, and started it, giving U-Boot no word to write; `fdt move` and `bootm` copy the device tree and the image within RAM. OpenSBI's boot hart was 1 in that start, where it was 2 in the earlier program's (`exchange-on-board`). Not shown on the board: that the views are the word's and not the program's. The control (`namespace-fixed`) is not built for the board, and the program built for the board is other bytes than the one the control runs on QEMU. The debug kernel's image is built for the board (`step4-for-board`) and has not run there."
 record = "2026-12-28-vf2-step4-namespaces-on-the-board"
 
 [[step.claim]]

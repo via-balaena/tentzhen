@@ -565,8 +565,9 @@ c| console: not the console's line ?[2J
 c| done
 ```
 
-`board-exchange` loads nothing, and types no memory write: it types U-Boot's CRC-32 of the
-image in RAM, which is to be the built one's, and the start. The control is not built for the
+`board-exchange` loads nothing, and gives U-Boot no word to write: it types U-Boot's CRC-32 of the
+image in RAM, which is to be the built one's, and the start, for which U-Boot copies its device
+tree and the image within RAM. The control is not built for the
 board. On the board, with the verified kernel's image in RAM, it printed (2026-12-28, one run,
 `../lab/records/2026-12-28-vf2-step4-namespaces-on-the-board.toml`):
 

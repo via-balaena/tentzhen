@@ -579,8 +579,7 @@ pub fn board(kernel: Kernel, port: &Path) -> Result<Summary> {
     }
     let (env, _) = Env::new()?;
     let dir = system.dir(&env, kernel, machine);
-    let file = dir.join("image.uimage");
-    let image = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let image = crate::image_in(&dir)?;
     let held = held(&env.kernel_dir(kernel, machine), &dir, machine)?;
     let c = Conversation::on(port, kernel, dir.join("turns-board.raw"))?;
     board_turns(c, &image, &held, BOARD_WITHIN)

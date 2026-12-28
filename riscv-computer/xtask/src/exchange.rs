@@ -116,7 +116,8 @@ impl Said {
 /// Reads what the clients said from `lines`, what the machine printed on `kernel`. The console
 /// is to say it is up on the line after the machine's last before a thread runs
 /// ([`guard::last_before_threads`]), and every line after that is to be a client's
-/// ([`marked`]).
+/// ([`marked`]). No line before it is to be a client's, or begin as the console's do, or tell
+/// of a panic; what else the machine printed there is not held.
 pub fn read(lines: &[String], kernel: Kernel) -> Result<Said> {
     let up = lines
         .iter()
@@ -128,6 +129,11 @@ pub fn read(lines: &[String], kernel: Kernel) -> Result<Said> {
             "the line before the console's first is {:?}, not {before:?}",
             up.checked_sub(1).map(|i| lines[i].as_str())
         ));
+    }
+    let early =
+        |l: &&String| marked(l).is_some() || l.starts_with("console:") || l.contains("panic");
+    if let Some(line) = lines[..up].iter().find(early) {
+        return Err(format!("before the console said it was up: {line:?}"));
     }
     let mut said = Vec::new();
     for line in &lines[up + 1..] {
@@ -226,27 +232,55 @@ pub fn check_of(kernel: Kernel, system: System) -> Result<Said> {
 /// `kernel` to what each client is to say, by what came after its U-Boot last started an image
 /// ([`crate::since_started`]): a run before that start is not read, and a recording in which
 /// no image is started is refused. What follows the recording's last line end is held as a
-/// line if there is any of it. It reads no build: what a client is to say is the same for
-/// every build. That the board ran the image built is for whoever loaded it to say.
+/// line if there is any of it. From the console's first line on, each line is to be as the
+/// console puts it to the last byte ([`ended`]). It reads no build: what a client is to say is
+/// the same for every build. That the board ran the image built is for whoever loaded it to
+/// say; and what the port gave after the recording's end, no recording says.
 pub fn recording_holds(recording: &[u8], kernel: Kernel) -> Result<Said> {
     let mut lines = crate::since_started(recording)?;
     if lines.last().is_some_and(String::is_empty) {
         lines.pop();
     }
     let said = read(&lines, kernel)?;
-    holds(&said).map(|()| said)
+    holds(&said)?;
+    ended(recording)?;
+    Ok(said)
+}
+
+/// Refuses a recording in which, from the last line that says the console is up, a line has
+/// anything between its text and its end, which is a carriage return and a line feed, or
+/// anything follows the last line's end. [`read`] is given lines that have lost what they ended
+/// with.
+fn ended(recording: &[u8]) -> Result<()> {
+    let text = String::from_utf8_lossy(recording);
+    let lines: Vec<&str> = text.split('\n').collect();
+    let up = lines.iter().rposition(|l| l.trim_end() == UP).unwrap_or(0);
+    let (last, whole) = lines[up..].split_last().ok_or("an empty recording")?;
+    for line in whole {
+        if line.strip_suffix('\r') != Some(line.trim_end()) {
+            return Err(format!(
+                "a line that doesn't end as the console's do: {line:?}"
+            ));
+        }
+    }
+    if !last.is_empty() {
+        return Err(format!("after the last line's end: {last:?}"));
+    }
+    Ok(())
 }
 
 /// How long the board's clients are given to say they are done, from when the image is
 /// started. On QEMU the two took under a second from the console's first line (2026-12-27).
 pub const BOARD_WITHIN: Duration = Duration::from_secs(60);
 
-/// Listens to the port until both clients have said they are done, `within` at most, and a
-/// second more.
+/// Listens to the port, once the image is started, until both clients have said they are done,
+/// `within` at most, and a second more. What the port gave before is not read: an earlier run's
+/// clients may have said they were done there.
 fn listened(c: &mut Conversation, within: Duration) -> Result<()> {
     let until = Instant::now() + within;
+    let from = c.raw().len();
     loop {
-        let text = String::from_utf8_lossy(c.raw()).into_owned();
+        let text = String::from_utf8_lossy(&c.raw()[from..]).into_owned();
         let whole = text
             .split_inclusive('\n')
             .filter(|l| l.ends_with('\n'))
@@ -281,8 +315,8 @@ pub fn board_exchange(mut c: Conversation, image: &[u8], within: Duration) -> Re
 /// [`board_exchange`] over the serial port `port`, with step 4's image as `cargo xtask board`
 /// or `board-debug` last built it for `kernel`, given [`BOARD_WITHIN`]: it builds nothing, so
 /// that the file is the one that was loaded. The port's bytes are kept as `exchange-board.raw`
-/// beside the image. It loads nothing into the board, and types no memory write: it has U-Boot
-/// check what is in RAM, and start it.
+/// beside the image. It loads nothing into the board, and gives U-Boot no word to write: it has
+/// it check what is in RAM, copy its device tree within RAM, and start the image.
 pub fn board(kernel: Kernel, port: &Path) -> Result<Said> {
     let (system, machine) = (System::Step4, Machine::Star64);
     if !matches!(kernel, Kernel::Verified | Kernel::Debug) {
@@ -292,8 +326,7 @@ pub fn board(kernel: Kernel, port: &Path) -> Result<Said> {
     }
     let (env, _) = Env::new()?;
     let dir = system.dir(&env, kernel, machine);
-    let file = dir.join("image.uimage");
-    let image = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    let image = crate::image_in(&dir)?;
     let c = Conversation::on(port, kernel, dir.join("exchange-board.raw"))?;
     board_exchange(c, &image, BOARD_WITHIN)
 }

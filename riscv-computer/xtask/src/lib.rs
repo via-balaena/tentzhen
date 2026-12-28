@@ -1751,6 +1751,14 @@ fn partition_in(dir: &Path, system: System) -> Result<(Image, Vec<u8>)> {
     Ok((Image::parse(&file, &elf)?, elf))
 }
 
+/// The image a build for the board left in `dir`, which is to be a whole one ([`uimage::whole`]).
+pub fn image_in(dir: &Path) -> Result<Vec<u8>> {
+    let file = dir.join("image.uimage");
+    let image = fs::read(&file).map_err(|e| format!("{}: {e}", file.display()))?;
+    uimage::whole(&image).map_err(|e| format!("{}: {e}", file.display()))?;
+    Ok(image)
+}
+
 /// What the board printed from the last time its U-Boot started an image, in `recording`, a
 /// recording of its serial port: its lines after U-Boot's `Starting kernel ...`. What the board
 /// printed before is its firmware's, some of whose lines hold words [`System::markers`] forbids

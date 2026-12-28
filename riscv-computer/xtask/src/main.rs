@@ -70,8 +70,9 @@ const USAGE: &str = "usage: cargo xtask <command>
            board's RAM at 0xa0000000 and U-Boot at its prompt: start it, send nothing more,
            listen until both clients say they are done, a minute at most, and hold what the
            port gave to what test holds a QEMU run to; it prints the clients' lines. It loads
-           nothing, and types no memory write. It starts nothing if what is in RAM is
-           not the image built
+           nothing, and gives U-Boot no word to write; to start the image U-Boot copies
+           its device tree and the image within RAM. It starts nothing if what is in RAM
+           is not the image built, or if U-Boot doesn't say it copied its device tree
   board-turns step3 <verified | debug> <serial port>
            with step 3's image for that kernel, as board or board-debug last built it, in the
            board's RAM at 0xa0000000 and U-Boot at its prompt: start it, send nothing more,
