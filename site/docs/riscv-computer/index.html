@@ -684,11 +684,20 @@ every cycle of the schedule, not only that none breaks isolation.</li>
 <li>"The trusted layer grew larger than the verified one": the size of what is trusted is counted in
 CI from step 0. seL4 counts as one entry in <code>trusted-base.toml</code>, and our code that nothing proves
 by its lines, which its entries give and <code>our_trusted_code_has_the_lines_its_entry_gives</code>
-(<code>crates/records</code>) recounts. Our unproved code is to be kept smaller than our proved code. Step
-4 has the first proof of ours, of the reader of 9P's frames, and the count does not tell the two
-apart yet: that reader, its contracts and the proof's lemmas are counted with the code that
-nothing proves, in the entries of the files they are in (<code>riscv-computer-partition</code>,
-<code>nine-p-layout</code>).</li>
+(<code>crates/records</code>) recounts. Our unproved code is to be kept smaller than our proved code. Step 4
+has the first proof of ours, of the reader of 9P's frames, and since it the file counts three
+things apart. Our code that nothing proves is in its entries. Our code that is proved is listed
+beside them: files that hold functions, each under a contract, and nothing else
+(<code>a_proved_file_has_no_function_without_a_contract</code>, <code>crates/repo</code>), counted without their lines
+that are for Verus alone, the contracts first among them. And proof is those lines and the files
+that only the prover reads. A contract that says little counts like one that says much: what the
+contracts come to is read in the theorem, not in the count. The file's <code>[count]</code> gives the three
+sums; the load refuses it unless each is the sum of what the file lists, and
+<code>our_proved_code_and_its_proof_have_the_lines_given</code> (<code>crates/records</code>) recounts what it lists
+from the files. What a proof is read against is trusted, so it is counted with the unproved: for
+the reader, the layout and the statement of the theorem (<code>nine-p-layout</code>), which a test keeps
+apart from the proof's files (<code>nine-p-proof-held</code>). By that count the rule is not kept today: the
+unproved is the larger.</li>
 <li>"Verify per-architecture, per-board, per-component": every claim names its board and
 configuration.</li>
 <li>"Check that revocation actually bites": a probe for each revocation, run, once namespaces change
@@ -823,9 +832,10 @@ is an entry in <code>trusted-base.toml</code>, its size counted in CI against th
 0's own code is proved, and each part of it is an entry, with its lines, which CI recounts: the
 partition, its driver and what its threads start with (<code>riscv-computer-partition</code>), the system's
 description (<code>riscv-computer-description</code>), and the build tool (<code>riscv-computer-build</code>). Nothing of
-ours is proved for them to count against. <code>every_rust_file_of_project_7_is_in_the_trusted_base</code>
-(<code>crates/repo</code>) holds each Rust file in <code>riscv-computer/</code> but its tests to an entry, and each of
-a crate its manifests name outside it. So step 0
+ours was proved for them to count against until step 4.
+<code>every_rust_file_of_project_7_is_in_the_trusted_base</code> (<code>crates/repo</code>) holds each Rust file in
+<code>riscv-computer/</code> but its tests to an entry, or to the file's list of proved code and its proof,
+and each of a crate its manifests name outside it. So step 0
 closes, and <code>riscv-computer/steps.toml</code> has it closed, with none of its claims <code>unknown</code>. Of what
 "The proof bar" puts outside any proof, what step 0 uses is an entry too: seL4 as
 built here (<code>sel4</code>), the tools its build runs (<code>sel4-build</code>), rust-sel4 (<code>rust-sel4</code>), QEMU and its
@@ -1136,8 +1146,8 @@ crate's twenty-three, with the ten of the second piece below, 633 s in one, whic
 6.8 GB of memory at the most (2026-12-27). On the gate's runner the step that runs the
 twenty-three took 25 min 13 s in one run and 21 min 22 s in another (2026-12-28); the memory
 it read there is not measured. With the reader as Verus proves it (below) the twenty-three
-took 829 s and 809 s in two runs on that Mac, which read 7.1 GB and 7.9 GB (2026-12-28); on
-the runner that is not measured.</li>
+took 829 s and 809 s in two runs on that Mac, which read 7.1 GB and 7.9 GB (2026-12-28), and
+the step 25 min 28 s on the runner in one run.</li>
 <li><strong>What those bounds leave.</strong> Longer frames, strings, walks and stats; of those the proof,
 next, has the reading of a frame of any length. Whether a frame that is
 read is written back as the same bytes: only the tests' thirty frames show it. And the
@@ -1148,11 +1158,13 @@ harness of any frame goes through the entry.</li>
 <li><strong>The reader of a frame is proved</strong> (<code>proven</code>, <code>nine-p-proved</code>). Verus, at release
 0.2026.07.12.0b42f4c, ends "125 verified, 0 errors" over the crate. That is its count of what it
 checked, and not all of it bears on the reader: thirty constants and six derived <code>clone</code>s are in
-it, by its own report (2026-12-28). What bears is in two places. Beside the code, each function of
-the reader that carries a contract returns what the contract says, for a frame of any length:
-<code>read</code>, <code>size</code>, and the cursor and the readers of fields under them. <code>Message::read</code> carries none:
-it is one call of <code>read</code>. A contract is attributes that only Verus sees, so the compilers that
-build the crate are given the same functions, and the crate still depends on nothing. And in
+it, by its own report (2026-12-28). What bears is in two places. In
+<code>firmware/ninep/src/reader.rs</code>, which is the reader and nothing else, each function carries a
+contract and returns what the contract says, for a frame of any length: <code>read</code>, <code>size</code>, and the
+cursor and the readers of fields under them. <code>Message::read</code> carries none: it is one call of
+<code>read</code>. A contract is attributes that only Verus sees, so the compilers that build the crate are
+given the same functions, and the crate still depends on nothing. What the contracts are written
+in, and the lemmas, are two files that only Verus is given (<code>spec.rs</code>, <code>lemmas.rs</code>). And in
 <code>firmware/ninep/src/layout.rs</code> there is a layout written out forwards from the manual, with no
 word of the reader in it, and the theorem that what the contract on <code>read</code> says is that layout and
 nothing else: <code>read</code> gives a tag and a message exactly when the message can be written, the frame
@@ -1161,15 +1173,23 @@ is no longer than a size field can say, and the frame is that message's with tha
 proof does not say; no two messages have one frame, and no two lists of names the same bytes
 (<code>a_frame_is_one_message_s</code>, <code>names_are_one_list</code>); and the size that <code>size</code> reads at a frame's
 start is the frame's length (<code>the_size_at_a_frame_s_start_is_its_length</code>). It took 10 s on an
-arm64 Mac (2026-12-28); on the gate's runner it is not measured.</li>
+arm64 Mac, and the gate's step 28 s on its runner with fetching Verus, in one run (2026-12-28).</li>
 <li><strong>What holds the proof in the gate</strong> (<code>tested</code>, <code>nine-p-proof-held</code>). The Quality Gate runs Verus
 in a step that fails on any other last line, so on a contract or a lemma taken away. A contract or
 a theorem made to say less it would pass, and so would one that Verus was told to take unproved.
-So a test holds the crate to have, word for word, the function that is proved, the one call of it
-that <code>Message::read</code> is, the theorem and its corollary; to have nothing on a list of what tells
-Verus to take a thing unproved, or shows it a thing the other compilers are not given; and holds
-the step to read the crate under the edition Cargo builds it under. The list is a list: that Verus
-has no other way is not shown.</li>
+So a test holds the crate to have, word for word, the function that is proved, <code>size</code> with its
+contract, the one call of the proved function that <code>Message::read</code> is, the theorem and its
+corollary, each in the file it is counted in; to name what Verus alone sets in two forms and no
+other, each followed by one of a list, so that Verus is shown no code the other compilers are not
+given; to have nothing on a list of what tells Verus to take a thing unproved; and holds the step
+to read the crate under the edition Cargo builds it under. The lists are lists: that Verus has no
+other way is not shown. The same test keeps what is trusted apart from what is proof: the layout's
+file is the layout's entry and no proof's, and what the theorem and the contract on <code>read</code> are
+read against is defined there, with no use of a function that a proof's file defines. Another test
+holds a file listed as proved code to hold functions, each under a contract, a struct and its
+<code>impl</code>, and nothing else; to be declared under no attribute, and its proof's files for Verus
+alone; and all of them to be in the crate the gate runs Verus over (<code>tested</code>,
+<code>nine-p-reader-file</code>). What a contract says it does not hold.</li>
 <li><strong>What the proof rests on, and leaves.</strong> That the layout written there is the manual's is
 <code>trusted</code> (<code>nine-p-layout</code>): nothing holds it to the manual but reading the two, and so with what
 a contract takes a message to be. It was read against the manual twice, the second time by a
@@ -1339,9 +1359,10 @@ which is the reader's, above.</li>
 <p>Step 4's own code is in the trusted base, as step 0's is: the partitions' program, 9P's
 messages and the console (<code>riscv-computer-partition</code>), the description and its check
 (<code>riscv-computer-description</code>), and the build tool (<code>riscv-computer-build</code>). Of it the reader
-of a frame is proved. Its lines are still counted in that first entry, with its contracts,
-because the count takes a file whole; the layout the proof holds it to has an entry of its own,
-which counts the proof's lemmas with it (<code>nine-p-layout</code>), and so has Verus (<code>verus</code>).</p>
+of a frame is proved, and is no entry: it is a file of its own, listed there as proved code with
+the proof's two files (<code>nine-p-reader</code>), and counted so (<code>tested</code>, <code>nine-p-counted</code>; "What
+carries from baleen"). The layout the proof holds it to has an entry (<code>nine-p-layout</code>), and so
+has Verus (<code>verus</code>).</p>
 <h2 id="how-it-is-reviewed">How it is reviewed</h2>
 <p>Each layer is finished before the next is built on it (Jon, 2026-12-03: "I like to build via
 diamonding the foundational most layer, and build up by doing that"), and "the lower the level the

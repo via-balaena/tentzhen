@@ -87,7 +87,8 @@ domain, so it runs no more; the partition's two threads.
 Nothing here is proved, so each of its Rust files but its tests is in an entry of
 `../trusted-base.toml`, which gives their lines of code (`../docs/riscv-computer.md`, "The proof
 bar"). The Quality Gate recounts them. After a change here, `cargo test -p tentzhen-records -p
-tentzhen-repo`, from the repo root, says which entry's count to change.
+tentzhen-repo`, from the repo root, says which entry's count to change, and then the file's
+`[count]`, which is their sum.
 
 ## Step 1
 
@@ -466,7 +467,10 @@ the measuring took 60.027 s by a's clock, and 60.032 s by this computer's
 a 9P2000 message from a frame and writes one into a buffer, with no allocation, carries a frame
 from one partition to another through a page of RAM, and answers one client's requests as a
 server. `../firmware/console` is the console, a 9P server that holds the serial port, and the
-script its clients run (`../docs/riscv-computer.md`, "Step 4 has begun"). From the repo's root:
+script its clients run (`../docs/riscv-computer.md`, "Step 4 has begun"). The reader of a frame
+is `../firmware/ninep/src/reader.rs`, which Verus proves and `../trusted-base.toml` counts as
+proved code; the rest of that crate that is built is counted there as code that nothing proves.
+From the repo's root:
 
 ```
 cargo test -p tentzhen-ninep                 # its tests, on frames Plan 9's own C writes
