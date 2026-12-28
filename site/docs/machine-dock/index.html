@@ -1,0 +1,237 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>A brain that docks to machines · Tentzhen</title>
+<link rel="icon" href="../../img/favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="../../style.css">
+</head>
+<body>
+
+<header class="column site-header">
+  <a class="brand" href="../../index.html" aria-label="Tentzhen home">
+    <img src="../../img/mark-black.svg" alt="">
+    <span class="wordmark">TENTZHEN</span>
+  </a>
+  <nav class="site-nav" aria-label="Main">
+    <a href="../../builds/index.html">BUILDS</a>
+    <a href="../../parts/index.html">PARTS</a>
+    <a href="../../docs/vision/index.html">VISION</a>
+    <div class="nav-menu">
+      <button type="button" class="nav-label">PROJECTS</button>
+      <div class="nav-items">
+        <a href="../../docs/scope/index.html">DIGITIZER AND GENERATOR</a>
+        <a href="../../docs/mesh/index.html">THE MESH</a>
+        <a href="../../docs/littlebit/index.html">HARDWIRED NEURAL NET</a>
+        <a href="../../fab/index.html">THE OPEN FAB</a>
+        <a href="../../docs/makerspace/index.html">MAKERSPACE STORES</a>
+        <a href="../../docs/pbits/index.html">PROBABILISTIC BITS</a>
+        <a href="../../docs/riscv-computer/index.html">RISC-V COMPUTER</a>
+        <a href="../../docs/olmo/index.html">OLMO IN RUST</a>
+      </div>
+    </div>
+    <a href="../../docs/research/index.html">RESEARCH</a>
+    <a href="../../docs/verification/index.html">VERIFICATION</a>
+    <a href="../../docs/roadmap/index.html">ROADMAP</a>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB</a>
+  </nav>
+</header>
+
+<main class="column spec">
+<p class="crumbs"><a href="../index.html">DOCS</a> / MACHINE-DOCK</p>
+<div class="prose doc">
+<h1 id="a-brain-that-docks-to-machines">A brain that docks to machines</h1>
+<p><strong>Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed").
+Nothing here is built.</strong> Every claim about it is <code>unknown</code> until a stage below earns it a grade
+(<a href="../verification/index.html"><code>verification.md</code></a>). It rests on what project #7 has shown so far (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Step 4 has
+begun"), and it is part of that project.</p>
+<p>One small computer that plugs into a machine to run it, then unplugs and runs another. Jon,
+2026-12-28: "one machine at a time, like an ipod. Almost like an old school ipod plugged into a
+dock for playing it out loud, or wired headphones. you plug this into the machine to use the
+machine. almost like an obd2 tool in a way, but the apps are for different robots/tools."</p>
+<p>So there is a brain, a dock, and an app for each kind of machine. The brain is the VisionFive 2,
+running programs kept apart by seL4. What others have built is in <a href="../prior-art/index.html"><code>prior-art.md</code></a> ("One brain, many
+machines").</p>
+<h2 id="the-parts">The parts</h2>
+<pre><code> the brain                                                the dock      the machine
+
+ person -- [ panel ] --start, stop--&gt; [ guard ] --serial line--&gt; [ controller ] --&gt; motors
+             ^  |                       ^  |      + one wire                          ^
+   its lines |  | wheel          target |  | status, limits      cuts their power,    |
+             |  v                       |  v                     with no software     |
+            [ app: one live, of several     ]                           [ stop button ]
+</code></pre>
+<table><thead><tr><th>part</th><th>what it does</th><th>trusted?</th></tr></thead><tbody>
+<tr><td>panel</td><td>shows the menu and the status, starts one app, and stops it. First as text; a screen and a wheel later</td><td>yes</td></tr>
+<tr><td>app</td><td>one for each kind of machine. It decides where the machine should go next, and asks</td><td>no: assumed hacked or wrong</td></tr>
+<tr><td>guard</td><td>the only part that can reach the dock. It reads the live app's ask, checks it, and writes a message of its own</td><td>yes, and the part to prove</td></tr>
+<tr><td>controller</td><td>a microcontroller in the machine, a Raspberry Pi Pico 2 W first. It times the motors, reads the sensors, and holds the last limits</td><td>yes, for its own machine</td></tr>
+<tr><td>stop button</td><td>cuts the motors' power by itself, and stays pressed until it is released by hand</td><td>yes, and it is no software</td></tr>
+</tbody></table>
+<ul>
+<li><strong>The guard never passes a message on.</strong> It writes its own, as the pump's guard does
+(<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>).</li>
+<li><strong>An app sees files, not a wire,</strong> over 9P as in step 4. From the guard it gets <code>status</code> and
+<code>limits</code> to read and <code>target</code> to write. From the panel it gets <code>wheel</code> to read and <code>cons</code> to
+write, and what it writes there is marked as the app's, as step 4's console marks each client's
+lines. Whether the machine is stopped is said by the guard, never by an app.</li>
+<li><strong>While an app is live, any key is Stop,</strong> but for the two that turn its wheel. The panel takes
+the keys, so an app can't miss one or hide one. A byte that comes in damaged is a Stop too.</li>
+<li><strong>The motors are not the brain's to time.</strong> Each part gets its turn in ticks of 2 ms
+(<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Step 3 has begun"). Six parts with one tick each come round every 12 ms, so
+a target changes 83 times a second at most; with fifteen it is 33 (computed, not measured). Step
+pulses need finer timing than that, and are the controller's.</li>
+</ul>
+<h2 id="plugging-in">Plugging in</h2>
+<ol>
+<li><strong>The machine says what it is:</strong> its kind, its serial number, what it can move, switch and
+sense, and its own limits.</li>
+<li><strong>The menu shows the apps for that kind.</strong> A machine the brain doesn't know can be looked at and
+not moved.</li>
+<li><strong>One app is for every machine:</strong> a checkup, which reads status and faults. It is given no
+<code>target</code> file, so it can't ask for a move. It is the OBD2 part.</li>
+<li><strong>The person starts an app, and that begins a run.</strong> The machine moves only inside a run.</li>
+<li><strong>Any stop ends the run:</strong> a key, the stop button, the plug, a fault, or the brain falling
+silent.</li>
+<li><strong>Only a person starts another.</strong> Plugging back in, or letting the button go, starts nothing. To
+change apps, the machine has to say it has stopped.</li>
+</ol>
+<p><strong>The limits are on both sides, and the stricter wins.</strong> The brain has a file for each kind of
+machine it can move, with that kind's limits. The machine states its own. A machine can ask for less
+than the brain's file allows, never for more. A machine's file can live outside this repo, and the
+build is told where; the repo's own machines are pretend ones.</p>
+<h2 id="what-the-dock-says">What the dock says</h2>
+<p>Six messages. The machine speaks only when it is asked.</p>
+<table><thead><tr><th>message</th><th>from</th><th>what it says</th></tr></thead><tbody>
+<tr><td>Ask</td><td>brain</td><td>"who are you", with a new number of the brain's, or "how are you". It moves nothing</td></tr>
+<tr><td>Hello</td><td>machine</td><td>the answer to "who are you": the dock's version, the kind, the serial number, the brain's number and a new one of its own, and each thing it can move, switch or sense, with its unit and limits</td></tr>
+<tr><td>Start</td><td>brain</td><td>a person started an app: begin a run</td></tr>
+<tr><td>Target</td><td>brain</td><td>where everything the machine can move or switch should be, how fast, and how long that holds</td></tr>
+<tr><td>Stop</td><td>brain</td><td>stop, and end the run</td></tr>
+<tr><td>Status</td><td>machine</td><td>the answer to all the rest: which message it answers and whether that one was obeyed, each reading, any fault, and whether the machine has stopped</td></tr>
+</tbody></table>
+<ul>
+<li><strong>A target runs out.</strong> Each says how long it holds. When that time ends with no new one, the
+machine stops and the run is over. Klipper does this for a heater's pin, so that a host can't
+"enable the heater and then go off-line" (its <code>max_duration</code>).</li>
+<li><strong>A target says all of it at once,</strong> so nothing is left on by an old one while newer ones move
+something else.</li>
+<li><strong>Every message after Hello carries both sides' numbers, the kind and the serial number, and a
+count.</strong> An old message, one from before a restart, and one meant for another machine are refused.</li>
+<li><strong>Stop is the exception.</strong> The machine obeys it whatever its numbers or count. The guard says it
+again until a Status that answers it says the machine has stopped.</li>
+<li><strong>Numbers are whole numbers in a named unit.</strong> The kernel's proved configuration has no floating
+point (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Built on seL4").</li>
+<li><strong>What the guard is asked and can't allow, it refuses.</strong> It doesn't trim it to fit. The app gets
+an error, and if it asks for nothing better the last target runs out.</li>
+<li><strong>The guard stops too when the panel does.</strong> The panel raises a count each turn, and when the
+count stands still the guard sends Stop. Otherwise a hung panel would leave the machine moving
+with no key to stop it.</li>
+<li><strong>A start is clean.</strong> Asks from an app that isn't live are refused, and so is anything asked
+before the start. After a Stop the menu takes no start until the keys have been quiet for a time,
+so a key hit over and over stops the machine and doesn't start it again.</li>
+</ul>
+<p><strong>What is asked of the machine's end.</strong> The brain can't make these true:</p>
+<ul>
+<li>it powers up stopped, and moves only in a run, on a target of that run;</li>
+<li>it ends the run itself when a target runs out, when the dock's one wire opens, for however short a
+time, when the button is pressed, on a fault, and on Stop; and it drops whatever had already come
+in;</li>
+<li>it keeps its own limits, whatever it is told;</li>
+<li>its stop button cuts the motors' power with no software in the way, and its motors go off when its
+own program hangs;</li>
+<li>it says what "stopped" is for it: to coast, to brake or to hold. A raised arm that lets go falls,
+so this is each machine's own answer.</li>
+</ul>
+<h2 id="is-the-docks-language-just-rust">Is the dock's language just Rust?</h2>
+<p>Jon asked, 2026-12-28. The types are: one crate, with no standard library, holds the six messages,
+and both ends are built from it. The bytes on the wire are written down beside it, because Rust
+doesn't promise them: "Type layout can be changed with each compilation" (the Rust reference,
+<code>type-layout.md</code>). The two ends are different chips, 64-bit and 32-bit, built on different days, and
+someone's machine may not run our code at all.</p>
+<table><thead><tr><th>way to the bytes</th><th>for</th><th>against</th></tr></thead><tbody>
+<tr><td><strong>A fixed layout of our own, with a proved reader</strong> (proposed)</td><td>step 4 has done it for 9P, whose reader is proved with Verus to read a frame as its layout has it (<code>nine-p-proved</code>, <code>riscv-computer/steps.toml</code>). Six small messages</td><td>ours to write and keep</td></tr>
+<tr><td>postcard, a common one for small Rust devices</td><td>a written format, stable since 1.0; both ends for free</td><td>takes more than one encoding of a value: <code>[0x80, 0x00]</code> is accepted as 0. Leaves versions to its users. No proof of it was found</td></tr>
+<tr><td>Vest, which makes proved readers from a description</td><td>proofs without writing them</td><td>"a research tool under active development", whose description language isn't itself verified. Its current version pins a newer Verus than ours</td></tr>
+</tbody></table>
+<p>From postcard-rpc comes one idea to keep: its messages carry a number made from the shape of the
+type, so two ends built from different shapes notice. Hello's version is to do that.</p>
+<h2 id="the-stages">The stages</h2>
+<p>Each load of a board needs Jon's approval (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Rules for the board").</p>
+<table><thead><tr><th>stage</th><th>what it does</th><th>what shows it works</th><th>needs</th></tr></thead><tbody>
+<tr><td>1. The words</td><td>the six messages, in Rust, as fixed bytes ending in a check value, and the two ends' rules about runs, on the Mac</td><td><strong>One reading:</strong> a Verus proof that the reader takes a frame as the layout has it and no other way. <strong>By hand:</strong> frames written out by hand, and the crate built for both chips. <strong>Damage:</strong> a frame with a byte changed, lost or added is refused, the bytes that mark a frame's ends among them. <strong>A bad line:</strong> the two ends talk over a stream that loses, cuts, repeats and delays bytes, and the machine never moves outside a run. <strong>Swapped:</strong> the other machine is there between one message and the next, with the same count, and refuses. <strong>Button and plug:</strong> pressed and let go, or open for less than one message, and nothing moves until a Start</td><td>nothing bought</td></tr>
+<tr><td>2. The menu, on QEMU</td><td>a panel that takes keys, a guard, the checkup, two apps, and a pretend machine in a part of its own</td><td><strong>Limits:</strong> a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. <strong>By value:</strong> the Targets that arrive are judged by what they say, not by how the machine moved. <strong>Takeover,</strong> on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. <strong>One live:</strong> an app that was not started asks, before and after, and nothing reaches the machine. <strong>Policy:</strong> the description gives each app its files and nothing else. <strong>Hung:</strong> the guard, the panel and the app, each stopped alone, and the machine stops. <strong>Controls:</strong> a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test</td><td>stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read</td></tr>
+<tr><td>3. The brain on the board</td><td>stage 2's brain on the VisionFive 2, with the Mac playing the machine down a second serial port</td><td>measurement records, with the time from the key to the Stop on the line</td><td>a second serial port ("Open"); Jon's approval for each run</td></tr>
+<tr><td>4. A real machine's end</td><td>the controller's program on a Pico 2 W, with lights where motors would be, and the plug</td><td>the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung</td><td>the Pico as a lab target, or Jon's approval each time; the plug</td></tr>
+<tr><td>5. One small motor</td><td>one axis on the bench, on a low-voltage supply</td><td>the same, with the motor turning, and the button pressed and let go with the controller's program running and hung</td><td>its limits in <code>lab/limits.toml</code>; Jon's approval</td></tr>
+<tr><td>later</td><td>starting by itself; a screen and a wheel; new apps with no rebuild; settings and patterns kept as data, played inside the guard's limits</td><td>—</td><td>a write to the board's storage, which is Jon's to approve; namespaces that change while running (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "The steps")</td></tr>
+</tbody></table>
+<p>Stages 1 and 2 are the seL4 side, and need nothing bought. In stage 2 the pretend machine is a part
+beside the guard, so the guard's serial line first runs in stage 3: QEMU's machine has one serial
+port (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>, "The stages"), and the panel has it.</p>
+<h2 id="what-it-cant-do">What it can't do</h2>
+<ul>
+<li><strong>A bad app can still move the machine badly,</strong> any way the limits allow, at any moment its run is
+on. The limits are the whole of the protection.</li>
+<li><strong>It doesn't know what is in the way.</strong> Nothing here senses a hand. It is no certified safety
+system (<code>DISCLAIMER.md</code>), and a machine that can hurt someone needs its own protection, below all
+of this.</li>
+<li><strong>The menu's Stop is software.</strong> It rests on the panel, the guard, the kernel, the line and the
+controller. The stop button is the one that doesn't.</li>
+<li><strong>A machine can lie.</strong> One that says it is another kind is moved by the wrong file. Only its own
+limits are left then.</li>
+<li><strong>Whoever holds the brain can use it.</strong> There is no lock on it.</li>
+<li><strong>Apps are built in, thirteen at most.</strong> A new one is a rebuild and a restart. The verified kernel
+has 16 domains, one the initializer's (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Built on seL4"), and the policy check
+wants one for each part (<code>domains-apart</code>, <code>riscv-computer/steps.toml</code>), so the panel and the guard
+leave 13.</li>
+</ul>
+<h2 id="open">Open</h2>
+<ul>
+<li><strong>How much the board's port holds (stage 3).</strong> At 115,200 baud a 2 ms turn is time for 23 bytes
+(computed). What comes between the guard's turns waits in the port, or is lost. QEMU's holds 16
+bytes and the board's is <code>unknown</code> (<code>riscv-computer/ns16550</code>). So the machine speaks only when
+asked, and an answer has to fit, or come in parts, Hello above all. Wires that hold the sender
+back are the other way.</li>
+<li><strong>The second serial port (stage 3).</strong> seL4's device tree for the Star64 lists six and marks five
+<code>disabled</code>; the pump's guard needs one too (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>, "Open", "The ports").</li>
+<li><strong>How a frame's start is found (stage 1),</strong> when the plug goes in halfway through one. COBS
+(Cheshire and Baker) takes one byte value out of the data so that it can mark the ends, for one
+byte more in a frame of up to 254. It is the candidate. Which check value ends a frame is not
+chosen either.</li>
+<li><strong>The two numbers in Hello (stage 1).</strong> Two are there so that a restart of one side shows. If both
+restart at once with nothing random and nothing stored, they can come out the same as before.</li>
+<li><strong>The times (stage 2):</strong> how long a target holds, how long the panel's count may stand still, and
+how long the keys must be quiet. Shorter stops sooner; too short, and one lost message ends the
+run. The first is to be chosen for each kind, in its file.</li>
+<li><strong>The plug (stage 4).</strong> One wire is a loop through the brain's side, which opens when the plug
+leaves. An electric car's plug has its signal pin shorter than the others, so that it lets go
+first (Wikipedia, "SAE J1772"; the standard was not read). Which connector is not chosen, nor
+whether it carries the brain's power.</li>
+<li><strong>Starting by itself (later).</strong> Today the Mac loads the board's RAM each time. A brain that is
+carried has to start from its own storage.</li>
+<li><strong>Order.</strong> The pump's guard and this share the serial line, the way it is watched, and the second
+port. Which goes on the board first is Jon's to say.</li>
+</ul>
+<h2 id="how-it-was-reviewed">How it was reviewed</h2>
+<p>The first draft, which was not committed, was read once, cold, by a separate session that was given
+the file and none of the author's reasoning. It reported 12 findings, and each is answered above.
+The worst were three ways the machine could move again with nobody starting it, a hung panel that
+left it moving, and a machine swapped for another unnoticed. Runs, the second number in Hello, and
+the panel's count came of them. These answers have not been reviewed. The scenarios are reasoning
+and were not run, since there is no code.</p>
+</div>
+<p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/machine-dock.md">docs/machine-dock.md</a>, on main; this page is made from it.</p>
+</main>
+
+<footer class="site-footer">
+  <div class="column">
+    <span>腾振 TENTZHEN · A VIA BALAENA PROJECT</span>
+    <span>MIT OR APACHE-2.0 · <a href="../../legal/index.html">LEGAL</a></span>
+    <a href="https://github.com/via-balaena/tentzhen">GITHUB.COM/VIA-BALAENA/TENTZHEN</a>
+  </div>
+</footer>
+
+</body>
+</html>

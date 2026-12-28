@@ -918,6 +918,50 @@ What the authorities ask of such a guard, each **re-read**:
 Laot is nearly this idea, five years earlier. In nothing we found are the guard's code open, its
 limits on the pump proved, and its claims graded.
 
+## One brain, many machines
+
+Searched 2026-12-28, for the brain that docks to machines (`machine-dock.md`): 19 web searches, in
+English. A source marked **re-read** had the parts used here read in its own text; the others are as
+a search summarised them. Not looked at: sources not in English, shops, and toy and game makers'
+products beyond the two below. What it can show is what these found, not that nothing closer exists.
+
+| work | closest part | different | source |
+|---|---|---|---|
+| Brain Corp's patents, from 2014 | this idea: one "autonomy module" for "use with multiple robotic bodies", a body that sends "information identifying the particular robotic apparatus" once joined, and an app store | the controller learns from a trainer; nothing about keeping a bad app from the motors was seen in the parts read | US9364950B2, **re-read** in part |
+| BotBrain (MIT) | a box of open hardware that attaches to several robots, with an emergency stop and a dashboard | an NVIDIA Jetson running ROS 2; a package per robot | ShiiSuii/BotBrain, a fork, at 8507f921, `README.md`, **re-read** in part |
+| Flipper Zero | a handheld with an app store and add-on modules on its pins | a radio and hardware tool, not a machine's controller | as summarised |
+| Jiao, a paper from Shanghai Jiao Tong University (2026) | a "Safe IO Cell" apart from the robot's software, which checks commands "against predefined envelopes" and can cut the motors | its limits are in a partition of the robot's own computer, under a hypervisor with no proof claimed in the parts read | arXiv 2605.03641v1, **re-read** in part |
+| DornerWorks and GVSC, "Securing ROS Systems with seL4" (2024) | robot software retrofitted onto seL4 | a vehicle's own computer, not a brain that moves between machines | the seL4 Summit 2024 slides, the first of them **re-read** |
+
+What a machine says when it is plugged in, and what it does when the brain goes away:
+
+| work | what it does | source |
+|---|---|---|
+| IO-Link, for factory sensors and actuators | a device has a vendor's and a device's number, and the master can ask for the same kind or the very same unit. When the link stops an actuator goes to a state of its own, "for example keep last value, stop, or de-energize", and waits to be told before it runs again. The description is a file beside the device | the specification, version 1.1.2, 9.2, 10.2 and 10.7.3, **re-read** |
+| Klipper, for 3D printers (GPL-3.0) | the microcontroller holds the list of its own commands, and the host reads it "when it first connects". A pin can be given a longest time it may stay on without a new order | Klipper3d/klipper at 57330fa0, `docs/Protocol.md`, `docs/MCU_Commands.md`, **re-read** |
+| Cyphal, for vehicles | every node says how it is once a second at least, and is taken as gone after 3 s | OpenCyphal/public_regulated_data_types at 86e2f332, `7509.Heartbeat.1.0.dsdl`, **re-read** |
+| MAVLink, for drones | the vehicle's type is in its heartbeat, and a ground station can lay out its screen by it. A part in a faulted state is not to send one | mavlink/mavlink-devguide at 38cef474, `en/services/heartbeat.md`, **re-read** |
+| CANopen's drive profile, CiA 402 | one profile of how a motor drive behaves: its states, its modes and its values | can-cia.org's page on it, **re-read**; the standard was not |
+| OBD-II | any scanner asks any car for live data, stored faults and what it supports | Wikipedia, "OBD-II PIDs", **re-read**; SAE J1979 was not |
+| IEEE 1451.4 | a sensor carries its own data sheet in a small memory chip | as summarised |
+| LEGO's hubs | by its contents list, the protocol has messages for what is plugged into a hub and for what each port can do | LEGO's protocol documentation, 3.0.00: the list **re-read**, the messages not |
+| A robot's detachable handset | "it is necessary to suspend the operation of the robot when the teaching pendant is attached to or detached from the controller" | US9492921B2, **re-read** in part |
+
+**The patents.** Google Patents, whose statuses are its own assumption, lists six in Brain Corp's
+family that we looked at: two expired for unpaid fees (US9364950B2, US9533413B2) and four active
+(US9987743B2, US10391628B2, US9862092B2, US10166675B2). In the first claim of each of the four the
+robot or its controller is trained by feedback, which this plan has nothing of. Their other claims
+were not read. This is not legal advice, and a product would need some.
+
+For the bytes on the wire, four were **re-read** in part and are weighed in `machine-dock.md`:
+postcard (jamesmunns/postcard at 0b0a0401, `spec/mdbook/src/wire-format.md`), postcard-rpc (at
+f194b927, `docs/overview.md`), Vest (secure-foundations/vest at ed481bb3, `README.md`) and COBS
+(Cheshire and Baker, "Consistent Overhead Byte Stuffing"). Vest welcomes contributions made with AI
+(`CONTRIBUTING.md`); in the two postcard repositories no file named for contributing was found.
+
+The idea is not new, and neither is any one part of the dock. In nothing we found does an app that
+isn't trusted drive the machine through a guard whose limits are proved, on a proved kernel.
+
 ## A language model in Rust
 
 Searched 2026-12-06, for project #8 (`olmo.md`, "What was searched", which lists the commits read),
@@ -1011,6 +1055,8 @@ Each is a candidate, to be proposed where it lands:
 30. **Port OLMo the way sim-mjcf ports MuJoCo:** cite the reference's source by file and line,
     check every layer against vectors written from it, and keep a ledger (`olmo.md`, "The
     steps").
+31. **Let every order to a motor run out,** as Klipper's `max_duration` lets a heater's, and have a
+    machine that lost its brain wait for a person before it moves again (`machine-dock.md`).
 
 ## Building blocks we use
 

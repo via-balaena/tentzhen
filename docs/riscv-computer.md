@@ -42,8 +42,10 @@ views in the console's own code; once with them in the description, when each cl
 letter under its own mark and then what its view shows; and once with the proved reader and a
 review's changes to the console, the server, the page and the channel, when each said the same
 ("Step 4 has begun"). What the board is for first is a guard for a small town's pump, on the bench
-only (`pump-guard.md`; Jon, 2026-12-24). Every claim here about the computer itself is `unknown`
-until a step below earns it a grade (`verification.md`).
+only (`pump-guard.md`; Jon, 2026-12-24). Jon wants it too as a brain that
+docks to machines, one at a time, with an app for each (2026-12-28; `machine-dock.md`, a plan with
+nothing built). Every claim here about the computer itself is `unknown` until a step below earns it
+a grade (`verification.md`).
 
 ## The goal, layer by layer
 
@@ -753,7 +755,8 @@ later").
 A partition gets a heap (`alloc`) and a small maths library, not Rust's standard library. Of
 CortenForge's 70 library crates (each `src/lib.rs` outside tests and examples, at 35d5ca3b), one
 declares `no_std`: `firmware/pbit-fw-core`, "Host-testable core of the D4 physical-pbit firmware",
-which uses `libm` for floating point. So it is the first CortenForge code to run here (step 4).
+which uses `libm` for floating point. It was to be the first CortenForge code to run here, in step
+4. Jon paused the p-bit work on 2026-12-28, so it is under "later" in the steps below.
 `sim-core` depends on `cf-geometry`, `sim-types`, `sim-qhull`, `nalgebra`, `thiserror` and `log`,
 with `serde` and `rayon` optional; the thermostat adds `rand` and `rand_chacha`. Whether they build
 without the standard library is `unknown` until step 6 measures it.
@@ -771,10 +774,10 @@ the FPU would leave the verified configuration, and is for Jon to weigh against 
 | 1 | two partitions in two domains, described in capDL, that can't reach each other's memory; the policy check; the counters probed | a QEMU test in CI: boot markers, a probe in which one partition reads the other's memory and is stopped, the policy test, and what each counter read does | step 0 |
 | 2 | the board: first seL4's Star64 build, with the options above and no more RAM than the board has, then step 1's system on it, loaded into RAM by its U-Boot | the serial log's boot markers and the probes, as measurement records; how seL4's build for the board differs from the Star64's, listed | the board in hand; its entry in `lab/targets.toml`, or Jon's approval each time ("Rules for the board"); the Debug Probe |
 | 3 | time: every domain gets its turn in every cycle of the schedule | a test over the schedule; the worst-case delay, the timer interrupt's path through OpenSBI included, measured on the board | step 2 |
-| 4 | 9P between partitions: a server, clients, a namespace per partition fixed in the description; `pbit-fw-core` in a partition | Verus proofs of the 9P parser, Kani on its bounds; probes that a partition can't open what isn't in its namespace | step 3 |
+| 4 | 9P between partitions: a server, clients, a namespace per partition fixed in the description | Verus proofs of the 9P parser, Kani on its bounds; probes that a partition can't open what isn't in its namespace | step 3 |
 | 5 | the secrets partition, the trusted console, and driver partitions (serial, then Ethernet) | proofs that a key never leaves its partition; probes, among them that no partition's output can forge another's mark on the console; the Ethernet driver's DMA listed as trusted | step 4 |
 | 6 | CortenForge's simulation in a partition, in software floating point | `sim-core` built for rust-sel4's `riscv64imac` target with `alloc`; the thermostat's results against its standard build, and the time each takes | step 5 |
-| later | namespaces that change while the system runs; disposable partitions; Microkit and MCS budgets, more cores (in one kernel, one domain: "Built on seL4"), the FPU and VMs, each when a proved configuration has it; the root of trust on the i9 | — | a newer board, in stock; an i9 free of instrument #1 |
+| later | `pbit-fw-core` in a partition, moved here from step 4; namespaces that change while the system runs; disposable partitions; Microkit and MCS budgets, more cores (in one kernel, one domain: "Built on seL4"), the FPU and VMs, each when a proved configuration has it; the root of trust on the i9 | — | a newer board, in stock; an i9 free of instrument #1 |
 
 Each step's claims, each with its grade and referent, are in `riscv-computer/steps.toml`. A step is
 closed there only when none of its claims is `unknown` and the steps before it are closed
@@ -1377,9 +1380,8 @@ step 5's trusted console; the clients are there to show it.
   client's request puts out down the port before it looks at the other's page. That is a bound in
   bytes (`console-put-most`) and none in time (`exchange-held-back`, `unknown`). And the console
   takes no input: the port's other direction is not served.
-- **Not begun** (`unknown`). `pbit-fw-core` in a partition (`pbit-fw-core`). And nothing
-  proves the writer, the server or the console: the step's row asks a proof of the parser,
-  which is the reader's, above.
+- **Not proved** (`unknown`). Nothing proves the writer, the server or the console: the step's row
+  asks a proof of the parser, which is the reader's, above.
 
 Step 4's own code is in the trusted base, as step 0's is: the partitions' program, 9P's
 messages and the console (`riscv-computer-partition`), the description and its check
