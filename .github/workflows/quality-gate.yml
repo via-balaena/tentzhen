@@ -37,7 +37,14 @@ jobs:
     # (their steps' comment, below), and the gate run of the pull request that added them 47 in
     # all; its next run restored them from the cache in 10 s and took 27 minutes in all
     # (47266383134, 2026-12-03).
-    timeout-minutes: 90
+    # The run of the pull request that added the checks of 9P's messages took 74 minutes
+    # (52223834479, 2026-12-28): those checks 25 min 13 s, cocotb 16 min 23 s, project #7's QEMU
+    # tests 12 min 53 s. The runs on main after each of three merges took 9 min 39 s to
+    # 22 min 19 s longer than their pull request's last run, each from when it was made to its
+    # last change (52108581263 after 52104628237, 51971952948 after 51969171644, 51953770872
+    # after 51950650956; 2026-12-26 and -27); why is `unknown`. So the limit, 90 minutes until
+    # then, is 120.
+    timeout-minutes: 120
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
@@ -330,8 +337,8 @@ jobs:
                END { if (bad || n == 0) exit 1 }' "$RUNNER_TEMP/kani.txt"
       - name: Kani checks the pump guard's line and its status page
         # As the step above: it fails on a cover that is never satisfied, and each of the four
-        # harnesses has some. The four took 15 s on an arm64 Mac (2026-12-25); how long they
-        # take on the runner is not measured.
+        # harnesses has some. The four took 15 s on an arm64 Mac (2026-12-25), and the step
+        # 33 s on the runner (52223834479, 2026-12-28).
         timeout-minutes: 30
         run: |
           set -o pipefail
@@ -341,8 +348,9 @@ jobs:
       - name: Kani checks the reader and the writer of 9P's messages
         # As the two steps above: it fails on a cover that is never satisfied, and each of the
         # twenty-three harnesses has some. The twenty-three took 633 s in one run on an arm64
-        # Mac, which read 6.8 GB of memory at the most (2026-12-27); what they take on the
-        # runner is not measured. A run past 45 minutes fails.
+        # Mac, which read 6.8 GB of memory at the most (2026-12-27), and the step 25 min 13 s
+        # on the runner in one run (52223834479, 2026-12-28); the memory it read there is not
+        # measured. A run past 45 minutes fails.
         timeout-minutes: 45
         run: |
           set -o pipefail

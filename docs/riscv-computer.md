@@ -1113,7 +1113,8 @@ console and two clients, on QEMU and once on the board; it is below, after the f
   was written. Any 64 bytes or fewer are read as a stat or refused, and any nine as a size
   field. The thirteen harnesses took 264 s in each of two runs on an arm64 Mac, and the
   crate's twenty-three, with the ten of the second piece below, 633 s in one, which read
-  6.8 GB of memory at the most (2026-12-27). What they take on the gate's runner is not
+  6.8 GB of memory at the most (2026-12-27). On the gate's runner the step that runs the
+  twenty-three took 25 min 13 s in one run (2026-12-28); the memory it read there is not
   measured.
 - **What those bounds leave.** Longer frames, strings, walks and stats. Whether a frame that is
   read is written back as the same bytes: only the tests' thirty frames show it. And the
