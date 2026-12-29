@@ -184,6 +184,13 @@ jobs:
         run: |
           cargo build -p tentzhen-ninep -p tentzhen-console \
             --target thumbv8m.main-none-eabi --locked
+      # What the dock says is for a partition on seL4 at one end and a Raspberry Pi Pico 2 W at the
+      # other (docs/machine-dock.md), so it is built for both, each a bare-metal target of the
+      # toolchain's (rust-toolchain.toml).
+      - name: The dock's words build for both ends' chips, with no standard library
+        run: |
+          cargo build -p tentzhen-dock --target thumbv8m.main-none-eabi --locked
+          cargo build -p tentzhen-dock --target riscv64imac-unknown-none-elf --locked
       # Verus proves the reader of 9P's frames (firmware/ninep; docs/riscv-computer.md, "Step 4
       # has begun"): each function of the reader that carries a contract returns what it says,
       # and what the contract on `read` says is the layout that layout.rs writes out from the
@@ -213,6 +220,16 @@ jobs:
           unzip -q "$f" -d "$RUNNER_TEMP/verus"
           "$RUNNER_TEMP/verus/verus-x86-linux/verus" --crate-type=lib --edition=2024 firmware/ninep/src/lib.rs 2>&1 | tee "$RUNNER_TEMP/verus-ninep.txt"
           grep -qx 'verification results:: 125 verified, 0 errors' "$RUNNER_TEMP/verus-ninep.txt"
+      # The same Verus, over the reader of the dock's frames (firmware/dock; docs/machine-dock.md,
+      # "What is built"), held the same way: by this count here, and by the words of what is proved
+      # in crates/repo (`the_gate_runs_every_check_of_the_dock_s_words`). On an arm64 Mac it took
+      # 3 s (2026-12-28).
+      - name: Verus proves the reader of the dock's messages
+        timeout-minutes: 15
+        run: |
+          set -o pipefail
+          "$RUNNER_TEMP/verus/verus-x86-linux/verus" --crate-type=lib --edition=2024 firmware/dock/src/lib.rs 2>&1 | tee "$RUNNER_TEMP/verus-dock.txt"
+          grep -qx 'verification results:: 117 verified, 0 errors' "$RUNNER_TEMP/verus-dock.txt"
       # Project #7's workspace (riscv-computer/), on rust-sel4's nightly compiler, which its own
       # rust-toolchain.toml pins: the serial driver, the system's description and the build tool,
       # on the host. Our changes to rust-sel4's initializer and loader are in no workspace: here
@@ -389,6 +406,16 @@ jobs:
           cargo kani -p tentzhen-ninep | tee "$RUNNER_TEMP/kani-ninep.txt"
           awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
                END { if (bad || n != 23) exit 1 }' "$RUNNER_TEMP/kani-ninep.txt"
+      - name: Kani checks the rules of the dock's two ends
+        # As the steps above: it fails on a cover that is never satisfied, and each of the
+        # twelve harnesses has some. The twelve took 98 s in one run on an arm64 Mac, which
+        # read 7.9 GB of memory at the most (2026-12-28).
+        timeout-minutes: 30
+        run: |
+          set -o pipefail
+          cargo kani -p tentzhen-dock | tee "$RUNNER_TEMP/kani-dock.txt"
+          awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
+               END { if (bad || n != 12) exit 1 }' "$RUNNER_TEMP/kani-dock.txt"
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.14.7'

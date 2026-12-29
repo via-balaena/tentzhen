@@ -866,6 +866,42 @@ searching its text.</li>
 </ul>
 <p>Laot is nearly this idea, five years earlier. In nothing we found are the guard's code open, its
 limits on the pump proved, and its claims graded.</p>
+<h2 id="one-brain-many-machines">One brain, many machines</h2>
+<p>Searched 2026-12-28, for the brain that docks to machines (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>): 19 web searches, in
+English. A source marked <strong>re-read</strong> had the parts used here read in its own text; the others are as
+a search summarised them. Not looked at: sources not in English, shops, and toy and game makers'
+products beyond the two below. What it can show is what these found, not that nothing closer exists.</p>
+<table><thead><tr><th>work</th><th>closest part</th><th>different</th><th>source</th></tr></thead><tbody>
+<tr><td>Brain Corp's patents, from 2014</td><td>this idea: one "autonomy module" for "use with multiple robotic bodies", a body that sends "information identifying the particular robotic apparatus" once joined, and an app store</td><td>the controller learns from a trainer; nothing about keeping a bad app from the motors was seen in the parts read</td><td>US9364950B2, <strong>re-read</strong> in part</td></tr>
+<tr><td>BotBrain (MIT)</td><td>a box of open hardware that attaches to several robots, with an emergency stop and a dashboard</td><td>an NVIDIA Jetson running ROS 2; a package per robot</td><td>ShiiSuii/BotBrain, a fork, at 8507f921, <code>README.md</code>, <strong>re-read</strong> in part</td></tr>
+<tr><td>Flipper Zero</td><td>a handheld with an app store and add-on modules on its pins</td><td>a radio and hardware tool, not a machine's controller</td><td>as summarised</td></tr>
+<tr><td>Jiao, a paper from Shanghai Jiao Tong University (2026)</td><td>a "Safe IO Cell" apart from the robot's software, which checks commands "against predefined envelopes" and can cut the motors</td><td>its limits are in a partition of the robot's own computer, under a hypervisor with no proof claimed in the parts read</td><td>arXiv 2605.03641v1, <strong>re-read</strong> in part</td></tr>
+<tr><td>DornerWorks and GVSC, "Securing ROS Systems with seL4" (2024)</td><td>robot software retrofitted onto seL4</td><td>a vehicle's own computer, not a brain that moves between machines</td><td>the seL4 Summit 2024 slides, the first of them <strong>re-read</strong></td></tr>
+</tbody></table>
+<p>What a machine says when it is plugged in, and what it does when the brain goes away:</p>
+<table><thead><tr><th>work</th><th>what it does</th><th>source</th></tr></thead><tbody>
+<tr><td>IO-Link, for factory sensors and actuators</td><td>a device has a vendor's and a device's number, and the master can ask for the same kind or the very same unit. When the link stops an actuator goes to a state of its own, "for example keep last value, stop, or de-energize", and waits to be told before it runs again. The description is a file beside the device</td><td>the specification, version 1.1.2, 9.2, 10.2 and 10.7.3, <strong>re-read</strong></td></tr>
+<tr><td>Klipper, for 3D printers (GPL-3.0)</td><td>the microcontroller holds the list of its own commands, and the host reads it "when it first connects". A pin can be given a longest time it may stay on without a new order</td><td>Klipper3d/klipper at 57330fa0, <code>docs/Protocol.md</code>, <code>docs/MCU_Commands.md</code>, <strong>re-read</strong></td></tr>
+<tr><td>Cyphal, for vehicles</td><td>every node says how it is once a second at least, and is taken as gone after 3 s</td><td>OpenCyphal/public_regulated_data_types at 86e2f332, <code>7509.Heartbeat.1.0.dsdl</code>, <strong>re-read</strong></td></tr>
+<tr><td>MAVLink, for drones</td><td>the vehicle's type is in its heartbeat, and a ground station can lay out its screen by it. A part in a faulted state is not to send one</td><td>mavlink/mavlink-devguide at 38cef474, <code>en/services/heartbeat.md</code>, <strong>re-read</strong></td></tr>
+<tr><td>CANopen's drive profile, CiA 402</td><td>one profile of how a motor drive behaves: its states, its modes and its values</td><td>can-cia.org's page on it, <strong>re-read</strong>; the standard was not</td></tr>
+<tr><td>OBD-II</td><td>any scanner asks any car for live data, stored faults and what it supports</td><td>Wikipedia, "OBD-II PIDs", <strong>re-read</strong>; SAE J1979 was not</td></tr>
+<tr><td>IEEE 1451.4</td><td>a sensor carries its own data sheet in a small memory chip</td><td>as summarised</td></tr>
+<tr><td>LEGO's hubs</td><td>by its contents list, the protocol has messages for what is plugged into a hub and for what each port can do</td><td>LEGO's protocol documentation, 3.0.00: the list <strong>re-read</strong>, the messages not</td></tr>
+<tr><td>A robot's detachable handset</td><td>"it is necessary to suspend the operation of the robot when the teaching pendant is attached to or detached from the controller"</td><td>US9492921B2, <strong>re-read</strong> in part</td></tr>
+</tbody></table>
+<p><strong>The patents.</strong> Google Patents, whose statuses are its own assumption, lists six in Brain Corp's
+family that we looked at: two expired for unpaid fees (US9364950B2, US9533413B2) and four active
+(US9987743B2, US10391628B2, US9862092B2, US10166675B2). In the first claim of each of the four the
+robot or its controller is trained by feedback, which this plan has nothing of. Their other claims
+were not read. This is not legal advice, and a product would need some.</p>
+<p>For the bytes on the wire, four were <strong>re-read</strong> in part and are weighed in <a href="../machine-dock/index.html"><code>machine-dock.md</code></a>:
+postcard (jamesmunns/postcard at 0b0a0401, <code>spec/mdbook/src/wire-format.md</code>), postcard-rpc (at
+f194b927, <code>docs/overview.md</code>), Vest (secure-foundations/vest at ed481bb3, <code>README.md</code>) and COBS
+(Cheshire and Baker, "Consistent Overhead Byte Stuffing"). Vest welcomes contributions made with AI
+(<code>CONTRIBUTING.md</code>); in the two postcard repositories no file named for contributing was found.</p>
+<p>The idea is not new, and neither is any one part of the dock. In nothing we found does an app that
+isn't trusted drive the machine through a guard whose limits are proved, on a proved kernel.</p>
 <h2 id="a-language-model-in-rust">A language model in Rust</h2>
 <p>Searched 2026-12-06, for project #8 (<a href="../olmo/index.html"><code>olmo.md</code></a>, "What was searched", which lists the commits read),
 by five research agents, and 2026-12-07 for Burn and the two porting methods: allenai's
@@ -954,6 +990,8 @@ change that fits it, one pull request at a time (<a href="../fab/index.html"><co
 <li><strong>Port OLMo the way sim-mjcf ports MuJoCo:</strong> cite the reference's source by file and line,
 check every layer against vectors written from it, and keep a ledger (<a href="../olmo/index.html"><code>olmo.md</code></a>, "The
 steps").</li>
+<li><strong>Let every order to a motor run out,</strong> as Klipper's <code>max_duration</code> lets a heater's, and have a
+machine that lost its brain wait for a person before it moves again (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>).</li>
 </ol>
 <h2 id="building-blocks-we-use">Building blocks we use</h2>
 <table><thead><tr><th>project</th><th>for</th><th>where</th></tr></thead><tbody>

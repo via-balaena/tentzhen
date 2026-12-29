@@ -585,7 +585,7 @@ says = "A bound on that delay on the board: over more runs than one, with a devi
 [[step]]
 step = 4
 closed = false
-shows = "9P between partitions: a server, clients, and a namespace for each partition fixed in the description; `pbit-fw-core` in a partition"
+shows = "9P between partitions: a server, clients, and a namespace for each partition fixed in the description"
 
 [[step.claim]]
 id = "nine-p-frames"
@@ -1158,7 +1158,3 @@ record = "2026-12-28-vf2-step4-namespaces-on-the-board"
 id = "reviewed-on-board"
 says = "On the board, on the verified kernel, under the firmware built from source, in one run of the program as pull request 108 merged it, each client said the same eight lines as in the run before (`namespace-on-board`), each under its own mark, the two clients' in another order, and no other came until a second after the last, when the build tool stops listening. What had changed in the partitions' code between the two is the reader, which is the one Verus proves (`nine-p-proved`), the console, the server, the page and the channel's caller. The build tool had U-Boot take the CRC-32 of the image in RAM, which was the built file's; U-Boot said where its device tree then was, one of the two answers the tool takes (`exchange-moved`); and the tool started the image. By the program and the clients' script no case comes up that the review's changes were made for: no line is longer than 36 characters without its mark, each has its end, no client lets `cons` go, no error's text is too long, no call stops waiting, and none has too little room for its reply. So those are tested and not shown on the board (`console-rows`, `console-ended`, `serve-let-go`, `serve-long-error`, `channel-late`, `page-long`)."
 record = "2026-12-28-vf2-step4-as-merged-on-the-board"
-
-[[step.claim]]
-id = "pbit-fw-core"
-says = "`pbit-fw-core` runs in a partition."

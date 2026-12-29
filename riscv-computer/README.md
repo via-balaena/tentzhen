@@ -22,6 +22,7 @@ workspace of its own, outside the repo's, because it builds with rust-sel4's nig
 | `sel4-python/` | the Python packages seL4's build tools import, pinned with uv | the host |
 | `board-firmware/` | for the build of the board's firmware (`cargo xtask firmware`): the Python packages U-Boot's build runs, pinned with uv, and the script that has GCC run our linker | the host |
 | `steps.toml` | each step's claims, each with its grade and referent (`../docs/riscv-computer.md`, "The steps") | — |
+| `dock.toml` | the dock's stages, each with its claims, the same way (`../docs/machine-dock.md`, "The stages") | — |
 
 ## Step 0
 

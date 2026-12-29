@@ -226,20 +226,64 @@ code = ["firmware/ninep/src/layout.rs"]
 lines = 309
 
 [[entry]]
+id = "dock-layout"
+assumes = """
+That the layout firmware/dock/src/layout.rs writes out is what the dock's frames are to be: the \
+one `SHAPE` lists in words (firmware/dock/src/lib.rs), which is ours (docs/machine-dock.md), with \
+the CRC-32C of RFC 3720 as its check value. That is what a message's frame is (`frame`, with \
+`p_fields`, `code_of`, `check_of` and what they are written in), and which messages can be written \
+(`wf`). And that what the reader's contracts take a message to be is that message (`message_view`, \
+`things_view`, `aims_view` and `readings_view`, with `MessageV`, at the head of layout.rs). The \
+proof holds the reader to that layout (`dock-proved`), and nothing holds the layout to those words \
+but reading the two. On the messages the tests write it is the same, since a second writer, which \
+follows the words, gives the frames the reader reads as those messages (`dock-written`), and on \
+the RFC's five examples the check value is the RFC's (`dock-check-value`). The lines counted here \
+are the file's, which only Verus reads. The lemmas are in another file, and are counted as proof \
+(`dock-reader`)."""
+code = ["firmware/dock/src/layout.rs"]
+lines = 275
+
+[[entry]]
+id = "dock-rules"
+assumes = """
+What nothing proves of what the dock says (firmware/dock; docs/machine-dock.md, "What is built"), \
+ours: the writer of a frame, how a frame is marked on the line, and the rules of the machine's end \
+and the brain's about when the machine may move. Tests hold each of them, and Kani checks the two \
+ends' rules for one message or one look from any state that keeps the rule the check states, and \
+the line for a frame of up to six bytes. That those checks are of the right rules is read, not \
+shown. The lines counted here include the Kani harnesses, which are in those files, and the \
+attributes that mark the types and constants for Verus. The machine's end believes its controller, \
+which is not written: that it says so when the button was in, the wire open or a fault there at \
+any moment since the last look; that its clock goes on at its rate and doesn't go back, since a \
+target's time is up by that clock alone (`dock-clock`); that it drives nothing it was not given at \
+its last look, and looks again soon; and that its number is new at each power-up, since an old \
+talk said again moves a machine whose number is not (`dock-number-machine`). The brain's end \
+believes its own number is new at each start (`dock-number-brain`)."""
+code = [
+    "firmware/dock/src/lib.rs",
+    "firmware/dock/src/line.rs",
+    "firmware/dock/src/machine.rs",
+    "firmware/dock/src/brain.rs",
+]
+lines = 1257
+
+[[entry]]
 id = "verus"
 assumes = """
 Verus, in its makers' build of release 0.2026.07.12.0b42f4c, and the Z3 it brings: that what they \
 accept is so. That Z3 is 4.12.5 in the build for an arm64 Mac, which says so when run, and the \
 build the gate runs holds that version as a string (read 2026-12-28, not run). Verus's own \
 statements of what Rust's library does, where a proof of ours calls it (in firmware/ninep: a \
-slice's `len`, `split_at`, `is_empty` and indexing, and `usize::try_from`). That a `usize` is 32 \
-bits or 64, which Verus gives every proof (`a_word_is_32_or_64_bits`, \
+slice's `len`, `split_at`, `is_empty` and indexing, and `usize::try_from`; in firmware/dock: the \
+same of a slice, an array filled with one value, and the setting of a place in one). That a \
+`usize` is 32 bits or 64, which Verus gives every proof (`a_word_is_32_or_64_bits`, \
 firmware/ninep/src/lemmas.rs, is where that shows). And that a function means to the compiler \
 that builds it what it meant to the one Verus read it with, rustc 1.96.0, under the edition Cargo \
 builds it under, which the gate's step tells Verus: a contract is attributes that only Verus \
 sees, so what is built is the function Verus read, by another compiler. That nothing in the crate \
 tells Verus to take a thing unproved, or shows it another function than is built, is held for a \
-list of ways and no further (`nine-p-proof-held`)."""
+list of ways and no further (`nine-p-proof-held`), and the same of the dock's crate \
+(`dock-proof-held`)."""
 
 [[entry]]
 id = "riscv-computer-description"
@@ -393,7 +437,23 @@ lines = 186
 proof = ["firmware/ninep/src/spec.rs", "firmware/ninep/src/lemmas.rs"]
 proof_lines = 1296
 
+[[proved]]
+id = "dock-reader"
+proves = """
+The reader of a frame of the dock's (firmware/dock/src/reader.rs): each function in it returns \
+what its contract says, for a frame of any length, and what the contract on `read` says is the \
+layout of `dock-layout` and nothing else (docs/machine-dock.md, "What is built"). Proved means \
+that: a function is held to its contract, and what the contracts come to is read in the theorem's \
+statement. The proof's files are what the contracts are written in (spec.rs) and the lemmas under \
+the theorem (lemmas.rs)."""
+claim = "dock-proved"
+rests_on = ["dock-layout", "verus"]
+code = ["firmware/dock/src/reader.rs"]
+lines = 270
+proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
+proof_lines = 1148
+
 [count]
-unproved = 12005
-proved = 186
-proof = 1296
+unproved = 13537
+proved = 456
+proof = 2444
