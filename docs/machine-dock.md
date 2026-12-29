@@ -205,6 +205,7 @@ Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the b
 | 3. The brain on the board | stage 2's brain on the VisionFive 2, with the Mac playing the machine down a second serial port | measurement records, with the time from the key to the Stop on the line | a second serial port ("Open"); Jon's approval for each run |
 | 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
 | 5. One small motor | one axis on the bench, on a low-voltage supply | the same, with the motor turning, and the button pressed and let go with the controller's program running and hung | its limits in `lab/limits.toml`; Jon's approval |
+| 6. A path | two axes and a pen on the bench. A new message gives a short piece of a line: a few points, each with its time. The controller goes through them by its own clock, so that the axes arrive together | **First on the Mac:** the reader's proof takes in the new message; on a bad line, after a person's stop, the machine is driven for less than two holds, as in stage 1; and a path that ends with none after it ends the run. **Limits:** the guard's proof takes in every point, and the speed from each to the next. **On the bench:** how far the drawn line is from the one asked for, measured at more than one speed | stage 5; a second motor; its limits in `lab/limits.toml`; Jon's approval |
 | later | starting by itself; a screen and a wheel; new apps with no rebuild; settings and patterns kept as data, played inside the guard's limits | — | a write to the board's storage, which is Jon's to approve; namespaces that change while running (`riscv-computer.md`, "The steps") |
 
 Stages 1 and 2 are the seL4 side, and need nothing bought. In stage 2 the pretend machine is a part
@@ -249,6 +250,15 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **The times (stage 2):** how long a target holds, how long the panel's count may stand still, and
   how long the keys must be quiet. Shorter stops sooner; too short, and one lost message ends the
   run. The first is to be chosen for each kind, in its file.
+- **How a path is said (stage 6).** A target is one place, so a machine that draws needs many of
+  them. At 10 mm/s, 83 a second are 0.12 mm apart (computed), and how a corner comes out is
+  `unknown`. Klipper and maxon's drives are sent their moves ahead of time and keep them in a queue
+  (`prior-art.md`, "One brain, many machines"). Here a queue is what a stop must never leave behind,
+  so a path is to last no longer than a hold, and any stop drops all of it. Eight points for four
+  things would be 173 bytes on the line, 15.0 ms at 115,200 baud (computed, with two bytes for each
+  point's time). Not settled: whether the next path begins where the last one ends or takes over at
+  once. Either way it has to be there in time, or the machine stops in the middle of a line. In
+  stage 2 the guard's check of one place is to stand by itself, so that a path's points can use it.
 - **The plug (stage 4).** One wire is a loop through the brain's side, which opens when the plug
   leaves. An electric car's plug has its signal pin shorter than the others, so that it lets go
   first (Wikipedia, "SAE J1772"; the standard was not read). Which connector is not chosen, nor
