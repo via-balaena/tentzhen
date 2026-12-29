@@ -2,7 +2,7 @@
 # steps.toml has project #7's steps: a claim's grade comes from its referent, one with none is
 # unknown, and a stage is closed only when none of its claims is unknown. The schema, and what holds
 # it, is in crates/records/src/steps.rs. A stage that is not begun is not here. The crate is
-# firmware/dock, and stage 2's parts are in firmware/menu.
+# firmware/dock, and stage 2's parts are in firmware/menu and firmware/massage.
 
 [[stage]]
 stage = 1
@@ -248,6 +248,31 @@ test = "tentzhen-menu the_plotter_draws_the_path_it_is_given_and_the_run_ends_by
 id = "menu-screen"
 says = "What the panel draws comes to be what a terminal shows, with no more bytes sent in a turn than it is let, and each line of an app's own space has the app's mark."
 test = "tentzhen-menu the_terminal_comes_to_show_the_page_and_no_turn_sends_more_than_it_may"
+
+[[stage.claim]]
+id = "table-lets-go"
+says = "The pretend massage table lets go by itself: with 150 people thrown, tools, places, presses and suctions thrown, and the run ended at a moment thrown by a key, the wire, the bulb, a power cut or silence, each hand was off the person within three seconds, and no cup was pulled off with more than 1.1 kPa left in it. What goes on in it is numbers, and how fast a spring, a vent and a hand are is made up."
+test = "tentzhen-massage at_any_moment_of_anything_the_hands_let_go"
+
+[[stage.claim]]
+id = "table-order"
+says = "With a cup that holds at 30 kPa on one side and pads closed on skin on the other: a key, the opened wire, a hard squeeze of the bulb, a leak in it, a power cut, a stuck gauge and a person's hand in the way each have both hands off within three seconds, the cup let go of first, and up. After a key and the wire they go to their places. After the others they stay where they are, over the person, until a person says they may."
+test = "tentzhen-massage whatever_ends_a_run_the_hands_let_go_in_order"
+
+[[stage.claim]]
+id = "table-sensors"
+says = "Each of six of the table's sensors stuck at a value while both hands work, two of them at a second value too, ends the run with that fault before the judge finds a harm, and the fault stays until a person has seen to it. A stuck sensor that agrees with its pair isn't found."
+test = "tentzhen-massage a_sensor_that_is_stuck_ends_the_run_before_it_hurts"
+
+[[stage.claim]]
+id = "table-judge"
+says = "The judge finds each of its thirteen harms when a script does it, 33 scripts in all, and finds nothing at all when the same script only nearly does it. Its line for a burn and its two for a blister are from sources (docs/massage-table.md), and the rest are made up."
+test = "tentzhen-massage the_judge_finds_each_harm_and_not_what_is_nearly_one"
+
+[[stage.claim]]
+id = "table-judge-apart"
+says = "The pretend table, with its person and its judge, depends on the dock's words and on nothing of the brain's, and the judge's file names nothing of the dock's, so that the judge calls no rule of the guard's. That a number in it was not copied by hand is not shown."
+test = "tentzhen-repo the_massage_table_and_its_judge_know_nothing_of_the_brain"
 
 [[stage.claim]]
 id = "menu-limits-proved"

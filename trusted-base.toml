@@ -276,8 +276,10 @@ files for the two kinds of machine it can move; the panel, with what each key do
 screen. Tests hold their rules, with all the parts in one program on a computer, where nothing \
 keeps the parts apart: that is seL4's to do, and no partition runs them yet. The limits in the \
 files are for pretend machines and are made up. The apps are not in this entry, since what they \
-ask is checked and not trusted, and nor are the pretend machines and the program that gives each \
-part its turn, which only the tests and a person at a terminal use."""
+ask is checked and not trusted, and nor are the pretend machines, the massage table with its \
+person and its judge among them (firmware/massage), and the program that gives each part its turn, \
+which only the tests and a person at a terminal use. What the judge finds no harm in is what its \
+own lines call none, and most of those are made up."""
 code = [
     "firmware/menu/src/lib.rs",
     "firmware/menu/src/guard.rs",

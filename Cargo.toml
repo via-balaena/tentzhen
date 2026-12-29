@@ -11,3 +11,7 @@ repository = "https://github.com/via-balaena/tentzhen"
 # that took 157 s unoptimized and 12 s optimized, with the same counts (2026-11-22).
 [profile.dev.package.tentzhen-littlebit]
 opt-level = 3
+
+# The pretend massage table's tests go through hours of a table that steps every 2 ms.
+[profile.dev.package.tentzhen-massage]
+opt-level = 3

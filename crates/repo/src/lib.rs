@@ -2919,6 +2919,26 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         }
     }
 
+    /// The pretend massage table takes the dock's words and nothing else. Above all it takes
+    /// nothing from the brain: its judge is what the brain's rules are held to, so it can know none
+    /// of them (docs/massage-table.md).
+    #[test]
+    fn the_massage_table_and_its_judge_know_nothing_of_the_brain() {
+        assert_eq!(
+            dependencies_of("firmware/massage", "dependencies"),
+            ["tentzhen-dock"]
+        );
+        for kind in ["build-dependencies", "dev-dependencies"] {
+            assert_eq!(
+                dependencies_of("firmware/massage", kind),
+                Vec::<String>::new(),
+                "{kind}"
+            );
+        }
+        let judge = fs::read_to_string(root().join("firmware/massage/src/judge.rs")).unwrap();
+        assert!(!judge.contains("tentzhen_dock"), "nor of the dock");
+    }
+
     /// The Quality Gate runs every check of the dock's crate: its build for both ends' chips,
     /// Verus over it, by the Verus the step before installs, and Kani, with a summary of satisfied
     /// covers for each harness. The crate has none of what [`unproved`] lists, and what the proof

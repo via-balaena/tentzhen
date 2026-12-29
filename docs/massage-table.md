@@ -381,6 +381,17 @@ pleasure. "No harm" says that the guard held the lines the judge was given, and 
 made up. So the judge's lines come from sources where there are any, are written before the guard's,
 and are never copied from it.
 
+**Built so far (2026-12-29),** in `firmware/massage`: the table with its two hands, the person, and
+the judge, with no brain yet and none of its rules. A script does each of the thirteen harms and the
+judge finds it, and when the same script only nearly does it, the judge finds nothing. Ended at any
+moment thrown at it, by a key, the wire, the bulb, a power cut or silence, the table has both hands
+off within three seconds and pulls no cup. Six of its sensors, stuck one at a time, each end the run
+before a harm. What each of these doesn't show is beside it, in `riscv-computer/dock.toml`, stage 2.
+
+**Not in it yet:** the person doesn't doze or say anything. Of the comfort list it counts something
+cold, contact lost, a press that jumps, hurry, each side's share and an abrupt end. The others need
+an app to have a rhythm or a depth to keep.
+
 **What shows it works:**
 
 | check | how |
@@ -401,7 +412,7 @@ and are never copied from it.
 Nothing in it is bought.
 
 1. **The dock's words:** more things, force, and letting go, proved and checked again. Done.
-2. **The body and the judge,** before any app, so that the judge isn't written to suit one.
+2. **The body and the judge,** before any app, so that the judge isn't written to suit one. Done.
 3. **The guard's rules** and the map, with the hostile apps and the controls.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
    seen from above. Then Warmth, Lotion, Kneading, Knots and Cups, one at a time, each with its

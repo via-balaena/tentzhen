@@ -1,0 +1,12 @@
+[package]
+name = "tentzhen-massage"
+version = "0.0.0"
+description = "A pretend massage table for the dock: its two hands as numbers, a pretend person to lie on it, and a judge that says what would have hurt them"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The dock's words alone, as the menu.
+[dependencies]
+tentzhen-dock = { path = "../dock" }
