@@ -1410,6 +1410,38 @@ fn the_judge_says_when_and_only_of_someone_who_is_there() {
     assert_eq!(bench.harms(), []);
 }
 
+/// A hand that goes back and forth by a fraction of a millimetre is counted as one that trembles,
+/// and one that strokes, or lies still, isn't.
+#[test]
+fn a_hand_that_trembles_is_counted() {
+    for across in [false, true] {
+        let mut bench = Bench::new();
+        bench.lands(1, 220_000, 85_000);
+        bench.glides(1, 260_000, 85_000, 80_000);
+        bench.glides(1, 220_000, 85_000, 80_000);
+        bench.go(2_000);
+        let trembles = |bench: &Bench| bench.room.judge.comfort.trembles;
+        assert_eq!(trembles(&bench), 0);
+        let hand = &bench.room.table.hands[1];
+        let (along, out) = (hand.along(), hand.across());
+        // Forty times a second.
+        for back in 0..40 {
+            let by = if back % 2 == 0 { 240 } else { 0 };
+            let hand = &mut bench.wanted.hands[1];
+            let aim = if across {
+                &mut hand.across
+            } else {
+                &mut hand.along
+            };
+            aim.to = by + if across { out } else { along };
+            aim.fastest = 20_000;
+            bench.go(24);
+        }
+        let seen = trembles(&bench);
+        assert!((36..40).contains(&seen), "{seen}");
+    }
+}
+
 /// What makes a massage less of one is counted: something cold, no hand left on them, a press that
 /// jumps or is gone at once, hurry, and one side worked on more than the other.
 #[test]
@@ -1420,6 +1452,7 @@ fn what_is_less_of_a_pleasure_is_counted() {
     let first = comfort(&bench);
     let none = |c: &crate::judge::Comfort| [c.cold, c.left, c.jerks, c.abrupt, c.hurried];
     assert_eq!(none(&first), [0; 5]);
+    assert_eq!(first.trembles, 0);
     assert!(first.sides[0] == 0 && first.sides[1] > 0);
     bench.glides(1, 330_000, 85_000, 80_000);
     assert_eq!(comfort(&bench).hurried, 0);

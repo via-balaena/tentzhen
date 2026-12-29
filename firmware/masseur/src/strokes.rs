@@ -1,14 +1,15 @@
-//! Long strokes: both hands together, up one side of the spine and down again, from light to firm
-//! and back to light. Contact is never lost by surprise: while one hand changes its tool the other
-//! rests on them.
+//! Long strokes: both hands together, up beside the spine and down again, from light to firm and
+//! back to light. They come in four pieces, with other apps between: the first touch, the strokes,
+//! the strokes again, and the last touch.
 
 use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
 use tentzhen_touch::had::{Had, pressure};
 use tentzhen_touch::keeper::AHEAD;
 use tentzhen_touch::map::{Area, Map, covered};
 
+use crate::both::{self, Refusal, Refused, SIDES};
 use crate::hand::{self, Goal, REST};
-use crate::{Sees, TURN};
+use crate::{DOZES, Sees, TURN};
 
 /// How long a part goes on.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -30,7 +31,7 @@ enum On {
     Firm,
 }
 
-/// One part of it.
+/// One part of a piece.
 struct Part {
     name: &'static str,
     tool: Tool,
@@ -41,17 +42,39 @@ struct Part {
     until: Until,
 }
 
+/// Which of the four it is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Piece {
+    First,
+    Strokes,
+    Again,
+    /// The hands leave at the end of it.
+    Last,
+}
+
+impl Piece {
+    const fn parts(self) -> &'static [Part] {
+        match self {
+            Self::First => &FIRST,
+            Self::Strokes => &STROKES,
+            Self::Again => &AGAIN,
+            Self::Last => &LAST,
+        }
+    }
+}
+
+const FIRST: [Part; 1] = [Part {
+    name: "slow and light",
+    tool: Tool::Broad,
+    on: On::Broad,
+    press: LIGHT,
+    speed: 60_000,
+    until: Until::Light,
+}];
+
 /// A broad pad has no room for a hard stroke on most people, and a roller has, so the roller does
 /// the firm ones. What it is to press hard has light strokes first, as the guard's rules have it.
-const PARTS: [Part; 7] = [
-    Part {
-        name: "slow and light",
-        tool: Tool::Broad,
-        on: On::Broad,
-        press: 8_000,
-        speed: 60_000,
-        until: Until::Light,
-    },
+const STROKES: [Part; 3] = [
     Part {
         name: "light",
         tool: Tool::Roller,
@@ -76,6 +99,10 @@ const PARTS: [Part; 7] = [
         speed: 60_000,
         until: Until::Strokes(12),
     },
+];
+
+/// Over what was worked on, a little lighter each time.
+const AGAIN: [Part; 2] = [
     Part {
         name: "moderate again",
         tool: Tool::Roller,
@@ -92,22 +119,21 @@ const PARTS: [Part; 7] = [
         speed: 80_000,
         until: Until::Strokes(4),
     },
-    Part {
-        name: "slow and light, to end with",
-        tool: Tool::Broad,
-        on: On::Broad,
-        press: 8_000,
-        speed: 50_000,
-        until: Until::Strokes(8),
-    },
 ];
 
+const LAST: [Part; 1] = [Part {
+    name: "slow and light, to end with",
+    tool: Tool::Broad,
+    on: On::Broad,
+    press: LIGHT,
+    speed: 50_000,
+    until: Until::Strokes(8),
+}];
+
+const LIGHT: i32 = 8_000;
 /// A firm press goes from this to [`HARDEST`], as hard as the wheel says and the lane bears.
 const FIRM: i32 = 40_000;
 const HARDEST: i32 = 60_000;
-/// No firm stroke goes on with less than this left of the last sign that they are awake, in
-/// milliseconds.
-const DOZES: u64 = 10_000;
 /// How far apart the places are that a lane is judged at.
 const STEP: i32 = 10_000;
 /// How far ahead of a hand the guard looks at the fastest stroke here, in micrometres.
@@ -118,9 +144,7 @@ const LEAST: i32 = 40_000;
 const MORE: u32 = 6;
 /// More strokes than this in one part, and it goes on to the next whatever else.
 const MOST: u32 = 80;
-/// How long what it asks may be refused before it goes on to the next part, and how long it rests
-/// after the first touch and before the last, in milliseconds.
-const REFUSED: u32 = 1_500;
+/// How long it rests after the first touch and before the last, in milliseconds.
 const SETTLES: u32 = 3_000;
 
 /// Where the strokes go, on both sides alike: from and to, along, and how far out from the spine.
@@ -140,7 +164,7 @@ impl Lane {
         }
     }
 
-    fn long(&self) -> i32 {
+    pub fn long(&self) -> i32 {
         self.along.1 - self.along.0
     }
 
@@ -266,8 +290,6 @@ impl Lanes {
     }
 }
 
-const SIDES: [i32; HANDS] = [-1, 1];
-
 /// Where it is in its parts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Doing {
@@ -279,10 +301,12 @@ enum Doing {
     Strokes(Lane),
     /// They rest a last time, and leave one after the other.
     Leaves,
+    /// Every part of the piece is done, and at the last of them the hands have left.
     Over,
 }
 
 pub struct LongStrokes {
+    piece: Piece,
     part: usize,
     /// The name of the last part there was room for.
     says: &'static str,
@@ -296,20 +320,15 @@ pub struct LongStrokes {
     /// "More here" was said, and then: the short lane, and the strokes left on it.
     more: bool,
     here: Option<(Lane, u32)>,
-    /// How long it has waited, and been refused, in milliseconds.
+    /// How long it has waited, in milliseconds.
     waited: u32,
-    refused: u32,
-}
-
-impl Default for LongStrokes {
-    fn default() -> Self {
-        Self::new()
-    }
+    refused: Refused,
 }
 
 impl LongStrokes {
-    pub const fn new() -> Self {
+    pub const fn new(piece: Piece) -> Self {
         Self {
+            piece,
             part: 0,
             says: "",
             lanes: None,
@@ -320,15 +339,29 @@ impl LongStrokes {
             more: false,
             here: None,
             waited: 0,
-            refused: 0,
+            refused: Refused::new(),
         }
     }
 
     /// What it is doing, for the person to read.
     pub fn says(&self) -> &'static str {
         match self.doing {
-            Doing::Leaves | Doing::Over => "resting, and then both hands leave",
+            Doing::Leaves => "resting, and then both hands leave",
+            Doing::Over if self.piece == Piece::Last => "both hands have left",
             _ => self.says,
+        }
+    }
+
+    fn part(&self) -> Option<&'static Part> {
+        self.piece.parts().get(self.part)
+    }
+
+    /// What there is once its parts are done.
+    fn end(&self) -> Doing {
+        if self.piece == Piece::Last {
+            Doing::Leaves
+        } else {
+            Doing::Over
         }
     }
 
@@ -338,12 +371,12 @@ impl LongStrokes {
             return;
         }
         self.part += 1;
-        self.doing = if self.part < PARTS.len() {
+        self.doing = if self.part().is_some() {
             Doing::Next
         } else {
-            Doing::Leaves
+            self.end()
         };
-        (self.strokes, self.waited, self.refused) = (0, 0, 0);
+        (self.strokes, self.waited) = (0, 0);
         (self.more, self.here) = (false, None);
     }
 
@@ -352,36 +385,34 @@ impl LongStrokes {
         self.more = matches!(self.doing, Doing::Comes(_) | Doing::Strokes(_));
     }
 
-    /// Begins again with light strokes, as after a rest.
+    /// Begins again with the piece's light strokes, as after a rest.
     pub fn again(&mut self) {
         if matches!(self.doing, Doing::Comes(_) | Doing::Strokes(_)) {
-            *self = Self::new();
+            let parts = self.piece.parts();
+            let light = parts.iter().position(|part| part.press <= LIGHT);
+            *self = Self {
+                part: light.unwrap_or(0),
+                ..Self::new(self.piece)
+            };
         }
     }
 
-    /// Where both hands are to be now, or `None` once they have left.
+    /// Where both hands are to be now, or `None` once it is over.
     pub fn turn(&mut self, sees: &Sees) -> Option<[HandWanted; HANDS]> {
-        if sees.refused.is_some() {
-            if self.refused == 0 {
-                self.looks_again(sees);
-            }
-            self.refused += TURN;
-            if self.refused >= REFUSED {
-                self.next();
-            }
-        } else {
-            self.refused = 0;
+        match self.refused.turn(sees) {
+            Refusal::Begins => self.looks_again(sees),
+            Refusal::Enough => self.next(),
+            Refusal::Goes | Refusal::None => {}
         }
         // No firm strokes for someone who may be asleep.
-        let firm = PARTS.get(self.part).is_some_and(|part| part.press >= FIRM);
+        let firm = self.part().is_some_and(|part| part.press >= FIRM);
         if firm && sees.awake_for <= DOZES {
             self.next();
         }
         if self.doing == Doing::Next {
             self.finds(sees);
         }
-        let part = PARTS.get(self.part);
-        match (self.doing, part) {
+        match (self.doing, self.part()) {
             (Doing::Comes(lane), Some(part)) => Some(self.comes(sees, &lane, part)),
             (Doing::Strokes(lane), Some(part)) => Some(self.glides(sees, &lane, part)),
             (Doing::Over, _) => None,
@@ -392,7 +423,7 @@ impl LongStrokes {
     /// The lane for this part. A part there is no room for is left out.
     fn finds(&mut self, sees: &Sees) {
         let lanes = self.lanes.insert(Lanes::of(sees.map));
-        while let Some(part) = PARTS.get(self.part) {
+        while let Some(part) = self.piece.parts().get(self.part) {
             if let Some(lane) = lanes.get(part.on) {
                 (self.says, self.hardest) = (part.name, part.press);
                 if part.on == On::Firm {
@@ -403,7 +434,7 @@ impl LongStrokes {
             }
             self.part += 1;
         }
-        self.doing = Doing::Leaves;
+        self.doing = self.end();
     }
 
     /// Something was refused: the person may have said "not here", and then the lane is another.
@@ -411,8 +442,10 @@ impl LongStrokes {
         let (Doing::Comes(lane) | Doing::Strokes(lane)) = self.doing else {
             return;
         };
-        let part = PARTS.get(self.part);
-        if part.is_some_and(|part| Lanes::of(sees.map).get(part.on) != Some(lane)) {
+        if self
+            .part()
+            .is_some_and(|part| Lanes::of(sees.map).get(part.on) != Some(lane))
+        {
             self.here = None;
             self.finds(sees);
         }
@@ -436,12 +469,7 @@ impl LongStrokes {
             goal.along = if self.up { lane.along.0 } else { lane.along.1 };
             goal
         });
-        let on = [0, 1].map(|hand| hand::is_on(sees, hand, &goals[hand]));
-        let there = [0, 1].map(|hand| {
-            let along = goals[hand].along + sees.map.moved().0;
-            on[hand] && sees.felt.hands[hand].along.abs_diff(along) < 1_000
-        });
-        self.waited = if there == [true, true] {
+        self.waited = if both::are_there(sees, &goals) {
             self.waited + TURN
         } else {
             0
@@ -450,53 +478,12 @@ impl LongStrokes {
             self.waited = 0;
             self.doing = Doing::Strokes(*lane);
         }
-        let touch = [0, 1].map(|hand| hand::touches(sees, hand));
-        // How far each has to go outward. After they have shifted one goes toward the other, and it
-        // waits until that one is out of its way.
-        let out = [0, 1].map(|hand| {
-            let across = goals[hand].across + sees.map.moved().1;
-            SIDES[hand] * (across - sees.felt.hands[hand].across)
-        });
-        let waits = |hand: usize| !touch[hand] && out[hand] < -1_000 && out[1 - hand] > 1_000;
-        if let Some(hand) = [0, 1].into_iter().find(|hand| waits(*hand)) {
-            let mut both = [0, 1].map(|hand| hand::goes(sees, hand, &goals[hand]));
-            both[hand] = hand::waits(sees, hand);
-            return both;
-        }
-        if touch == [false, false] {
-            // Down together, once both are over their places, and slowly from the same height.
-            let slow = hand::near(sees, &goals[0]).max(hand::near(sees, &goals[1]));
-            let over = [0, 1].map(|hand| hand::is_over(sees, hand, &goals[hand]));
-            let both = over == [true, true];
-            return [0, 1].map(|hand| {
-                if over[hand] && !both {
-                    hand::waits(sees, hand)
-                } else {
-                    hand::goes(
-                        sees,
-                        hand,
-                        &Goal {
-                            slow,
-                            ..goals[hand]
-                        },
-                    )
-                }
-            });
-        }
-        // One rests on them while the other changes its tool.
-        [0, 1].map(|hand| {
-            if hand == 0 || on[0] {
-                hand::goes(sees, hand, &goals[hand])
-            } else {
-                hand::rests(sees, hand)
-            }
-        })
+        both::come(sees, &goals)
     }
 
     fn glides(&mut self, sees: &Sees, lane: &Lane, part: &Part) -> [HandWanted; HANDS] {
         if core::mem::take(&mut self.more) {
-            let at = sees.felt.hands[0].along - sees.map.moved().0;
-            self.here = Some((lane.near(at), MORE));
+            self.here = Some((lane.near(sees.along(0)), MORE));
         }
         let now = self.here.map_or(*lane, |(short, _)| short);
         let goals = [0, 1].map(|hand| self.goal(sees, &now, part, hand, self.hardest));

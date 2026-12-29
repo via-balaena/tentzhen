@@ -5,7 +5,7 @@ use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{HandWanted, Tool};
 use tentzhen_touch::map::Area;
 
-use crate::Sees;
+use crate::{Sees, warmth};
 
 /// Where a hand is to be, and how. The place is as the map was made, before any shift.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -29,9 +29,8 @@ const EASED: i32 = 4_000;
 const LANDS: i32 = 2_000;
 /// How high it goes from place to place.
 const HIGH: i32 = 400_000;
-/// How warm the tool's face is to be before it touches, and what its heater is set to.
+/// How warm the tool's face is to be before it touches.
 const WARM: i32 = 33_000;
-const HEATER: i32 = 37_000;
 
 pub fn touches(sees: &Sees, hand: usize) -> bool {
     sees.felt.hands[hand].press > 500
@@ -173,10 +172,9 @@ pub fn goes(sees: &Sees, hand: usize, goal: &Goal) -> HandWanted {
 fn still(sees: &Sees, hand: usize) -> HandWanted {
     let felt = &sees.felt.hands[hand];
     let mut wanted = HandWanted::away(hand);
-    let stay = |to| Aim {
-        to,
-        fastest: 20_000,
-    };
+    // What is read is a turn old. At any speed a hand that is sent there goes back and forth, and
+    // they feel it tremble.
+    let stay = |to| Aim { to, fastest: 0 };
     (wanted.along, wanted.across) = (stay(felt.along), stay(felt.across));
     wanted.height = stay(felt.height);
     wanted.roll = Aim {
@@ -184,6 +182,6 @@ fn still(sees: &Sees, hand: usize) -> HandWanted {
         fastest: 60_000,
     };
     wanted.tool = Tool::of(felt.tool).unwrap_or(Tool::Broad);
-    wanted.warmth = HEATER;
+    wanted.warmth = warmth::TOOL;
     wanted
 }

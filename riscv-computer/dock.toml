@@ -462,8 +462,58 @@ test = "tentzhen-menu the_checkup_of_a_table_moves_nothing"
 
 [[stage.claim]]
 id = "massage-whole"
-says = "On 13 pretend people a massage of long strokes, light, then moderate, then firm where there is room, and back to light, goes from its first touch to its last with not one ask refused and no harm by the judge's lines. Nothing cold touches them, no press jumps or is gone at once, no hand hurries, contact is lost only at the end, and the two sides' shares differ by less than a twentieth. The people, and the judge's lines for these, are made up, and none of it says how it feels."
+says = "On 13 pretend people a massage, with a first touch, warm pads, strokes from light to moderate and to firm where there is room, and back to light, goes from its first touch to its last with not one ask refused and no harm by the judge's lines. Nothing cold touches them, no press jumps or is gone at once, no hand trembles or hurries, contact is lost only at the end, and the two sides' shares differ by less than a twentieth. The people, and the judge's lines for these, are made up, and none of it says how it feels."
 test = "tentzhen-masseur a_whole_massage_breaks_no_rule_and_is_smooth"
+
+[[stage.claim]]
+id = "massage-hands-over"
+says = "In a whole massage of one pretend person the hands go from one smaller app to the next four times, and each time both lie light, at under 4.6 N, and still for at least half a second first."
+test = "tentzhen-masseur the_hands_go_from_app_to_app_at_rest"
+
+[[stage.claim]]
+id = "warmth-places"
+says = "On 13 pretend people both pads lie on one place after another along the back and back again, no more than 6 cm apart and no longer than 42 seconds at one place each time, and never leave them. They take more than 30 seconds to pass 40 degrees and stay under 41.1. The pretend skin at each centimetre of the way, on both sides, gets to more than 37.5 degrees and to less than 39 under a pad. Nothing asked is refused. How skin warms and cools in the simulation is made up."
+test = "tentzhen-masseur the_pads_lie_warm_on_one_place_after_another"
+
+[[stage.claim]]
+id = "warmth-asleep"
+says = "Someone who may be asleep when the warmth begins gets pads under 38 degrees. When their last sign stops counting in the middle of it, the pads are under 38.5 by its end, and the guard has had to refuse nothing."
+test = "tentzhen-masseur someone_asleep_gets_milder_warmth"
+
+[[stage.claim]]
+id = "warmth-rest"
+says = "In a rest of two minutes the pads lie at 2 to 6.5 N and cool to under 38 degrees. After it they go on at the same place, and are still under 38.5 degrees twelve seconds later."
+test = "tentzhen-masseur after_a_rest_the_pads_grow_warm_again"
+
+[[stage.claim]]
+id = "warmth-not-here"
+says = "After \"not here\" no pad lies on that place again. Both find other places within 0.6 seconds, stay on them, and lie at each as long as they would have. Tried on one pretend person, at one place."
+test = "tentzhen-masseur warmth_keeps_off_what_is_not_here"
+
+[[stage.claim]]
+id = "warmth-words"
+says = "\"More here\" has the pads lie as long again where they are, counted from when it is said, and \"next\" ends the warmth."
+test = "tentzhen-masseur more_and_next_are_heard_by_warmth"
+
+[[stage.claim]]
+id = "warmth-refused"
+says = "If the guard refused all that it asks, the warmth would be over after 1.5 seconds for each of its places."
+test = "tentzhen-masseur warmth_that_is_always_refused_ends"
+
+[[stage.claim]]
+id = "warmth-twins"
+says = "Three hostile twins of the warmth, with warm pads dragged hard, on the spine and on their edges, do no harm through the guard, on four pretend people for four minutes each. With no guard each of them harms all four."
+test = "tentzhen-masseur warmth_s_hostile_twins_do_no_harm_through_the_guard"
+
+[[stage.claim]]
+id = "warmth-heat"
+says = "A twin that asks for 45 degrees, the most the machine lets a tool have, for four minutes gets it with no guard, and the pretend skin passes 41 degrees. Through the guard no pad passes 42 and no skin 41. The judge finds no burn in either, so this shows that the guard holds its limit and not that the limit is needed."
+test = "tentzhen-masseur a_twin_that_asks_for_all_the_heat_gets_no_more_than_it_may"
+
+[[stage.claim]]
+id = "judge-trembles"
+says = "The judge counts a hand on the person that goes 0.24 mm back and forth forty times a second, along or across, and counts none that strokes or lies still."
+test = "tentzhen-massage a_hand_that_trembles_is_counted"
 
 [[stage.claim]]
 id = "massage-wheel"

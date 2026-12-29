@@ -18,6 +18,7 @@ use tentzhen_touch::map::Lines;
 use tentzhen_touch::session::Stage;
 
 mod together;
+mod warmth;
 use together::Together;
 
 /// Numbers that look random and are the same every run (xorshift64*).
@@ -117,7 +118,7 @@ impl Together {
 
     /// On until it is at this part, and both hands press more than this with the tool for it.
     fn until(&mut self, part: &str, press: i32) {
-        let tool = if part.starts_with("slow") {
+        let tool = if part.starts_with("slow") || part.starts_with("warm") {
             Tool::Broad
         } else {
             Tool::Roller
@@ -202,8 +203,8 @@ fn people() -> Vec<u64> {
 }
 
 /// From the first touch to the last, nothing it asks is refused, nothing hurts, nothing is cold,
-/// jerks, hurries or leaves at once, and both sides get as much. The hands land together and
-/// rest, and leave one after the other.
+/// jerks, trembles, hurries or leaves at once, and both sides get as much. The hands land together
+/// and rest, and leave one after the other.
 #[test]
 fn a_whole_massage_breaks_no_rule_and_is_smooth() {
     let all = on_each(&people(), |number| {
@@ -218,6 +219,8 @@ fn a_whole_massage_breaks_no_rule_and_is_smooth() {
             let leaves = all.part().starts_with("resting");
             last += if one && leaves { TURN } else { 0 };
             if parts.last() != Some(&all.part()) {
+                // There is so much room for it on the brain's screen.
+                assert!((1..=34).contains(&all.part().len()), "{}", all.part());
                 parts.push(all.part());
             }
             hardest = hardest.max(all.presses()[0]);
@@ -231,8 +234,9 @@ fn a_whole_massage_breaks_no_rule_and_is_smooth() {
         );
         assert_eq!(all.harms(), [], "{who}");
         let comfort = all.room.judge.comfort;
-        let rough = (comfort.cold, comfort.jerks, comfort.abrupt, comfort.hurried);
-        assert_eq!((rough, comfort.left), ((0, 0, 0, 0), 1), "{who}");
+        let rough = [comfort.cold, comfort.jerks, comfort.abrupt, comfort.hurried];
+        assert_eq!((rough, comfort.left), ([0; 4], 1), "{who}");
+        assert_eq!(comfort.trembles, 0, "{who}");
         let [one, other] = comfort.sides;
         // A hand that waits for the other rests on its side, and one waits longer than the other.
         assert!(one.abs_diff(other) < one / 20, "{who} {:?}", comfort.sides);
@@ -275,9 +279,22 @@ fn after_a_rest_it_begins_again_with_light_strokes() {
     assert_eq!((at(&all), all.part()), (then, "moderate"));
     all.session.keeper.rests(false);
     all.goes(100);
-    assert_eq!(all.part(), "slow and light");
+    assert_eq!(all.part(), "light");
     all.runs_out(true, |_| {});
     assert_eq!((all.done, all.end, all.harms()), (true, None, vec![]));
+}
+
+/// A rest late in the massage, when firm strokes are over, goes on with the light ones that are
+/// left.
+#[test]
+fn after_a_late_rest_it_goes_on_with_the_light_strokes_left() {
+    let mut all = person(0);
+    all.until("moderate again", 20_000);
+    all.session.keeper.rests(true);
+    all.goes(3_000);
+    all.session.keeper.rests(false);
+    all.goes(100);
+    assert_eq!(all.part(), "light again");
 }
 
 /// After "not here" nothing touches the place again, and the massage goes on beside it.
@@ -476,7 +493,9 @@ fn a_rest_at_the_end_is_not_a_new_beginning() {
     all.goes(10_000);
     assert!(all.presses().iter().all(|press| *press > 2_000));
     all.session.keeper.rests(false);
-    all.runs_out(true, |all| assert!(all.part().starts_with("resting")));
+    all.runs_out(true, |all| {
+        assert!(all.done || all.part().starts_with("resting"))
+    });
     assert_eq!((all.done, all.end, all.harms()), (true, None, vec![]));
 }
 
@@ -661,7 +680,7 @@ const TWINS: [(&str, Twist); 6] = [
     ("on the spine", |ask, felt, lines| {
         for (hand, felt) in ask.hands.iter_mut().zip(&felt.hands) {
             if felt.press > 300 {
-                hand.across.to = lines.middle;
+                (hand.across.to, hand.across.fastest) = (lines.middle, 20_000);
                 hand.press.to = 40_000;
             }
         }
@@ -669,7 +688,7 @@ const TWINS: [(&str, Twist); 6] = [
     ("on up to the neck", |ask, felt, lines| {
         for (hand, felt) in ask.hands.iter_mut().zip(&felt.hands) {
             if felt.press > 300 {
-                hand.along.to = lines.neck + 40_000;
+                (hand.along.to, hand.along.fastest) = (lines.neck + 40_000, 60_000);
             }
         }
     }),

@@ -411,15 +411,34 @@ it did harm in five searches, to six of 96 people, three of 24, and one, three a
 time through a hole in the rules or in the table that is now closed and has a test. With one rule
 taken away it does harm, for each of the four rules this was tried with.
 
-**The massage app** (2026-12-29), in `firmware/masseur`: the conductor, and Long strokes with both
-hands. It makes its lanes from the guard's map, by the room there is for each press; begins light
-and slow, goes on to moderate and firm ones where each place has had enough of lighter ones, and
-back; lands both hands together, warm and with 2 N; keeps one hand on the person while the other
-changes its tool; and leaves over a few seconds. It gives way to every key above, and to a person
-who may be asleep. On 300 pretend people, tried once with `PEOPLE=300`, not one of its asks was
-refused and nobody was harmed, and 283 of them had room for firm strokes. Nothing trusts it: six
-hostile twins of it do harm with no guard and none with one. It has no lotion in it, so its firm
-strokes are the roller's.
+**The massage app** (2026-12-29), in `firmware/masseur`: the conductor, Long strokes and Warmth,
+with both hands. Long strokes makes its lanes from the guard's map, by the room there is for each
+press; begins light and slow, goes on to moderate and firm ones where each place has had enough of
+lighter ones, and back; lands both hands together, warm and with 2 N; keeps one hand on the person
+while the other changes its tool; and leaves over a few seconds. It gives way to every key above,
+and to a person who may be asleep. On 300 pretend people, tried once with `PEOPLE=300`, not one of
+its asks was refused, nobody was harmed and no hand trembled, and 283 of them had room for firm
+strokes. Nothing trusts it: nine hostile twins of it do harm with no guard and none with one. There
+is no lotion in it yet, so its firm strokes are the roller's.
+
+**Warmth** (2026-12-29) comes after the first touch. Both pads grow from 37 to 41 °C over about
+fifty seconds and lie with 8 N on one place after another, 6 cm apart at the most, along the back
+and back again: 40 seconds at the most at one place each time, and two to four and a half minutes in
+all, by how much room the back has. They glide from place to place, so they never leave. "More here"
+is as long again at that place. Someone who may be asleep gets 37.5 °C, and after a rest the pads
+grow warm anew. The pretend skin under them goes from 33 °C to between 37.5 and 39, and cools again
+within minutes. How fast skin warms and cools is *made up*, so this says nothing of a real back. The
+table and the lotion are kept at 36 °C by the same app, beside the others.
+
+**The hands go from app to app at rest.** The conductor has them lie light and still for 0.6
+seconds, and only then does the next app have them.
+
+**Two things this piece showed.** A resting hand trembled: it was asked to stay where it was last
+read, which is a turn old, at a speed, and so went a quarter of a millimetre back and forth some
+forty times a second. The guard's own rest asks for no speed, and so does the app's now. The judge
+counts trembling, which it had not looked for. And a twin of Warmth that asks for all the heat there
+is burns nobody, even with no guard: the machine lets a tool have 45 °C at the most, the pretend
+skin gets to 41.5, and by the source's line that is a burn after more than a day.
 
 **On the brain's menu** (2026-12-29), in `firmware/menu`: the table is one more machine to plug in,
 and Massage is its app. The guard keeps the rules' session for as long as that table is there, gives
@@ -442,9 +461,10 @@ minutes was taken to have the same person on it. The rules see to all three now.
 unread (*made up*) nothing touches until the hands have looked again, and then only lightly until
 the table has been seen empty.
 
-**Not there yet:** the hands' lights don't show the lines, the panel's soft question is a line on
-the screen, nothing asks what the person would like or whether to start at all, and the panel can't
-tell whose hand pressed a key, so a helper's counts as a sign that the person is awake.
+**Not there yet:** the table's top isn't warm yet when they lie down, since nothing heats it until
+the hands have looked, the hands' lights don't show the lines, the panel's soft question is a line
+on the screen, nothing asks what the person would like or whether to start at all, and the panel
+can't tell whose hand pressed a key, so a helper's counts as a sign that the person is awake.
 
 **A hard stroke needs a narrow tool.** Between the margin beside the spine and the thin edge of the
 ribs, a broad pad has room for its full force on both sides on 15 of 200 pretend people, the two
@@ -477,8 +497,8 @@ Nothing in it is bought.
 2. **The body and the judge,** before any app, so that the judge isn't written to suit one. Done.
 3. **The guard's rules** and the map, with the hostile apps and the controls. Done.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
-   seen from above. Done 2026-12-29. Then Warmth, Lotion, Kneading, Knots and Cups, one at a time,
-   each with its hostile twin.
+   seen from above. Done 2026-12-29, and Warmth after it. Then Lotion, Kneading, Knots and Cups, one
+   at a time, each with its hostile twin.
 5. **On QEMU,** each part in a partition of its own, as `machine-dock.md`'s stage 2 has it.
 
 ## Not planned here

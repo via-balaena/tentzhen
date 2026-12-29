@@ -88,6 +88,10 @@ struct Doing {
     jumps: bool,
     /// The hardest it pressed in about the last half second.
     lately: i32,
+    /// Where it is along and across, which way it last went, and how long ago it turned back.
+    at: [i32; 2],
+    way: [i32; 2],
+    turned: [i32; 2],
 }
 
 /// What made it less of a pleasure. It is about the findings `docs/massage-table.md` lists, and
@@ -102,6 +106,8 @@ pub struct Comfort {
     pub jerks: u32,
     /// How often a firm press was gone at once.
     pub abrupt: u32,
+    /// How often a hand on them turned back within a tenth of a second of having turned back.
+    pub trembles: u32,
     /// Milliseconds of gliding faster than 10 cm each second.
     pub hurried: u32,
     /// How much each side was worked on: newtons by milliseconds.
@@ -257,6 +263,18 @@ impl Judge {
         doing.lately = hand.force.max(doing.lately - doing.lately * STEP / 200 - 1);
         if hand.force == 0 && doing.force > 0 && doing.lately > 5_000 {
             self.comfort.abrupt += 1;
+        }
+        for (axis, now) in [hand.along(), hand.across()].into_iter().enumerate() {
+            let way = (now - doing.at[axis]).signum();
+            doing.at[axis] = now;
+            doing.turned[axis] = doing.turned[axis].saturating_add(STEP);
+            if way == -doing.way[axis] && way != 0 {
+                self.comfort.trembles += u32::from(touches && doing.turned[axis] < 100);
+                doing.turned[axis] = 0;
+            }
+            if way != 0 {
+                doing.way[axis] = way;
+            }
         }
         if touches && hand.speed > 100_000 {
             self.comfort.hurried += STEP.unsigned_abs();

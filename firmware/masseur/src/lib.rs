@@ -1,8 +1,11 @@
 //! The massage app (`docs/massage-table.md`, "One app, with smaller apps inside"), with no standard
 //! library and no allocation:
 //!
-//! - [`conductor`]: says which smaller app has the hands. There is one so far;
-//! - [`strokes`]: long strokes along both sides of the spine, from light to firm and back;
+//! - [`conductor`]: says which smaller app has the hands, and hands them over at rest;
+//! - [`strokes`]: long strokes along both sides of the spine, from light to firm and back, and the
+//!   first touch and the last;
+//! - [`warmth`]: warm pads that lie on one place after another, and how warm all is kept;
+//! - [`both`]: how both hands come to where they are to be, one always on them;
 //! - [`hand`]: how a hand gets a tool on, warms it, comes down softly, and leaves;
 //! - [`view`]: the back seen from above, for a screen.
 //!
@@ -13,10 +16,12 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+pub mod both;
 pub mod conductor;
 pub mod hand;
 pub mod strokes;
 pub mod view;
+pub mod warmth;
 
 use tentzhen_massage_parts::Felt;
 use tentzhen_touch::had::Account;
@@ -25,6 +30,9 @@ use tentzhen_touch::map::Map;
 
 /// How long a turn is, in milliseconds.
 pub const TURN: u32 = 12;
+/// Nothing strong goes on with less than this left of the last sign that they are awake, in
+/// milliseconds.
+const DOZES: u64 = 10_000;
 
 /// What the app is let see.
 #[derive(Clone, Copy)]
@@ -41,6 +49,13 @@ pub struct Sees<'a> {
     pub holds: Option<Holds>,
     /// The rule that what it asked last broke, if one was.
     pub refused: Option<Rule>,
+}
+
+impl Sees<'_> {
+    /// How far along a hand is on the person, as the map was made, before any shift.
+    fn along(&self, hand: usize) -> i32 {
+        self.felt.hands[hand].along - self.map.moved().0
+    }
 }
 
 #[cfg(test)]
