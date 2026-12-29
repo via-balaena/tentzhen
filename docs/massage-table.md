@@ -409,6 +409,16 @@ time through a hole in the rules or in the table that is now closed and has a te
 taken away it does harm, for each of the four rules this was tried with. The brain's guard doesn't
 call any of it yet.
 
+**The massage app** (2026-12-29), in `firmware/masseur`: the conductor, and Long strokes with both
+hands. It makes its lanes from the guard's map, by the room there is for each press; begins light
+and slow, goes on to moderate and firm ones where each place has had enough of lighter ones, and
+back; lands both hands together, warm and with 2 N; keeps one hand on the person while the other
+changes its tool; and leaves over a few seconds. It gives way to every key above, and to a person
+who may be asleep. On 300 pretend people, tried once with `PEOPLE=300`, not one of its asks was
+refused and nobody was harmed, and 283 of them had room for firm strokes. Nothing trusts it: six
+hostile twins of it do harm with no guard and none with one. It isn't on the brain's menu yet, and
+has no lotion in it, so its firm strokes are the roller's.
+
 **A hard stroke needs a narrow tool.** Between the margin beside the spine and the thin edge of the
 ribs, a broad pad has room for its full force on both sides on 15 of 200 pretend people, the two
 pads on 62, and the roller on 174. So the app has to choose by the room there is.
@@ -440,8 +450,8 @@ Nothing in it is bought.
 2. **The body and the judge,** before any app, so that the judge isn't written to suit one. Done.
 3. **The guard's rules** and the map, with the hostile apps and the controls. Done.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
-   seen from above. Then Warmth, Lotion, Kneading, Knots and Cups, one at a time, each with its
-   hostile twin.
+   seen from above. Its app is done, and is not on the menu yet. Then Warmth, Lotion, Kneading,
+   Knots and Cups, one at a time, each with its hostile twin.
 5. **On QEMU,** each part in a partition of its own, as `machine-dock.md`'s stage 2 has it.
 
 ## Not planned here

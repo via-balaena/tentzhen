@@ -9,8 +9,9 @@ use tentzhen_massage::judge::Harm;
 use tentzhen_massage::room::Room;
 use tentzhen_massage_parts::{Felt, HandFelt, Tool, Wanted};
 
-use crate::keeper::{End, Keeper, Rule, Turn};
+use crate::keeper::{End, Holds, Keeper, Rule, Turn};
 use crate::map::{Area, COLUMNS, Lines, ROWS, Scan, UNSEEN, covered, middle};
+use crate::session::{Session, Stage};
 
 /// Numbers that look random and are the same every run (xorshift64*).
 struct Dice(u64);
@@ -3023,4 +3024,211 @@ fn the_keeper_s_own_ask_is_a_careful_one() {
         (hand.height, hand.distance) = (height, height);
         assert_eq!(own(&case, false).height.to, 420_000);
     }
+}
+
+/// The guard's session at the brain's end of the dock, and an app that asks for the same all along.
+struct Visit {
+    room: Room,
+    brain: Brain,
+    session: Session,
+    ask: Wanted,
+    end: Option<End>,
+}
+
+impl Visit {
+    fn new(make: Make) -> Self {
+        let mut visit = Self {
+            room: Room::new(make, 9),
+            brain: Brain::new(5),
+            session: Session::new(),
+            ask: Wanted::away(),
+            end: None,
+        };
+        visit.lies_down(make);
+        visit
+    }
+
+    /// The table is empty for a while, and then this person lies there.
+    fn lies_down(&mut self, make: Make) {
+        self.room.body.here = false;
+        self.goes(4_000);
+        self.room.body = tentzhen_massage::body::Body::new(make);
+        self.goes(2_000);
+        for tool in Tool::ALL {
+            self.session.keeper.is_clean(tool);
+        }
+    }
+
+    /// Until the table is ready for a run.
+    fn waits(&mut self) {
+        for _ in 0..60_000 / TURN {
+            if self.brain.state() == State::Ready {
+                return;
+            }
+            self.turn();
+        }
+        panic!("it is never ready: {:?}", self.brain.state());
+    }
+
+    fn starts(&mut self) {
+        self.waits();
+        self.brain.start(HOLD).unwrap();
+        self.session.begins();
+        self.end = None;
+    }
+
+    fn felt(&self) -> Felt {
+        Felt::of(&self.brain.last().unwrap().1).unwrap()
+    }
+
+    fn turn(&mut self) {
+        if self.brain.last().is_some() {
+            let (felt, now) = (self.felt(), self.room.now as u64);
+            if self.brain.state() == State::Running {
+                match self.session.turn(now, &felt, Some(&self.ask)) {
+                    Turn::Ask(wanted) | Turn::Own(wanted, _) => {
+                        let _ = self.brain.target(HOLD, wanted.aims());
+                    }
+                    Turn::Nothing => {}
+                    Turn::End(end) => {
+                        self.end = Some(end);
+                        self.brain.stop();
+                    }
+                }
+            } else {
+                let _ = self.session.keeper.look(now, &felt);
+            }
+        }
+        let message = self.brain.say();
+        if let Some(answer) = self.room.turn(TURN, Some(&message)) {
+            self.brain.hear(&answer);
+        }
+    }
+
+    fn goes(&mut self, ms: i32) {
+        (0..ms / TURN).for_each(|_| self.turn());
+    }
+
+    /// Until the hands have looked, and how long that takes in milliseconds.
+    fn looks(&mut self) -> i64 {
+        let from = self.room.now;
+        while self.session.stage() == Stage::Looks && self.end.is_none() {
+            assert!(self.room.now < from + 120_000);
+            self.turn();
+        }
+        self.room.now - from
+    }
+
+    fn lines(&self) -> Lines {
+        let (hips, middle) = self.room.body.over(Point { up: 0, out: 0 });
+        let neck = hips + 500_000;
+        Lines { hips, neck, middle }
+    }
+}
+
+/// An app that asks to come down from the first moment is not heard while the hands look, nor
+/// until a helper has said that the lines are right, however long that takes. Then it is.
+#[test]
+fn no_app_is_heard_before_the_map_is_made_and_checked() {
+    let mut visit = Visit::new(Make::USUAL);
+    let (along, across) = visit.room.body.over(Point {
+        up: 250_000,
+        out: 80_000,
+    });
+    let hand = &mut visit.ask.hands[1];
+    (hand.along.to, hand.across.to, hand.press.to) = (along, across, 4_000);
+    (hand.height.to, hand.height.fastest) = (0, 20_000);
+    visit.starts();
+    let is_up = |visit: &Visit| visit.felt().hands.iter().all(|h| h.height >= 390_000);
+    let mut stages = Vec::new();
+    for _ in 0..200_000 / TURN {
+        visit.turn();
+        assert!(is_up(&visit));
+        if stages.last() != Some(&visit.session.stage()) {
+            stages.push(visit.session.stage());
+        }
+    }
+    assert_eq!(
+        (stages, visit.end),
+        (std::vec![Stage::Looks, Stage::Checks], None)
+    );
+    visit.session.keeper.agrees(visit.lines());
+    assert_eq!(visit.session.stage(), Stage::Open);
+    visit.goes(5_000);
+    assert!(!is_up(&visit));
+}
+
+/// A look that a stop cut short is begun again from nothing, so none of the person who lay there
+/// then is in the map of the next.
+#[test]
+fn a_look_cut_short_counts_for_nothing() {
+    let mut low = Make::USUAL;
+    low.high -= 40_000;
+    let mut visit = Visit::new(Make::USUAL);
+    visit.starts();
+    let whole = visit.looks();
+    assert_eq!(visit.session.stage(), Stage::Checks);
+
+    let mut visit = Visit::new(Make::USUAL);
+    visit.starts();
+    visit.goes(i32::try_from(whole).unwrap() * 2 / 3);
+    visit.brain.stop();
+    visit.waits();
+    visit.lies_down(low);
+    visit.starts();
+    let again = visit.looks();
+    assert!(again.abs_diff(whole) < 5_000, "{again} {whole}");
+    let map = visit.session.keeper.map_to_check().unwrap();
+    for up in (100_000..400_000).step_by(20_000) {
+        for out in [-60_000, 0, 60_000] {
+            let point = Point { up, out };
+            let (along, across) = visit.room.body.over(point);
+            let off = map.height(along, across).unwrap() - visit.room.body.height(point);
+            assert!(off.abs() < 20_000, "{off} at {point:?}");
+        }
+    }
+}
+
+/// With nobody there the look ends the run, and no map is left.
+#[test]
+fn a_look_at_nobody_ends_the_run() {
+    let mut visit = Visit::new(Make::USUAL);
+    visit.room.body.here = false;
+    visit.goes(3_000);
+    visit.starts();
+    visit.looks();
+    assert_eq!(visit.end, Some(End::Nobody));
+    assert_eq!(visit.session.stage(), Stage::Looks);
+    visit.waits();
+}
+
+/// What an app and the panel are told: how hard the person lets it press, how long their last sign
+/// still counts, and when the guard has the hands itself.
+#[test]
+fn the_keeper_tells_what_the_person_said() {
+    let mut bench = Bench::mapped(Make::USUAL);
+    assert_eq!((bench.keeper.awake_for(), bench.keeper.holds()), (0, None));
+    bench.keeper.wheel(22_000);
+    assert_eq!(
+        (bench.keeper.most(), bench.keeper.awake_for()),
+        (22_000, 300_000)
+    );
+    bench.go(12_000);
+    assert_eq!(bench.keeper.awake_for(), 288_000);
+    bench.keeper.rests(true);
+    assert_eq!(bench.keeper.holds(), Some(Holds::Rest));
+    bench.room.body.shifts(Point { up: 12_000, out: 0 });
+    let mut held = Vec::new();
+    for _ in 0..8_000 / TURN {
+        bench.turn();
+        if held.last() != Some(&bench.keeper.holds()) {
+            held.push(bench.keeper.holds());
+        }
+    }
+    let (rest, shift) = (Some(Holds::Rest), Some(Holds::Shift));
+    assert_eq!(held, [rest, shift, rest]);
+    bench.keeper.rests(false);
+    assert_eq!(bench.keeper.holds(), None);
+    bench.go(300_000);
+    assert_eq!(bench.keeper.awake_for(), 0);
 }

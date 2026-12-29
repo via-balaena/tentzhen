@@ -2922,7 +2922,8 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     /// The pretend massage table takes the dock's words, and its parts by name, and nothing else.
     /// Above all it takes nothing from the brain: its judge is what the brain's rules are held to,
     /// so it can know none of them (docs/massage-table.md). The rules take nothing of the table's
-    /// but the parts by name, and meet the table and its judge only in their tests.
+    /// but the parts by name, and meet the table and its judge only in their tests. So does the
+    /// massage app, which reads the rules' map and account besides.
     #[test]
     fn the_massage_table_and_its_judge_know_nothing_of_the_brain() {
         assert_eq!(
@@ -2942,9 +2943,16 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
                 assert!(dependencies_of(of, kind).is_empty(), "{of} {kind}");
             }
         }
+        for of in ["firmware/touch", "firmware/masseur"] {
+            assert_eq!(
+                dependencies_of(of, "dev-dependencies"),
+                ["tentzhen-massage"],
+                "{of}"
+            );
+        }
         assert_eq!(
-            dependencies_of("firmware/touch", "dev-dependencies"),
-            ["tentzhen-massage"]
+            dependencies_of("firmware/masseur", "dependencies"),
+            ["tentzhen-dock", "tentzhen-massage-parts", "tentzhen-touch"]
         );
         let judge = fs::read_to_string(root().join("firmware/massage/src/judge.rs")).unwrap();
         assert!(!judge.contains("tentzhen_dock"), "nor of the dock");

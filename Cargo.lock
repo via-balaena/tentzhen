@@ -2829,6 +2829,16 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-masseur"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+ "tentzhen-massage",
+ "tentzhen-massage-parts",
+ "tentzhen-touch",
+]
+
+[[package]]
 name = "tentzhen-menu"
 version = "0.0.0"
 dependencies = [

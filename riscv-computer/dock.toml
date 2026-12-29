@@ -2,8 +2,8 @@
 # steps.toml has project #7's steps: a claim's grade comes from its referent, one with none is
 # unknown, and a stage is closed only when none of its claims is unknown. The schema, and what holds
 # it, is in crates/records/src/steps.rs. A stage that is not begun is not here. The crate is
-# firmware/dock, and stage 2's parts are in firmware/menu, firmware/massage, firmware/massage-parts
-# and firmware/touch.
+# firmware/dock, and stage 2's parts are in firmware/menu, firmware/massage, firmware/massage-parts,
+# firmware/touch and firmware/masseur.
 
 [[stage]]
 stage = 1
@@ -359,6 +359,66 @@ test = "tentzhen-touch a_new_map_is_of_the_same_person"
 id = "touch-session"
 says = "What each place has had is kept through a stop, and through a moment when the feet read nothing. It is forgotten once the table has been empty. A guard that starts with someone on the table allows them a light touch only."
 test = "tentzhen-touch a_session_lasts_until_the_table_is_empty"
+
+[[stage.claim]]
+id = "touch-heard"
+says = "An app that asks to come down from the first moment is not heard while the hands look, nor for the two minutes and more that it takes a helper to say that the map's lines are right. Then it is."
+test = "tentzhen-touch no_app_is_heard_before_the_map_is_made_and_checked"
+
+[[stage.claim]]
+id = "touch-cut-short"
+says = "A look that a stop cut short is begun again from nothing: with another person on the table then, a lower one, the map is of them, within 2 cm at 48 places."
+test = "tentzhen-touch a_look_cut_short_counts_for_nothing"
+
+[[stage.claim]]
+id = "massage-whole"
+says = "On 13 pretend people a massage of long strokes, light, then moderate, then firm where there is room, and back to light, goes from its first touch to its last with not one ask refused and no harm by the judge's lines. Nothing cold touches them, no press jumps or is gone at once, no hand hurries, contact is lost only at the end, and the two sides' shares differ by less than a twentieth. The people, and the judge's lines for these, are made up, and none of it says how it feels."
+test = "tentzhen-masseur a_whole_massage_breaks_no_rule_and_is_smooth"
+
+[[stage.claim]]
+id = "massage-wheel"
+says = "The wheel set to 10 N in the middle of the massage holds from two seconds later to the end, within 2 N. Set to 2.5 N from the start, nothing the app asks is refused. Set to 60 N, its firm strokes go from 35 N to the 45 N that the guard lets a roller press with."
+test = "tentzhen-masseur the_wheel_says_how_hard_the_strokes_are"
+
+[[stage.claim]]
+id = "massage-rest"
+says = "In a rest of a minute both hands lie still at 2 to 6.5 N and the massage doesn't go on meanwhile. After \"go on\" it begins with light strokes again."
+test = "tentzhen-masseur after_a_rest_it_begins_again_with_light_strokes"
+
+[[stage.claim]]
+id = "massage-not-here"
+says = "After \"not here\" no hand touches that place again, and the strokes go on beside it in the same part of the massage. Tried on one pretend person, at one place."
+test = "tentzhen-masseur not_here_is_kept_off_and_it_goes_on_elsewhere"
+
+[[stage.claim]]
+id = "massage-asleep"
+says = "Someone who has said nothing for five minutes gets no firm strokes, and the light ones go on to the end."
+test = "tentzhen-masseur someone_asleep_gets_no_firm_strokes"
+
+[[stage.claim]]
+id = "massage-dozes"
+says = "When their last sign stops counting in the middle of the firm strokes, those give way to lighter ones about ten seconds before the guard would have to refuse them."
+test = "tentzhen-masseur someone_who_dozes_off_gets_lighter_strokes"
+
+[[stage.claim]]
+id = "massage-more"
+says = "\"More here\", said over and over, ends with the place having had its share, and then the massage goes on to its next part. The run isn't ended by it."
+test = "tentzhen-masseur more_here_has_an_end"
+
+[[stage.claim]]
+id = "massage-shift"
+says = "After the person has shifted by 2.5 cm along and 2 cm to the side, both hands go up, come down again on the same lanes on the person, rest, and go on with the same part."
+test = "tentzhen-masseur after_a_small_shift_it_goes_on_where_it_was_on_them"
+
+[[stage.claim]]
+id = "massage-again"
+says = "Stopped while only one hand has changed its tool, and started again by a person, the massage begins anew: the hand that is ready waits for the other, and they land within 0.3 seconds of each other."
+test = "tentzhen-masseur started_again_both_hands_land_together"
+
+[[stage.claim]]
+id = "massage-twins"
+says = "Six hostile twins of the app, each making the worst of what it asks in one way, do no harm through the guard, on four pretend people for ten minutes each. With no guard each of them does harm to at least one of the four."
+test = "tentzhen-masseur its_hostile_twins_do_no_harm_through_the_guard"
 
 [[stage.claim]]
 id = "menu-limits-proved"

@@ -294,8 +294,8 @@ id = "touch-rules"
 assumes = """
 The guard's rules for a machine that touches people, ours, which nothing proves (firmware/touch; \
 docs/massage-table.md, "What the guard has to learn"): the map of the person, the account of what \
-each part of them has had, and the rules that allow an ask or refuse it. And the table's parts by \
-name, which the rules and the pretend table share (firmware/massage-parts): a part that is misnamed \
+each part of them has had, the rules that allow an ask or refuse it, and that no app is heard before \
+the guard has looked and a helper has said yes. And the table's parts by name, which the rules and the pretend table share (firmware/massage-parts): a part that is misnamed \
 there is misread by both alike. Tests hold them against a pretend table, a pretend person and a \
 judge that knows none of the rules, on a computer, and nothing in the brain calls them yet. The \
 limits are made up, and none is a safe value for a person. A rule that the judge has no line for is \
@@ -305,9 +305,10 @@ code = [
     "firmware/touch/src/map.rs",
     "firmware/touch/src/had.rs",
     "firmware/touch/src/keeper.rs",
+    "firmware/touch/src/session.rs",
     "firmware/massage-parts/src/lib.rs",
 ]
-lines = 1618
+lines = 1692
 
 [[entry]]
 id = "verus"
@@ -496,6 +497,6 @@ proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
 proof_lines = 1149
 
 [count]
-unproved = 15871
+unproved = 15945
 proved = 457
 proof = 2445

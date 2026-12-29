@@ -110,6 +110,15 @@ const RULES: [Rule; 21] = [
     Rule::Wheel,
 ];
 
+/// Why the guard moves the hands itself for now, whatever is asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Holds {
+    /// The person has moved, and both hands go up.
+    Shift,
+    /// "Rest", until they say "go on".
+    Rest,
+}
+
 /// Every rule that an ask breaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Broken(u32);
@@ -142,6 +151,8 @@ pub enum End {
     Moved,
     /// The app asked for nothing that was allowed for [`PATIENCE`].
     Refused(Rule),
+    /// The hands looked, and nobody's back is there.
+    Nobody,
 }
 
 /// What the guard is to send in a turn.
@@ -340,6 +351,25 @@ impl Keeper {
     /// The map that a helper is to look at, whether they have or not.
     pub fn map_to_check(&self) -> Option<&Map> {
         self.map.as_ref().filter(|_| !self.old)
+    }
+
+    pub fn holds(&self) -> Option<Holds> {
+        if self.shift.is_some() {
+            Some(Holds::Shift)
+        } else {
+            self.rest.then_some(Holds::Rest)
+        }
+    }
+
+    /// The most the person lets anything press with, in thousandths of a newton.
+    pub fn most(&self) -> i32 {
+        self.most
+    }
+
+    /// How long the last sign that the person is awake still counts, in milliseconds.
+    pub fn awake_for(&self) -> u64 {
+        let since = self.sign.and_then(|sign| self.now.checked_sub(sign));
+        since.map_or(0, |since| AWAKE.saturating_sub(since))
     }
 
     pub fn account(&self) -> &Account {
@@ -692,8 +722,7 @@ impl Keeper {
     }
 
     fn awake(&self) -> bool {
-        let since = |sign| self.now.checked_sub(sign);
-        self.sign.and_then(since).is_some_and(|since| since < AWAKE)
+        self.awake_for() > 0
     }
 
     /// What the keeper asks for itself: each hand that touches rests lightly where it is,

@@ -23,7 +23,7 @@ const LEFT: i32 = -240_000;
 pub const LOOSE: i32 = 20_000;
 const LOOSE_CUP: i32 = 35_000;
 /// What is lower than this over the table is the table, or a cloth on it.
-const LYING: i32 = 60_000;
+pub const LYING: i32 = 60_000;
 /// As high as anyone is, for where nothing was seen.
 pub const UNSEEN: i32 = 340_000;
 /// How high the hands are while they look.
