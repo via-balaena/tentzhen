@@ -10,6 +10,8 @@ use crate::{Sees, TURN};
 pub const SIDES: [i32; HANDS] = [-1, 1];
 /// How long what is asked may be refused before an app goes on to something else, in milliseconds.
 const REFUSED: u32 = 1_500;
+/// How often it may begin to be refused before the same.
+const TIMES: u32 = 8;
 
 /// Whether both are at their goals and on them.
 pub fn are_there(sees: &Sees, goals: &[Goal; HANDS]) -> bool {
@@ -19,8 +21,8 @@ pub fn are_there(sees: &Sees, goals: &[Goal; HANDS]) -> bool {
     })
 }
 
-/// One turn of the way to their goals. Off the body they come down together, and from one tool to
-/// another they go one at a time, so that a hand is always on them.
+/// One turn of the way to their goals. Off the body they come down together, and to another tool or
+/// over what may not be touched they go one at a time, so that a hand is always on them.
 pub fn come(sees: &Sees, goals: &[Goal; HANDS]) -> [HandWanted; HANDS] {
     let touch = [0, 1].map(|hand| hand::touches(sees, hand));
     // How far each has to go outward. After they have shifted one goes toward the other, and it
@@ -55,8 +57,8 @@ pub fn come(sees: &Sees, goals: &[Goal; HANDS]) -> [HandWanted; HANDS] {
             }
         });
     }
-    // One rests on them while the other changes its tool.
-    let first = hand::is_on(sees, 0, &goals[0]);
+    // One rests on them while the other has to lift.
+    let first = hand::slides(sees, 0, &goals[0]);
     [0, 1].map(|hand| {
         if hand == 0 || first {
             hand::goes(sees, hand, &goals[hand])
@@ -90,32 +92,39 @@ pub enum Refusal {
     /// It has just begun: the person may have said "not here", and the way is another.
     Begins,
     Goes,
-    /// It has gone on for too long: something else, then.
+    /// It has gone on for too long, or come too often: something else, then.
     Enough,
 }
 
-/// How long what was asked has been refused.
+/// How long what was asked has been refused, in milliseconds, and how often that has begun.
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
-pub struct Refused(u32);
+pub struct Refused {
+    ms: u32,
+    times: u32,
+}
 
 impl Refused {
     pub const fn new() -> Self {
-        Self(0)
+        Self { ms: 0, times: 0 }
     }
 
     pub fn turn(&mut self, sees: &Sees) -> Refusal {
         if sees.refused.is_none() {
-            self.0 = 0;
+            self.ms = 0;
             return Refusal::None;
         }
-        self.0 += TURN;
-        match self.0 {
-            TURN => Refusal::Begins,
-            REFUSED.. => {
-                self.0 = 0;
-                Refusal::Enough
-            }
-            _ => Refusal::Goes,
+        self.ms += TURN;
+        if self.ms == TURN {
+            self.times += 1;
+        }
+        if self.ms >= REFUSED || self.times > TIMES {
+            *self = Self::new();
+            return Refusal::Enough;
+        }
+        if self.ms == TURN {
+            Refusal::Begins
+        } else {
+            Refusal::Goes
         }
     }
 }

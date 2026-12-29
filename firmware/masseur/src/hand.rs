@@ -3,7 +3,9 @@
 
 use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{HandWanted, Tool};
-use tentzhen_touch::map::Area;
+use tentzhen_touch::had::pressure;
+use tentzhen_touch::keeper::AHEAD;
+use tentzhen_touch::map::{Area, Map};
 
 use crate::{Sees, warmth};
 
@@ -32,6 +34,29 @@ const HIGH: i32 = 400_000;
 /// How warm the tool's face is to be before it touches.
 const WARM: i32 = 33_000;
 
+/// How far ahead of a hand the guard looks at the fastest stroke here, in micrometres.
+pub const AT_ONCE: i32 = 80_000 / 1_000 * AHEAD;
+/// How far apart the places are that a way is judged at.
+pub const STEP: i32 = 10_000;
+
+/// Whether a tool may press this hard all along a way, which is as the map was made. The guard
+/// judges the short way ahead of a hand, so this goes by short steps too, and so far beyond each.
+pub fn bears(map: &Map, tool: Tool, press: i32, way: &Area, beyond: i32) -> bool {
+    let moved = map.moved();
+    let (from, to) = way.along;
+    let mut steps = (from..=(to - 1).max(from)).step_by(STEP.unsigned_abs() as usize);
+    steps.all(|from| {
+        let now = Area {
+            along: (from + moved.0, (from + beyond).min(to) + moved.0),
+            across: (way.across.0 + moved.1, way.across.1 + moved.1),
+        };
+        let most = map.most(&now, tool.reach());
+        most.is_some_and(|most| {
+            most.force >= press && most.pressure >= pressure(press, tool.area())
+        })
+    })
+}
+
 pub fn touches(sees: &Sees, hand: usize) -> bool {
     sees.felt.hands[hand].press > 500
 }
@@ -41,6 +66,21 @@ pub fn is_on(sees: &Sees, hand: usize, goal: &Goal) -> bool {
     let felt = &sees.felt.hands[hand];
     let across = goal.across + sees.map.moved().1;
     touches(sees, hand) && felt.tool == goal.tool.number() && felt.across.abs_diff(across) < 3_000
+}
+
+/// Whether it may go to its goal without leaving the skin: it has the tool on them, and everything
+/// between bears it.
+pub fn slides(sees: &Sees, hand: usize, goal: &Goal) -> bool {
+    let has = sees.felt.hands[hand].tool == goal.tool.number() && touches(sees, hand);
+    let here = sees.under(hand);
+    let way = Area {
+        along: (here.along.0.min(goal.along), here.along.0.max(goal.along)),
+        across: (
+            here.across.0.min(goal.across),
+            here.across.0.max(goal.across),
+        ),
+    };
+    has && bears(sees.map, goal.tool, goal.press, &way, AT_ONCE)
 }
 
 /// Lies still and light where it is, whatever tool it has.
@@ -103,27 +143,37 @@ pub fn is_over(sees: &Sees, hand: usize, goal: &Goal) -> bool {
     fits && felt.face >= WARM && along.max(across) < 1_000
 }
 
+/// One turn of its way to its goal along the skin.
+pub fn glides(sees: &Sees, hand: usize, goal: &Goal) -> HandWanted {
+    let moved = sees.map.moved();
+    let press = sees.felt.hands[hand].press;
+    let mut wanted = rests(sees, hand);
+    wanted.press = Aim {
+        to: goal.press.min(sees.most),
+        // The wheel is obeyed at once.
+        fastest: if press > sees.most { 20_000 } else { 8_000 },
+    };
+    // It eases before it goes on: where it goes next may have had only light strokes.
+    if press <= wanted.press.to + EASED {
+        wanted.along = Aim {
+            to: goal.along + moved.0,
+            fastest: goal.speed,
+        };
+        wanted.across = Aim {
+            to: goal.across + moved.1,
+            fastest: 20_000,
+        };
+    }
+    wanted
+}
+
 /// One turn of its way to its goal.
 pub fn goes(sees: &Sees, hand: usize, goal: &Goal) -> HandWanted {
     let felt = &sees.felt.hands[hand];
     let moved = sees.map.moved();
     let place = (goal.along + moved.0, goal.across + moved.1);
-    if is_on(sees, hand, goal) {
-        let mut wanted = rests(sees, hand);
-        wanted.press.to = goal.press.min(sees.most);
-        wanted.press.fastest = 8_000;
-        // It eases before it goes on: where it goes next may have had only light strokes.
-        if felt.press <= wanted.press.to + EASED {
-            wanted.along = Aim {
-                to: place.0,
-                fastest: goal.speed,
-            };
-            wanted.across = Aim {
-                to: place.1,
-                fastest: 20_000,
-            };
-        }
-        return wanted;
+    if slides(sees, hand, goal) {
+        return glides(sees, hand, goal);
     }
     if touches(sees, hand) {
         return leaves(sees, hand);

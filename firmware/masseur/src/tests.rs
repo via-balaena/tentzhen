@@ -9,14 +9,16 @@ use std::{format, println, vec};
 
 use crate::conductor::Word;
 use crate::strokes::Lanes;
-use crate::{Sees, TURN, view};
+use crate::{Sees, TURN, hand, view};
 use tentzhen_massage::body::{Make, Point};
 use tentzhen_massage::judge::Harm;
 use tentzhen_massage_parts::{Felt, Tool, Wanted};
+use tentzhen_touch::had::pressure;
 use tentzhen_touch::keeper::{End, Holds};
-use tentzhen_touch::map::Lines;
+use tentzhen_touch::map::{Area, Lines};
 use tentzhen_touch::session::Stage;
 
+mod lotion;
 mod together;
 mod warmth;
 use together::Together;
@@ -198,7 +200,7 @@ impl Landing {
 fn people() -> Vec<u64> {
     match std::env::var("PEOPLE") {
         Ok(people) => (0..people.parse().unwrap()).collect(),
-        Err(_) => (0..8).chain([56, 82, 94, 209, 240]).collect(),
+        Err(_) => (0..8).chain([56, 59, 82, 94, 116, 209, 240]).collect(),
     }
 }
 
@@ -242,6 +244,17 @@ fn a_whole_massage_breaks_no_rule_and_is_smooth() {
         assert!(one.abs_diff(other) < one / 20, "{who} {:?}", comfort.sides);
         assert_eq!(all.presses(), [0, 0], "{who}");
         landing.assert(&who);
+        // The lotion is off again.
+        let (left, pumped) = (all.room.body.lotion(), all.session.keeper.account().pumped);
+        assert!(
+            pumped > 3_000_000 && left * 20 < i64::from(pumped),
+            "{who} {left}"
+        );
+        assert_eq!(
+            (lotion::wet(&all), all.room.body.spilled),
+            (vec![], 0),
+            "{who}"
+        );
         assert!(last > 1_500, "{who} {last}");
         (all.lanes().firm.is_some(), hardest, last)
     });
@@ -260,6 +273,32 @@ fn a_whole_massage_breaks_no_rule_and_is_smooth() {
     for (firm, hardest, _) in all {
         assert_eq!(firm, hardest > 38_000, "{hardest}");
     }
+}
+
+/// A way bears no more than the least of its places does, in force and in pressure: a broad pad is
+/// held by the first where the ribs are thin, and a narrow tool by the second.
+#[test]
+fn a_way_bears_what_its_weakest_place_does() {
+    let all = person(0);
+    let map = all.session.keeper.map().unwrap();
+    // Where the broad pad's lane begins, near the hips.
+    let lane = all.lanes().broad.unwrap();
+    let way = Area {
+        along: (lane.along.0, lane.along.0 + 20_000),
+        ..lane.area(map, 1)
+    };
+    let held = |tool: Tool| {
+        let bears = |press: &i32| hand::bears(map, tool, *press, &way, hand::AT_ONCE);
+        let press = (1_000..=60_000).step_by(1_000).take_while(bears).last();
+        (press.unwrap(), map.most(&way, tool.reach()).unwrap())
+    };
+    let (press, most) = held(Tool::Broad);
+    assert_eq!(press, most.force);
+    assert!(pressure(press, Tool::Broad.area()) < most.pressure / 2);
+    let (press, most) = held(Tool::Tip);
+    assert!(press < most.force, "{press} {most:?}");
+    let more = pressure(press + 1_000, Tool::Tip.area());
+    assert!(more > most.pressure, "{more} {most:?}");
 }
 
 /// "Rest" has both hands light and still, for as long as it lasts, and the app doesn't go on

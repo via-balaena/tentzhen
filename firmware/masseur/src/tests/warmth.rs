@@ -6,7 +6,7 @@ use crate::warmth::Warmth;
 use tentzhen_touch::keeper::Rule;
 
 impl Together {
-    fn app(&self) -> &'static str {
+    pub fn app(&self) -> &'static str {
         self.masseur.says().0
     }
 
@@ -37,7 +37,7 @@ impl Together {
         self.presses().iter().all(|press| *press > 7_000)
     }
 
-    fn along(&self) -> i32 {
+    pub fn along(&self) -> i32 {
         self.felt.unwrap().hands[0].along
     }
 
@@ -191,10 +191,12 @@ fn the_hands_go_from_app_to_app_at_rest() {
             rested = 0;
         }
     });
-    assert_eq!(apps, ["long strokes", "warmth", "long strokes", ""]);
+    let strokes = "long strokes";
+    let order = [strokes, "warmth", "lotion", strokes, "lotion", strokes, ""];
+    assert_eq!(apps, order);
     assert_eq!(all.room.judge.comfort.trembles, 0);
     assert!(
-        rests.len() == 4 && rests.iter().all(|ms| *ms >= 500),
+        rests.len() == 6 && rests.iter().all(|ms| *ms >= 500),
         "{rests:?}"
     );
 }
@@ -213,7 +215,7 @@ fn next_is_heard_while_the_hands_rest() {
         all.turn();
         assert!(all.warmest().0 < 37_100, "{}", all.warmest().0);
     }
-    assert_eq!(all.part(), "light");
+    assert_eq!(all.app(), "lotion");
 }
 
 /// "More here" has the pads lie as long again where they are, and "next" ends it.
@@ -246,7 +248,7 @@ fn more_and_next_are_heard_by_warmth() {
     );
     all.masseur.hears(Word::Next);
     all.goes(5_000);
-    assert_eq!((all.app(), all.part()), ("long strokes", "light"));
+    assert_eq!(all.app(), "lotion");
 }
 
 /// A rest has the pads lie light and no warmer, and after it they go on at the same place and grow
@@ -557,8 +559,8 @@ fn one_light_hand_is_not_enough() {
     }
 }
 
-/// Only what is refused for a second and a half without a break is given up, and each time it
-/// begins is said.
+/// Only what is refused for a second and a half without a break is given up, or what is refused for
+/// the ninth time. Each time it begins is said.
 #[test]
 fn short_refusals_do_not_add_up() {
     let all = person(0);
@@ -576,4 +578,13 @@ fn short_refusals_do_not_add_up() {
     }
     let turns = (0..).take_while(|_| refused.turn(&refuses(Some(Rule::Where))) != Refusal::Enough);
     assert_eq!(turns.count() as u32 + 1, 1_500 / TURN);
+    for _ in 0..2 {
+        for time in 1..=9 {
+            assert_eq!(refused.turn(&refuses(None)), Refusal::None);
+            let says = refused.turn(&refuses(Some(Rule::Where)));
+            let ninth = time == 9;
+            assert_eq!(says == Refusal::Enough, ninth, "{time}");
+            assert_eq!(says == Refusal::Begins, !ninth, "{time}");
+        }
+    }
 }

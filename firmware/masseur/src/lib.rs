@@ -4,6 +4,7 @@
 //! - [`conductor`]: says which smaller app has the hands, and hands them over at rest;
 //! - [`strokes`]: long strokes along both sides of the spine, from light to firm and back, and the
 //!   first touch and the last;
+//! - [`lotion`]: warm lotion, spread along one side and then the other;
 //! - [`warmth`]: warm pads that lie on one place after another, and how warm all is kept;
 //! - [`both`]: how both hands come to where they are to be, one always on them;
 //! - [`hand`]: how a hand gets a tool on, warms it, comes down softly, and leaves;
@@ -19,6 +20,7 @@
 pub mod both;
 pub mod conductor;
 pub mod hand;
+pub mod lotion;
 pub mod strokes;
 pub mod view;
 pub mod warmth;
@@ -26,7 +28,7 @@ pub mod warmth;
 use tentzhen_massage_parts::Felt;
 use tentzhen_touch::had::Account;
 use tentzhen_touch::keeper::{Holds, Rule};
-use tentzhen_touch::map::Map;
+use tentzhen_touch::map::{Area, Map};
 
 /// How long a turn is, in milliseconds.
 pub const TURN: u32 = 12;
@@ -55,6 +57,16 @@ impl Sees<'_> {
     /// How far along a hand is on the person, as the map was made, before any shift.
     fn along(&self, hand: usize) -> i32 {
         self.felt.hands[hand].along - self.map.moved().0
+    }
+
+    /// The place on the person that is under a hand, as the map was made.
+    fn under(&self, hand: usize) -> Area {
+        let along = self.along(hand);
+        let across = self.felt.hands[hand].across - self.map.moved().1;
+        Area {
+            along: (along, along),
+            across: (across, across),
+        }
     }
 }
 

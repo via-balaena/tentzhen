@@ -3,12 +3,11 @@
 //! the strokes again, and the last touch.
 
 use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
-use tentzhen_touch::had::{Had, pressure};
-use tentzhen_touch::keeper::AHEAD;
+use tentzhen_touch::had::Had;
 use tentzhen_touch::map::{Area, Map, covered};
 
 use crate::both::{self, Refusal, Refused, SIDES};
-use crate::hand::{self, Goal, REST};
+use crate::hand::{self, AT_ONCE, Goal, REST, STEP};
 use crate::{DOZES, Sees, TURN};
 
 /// How long a part goes on.
@@ -134,10 +133,6 @@ const LIGHT: i32 = 8_000;
 /// A firm press goes from this to [`HARDEST`], as hard as the wheel says and the lane bears.
 const FIRM: i32 = 40_000;
 const HARDEST: i32 = 60_000;
-/// How far apart the places are that a lane is judged at.
-const STEP: i32 = 10_000;
-/// How far ahead of a hand the guard looks at the fastest stroke here, in micrometres.
-const AT_ONCE: i32 = 80_000 / 1_000 * AHEAD;
 /// A lane shorter than this has no strokes, in micrometres.
 const LEAST: i32 = 40_000;
 /// How many short strokes "more here" is.
@@ -156,7 +151,7 @@ pub struct Lane {
 }
 
 impl Lane {
-    fn area(&self, map: &Map, side: i32) -> Area {
+    pub fn area(&self, map: &Map, side: i32) -> Area {
         let across = map.lines().middle + side * self.out;
         Area {
             along: self.along,
@@ -168,25 +163,11 @@ impl Lane {
         self.along.1 - self.along.0
     }
 
-    /// Whether a tool may press this hard all along it, on both sides. The guard judges the short
-    /// way ahead of a hand, so this goes by short steps too.
+    /// Whether a tool may press this hard all along it, on both sides.
     fn bears(&self, map: &Map, tool: Tool, press: i32) -> bool {
-        let moved = map.moved();
-        let bears = |side: i32, from: i32| {
-            let across = self.area(map, side).across.0 + moved.1;
-            let to = (from + STEP + AT_ONCE).min(self.along.1);
-            let now = Area {
-                along: (from + moved.0, to + moved.0),
-                across: (across, across),
-            };
-            let most = map.most(&now, tool.reach());
-            most.is_some_and(|most| {
-                most.force >= press && most.pressure >= pressure(press, tool.area())
-            })
-        };
-        let last = (self.along.1 - 1).max(self.along.0);
-        let mut steps = (self.along.0..=last).step_by(STEP.unsigned_abs() as usize);
-        steps.all(|from| SIDES.iter().all(|side| bears(*side, from)))
+        let far = STEP + AT_ONCE;
+        let bears = |side: &i32| hand::bears(map, tool, press, &self.area(map, *side), far);
+        SIDES.iter().all(bears)
     }
 
     /// The hardest a tool may press all along it, from a press that it may.
@@ -205,28 +186,42 @@ impl Lane {
         }
     }
 
-    /// The longest there is for a tool and a press, this far out.
-    fn longest_at(map: &Map, tool: Tool, press: i32, out: i32) -> Option<Self> {
+    /// Every one there is for a tool and a press, this far out, from the hips up.
+    pub fn each_at(map: &Map, tool: Tool, press: i32, out: i32) -> impl Iterator<Item = Self> {
         let lines = map.lines();
-        let mut best: Option<Self> = None;
         let mut from = lines.hips;
-        while from < lines.neck {
-            let lane = |from, to| Self {
-                along: (from, to),
-                out,
-            };
-            // The last few steps say it for a longer lane, since the others bore it before.
-            let mut to = from;
-            while to < lines.neck && lane((to - 3 * STEP).max(from), to).bears(map, tool, press) {
-                to += STEP;
+        core::iter::from_fn(move || {
+            while from < lines.neck {
+                let lane = |from, to| Self {
+                    along: (from, to),
+                    out,
+                };
+                // The last few steps say it for a longer lane, since the others bore it before.
+                let mut to = from;
+                while to < lines.neck && lane((to - 3 * STEP).max(from), to).bears(map, tool, press)
+                {
+                    to += STEP;
+                }
+                let found = (to > from).then(|| lane(from, to - STEP));
+                from = to.max(from + STEP);
+                if found.is_some() {
+                    return found;
+                }
             }
-            let long = lane(from, to - STEP);
-            if to > from && best.is_none_or(|best| long.long() > best.long()) {
-                best = Some(long);
+            None
+        })
+    }
+
+    /// The longest of those, and the lowest if some are as long.
+    fn longest_at(map: &Map, tool: Tool, press: i32, out: i32) -> Option<Self> {
+        let longer = |best: Self, lane: Self| {
+            if lane.long() > best.long() {
+                lane
+            } else {
+                best
             }
-            from = to.max(from + STEP);
-        }
-        best
+        };
+        Self::each_at(map, tool, press, out).reduce(longer)
     }
 
     /// The longest there is wherever it may be, the nearest to the spine of those as long.

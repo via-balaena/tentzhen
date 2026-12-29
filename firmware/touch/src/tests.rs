@@ -2003,6 +2003,30 @@ fn the_next_person_finds_it_as_it_begins() {
     assert!(bench.keeper.all_clean());
 }
 
+/// What was pumped onto a pad and is still on it counts against more, and goes with the pad when
+/// that is changed for another tool. What was pumped in all stays.
+#[test]
+fn a_pad_that_is_changed_has_no_lotion_on_it() {
+    let mut c = Case::on(Make::USUAL);
+    c.is_up(0);
+    c.has(0, Tool::Nozzle);
+    (c.felt.pump, c.wanted.pump) = (1_000, 1_000);
+    for _ in 0..3 {
+        c.now += 1_000;
+        assert_eq!(c.keeper.look(c.now, &c.felt), Ok(()));
+    }
+    let account = |c: &Case| (c.keeper.account().on_pad, c.keeper.account().pumped);
+    assert_eq!(account(&c), ([3_000_000, 0], 3_000_000));
+    assert_eq!(c.broken(), [Rule::Lotion]);
+    c.felt.pump = 0;
+    c.felt.hands[0].tool = Tool::Broad.number();
+    c.now += 1_000;
+    assert_eq!(c.keeper.look(c.now, &c.felt), Ok(()));
+    assert_eq!(account(&c), ([0, 0], 3_000_000));
+    c.has(0, Tool::Nozzle);
+    assert_eq!(c.broken(), []);
+}
+
 /// A table that went unread for ten seconds, or by a clock that went back, may have another person
 /// on it: nothing touches until the hands have looked again and a helper has said yes, and then
 /// only lightly until it has been seen empty. What was kept off stays so.

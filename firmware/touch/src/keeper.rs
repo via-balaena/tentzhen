@@ -504,6 +504,12 @@ impl Keeper {
     }
 
     fn books(&mut self, felt: &Felt, ms: u32) {
+        for (hand, on_pad) in felt.hands.iter().zip(&mut self.account.on_pad) {
+            // What was on a pad went with it when that was changed for another tool.
+            if hand.tool != Tool::Nozzle.number() {
+                *on_pad = 0;
+            }
+        }
         let fed = felt
             .hands
             .iter()

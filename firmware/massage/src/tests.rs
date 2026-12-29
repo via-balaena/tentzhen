@@ -880,21 +880,25 @@ fn a_tool_does_only_what_it_is_for() {
     assert_eq!(asks(&mut bench), (0, 0), "on its edge");
 }
 
-/// A towel takes the lotion off, and a pad only spreads it.
+/// A towel takes the lotion off in two ways side by side, since it is narrower than the pad that
+/// put it there, and a pad only spreads it.
 #[test]
 fn a_towel_takes_the_lotion_off() {
     let mut bench = Bench::new();
     bench.oiled(1, (200_000, 85_000), (330_000, 85_000));
     let put = bench.room.body.lotion();
     assert!(put > 1_000_000);
-    for (tool, least, most) in [(Tool::Broad, 80, 100), (Tool::Towel, 0, 10)] {
+    let pad = (Tool::Broad, (85_000, 85_000), 80..=100);
+    let towel = (Tool::Towel, (65_000, 105_000), 0..=10);
+    for (tool, (there, back), share) in [pad, towel] {
         bench.tool(1, tool);
-        bench.lands(1, 200_000, 85_000);
-        bench.glides(1, 330_000, 85_000, 80_000);
-        bench.glides(1, 200_000, 85_000, 80_000);
+        bench.lands(1, 180_000, there);
+        bench.glides(1, 350_000, there, 80_000);
+        bench.glides(1, 350_000, back, 80_000);
+        bench.glides(1, 180_000, back, 80_000);
         bench.lifts(1);
         let left = bench.room.body.lotion() * 100 / put;
-        assert!((least..=most).contains(&left), "{tool:?}: {left}");
+        assert!(share.contains(&left), "{tool:?}: {left}");
     }
 }
 

@@ -411,15 +411,17 @@ it did harm in five searches, to six of 96 people, three of 24, and one, three a
 time through a hole in the rules or in the table that is now closed and has a test. With one rule
 taken away it does harm, for each of the four rules this was tried with.
 
-**The massage app** (2026-12-29), in `firmware/masseur`: the conductor, Long strokes and Warmth,
-with both hands. Long strokes makes its lanes from the guard's map, by the room there is for each
-press; begins light and slow, goes on to moderate and firm ones where each place has had enough of
-lighter ones, and back; lands both hands together, warm and with 2 N; keeps one hand on the person
-while the other changes its tool; and leaves over a few seconds. It gives way to every key above,
-and to a person who may be asleep. On 300 pretend people, tried once with `PEOPLE=300`, not one of
-its asks was refused, nobody was harmed and no hand trembled, and 283 of them had room for firm
-strokes. Nothing trusts it: nine hostile twins of it do harm with no guard and none with one. There
-is no lotion in it yet, so its firm strokes are the roller's.
+**The massage app** (2026-12-29), in `firmware/masseur`: the conductor, Long strokes, Warmth and
+Lotion, with both hands. Long strokes makes its lanes from the guard's map, by the room there is for
+each press; begins light and slow, goes on to moderate and firm ones where each place has had enough
+of lighter ones, and back; lands both hands together, warm and with 2 N; keeps one hand on the
+person while the other changes its tool; and leaves over a few seconds. It gives way to every key
+above, and to a person who may be asleep. On 300 pretend people, tried once with `PEOPLE=300`, not
+one of its asks was refused, nobody was harmed, no hand trembled, one hand was on them from the
+first touch to the last, and no lotion was left on them to slip on or ran off. 283 of them had room
+for firm strokes. Nothing trusts it: eleven hostile twins of it do harm with no guard and none with
+one. Its firm strokes are the roller's, with lotion or without: a broad pad has too little room for
+them on most people (below).
 
 **Warmth** (2026-12-29) comes after the first touch. Both pads grow from 37 to 41 °C over about
 fifty seconds and lie with 8 N on one place after another, 6 cm apart at the most, along the back
@@ -429,6 +431,35 @@ is as long again at that place. Someone who may be asleep gets 37.5 °C, and aft
 grow warm anew. The pretend skin under them goes from 33 °C to between 37.5 and 39, and cools again
 within minutes. How fast skin warms and cools is *made up*, so this says nothing of a real back. The
 table and the lotion are kept at 36 °C by the same app, beside the others.
+
+**Lotion** (2026-12-29) comes after the warmth, and once more at the end to take it off. It waits
+until the lotion reads 34 °C, with both hands at rest on the person. Then one hand takes the lotion
+pad and gets 2 ml onto it in the air, comes down softly and spreads it along its side with 6 N,
+while the other glides along the other side with it, light and dry; and then the other way round,
+since the table has one pump. More comes through the pad only where the guard's account says there
+is too little. A side gets none while each of its patches still has enough, so begun again it only
+tops up. It stops at 20 ml, and the guard at 30. On the same 300 people both sides were slippery all
+along afterwards, and it took 43 seconds to 2 minutes 11, and 4 to 16 ml. If the pump gives nothing
+it goes on without after five seconds, and if the lotion never gets warm, after three minutes.
+
+**The towels** take it off again after the strokes, wherever the strokes have carried it: a warm one
+in each hand, with 8 N, over the way with the most left on it, and then the next. On the 300 it took
+half a minute to three minutes, 69 seconds in the middle, and left no slippery patch. If no lotion
+went on, they are left out.
+
+**What Lotion showed.** Four things that were wrong, and each has a test now:
+
+- The towel was planned wider than the pad that puts lotion on, and so could not get to all of it on
+  many backs. It is as wide as the roller now, 6 cm. That is a size we chose for a pretend table
+  (*made up*), so it is a thing to ask of a real one.
+- A patch that a towel's rim only grazes is dry by the guard's account, and may not be. For the
+  guard that is the safe way to be wrong, since it lets a pad press less on dry skin. So the app
+  remembers for itself what its towels were well over.
+- A hand that was on the right line glided to its place without a look at what lay between. On one
+  of 300 people that was 3 cm where nothing may press. The guard refused it. Now a hand glides only
+  where the whole way bears it, in every one of the apps, and lifts over the rest, one hand at a
+  time.
+- The guard went on counting the lotion on a pad after that pad had been changed for another tool.
 
 **The hands go from app to app at rest.** The conductor has them lie light and still for 0.6
 seconds, and only then does the next app have them.
@@ -463,8 +494,9 @@ the table has been seen empty.
 
 **Not there yet:** the table's top isn't warm yet when they lie down, since nothing heats it until
 the hands have looked, the hands' lights don't show the lines, the panel's soft question is a line
-on the screen, nothing asks what the person would like or whether to start at all, and the panel
-can't tell whose hand pressed a key, so a helper's counts as a sign that the person is awake.
+on the screen, nothing asks what the person would like or whether to start at all, a hand whose pad
+never gets warm waits in the air over them until someone stops it, and the panel can't tell whose
+hand pressed a key, so a helper's counts as a sign that the person is awake.
 
 **A hard stroke needs a narrow tool.** Between the margin beside the spine and the thin edge of the
 ribs, a broad pad has room for its full force on both sides on 15 of 200 pretend people, the two
@@ -497,8 +529,8 @@ Nothing in it is bought.
 2. **The body and the judge,** before any app, so that the judge isn't written to suit one. Done.
 3. **The guard's rules** and the map, with the hostile apps and the controls. Done.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
-   seen from above. Done 2026-12-29, and Warmth after it. Then Lotion, Kneading, Knots and Cups, one
-   at a time, each with its hostile twin.
+   seen from above. Done 2026-12-29, and Warmth and Lotion after it. Then Kneading, Knots and Cups,
+   one at a time, each with its hostile twin.
 5. **On QEMU,** each part in a partition of its own, as `machine-dock.md`'s stage 2 has it.
 
 ## Not planned here

@@ -42,7 +42,8 @@ pub enum Tool {
     Cup,
     /// A broad pad that lotion comes out through.
     Nozzle,
-    /// A pad with a warm towel on it.
+    /// A small pad with a warm towel on it. It is no wider than the roller, so that it fits
+    /// wherever that has carried lotion.
     Towel,
 }
 
@@ -73,7 +74,7 @@ impl Tool {
             Self::Roller => 1_500,
             Self::Tip => 500,
             Self::Cup => 1_590,
-            Self::Towel => 8_000,
+            Self::Towel => 2_800,
         }
     }
 
@@ -82,10 +83,9 @@ impl Tool {
         match self {
             Self::Broad | Self::Nozzle => 44_000,
             Self::Pads => 40_000,
-            Self::Roller => 30_000,
+            Self::Roller | Self::Towel => 30_000,
             Self::Tip => 13_000,
             Self::Cup => 27_000,
-            Self::Towel => 51_000,
         }
     }
 }

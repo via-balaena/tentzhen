@@ -5,6 +5,7 @@
 use tentzhen_massage_parts::{HANDS, HandWanted, Wanted};
 use tentzhen_touch::keeper::Holds;
 
+use crate::lotion::{Lotion, Wipe};
 use crate::strokes::{LongStrokes, Piece};
 use crate::warmth::{self, Warmth};
 use crate::{Sees, TURN, both};
@@ -23,10 +24,12 @@ pub enum Word {
 enum App {
     Strokes(LongStrokes),
     Warmth(Warmth),
+    Lotion(Lotion),
+    Wipe(Wipe),
 }
 
 /// How many there are in a massage, one after another.
-const APPS: usize = 5;
+const APPS: usize = 7;
 /// How long the hands rest from one app to the next, in milliseconds.
 const HANDS_OVER: u32 = 600;
 
@@ -35,18 +38,23 @@ const fn app(place: usize) -> Option<App> {
     Some(match place {
         0 => App::Strokes(LongStrokes::new(Piece::First)),
         1 => App::Warmth(Warmth::new()),
-        2 => App::Strokes(LongStrokes::new(Piece::Strokes)),
-        3 => App::Strokes(LongStrokes::new(Piece::Again)),
-        4 => App::Strokes(LongStrokes::new(Piece::Last)),
+        2 => App::Lotion(Lotion::new()),
+        3 => App::Strokes(LongStrokes::new(Piece::Strokes)),
+        4 => App::Strokes(LongStrokes::new(Piece::Again)),
+        5 => App::Wipe(Wipe::new()),
+        6 => App::Strokes(LongStrokes::new(Piece::Last)),
         APPS.. => return None,
     })
 }
 
 impl App {
-    fn turn(&mut self, sees: &Sees) -> Option<[HandWanted; HANDS]> {
+    /// What both hands are asked, and the pump.
+    fn turn(&mut self, sees: &Sees) -> Option<([HandWanted; HANDS], i32)> {
         match self {
-            Self::Strokes(strokes) => strokes.turn(sees),
-            Self::Warmth(warmth) => warmth.turn(sees),
+            Self::Strokes(strokes) => strokes.turn(sees).map(|hands| (hands, 0)),
+            Self::Warmth(warmth) => warmth.turn(sees).map(|hands| (hands, 0)),
+            Self::Lotion(lotion) => lotion.turn(sees),
+            Self::Wipe(wipe) => wipe.turn(sees).map(|hands| (hands, 0)),
         }
     }
 
@@ -56,6 +64,10 @@ impl App {
             (Self::Strokes(strokes), Word::Next) => strokes.next(),
             (Self::Warmth(warmth), Word::More) => warmth.more(),
             (Self::Warmth(warmth), Word::Next) => warmth.next(),
+            (Self::Lotion(lotion), Word::More) => lotion.more(),
+            (Self::Lotion(lotion), Word::Next) => lotion.next(),
+            (Self::Wipe(wipe), Word::More) => wipe.more(),
+            (Self::Wipe(wipe), Word::Next) => wipe.next(),
         }
     }
 
@@ -63,6 +75,8 @@ impl App {
         match self {
             Self::Strokes(strokes) => strokes.again(),
             Self::Warmth(warmth) => warmth.again(),
+            // What there is on them says where it is.
+            Self::Lotion(_) | Self::Wipe(_) => {}
         }
     }
 }
@@ -103,6 +117,8 @@ impl Masseur {
         let (app, part) = match &self.app {
             Some(App::Strokes(strokes)) => ("long strokes", strokes.says()),
             Some(App::Warmth(warmth)) => ("warmth", warmth.says()),
+            Some(App::Lotion(lotion)) => ("lotion", lotion.says()),
+            Some(App::Wipe(_)) => ("lotion", "a warm towel takes it off"),
             None => ("", "both hands have left"),
         };
         (
@@ -135,8 +151,8 @@ impl Masseur {
             self.rests = self.rests.saturating_sub(TURN);
         }
         if self.rests == 0 {
-            if let Some(hands) = self.app.as_mut()?.turn(sees) {
-                wanted.hands = hands;
+            if let Some((hands, pump)) = self.app.as_mut()?.turn(sees) {
+                (wanted.hands, wanted.pump) = (hands, pump);
                 return Some(wanted);
             }
             self.place += 1;

@@ -309,7 +309,7 @@ code = [
     "firmware/touch/src/session.rs",
     "firmware/massage-parts/src/lib.rs",
 ]
-lines = 1714
+lines = 1718
 
 [[entry]]
 id = "verus"
@@ -498,6 +498,6 @@ proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
 proof_lines = 1149
 
 [count]
-unproved = 16386
+unproved = 16390
 proved = 457
 proof = 2445
