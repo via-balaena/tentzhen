@@ -300,6 +300,10 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   whether it carries the brain's power.
 - **Starting by itself (later).** Today the Mac loads the board's RAM each time. A brain that is
   carried has to start from its own storage.
+- **The next machine (stage 2).** A massage table, as a pretend one, since this brain is for machines
+  a person is with (`massage-table.md`, a draft). It asks more of the dock than the slider and the
+  plotter do: more than 16 things, a unit for force, and a machine that lets go when a run ends,
+  where today it moves only in one. None of that is built.
 - **Order.** The pump's guard and this share the serial line, the way it is watched, and the second
   port. Which goes on the board first is Jon's to say.
 

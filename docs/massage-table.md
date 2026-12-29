@@ -1,0 +1,433 @@
+# A massage table to dock to
+
+**Draft, 2026-12-29. A plan for a simulation: no table, no robot and no part of either is built, and
+nothing here touches a person.** It is the machine the brain of `machine-dock.md` is tried on next,
+first as a pretend one. Jon, 2026-12-29: "with a 3d printer, you're away from it a lot of the time.
+this is for machines you're interacting with"; and of this page, to "plan the most pleasurable
+massage possible from the get go".
+
+Every number marked *made up* is there so that the simulation has one. None is a safe value for a
+person. Every other claim says where it comes from, and what no source is given for is `unknown`.
+
+## What it is to do
+
+A person lies face down. Two robot hands map the back without touching it, warm it, spread lotion,
+stroke, knead, press on knots and hold, put cups on and take them off, wipe the back and finish
+slowly. The person can change anything at any moment, and can end it with one squeeze.
+
+- **The back and shoulders only.** Legs come later, if at all: a clot in a leg is a danger that the
+  precautions below name. The front of the body, the neck, the head and the face are out.
+- **A helper is in the room.** They fit the face rest, move the cover, check the map and can free a
+  cup. How a person alone is to use the table is open.
+
+## Three jobs, kept apart
+
+- **The app makes it pleasant.** It picks the strokes, their order, speed and depth. It is not
+  trusted.
+- **The guard keeps it harmless,** whatever the app asks. It knows nothing of what is pleasant. It
+  keeps the map, the limits, the time counted on each spot, and what the person has asked for less
+  of.
+- **The machine keeps its own limits** and lets go by itself when the brain falls silent. What must
+  work with no software is springs, a relay and cut-offs of its own.
+
+So a rule below is either for comfort, and the app's, or for safety, and the guard's and the
+machine's. A comfort rule that is broken makes a poor massage. A safety rule that can be broken by
+an app is a fault in this design.
+
+## One app, with smaller apps inside
+
+Jon, 2026-12-29: "these sub apps would all be inside the macro massage app." The brain's menu shows
+one app, **Massage**. Inside it:
+
+| sub-app | does | may ask for |
+|---|---|---|
+| Warmth | warms the back, and keeps hands, lotion and table warm | the three warmths, and a resting hand |
+| Lotion | spreads it, tops it up, wipes it off | the hand's places, light force, the pump, nozzle and towel |
+| Long strokes | glides, first and last touch | the hand's places, force, broad pad |
+| Kneading | squeezes, lifts a little, twists | the hand's places, force, twist, squeeze, two pads |
+| Knots | presses, holds, eases, with or without vibration | the hand's places, force, vibration, round tip or roller |
+| Cups | puts on, holds, glides, lets go | the hand's places, light force, suction, vent, cup |
+
+- **The massage app conducts.** It says which sub-app has which hand and for how long, joins what
+  they ask into the one Target the dock takes, and carries on when one of them fails. Warmth runs
+  beside the others.
+- **A hand has one sub-app at a time.** It is handed over only while it rests, light and still, or
+  is off the body. Every sub-app begins and ends there, so none has to know what came before it.
+- **A sub-app sees only its own parts.** On the brain each is to be a partition with a namespace
+  that has nothing else in it. That keeps a fault in one from reaching another's parts. **It isn't
+  what keeps the person safe:** the massage app itself could ask for anything, and the guard judges
+  what is asked for as a whole.
+- **One can be opened alone,** such as warmth and kneading only. It still gets the questions, the
+  map, the first touch and the last.
+- **A new one,** such as hot stones, is added with a line in this table and its rules in the guard.
+  The brain has room for thirteen apps (`machine-dock.md`, "What it can't do"), and these with the
+  massage app itself are seven.
+
+**Not in the app,** because every sub-app rests on them: the map, the limits, the person's controls,
+and Stop.
+
+## What makes it feel good
+
+| what was found | where | what the plan does with it |
+|---|---|---|
+| Moderate pressure relaxed people, by their heart rate, and light pressure did the opposite. 20 adults | Diego and Field, 2009, abstract, **re-read** | the main strokes are of moderate depth. Light ones are for the start and the end |
+| Deep pressure made a thigh muscle tense when it came first, and not after light and moderate. What 14 people called light, moderate and deep was 13, 21 and 30 kPa, from a therapist's thumbs | PMC3088531, **re-read** in part | no spot is pressed deeply until it has had light and then moderate. The three words mean these pressures for small tools |
+| Slow stroking, 1 to 10 cm/s, is rated most pleasant, over a group. One person may differ | Löken and others, 2009; PMC8820238 (as summarised) | strokes stay in that band, and the person can change the speed |
+| On the back, strokes of 8.5 cm/s were rated better than 2.6, from a robot and from a person. They were young men, in a gown, at 3 N, and 8.5 was the mean of a stroke that peaked at 17 | PMC9919452, **re-read** in part | gliding strokes begin near 8 cm/s. It says little of firm strokes on bare skin |
+| Nerves for pleasant touch, in the forearm, answer best at 32 °C, and not at 18 or 42. The robot hand above was kept at 35 °C | PMC3931502, abstract, and PMC9919452, **re-read** | what touches is near 35 °C before it touches. Deeper heat is a step of its own |
+| The same brush stroke for 50 minutes was liked a little less with time. The authors say tiring of touch may take much longer than tiring of food, or not happen | PMC4236195, **re-read** in part | change comes over minutes. A steady rhythm isn't broken for the sake of variety |
+| One reviewer of a robot massage liked its first five minutes, for getting used to it, its warm tools, and a screen under the face that said what came next | PopSci on Aescape, **re-read** in part | a slow start, warm tools, and the same screen |
+
+**From the craft, with no source read** (`unknown`, and each is to be tried by a person):
+
+- **Never lose contact by surprise.** One hand rests on the back while the other lifts, goes for
+  lotion or changes its tool. This is why there are two.
+- **The first touch and the last are slow.** The hands come down over seconds, rest before they
+  move, and leave the same way.
+- **Say what comes next,** by a soft tone and a word on the screen. The person can wave it off
+  first.
+- **Follow the breath.** Press on the way out, ease on the way in, and stroke at its pace.
+- **Both sides get the same,** and a stroke ends where the next begins.
+- **Toward the heart** when it is deep, and either way when it is light.
+- **Broad and soft** tools do most of the work, and a small one only what needs it.
+- **Quiet.** Motors, pumps and valves are heard through the table. A cup's vent has a muffler.
+- **Nothing is left undone:** no oily back, no cold draught, no bright light at the end.
+
+**Tapping is left out on purpose.** A tap is a small blow, and the rule on how fast force may grow
+forbids it. It would need a rule of its own.
+
+## Every part
+
+*Set* is what the brain may ask for, *read* is what comes back, and *let go* is what the machine
+does with it by itself at a stop.
+
+**Each hand, twice. Set:**
+
+| part | read | let go |
+|---|---|---|
+| along the body | place | stands still until the hand is up, then parks |
+| across | place | the same |
+| height, which may only come down slowly near skin | place | up, last of all |
+| tilt, head to foot | angle | slack |
+| tilt, side to side | angle | slack |
+| press | force | to none |
+| twist, back and forth and never round and round | angle | slack |
+| squeeze, between two soft pads | force | opens, by a spring |
+| vibration | strength | off |
+| the tool's warmth | its heater's temperature | heater off |
+| suction | pressure below the air's, in the cup | pump off |
+| vent | open or shut | opens first, by a spring |
+| tool: broad pad, two pads, roller, round tip, cup, lotion nozzle, towel | which | stays on |
+| a small light that shines on the skin | on or off | on, low |
+
+**Each hand, twice. Only read:** the distance to the body; whether the tool is locked on; a second
+gauge of the suction; the warmth of the pad's face; the skin's warmth, without touching; sideways
+force; and touch anywhere on the arm that isn't the tool.
+
+**Shared. Set:** the table's warmth, the lotion's warmth, and the lotion pump. **Only read:** how
+much lotion is left, the weight on each of the table's four feet, and the pressure in the bulb.
+
+That is 14 set and 7 read for each hand, and 3 and 6 shared: 51 in all, 31 of them set.
+
+**Not the machine's:** the brain has the wheel, the keys, the screen under the face and the sound.
+The helper has the room's warmth and light, the face rest, the supports under ankles and chest, the
+table's height, and the cover.
+
+## The person's own controls
+
+**The bulb.** A grip that has to be held for the table to run was thought of first, and dropped: a
+person who relaxes lets go, and one who has to hold on can't relax. In its place is a soft air bulb,
+as in a scanner, resting in the hand. **A squeeze only ever means less:**
+
+- **light:** everything eases to a light rest and stays there until the person says "go on";
+- **hard:** Stop. A pressure switch trips a relay, with no software in the way. The relay stays
+  tripped until a person resets it by hand;
+- a leak counts as a hard squeeze. **Before every session the person squeezes it hard once,** and
+  the table shows that it was heard, since a kinked hose would read as a quiet hand.
+
+**The wheel and five keys,** under the other hand. The panel passes them to the guard, and not to
+the app alone:
+
+| control | does | who sees to it |
+|---|---|---|
+| wheel, softer | lowers the most force that may be asked for, at once | guard |
+| wheel, harder | raises it over 2 s, never past the limits | guard |
+| not here | leaves the spot, and marks it kept off for the session | guard |
+| rest | light and still | guard |
+| go on | from rest, or a yes to a question. Begins again with light strokes | guard |
+| more here, or next | stays on this spot within its limits, or goes on to the next part | app |
+| any other key | Stop, as today | panel |
+
+A person can always make it gentler without stopping it, whatever the app does. If Stop is the only
+way to say "less", it will be used late.
+
+**Dozing.** Someone asleep doesn't feel a spot getting too hot or too sore. So deep pressure, cups
+and added heat go on for no more than 5 minutes (*made up*) after the person last turned the wheel
+or pressed a key. Then the panel asks once, softly. Only the panel may ask, and never an app. With
+no answer the cups come off, the added heat falls, and slow light strokes go on to the end. It never
+wakes anyone to ask how they are.
+
+## Before it starts
+
+**1. What the person would like.** Where it is tight, how deep, what to leave alone, cups or not,
+how long, sound or silence. It is forgotten afterwards unless they say to keep it.
+
+**2. Whether to start at all.** The panel doesn't start on a yes to any of these. They are the
+precautions a state's licensing board gives to massage therapists (New York's, **re-read**), and
+others marked +. For most of them the board says to take care, and this page is stricter:
+
+- a fever or an illness that spreads; a clot, or an inflamed vein; medicine that thins the blood, or
+  weakens bone or tissue; + brittle bones; swelling from heart or kidney failure; a new injury or
+  operation; a break, an open wound, a burn or a new scar; pregnancy; cancer; an implant, + a
+  pacemaker among them;
+- **skin that feels less than it should,** as with some diabetes, since heat and pressure can then
+  do harm unnoticed;
+- drink, drugs or strong medicine, which take away the feeling and the say;
+- + anyone under 18, or outside the sizes the table is made for; + trouble breathing or lying face
+  down; + an allergy to what is in the lotion.
+
+This is a list to be checked by someone qualified before any person lies on a table. It is not
+medical advice, and the simulation asks it only to show where it belongs.
+
+**3. Cups have a yes of their own.** They leave marks, and can cause lasting discolouration, scars,
+burns and infections (NCCIH, **re-read** in part).
+
+**4. Sore spots, moles and scars** are marked on a drawing of a back, before anything can touch
+them.
+
+**5. Clean.** Each tool, the face rest and the bulb is marked used after a session. The guard takes
+no tool that a helper hasn't marked clean.
+
+**6. Hair up, necklaces off,** since what twists can catch them.
+
+## The map
+
+The map says, for each patch of 2 cm by 2 cm (*made up*), how high the body is, what kind of place
+it is, and what has been done there.
+
+1. **The guard makes it,** by moving the hands itself, 10 cm up, with the distance sensors. No app
+   has the hands until it is done. There is no camera, so there is no picture to keep or to lose.
+2. **A patch that wasn't seen is kept off.**
+3. **The kinds are guessed from the shape:** the shoulders' line, the waist, the furrow down the
+   middle.
+4. **The helper checks it.** The hands' small lights go down the spine and round the edges, and the
+   helper says yes or moves the line. Until then nothing may touch.
+5. **An app can only add to what is kept off.** It can never take a mark away or make a place
+   deeper.
+
+| kind of place | force, and pressure, at the most (*made up*) | added heat | cups |
+|---|---|---|---|
+| broad muscle beside the spine and over the shoulder blades | 60 N, 30 kPa | yes | yes |
+| tops of the shoulders, a hand's width from the neck | 35 N, 21 kPa | yes | no |
+| thin cover over bone: the blades' edges, ribs, hips' edges, sides down to the ribs' edge | 15 N, 13 kPa | yes | no |
+| low back beside the spine, over the kidneys | 15 N, 13 kPa | yes | no |
+| the spine, neck, head, armpits, below the hips' edge, and 3 cm round each | none | no | no |
+| what the person marked, and 3 cm round it | none | no | no |
+
+## A session
+
+| part, and minutes (*made up*) | what is felt | whose |
+|---|---|---|
+| getting on | undressed in private, under a cover; ankles and chest held up; arms at the sides, bulb in one hand and wheel under the other; the bulb is tried | helper |
+| 1. Settle, 2 | the table is warm, the sound begins, nothing touches | Warmth |
+| 2. Map, 1 | nothing but two small lights moving | guard |
+| 3. First touch, 3 | two warm pads come down, rest, follow the breath, and begin to move | Long strokes |
+| 4. Warmth, 4 | the pads grow warmer and lie on one place after another | Warmth |
+| 5. Lotion, 2 | warm lotion in long strokes. It goes on the pad first, and never from the air onto skin | Lotion |
+| 6. Long strokes, 6 | from the hips up beside the spine, round the shoulders, back light along the ribs, each a little deeper. Once: "is this depth right?" | Long strokes |
+| 7. Kneading, 6 | squeeze, lift a little, twist, let go, and move half a width on. One side, then the other | Kneading |
+| 8. Knots, 4 | press slowly, hold for two or three breaths out, ease slowly | Knots |
+| 9. Cups, 5, if wanted | one on each side of the spine, matched; a slow pull, a minute or two, a slow let-go, and on to the next pair | Cups |
+| 10. Long strokes again, 3 | over all that was worked on, each time a little lighter | Long strokes |
+| 11. Wipe, 1 | a warm towel, so that nobody dresses oily or slips | Lotion |
+| 12. Last touch, 2 | both pads rest, warm and still, and lift over several seconds | Long strokes |
+| getting up | the table cools to neutral, light and sound come up slowly, and a voice says to sit up slowly. Someone asleep is left to sleep a while, then woken by the helper. One question: what was best? | helper |
+
+That is 39 minutes. Both hands have a cup in part 9, so no hand rests on the back then: a cup that
+holds is itself the contact.
+
+**A stroke is data,** like the path in `firmware/menu`: places on the map, and at each the depth,
+the speed, the twist and the squeeze. The app adds what the person has asked for.
+
+## What the guard has to learn
+
+Today it checks one place for one thing at one moment (`place_allowed`, `firmware/menu`). None of
+these is only that:
+
+| rule | as | most, *made up* |
+|---|---|---|
+| **where** | by the kinds of place in the map, over all that the tool covers **on its way** from where it is to where it is asked to go, and not only where it ends | as the map's table |
+| **how sharp** | force over the area that really touches. A pad tilted more than a few degrees from the body's slope counts as its edge | as the map's table |
+| **how fast it grows** | force may fall at once, and rise only so fast | 10 N each second in one place, 40 while gliding |
+| **coming down** | near the skin the hand is slow, and touches lightly before it presses | 2 cm each second |
+| **light, moderate, deep** | by force or by pressure, whichever says deeper | to 15 N or 13 kPa; to 35 N or 21 kPa; above |
+| **in order** | a patch has so long of light, and then of moderate, before deep | 20 s each |
+| **how long** | one account for each patch. Pressure, heat and suction all add to it, by strength and time; rest slowly takes away. When it is full, only light touch | 90 s of deep, by itself, fills it |
+| **heat** | of tool, table and lotion, by the warmest reading there is, and by time | 42 °C tool, 40 °C lotion, 38 °C table, 41 °C skin |
+| **cups** | how strong, how long, once on a patch in a session, and never without a helper's yes | 30 kPa, 2 min |
+| **squeeze and twist** | squeeze by the pads' area; twist by angle and speed; neither with a cup on | 15 N, 30° |
+| **vibration** | strength and time | 1 min on a patch |
+| **lotion** | for each patch and in all | 30 ml |
+| **sideways** | a sideways force says the skin is dragged, whatever the pump says of lotion. The hand eases | 10 N |
+| **together** | no deep or fast glide where no lotion went; no gliding on more than weak suction; no added heat on a patch with a cup; a tool changes only off the body | 10 kPa |
+| **two hands** | keep apart, and never cross | 15 cm |
+| **the arm** | a touch anywhere but on the tool stops that hand, and it backs away | any |
+| **a small shift** | past the first distance both hands ease and look again, and go on if the map still fits. Past the second, a new map. The hands' own push is taken off the weights first | 1 cm, 3 cm |
+| **getting up** | a large change of weight or height: cups and pads open, hands go up and away from the side the person leaves by, and the run ends | – |
+| **a sign of life** | what is strong needs a turn or a key within the time | 5 min |
+
+**Every part that can be set must have a rule here,** and a test is to hold that against the list of
+parts.
+
+**A session** begins when a person lies on an empty table and ends when the table reads empty. Stop
+doesn't end it: the accounts, the marks and the cups used are kept. If the brain starts afresh with
+someone on the table, there is only light touch until it is empty.
+
+What sources there are for the numbers: skin is said to be harmed by 44 °C held for 6 hours, and in
+about half the time for each degree more (slides that cite Moritz and Henriques, as summarised).
+Studies of cupping commonly use 30 to 40 kPa; one author advises never past 50, and another no
+longer than 10 minutes so as not to blister (PMC7793847, **re-read** in part). Pressure is from
+thumbs on thighs, above. For the force of a broad hand on a back no number was found. The standard
+for robots that work beside people, ISO/TS 15066, has limits for 29 places on the body, and it was
+not read.
+
+## Letting go
+
+The dock's rule today is that the machine moves only in a run. **That is wrong for this machine:** a
+hand that freezes stays pressed into a back, and a cup stays stuck. A cup 45 mm wide at 30 kPa holds
+with about 48 N (computed), and lifting it off before it is vented pulls the skin with that force.
+So when a run ends the machine **lets go** by itself, in one order that no message can change:
+
+1. the vent opens, the squeezing pads open, the press goes to none, and pump, vibration and heaters
+   go off;
+2. the hand waits, slack, until there is no suction;
+3. it lifts straight up, and only then goes to its place at the side.
+
+**There are two speeds,** and both follow that order:
+
+| | when | how |
+|---|---|---|
+| quick | a hard squeeze, any Stop, a fault, a touch on the arm, getting up | at once |
+| gentle | the run ran out: the brain or the app fell silent | the force falls over 2 s |
+
+**An app's bad request doesn't end the massage.** The guard refuses it whole, as today, and then
+asks for a light rest itself. The app has 5 s (*made up*) to ask for something allowed, and then the
+massage app moves on to the next sub-app, or the run ends gently.
+
+**With no power at all** it is the same order, by springs and air alone: the vent and the pads are
+sprung open, the press is slack, and a weight carries the hand up. **The suction itself holds the
+lift's latch,** so a cup that still holds can't be pulled. A hard squeeze cuts the power that moves
+things, so this is its order too.
+
+**When the power returns, or the relay is reset,** the machine stays vented and slack. It moves
+nothing until a person at the panel says to park the hands, and it takes no Start until both are
+parked.
+
+**If the suction doesn't go** within 10 s (*made up*) the hand stays slack, a tone calls the helper,
+and the panel says how to break the seal with a finger at the rim. A cord within the person's reach
+frees the cup from the hand. A trap keeps lotion out of the vent's line.
+
+**No reading is believed alone,** where a wrong one could hurt. If two disagree, the hands let go:
+
+| reading | second one |
+|---|---|
+| force | the change of weight on the table's feet |
+| suction | the second gauge |
+| the tool's heater | the pad's face |
+| distance to the body | the map, with the hand's own place |
+
+**Heaters, the pump and the vacuum have cut-offs of their own,** with no software: a heater stuck on
+is stopped by a thermal switch in it, and the vacuum by a relief valve.
+
+## What the dock has to learn
+
+| today | needed |
+|---|---|
+| 16 things in a machine at the most | 51 here, so a limit past that, and a Hello in more than one piece |
+| no unit for force | a thousandth of a newton |
+| "stopped" is the machine's own meaning, and unsaid | each thing says what letting go does with it, and a Status says when it is under way |
+| a machine moves only in a run | the machine moves only in a run, or to let go |
+| a run that runs out is like any other stop | it lets go gently, and says why |
+| any key but the wheel's two is Stop | five more keys have a meaning, for this kind of machine only |
+| 115,200 baud | a Target for 31 things and a Status of 51 are 515 bytes on the line, 44.7 ms at that rate and 5.6 ms at 921,600 (computed). The simulation has no line |
+
+These change the words, so the version changes, the reader is proved again, and the checks of both
+ends' rules are made again. The slider goes on working, as a second machine to swap to.
+
+## The simulation
+
+**A pretend body** that is not still: it has a shape, a softness for each kind of place, a warmth
+that heat goes into and leaves slowly, hair, arms that reach back, a breath, a shift now and then, a
+cough, and a person who gets up in the middle. It also dozes.
+
+**A judge** that sees the body and trusts nobody. It keeps two lists:
+
+- **harm:** a burn by heat and time, from a tool, the table or the lotion; a bruise by pressure and
+  time; a pinch; a drag on dry skin; a blister; a cup pulled off; a tool's edge; a place kept off
+  touched; an arm or head struck; hair caught; a person held down after a stop; hands that meet; a
+  slip on lotion. One is a failed test. A cup's ordinary mark is counted by itself, and isn't a
+  bruise;
+- **comfort:** contact lost by surprise, something cold, a jerk, a stroke out of its speed, a depth
+  that sags along a stroke, no change in minutes, a rhythm broken, one side left out, an abrupt end.
+  These are added up as a score.
+
+**Neither list is about a person.** The comfort score is of the findings above, and not of anyone's
+pleasure. "No harm" says that the guard held the lines the judge was given, and most of those are
+made up. So the judge's lines come from sources where there are any, are written before the guard's,
+and are never copied from it.
+
+**What shows it works:**
+
+| check | how |
+|---|---|
+| a whole session | with no harm, on many bodies thrown at random, and a comfort score that is written down |
+| each sub-app alone, and each handing over to each other | the same |
+| a hostile massage app | one that asks for the worst at every moment; one that asks for what is allowed at each moment and harmful added up; one that goes across the spine between two allowed places; one that ignores the wheel. No harm |
+| a hostile sub-app | it can't reach a part that isn't its own |
+| Stop at every moment | in each part of the session, both hands are off the body in a counted time, cups first |
+| the same with no power, and with the power coming back | the same order, and nothing moves until a person says so |
+| each part hung, or the brain's power cut | the same |
+| each sensor stuck at a value | it lets go |
+| the person | dozes, shifts, coughs, reaches back, gets up, squeezes weakly, turns the wheel hard, says "not here" |
+| controls | without each of the guard's rules, one at a time, the judge finds the harm that rule is for |
+
+## The order of work
+
+Nothing in it is bought.
+
+1. **The dock's words:** more things, force, and letting go, proved and checked again.
+2. **The body and the judge,** before any app, so that the judge isn't written to suit one.
+3. **The guard's rules** and the map, with the hostile apps and the controls.
+4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
+   seen from above. Then Warmth, Lotion, Kneading, Knots and Cups, one at a time, each with its
+   hostile twin.
+5. **On QEMU,** each part in a partition of its own, as `machine-dock.md`'s stage 2 has it.
+
+## Not planned here
+
+- **A real hand.** It would begin on foam with a gauge, after the standards for robots that touch
+  people have been read, with motors too weak to hurt, a spring in the way, and its own safety plan.
+  Each step of that is Jon's to approve.
+- **Whether it is a medical device.** An electric massager "for medical purposes" is one in the
+  United States (21 CFR 890.5660, as summarised), and how a robot is seen was not found.
+- **Treating anything.** It is for pleasure and rest.
+
+## What already exists
+
+Aescape sells time on a table with two robot arms. Depth sensors overhead make a model of the body,
+the arms feel force, the tools are warm and shaped on the palm, forearm and elbow, and the person
+can change how hard it is (ASME's article and PopSci's review, **re-read** in part). In what was
+read there is nothing of lotion or cups, and nothing of what keeps its software from doing harm. A
+robot hand kept at 35 °C has stroked backs at a steady 3 N for a study (PMC9919452), and a paper of
+2024 plans strokes from a depth camera and controls force (Xu and others, *Complex & Intelligent
+Systems*, as summarised). The search was 18 web searches in English on 2026-12-29. Patents were seen
+and not read.
+
+## How it was reviewed
+
+By one reader, a model like the author, who was given the page and not the reasoning. It read as a
+therapist, as a hostile app, as an engineer at each failure, and against the sources, and came back
+with 30 findings. All were taken in some form. Among them: a hard squeeze cut the power that the
+cup's gentle release needed; a weak squeeze in pain meant "yes, go on"; the wheel went through the
+app, which could ignore it; and a tool could cross the spine between two allowed places. **The page
+as it stands now has not been read again,** and nobody who gives massages for a living has seen it.
