@@ -43,7 +43,7 @@ one app, **Massage**. Inside it:
 |---|---|---|
 | Warmth | warms the back, and keeps hands, lotion and table warm | the three warmths, and a resting hand |
 | Lotion | spreads it, tops it up, wipes it off | the hand's places, light force, the pump, nozzle and towel |
-| Long strokes | glides, first and last touch | the hand's places, force, broad pad |
+| Long strokes | glides, first and last touch | the hand's places, force, broad pad, or the roller for the hard ones |
 | Kneading | squeezes, lifts a little, twists | the hand's places, force, twist, squeeze, two pads |
 | Knots | presses, holds, eases, with or without vibration | the hand's places, force, vibration, round tip or roller |
 | Cups | puts on, holds, glides, lets go | the hand's places, light force, suction, vent, cup |
@@ -151,10 +151,10 @@ the app alone:
 | control | does | who sees to it |
 |---|---|---|
 | wheel, softer | lowers the most force that may be asked for, at once | guard |
-| wheel, harder | raises it over 2 s, never past the limits | guard |
-| not here | leaves the spot, and marks it kept off for the session | guard |
+| wheel, harder | raises it, never past the limits, and the force itself then grows only as fast as the rule on that allows | guard |
+| not here | both hands leave where they are, and that is kept off for the session, with 3 cm round it | guard |
 | rest | light and still | guard |
-| go on | from rest, or a yes to a question. Begins again with light strokes | guard |
+| go on | from rest, or a yes to a question. The app begins again with light strokes | guard |
 | more here, or next | stays on this spot within its limits, or goes on to the next part | app |
 | any other key | Stop, as today | panel |
 
@@ -205,15 +205,21 @@ no tool that a helper hasn't marked clean.
 The map says, for each patch of 2 cm by 2 cm (*made up*), how high the body is, what kind of place
 it is, and what has been done there.
 
-1. **The guard makes it,** by moving the hands itself, 10 cm up, with the distance sensors. No app
-   has the hands until it is done. There is no camera, so there is no picture to keep or to lose.
-2. **A patch that wasn't seen is kept off.**
-3. **The kinds are guessed from the shape:** the shoulders' line, the waist, the furrow down the
-   middle.
+1. **The guard makes it,** by moving the hands itself, 40 cm over the table, with the distance
+   sensors. One hand goes over its side in lanes while the other stays still over the back, so that
+   a breath can be told from a shape. If the person moves meanwhile it begins again. No app has the
+   hands until it is done. There is no camera, so there is no picture to keep or to lose.
+2. **A patch that wasn't seen is kept off,** and so is all that is beside the map, where a person
+   who lies to one side reaches, and so do arms. No hand is low there, nor over the bare table
+   beside them, since they may slide over it and into the hand.
+3. **The kinds are measured from three lines,** which are guessed from the shape: the hips' edge,
+   from where the waist is narrowest; the neck's, from where it gets narrow past the shoulders; and
+   the spine, from the middle between the two sides.
 4. **The helper checks it.** The hands' small lights go down the spine and round the edges, and the
    helper says yes or moves the line. Until then nothing may touch.
 5. **An app can only add to what is kept off.** It can never take a mark away or make a place
-   deeper.
+   deeper. When the person has moved too far and there is a new map, the marks go over to it, and so
+   does what each patch has had.
 
 | kind of place | force, and pressure, at the most (*made up*) | added heat | cups |
 |---|---|---|---|
@@ -221,7 +227,7 @@ it is, and what has been done there.
 | tops of the shoulders, a hand's width from the neck | 35 N, 21 kPa | yes | no |
 | thin cover over bone: the blades' edges, ribs, hips' edges, sides down to the ribs' edge | 15 N, 13 kPa | yes | no |
 | low back beside the spine, over the kidneys | 15 N, 13 kPa | yes | no |
-| the spine, neck, head, armpits, below the hips' edge, and 3 cm round each | none | no | no |
+| the spine, neck, head, armpits, below the hips' edge, and 2 cm round each, or 3.5 for a cup, which takes longer to let go | none | no | no |
 | what the person marked, and 3 cm round it | none | no | no |
 
 ## A session
@@ -257,31 +263,36 @@ these is only that:
 | rule | as | most, *made up* |
 |---|---|---|
 | **where** | by the kinds of place in the map, over all that the tool covers **on its way** from where it is to where it is asked to go, and not only where it ends | as the map's table |
-| **how sharp** | force over the area that really touches. A pad tilted more than a few degrees from the body's slope counts as its edge | as the map's table |
+| **how sharp** | force over the area that really touches. A pad tilted more than a few degrees from the body's slope counts as its edge, and an edge comes down with 2.5 N at the most, since a hand presses harder for a moment when it lands | as the map's table |
 | **how fast it grows** | force may fall at once, and rise only so fast | 10 N each second in one place, 40 while gliding |
 | **coming down** | near the skin the hand is slow, and touches lightly before it presses | 2 cm each second |
 | **light, moderate, deep** | by force or by pressure, whichever says deeper | to 15 N or 13 kPa; to 35 N or 21 kPa; above |
-| **in order** | a patch has so long of light, and then of moderate, before deep | 20 s each |
+| **in order** | what the middle half of the tool covers has so long of light, and then of moderate, before deep. A stroke's edges get less time than its middle | 20 s each |
 | **how long** | one account for each patch. Pressure, heat and suction all add to it, by strength and time; rest slowly takes away. When it is full, only light touch | 90 s of deep, by itself, fills it |
 | **heat** | of tool, table and lotion, by the warmest reading there is, and by time | 42 °C tool, 40 °C lotion, 38 °C table, 41 °C skin |
 | **cups** | how strong, how long, once on a patch in a session, and never without a helper's yes | 30 kPa, 2 min |
 | **squeeze and twist** | squeeze by the pads' area; twist by angle and speed; neither with a cup on | 15 N, 30° |
 | **vibration** | strength and time | 1 min on a patch |
-| **lotion** | for each patch and in all | 30 ml |
-| **sideways** | a sideways force says the skin is dragged, whatever the pump says of lotion. The hand eases | 10 N |
+| **lotion** | for each patch and in all, and only onto a pad made for it, one at a time | 30 ml |
+| **sideways** | a sideways force says the skin is dragged, whatever the pump says of lotion. The hand rests | 8 N |
 | **together** | no deep or fast glide where no lotion went; no gliding on more than weak suction; no added heat on a patch with a cup; a tool changes only off the body | 10 kPa |
-| **two hands** | keep apart, and never cross | 15 cm |
-| **the arm** | a touch anywhere but on the tool stops that hand, and it backs away | any |
-| **a small shift** | past the first distance both hands ease and look again, and go on if the map still fits. Past the second, a new map. The hands' own push is taken off the weights first | 1 cm, 3 cm |
-| **getting up** | a large change of weight or height: cups and pads open, hands go up and away from the side the person leaves by, and the run ends | – |
+| **two hands** | keep apart, and never cross | 12 cm |
+| **the arm** | a touch anywhere but on the tool ends the run, and both hands let go | any |
+| **a small shift** | by the weight on the table's feet, with the hands' own push taken off first. Past the first distance both hands go up over all there is of them. Once the person has been still for a second the map is moved along and they go on. Past the second distance the run ends, and there is to be a new map | 5 mm, 3 cm |
+| **getting up** | a large change of weight or height: the run ends, and the hands let go and go up | a fifth of the weight, 3 cm |
+| **a number out of range** | an ask that no such table has is refused, and a reading that none can give ends the run | as the table's list of parts |
 | **a sign of life** | what is strong needs a turn or a key within the time | 5 min |
 
-**Every part that can be set must have a rule here,** and a test is to hold that against the list of
-parts.
+**Every part that can be set has a rule here,** and a test holds that against the list of parts. The
+two small lights have none, since they do nothing to anyone.
 
-**A session** begins when a person lies on an empty table and ends when the table reads empty. Stop
-doesn't end it: the accounts, the marks and the cups used are kept. If the brain starts afresh with
-someone on the table, there is only light touch until it is empty.
+**For eight of the rules the judge finds nothing when one is taken away:** how fast force grows,
+coming down, order, heat, vibration, a sign of life, the tools, and the wheel. So those are held
+only to refusing what they say they refuse, and nothing here shows that they are needed.
+
+**A session** begins when a person lies on an empty table and ends when the table has read empty for
+two seconds. Stop doesn't end it: the accounts, the marks and the cups used are kept. If the brain
+starts afresh with someone on the table, there is only light touch until it is empty.
 
 What sources there are for the numbers: skin is said to be harmed by 44 °C held for 6 hours, and in
 about half the time for each degree more (slides that cite Moritz and Henriques, as summarised).
@@ -312,7 +323,7 @@ So when a run ends the machine **lets go** by itself, in one order that no messa
 
 **An app's bad request doesn't end the massage.** The guard refuses it whole, as today, and then
 asks for a light rest itself. The app has 5 s (*made up*) to ask for something allowed, and then the
-massage app moves on to the next sub-app, or the run ends gently.
+run ends. The massage app can move on to the next sub-app before that.
 
 **With no power at all** it is the same order, by springs and air alone: the vent and the pads are
 sprung open, the press is slack, and a weight carries the hand up. **The suction itself holds the
@@ -388,6 +399,20 @@ moment thrown at it, by a key, the wire, the bulb, a power cut or silence, the t
 off within three seconds and pulls no cup. Six of its sensors, stuck one at a time, each end the run
 before a harm. What each of these doesn't show is beside it, in `riscv-computer/dock.toml`, stage 2.
 
+In `firmware/touch`: the map, the account of what each patch has had, and the rules, run against
+that table, person and judge. A careful massage, with lotion and strokes from light to 45 N, breaks
+no rule. Two hostile apps, one that throws anything and one that looks each turn for the hardest
+thing it is let do, harmed nobody: the second one was tried last on 300 people for 12 minutes each,
+with `PEOPLE=300` set for the test `a_hostile_app_harms_nobody`. While the rules were being written
+it did harm in five searches, to six of 96 people, three of 24, and one, three and two of 300, each
+time through a hole in the rules or in the table that is now closed and has a test. With one rule
+taken away it does harm, for each of the four rules this was tried with. The brain's guard doesn't
+call any of it yet.
+
+**A hard stroke needs a narrow tool.** Between the margin beside the spine and the thin edge of the
+ribs, a broad pad has room for its full force on both sides on 15 of 200 pretend people, the two
+pads on 62, and the roller on 174. So the app has to choose by the room there is.
+
 **Not in it yet:** the person doesn't doze or say anything. Of the comfort list it counts something
 cold, contact lost, a press that jumps, hurry, each side's share and an abrupt end. The others need
 an app to have a rhythm or a depth to keep.
@@ -413,7 +438,7 @@ Nothing in it is bought.
 
 1. **The dock's words:** more things, force, and letting go, proved and checked again. Done.
 2. **The body and the judge,** before any app, so that the judge isn't written to suit one. Done.
-3. **The guard's rules** and the map, with the hostile apps and the controls.
+3. **The guard's rules** and the map, with the hostile apps and the controls. Done.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
    seen from above. Then Warmth, Lotion, Kneading, Knots and Cups, one at a time, each with its
    hostile twin.

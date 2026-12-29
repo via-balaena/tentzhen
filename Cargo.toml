@@ -15,3 +15,7 @@ opt-level = 3
 # The pretend massage table's tests go through hours of a table that steps every 2 ms.
 [profile.dev.package.tentzhen-massage]
 opt-level = 3
+
+# So do those of the rules for it.
+[profile.dev.package.tentzhen-touch]
+opt-level = 3

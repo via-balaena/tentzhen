@@ -7,6 +7,8 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
-# The dock's words alone, as the menu.
+# The dock's words and the table's parts by name. Nothing of the brain's: its judge is what the
+# brain's rules are held to.
 [dependencies]
 tentzhen-dock = { path = "../dock" }
+tentzhen-massage-parts = { path = "../massage-parts" }

@@ -290,6 +290,26 @@ code = [
 lines = 664
 
 [[entry]]
+id = "touch-rules"
+assumes = """
+The guard's rules for a machine that touches people, ours, which nothing proves (firmware/touch; \
+docs/massage-table.md, "What the guard has to learn"): the map of the person, the account of what \
+each part of them has had, and the rules that allow an ask or refuse it. And the table's parts by \
+name, which the rules and the pretend table share (firmware/massage-parts): a part that is misnamed \
+there is misread by both alike. Tests hold them against a pretend table, a pretend person and a \
+judge that knows none of the rules, on a computer, and nothing in the brain calls them yet. The \
+limits are made up, and none is a safe value for a person. A rule that the judge has no line for is \
+held only to refusing what it says it refuses."""
+code = [
+    "firmware/touch/src/lib.rs",
+    "firmware/touch/src/map.rs",
+    "firmware/touch/src/had.rs",
+    "firmware/touch/src/keeper.rs",
+    "firmware/massage-parts/src/lib.rs",
+]
+lines = 1618
+
+[[entry]]
 id = "verus"
 assumes = """
 Verus, in its makers' build of release 0.2026.07.12.0b42f4c, and the Z3 it brings: that what they \
@@ -476,6 +496,6 @@ proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
 proof_lines = 1149
 
 [count]
-unproved = 14253
+unproved = 15871
 proved = 457
 proof = 2445

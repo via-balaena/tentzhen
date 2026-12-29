@@ -4,6 +4,12 @@
 //!
 //! Places are in micrometres on the table: `along` from its foot, `across` from its middle, and
 //! `height` over its top. The limits are the machine's own, and made up.
+//!
+//! Both ends use it: the pretend table (`firmware/massage`) and the guard's rules for it
+//! (`firmware/touch`), and it is all they share.
+
+#![no_std]
+#![forbid(unsafe_code)]
 
 use tentzhen_dock::{Aim, Aims, Does, Readings, Thing, Things, Unit};
 
@@ -269,6 +275,14 @@ impl HandWanted {
         })
     }
 }
+
+/// Where the table's four feet are, along and across, in the order it reads them.
+pub const FEET: [(i32, i32); 4] = [
+    (-800_000, -300_000),
+    (-800_000, 300_000),
+    (1_000_000, -300_000),
+    (1_000_000, 300_000),
+];
 
 /// Where each hand rests at its side, out of the way: along, across and up.
 pub const PARKED: [(i32, i32, i32); HANDS] =

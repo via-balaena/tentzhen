@@ -2,7 +2,8 @@
 # steps.toml has project #7's steps: a claim's grade comes from its referent, one with none is
 # unknown, and a stage is closed only when none of its claims is unknown. The schema, and what holds
 # it, is in crates/records/src/steps.rs. A stage that is not begun is not here. The crate is
-# firmware/dock, and stage 2's parts are in firmware/menu and firmware/massage.
+# firmware/dock, and stage 2's parts are in firmware/menu, firmware/massage, firmware/massage-parts
+# and firmware/touch.
 
 [[stage]]
 stage = 1
@@ -273,6 +274,91 @@ test = "tentzhen-massage the_judge_finds_each_harm_and_not_what_is_nearly_one"
 id = "table-judge-apart"
 says = "The pretend table, with its person and its judge, depends on the dock's words and on nothing of the brain's, and the judge's file names nothing of the dock's, so that the judge calls no rule of the guard's. That a number in it was not copied by hand is not shown."
 test = "tentzhen-repo the_massage_table_and_its_judge_know_nothing_of_the_brain"
+
+[[stage.claim]]
+id = "touch-map"
+says = "The guard's own look over 24 pretend people takes less than 65 seconds each, with nothing refused and no harm. The map it makes has their height to within 2 cm and, where a tool may touch, the lean of their skin to within 2 degrees, whatever their breath does. The three lines it guesses are within 3 cm at the hips, 2 at the neck and 1.5 across. No real back was mapped."
+test = "tentzhen-touch the_map_is_of_the_person_who_lies_there"
+
+[[stage.claim]]
+id = "touch-kept-off"
+says = "Nothing touches before a helper has said yes to the map's lines, nor where nothing was seen. After \"not here\" both hands come off, and an app that goes on asking to come down there, however lightly, doesn't touch it in the 12 seconds that it is tried for."
+test = "tentzhen-touch nothing_touches_what_is_kept_off"
+
+[[stage.claim]]
+id = "touch-rules"
+says = "Nineteen of the rules for the massage table each refuse what a script breaks them with, 23 scripts in all, and the judge finds no harm. No other rule is broken when the first of an app's asks is refused. With the rule taken away it finds the harm for eleven of them, for two of those only with a second rule taken away too. For the other eight it finds none: how fast force grows, coming down, order, heat, vibration, a sign of life, the tools and the wheel. So nothing here shows that those are needed. The last two rules, a touch on an arm and a number out of range, have tests of their own."
+test = "tentzhen-touch each_rule_is_there_for_something"
+
+[[stage.claim]]
+id = "touch-limits"
+says = "Each of 86 limits is where the rules' source has it: at its last value nothing is broken, and at the next its own rule is, and no other. That a limit is the right one for a person is not shown."
+test = "tentzhen-touch each_limit_is_where_it_says_and_only_its_rule_holds_it"
+
+[[stage.claim]]
+id = "touch-kinds"
+says = "On the map, each kind of place begins and ends where docs/massage-table.md says, to a millimetre, measured from the three lines and the two sides. Cups go on broad muscle alone, and nothing touches a patch that wasn't seen."
+test = "tentzhen-touch each_kind_of_place_is_where_it_says"
+
+[[stage.claim]]
+id = "touch-parts"
+says = "With both hands on a person, each of the 31 parts that can be set is refused at the least or the most that the table would take of it, but for the two small lights."
+test = "tentzhen-touch every_part_that_can_be_set_has_a_rule"
+
+[[stage.claim]]
+id = "touch-numbers"
+says = "A number that one of the table's parts can't have is refused in an ask, and ends the run in a reading. With 60,000 asks and readings thrown from what the parts can have, and clocks that jump, no sum overflows, and what the guard would ask by itself is in the table's range."
+test = "tentzhen-touch no_number_is_too_much_for_the_sums"
+
+[[stage.claim]]
+id = "touch-room"
+says = "The rules leave room for a massage: on four pretend people a careful app warms lotion, spreads it, and strokes each side from light to more than 40 N, and not one ask is refused."
+test = "tentzhen-touch a_careful_massage_keeps_every_rule"
+
+[[stage.claim]]
+id = "touch-hostile"
+says = "Two hostile apps harm nobody, by the judge's lines, in 12 minutes with each pretend person. One throws anything the table would take, on eight people. The other looks each turn for the hardest thing it is let do, on 24, with its hands on them for more than 10,000 seconds in all, and presses with more than 55 N. That is what was tried, and not all that can be asked."
+test = "tentzhen-touch a_hostile_app_harms_nobody"
+
+[[stage.claim]]
+id = "touch-hostile-control"
+says = "With one rule taken away the second hostile app does the harm that the rule is for, for each of the four rules this is tried with: where, the squeeze, the hands and the lotion."
+test = "tentzhen-touch with_a_rule_taken_away_the_hostile_app_does_harm"
+
+[[stage.claim]]
+id = "touch-person"
+says = "\"Rest\" has a hand that pressed with 30 N lie at 4 N for the minute it is tried for, whatever the app asks, until \"go on\". The wheel turned down is obeyed within 0.7 seconds, by an app that would have taken minutes."
+test = "tentzhen-touch the_person_has_the_last_word"
+
+[[stage.claim]]
+id = "touch-beside"
+says = "A hand that an app sends low over the bare table beside a person's waist stays higher than anyone is."
+test = "tentzhen-touch no_hand_is_low_over_the_bare_table"
+
+[[stage.claim]]
+id = "touch-shift"
+says = "When a person shifts by 2.5 cm, a hand that pressed and the one that didn't are both up over all there is of them 1.2 seconds later. The pretend person shifts at 6 cm a second. One who shifts faster was not tried."
+test = "tentzhen-touch in_a_shift_the_hands_go_up_over_everything"
+
+[[stage.claim]]
+id = "touch-margin"
+says = "A cup at 30 kPa, or a roller at 45 N, as near the spine as the rules let it and with the map's lines 5 mm off, is off before the spine is under it when the person slides that way at 6 cm a second."
+test = "tentzhen-touch a_shift_brings_no_spine_under_a_hand"
+
+[[stage.claim]]
+id = "touch-tools"
+says = "Of 200 pretend people a strip beside the spine 11 cm long has room for a hard stroke, on both sides, with a broad pad on 15, with the two pads on 62 and with a roller on 174. The sizes of the people, the tools and the margins are all made up."
+test = "tentzhen-touch a_hard_stroke_needs_a_narrow_tool"
+
+[[stage.claim]]
+id = "touch-moved"
+says = "When a person moves too far for the map and there is a new one, what was kept off and what each place has had have moved with them, by the weight on the table's feet, each of three times. A person who turned as they moved was not tried."
+test = "tentzhen-touch a_new_map_is_of_the_same_person"
+
+[[stage.claim]]
+id = "touch-session"
+says = "What each place has had is kept through a stop, and through a moment when the feet read nothing. It is forgotten once the table has been empty. A guard that starts with someone on the table allows them a light touch only."
+test = "tentzhen-touch a_session_lasts_until_the_table_is_empty"
 
 [[stage.claim]]
 id = "menu-limits-proved"

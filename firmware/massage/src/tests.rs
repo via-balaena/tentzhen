@@ -44,10 +44,13 @@ impl Bench {
             brain: End::new(5),
             wanted: Wanted::away(),
         };
-        while bench.brain.state() != State::Ready {
+        for _ in 0..60_000 / TURN {
+            if bench.brain.state() == State::Ready {
+                break;
+            }
             bench.turn();
         }
-        bench.brain.start(HOLD).unwrap();
+        bench.brain.start(HOLD).expect("ready within a minute");
         bench.turn();
         assert_eq!(bench.brain.state(), State::Running);
         bench
@@ -695,6 +698,56 @@ fn at_any_moment_of_anything_the_hands_let_go() {
         assert!(!bench.harms().contains(&Harm::HeldDown));
     }
     assert!(held.iter().all(|times| *times > 10), "{held:?}");
+}
+
+/// Two hands that were left on the same side of the table don't meet on their way to their places.
+/// (An app that asked for the worst it was let do found this, by where it was when it was stopped.)
+#[test]
+fn on_the_way_to_their_places_the_hands_do_not_meet() {
+    let mut dice = Dice(33);
+    let mut near = 0;
+    for round in 0..300 {
+        let mut bench = Bench::new();
+        // The one that was found, and then any: apart, and neither across the other, as a guard has
+        // them.
+        let (one, other) = loop {
+            let mut at = || {
+                (
+                    dice.below(900_000) as i32,
+                    dice.below(780_000) as i32 - 390_000,
+                )
+            };
+            let (one, other) = (at(), at());
+            let far = (one.0 - other.0).abs().max((one.1 - other.1).abs());
+            if round == 0 {
+                break ((567_965, -398_479), (420_796, -365_205));
+            }
+            // On the left, where a hand has the furthest to go past the other, or anywhere.
+            let left = round % 2 == 0 || other.1 < -250_000;
+            if one.1 < other.1 && (120_000..200_000).contains(&far) && left {
+                break (one, other);
+            }
+        };
+        for (hand, (along, across)) in bench.wanted.hands.iter_mut().zip([one, other]) {
+            hand.along = Aim {
+                to: along,
+                fastest: 400_000,
+            };
+            hand.across = Aim {
+                to: across,
+                fastest: 400_000,
+            };
+        }
+        bench.go(2_500);
+        // What went on on the way there is not the table's doing.
+        bench.room.judge = crate::judge::Judge::new();
+        near += u32::from(one.1.signum() == other.1.signum());
+        bench.stop();
+        bench.go(12_000);
+        assert!(bench.room.table.parked());
+        assert_eq!(bench.harms(), [], "from {one:?} and {other:?}");
+    }
+    assert!(near > 50, "both on one side: {near}");
 }
 
 /// The gauges and the latch each keep a cup from being pulled off by themselves. (With a gauge

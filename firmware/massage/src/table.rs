@@ -10,7 +10,8 @@
 //!    itself holds a latch on the lift, so that with no gauge, no program and no power it still
 //!    can't pull a cup off;
 //! 3. a weight carries it straight up;
-//! 4. it goes to its place at the side: only with power, no fault, and the relay not tripped.
+//! 4. it goes to its place, sideways first and then along: only with power, no fault, and the relay
+//!    not tripped.
 //!
 //! It is quick, but when a target only ran out: then the press goes to none over [`GENTLE`].
 //!
@@ -707,8 +708,12 @@ impl Hand {
                 to,
                 fastest: 200_000,
             };
-            self.go(ALONG, slow(side));
+            // To its side first, and only then along it: two hands that were left on one side would
+            // meet on the straight way.
             self.go(ACROSS, slow(over));
+            if self.at[ACROSS] == over {
+                self.go(ALONG, slow(side));
+            }
             for part in [NOD, ROLL, TWIST] {
                 let to = Aim {
                     to: 0,

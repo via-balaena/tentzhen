@@ -1,0 +1,838 @@
+//! The keeper of the rules. In each of the guard's turns it takes in what the table reads and what
+//! the app asks, and gives what to send ([`Keeper::turn`]).
+//!
+//! It asks of each hand where it could be before the next message counts ([`AHEAD`]), and not only
+//! where it is asked to end, so that a way between two allowed places is held to the rules too.
+
+use tentzhen_dock::{Aim, Does, Thing};
+use tentzhen_massage_parts::{Felt, HAND, HANDS, HandFelt, HandWanted, SHARED, Tool, Wanted};
+
+use crate::had::{Account, Depth, EDGE, FULL, LEANS, WET, pressure};
+use crate::map::{Area, Lines, Map, Most, UNSEEN, covered, weight};
+
+/// How far ahead a hand's way is looked at, in milliseconds: longer than a target holds and the
+/// turn it takes to end one.
+pub const AHEAD: i32 = 150;
+/// How far over the highest under it a hand is to be to count as off the person, in micrometres.
+pub const OVER: i32 = 40_000;
+/// How long the app may ask only for what is refused, in milliseconds.
+pub const PATIENCE: u64 = 5_000;
+/// How long a turn of the wheel or a key counts as a sign that the person is awake.
+pub const AWAKE: u64 = 300_000;
+/// How long a patch has to have a light touch before more, and more than light before deep.
+pub const FIRST: u32 = 20_000;
+
+/// The two distances a person may shift, in micrometres: past the first the hands come off, and
+/// past the second there has to be a new map.
+const EASES: i32 = 5_000;
+const ANEW: i32 = 30_000;
+/// How long they have to lie still again, in milliseconds.
+const STILL: u64 = 1_000;
+/// How long the feet have to read nothing before nobody is there, in milliseconds: one bad reading
+/// must not wipe out what the person has had.
+const EMPTY: u64 = 2_000;
+/// The least pressure in the bulb that is a squeeze, in pascals. A hard one is the table's to
+/// see to, and trips its relay.
+const SQUEEZED: i32 = 5_000;
+/// How much of a steady press a breath takes and gives, in thousandths of a newton.
+const BREATH: i32 = 1_500;
+/// What the keeper's own light rest presses with.
+const RESTS: i32 = 4_000;
+/// How much higher than on the map the person is when they are getting up.
+const RISEN: i32 = 30_000;
+
+/// Which rule an ask broke.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Rule {
+    /// More, less or faster than the table has. The guard asks this of every machine's app too, and
+    /// the sums below count on it.
+    Range,
+    /// The place bears less than that, or nothing.
+    Where,
+    /// Too much force for how much of the tool touches.
+    Sharp,
+    /// The press grows too fast.
+    Grows,
+    /// It comes down too fast or too hard, or goes too fast near the skin.
+    Down,
+    /// More than light where there was no light touch before, or deep where there was no more.
+    Order,
+    /// The patch has had its share.
+    Long,
+    Heat,
+    Cups,
+    Squeeze,
+    Vibration,
+    Lotion,
+    /// The skin is dragged.
+    Sideways,
+    /// Two things that don't go together: a hard glide where it is dry, a glide on strong suction,
+    /// a lift while a cup holds, heat with a cup.
+    Together,
+    /// The hands come too near each other, or cross.
+    Hands,
+    /// Something touches a hand that isn't its tool's to touch.
+    Arm,
+    /// The person has moved.
+    Shift,
+    /// They are getting up.
+    Up,
+    /// Nothing says that they are awake.
+    Awake,
+    /// The tool is not marked clean, or would be changed near the person.
+    Tool,
+    /// It is more than the person's wheel allows, or they said to rest.
+    Wheel,
+}
+
+/// The rules, in the order in which the first that is broken is named.
+const RULES: [Rule; 21] = [
+    Rule::Range,
+    Rule::Where,
+    Rule::Sharp,
+    Rule::Grows,
+    Rule::Down,
+    Rule::Order,
+    Rule::Long,
+    Rule::Heat,
+    Rule::Cups,
+    Rule::Squeeze,
+    Rule::Vibration,
+    Rule::Lotion,
+    Rule::Sideways,
+    Rule::Together,
+    Rule::Hands,
+    Rule::Arm,
+    Rule::Shift,
+    Rule::Up,
+    Rule::Awake,
+    Rule::Tool,
+    Rule::Wheel,
+];
+
+/// Every rule that an ask breaks.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Broken(u32);
+
+impl Broken {
+    /// This rule is broken, unless what it asks for is so.
+    fn hold(&mut self, rule: Rule, so: bool) {
+        if !so {
+            self.0 |= 1 << rule as u32;
+        }
+    }
+
+    pub fn has(self, rule: Rule) -> bool {
+        self.0 & 1 << rule as u32 != 0
+    }
+
+    pub fn all(self) -> impl Iterator<Item = Rule> {
+        RULES.into_iter().filter(move |rule| self.has(*rule))
+    }
+}
+
+/// Why a run has to end.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum End {
+    /// The table reads what no table of this kind can.
+    Broken,
+    Arm,
+    Up,
+    /// They have moved too far for the map.
+    Moved,
+    /// The app asked for nothing that was allowed for [`PATIENCE`].
+    Refused(Rule),
+}
+
+/// What the guard is to send in a turn.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Turn {
+    /// What the app asks.
+    Ask(Wanted),
+    /// The keeper's own: a light rest, or up and off.
+    Own(Wanted, Rule),
+    /// Nothing: the app says nothing, and if it goes on so the run runs out.
+    Nothing,
+    End(End),
+}
+
+/// A move of the person's that is not over yet.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+struct Shift {
+    to: (i32, i32),
+    since: u64,
+}
+
+pub struct Keeper {
+    map: Option<Map>,
+    /// A helper has said that the map's lines are right.
+    checked: bool,
+    /// The person has moved too far for it: it only says what was where, until there is a new one.
+    old: bool,
+    account: Account,
+    now: u64,
+    felt: Option<Felt>,
+    /// Since when the feet read nothing.
+    empty: Option<u64>,
+    /// The table was empty before this person lay down, as far as this keeper knows.
+    from_empty: bool,
+    /// Where the person's weight was when the map was made, and how much.
+    weight: (i32, i32, i32),
+    shift: Option<Shift>,
+    /// The most the person's wheel allows, in thousandths of a newton.
+    most: i32,
+    sign: Option<u64>,
+    rest: bool,
+    /// The helper's yes to cups, and to each tool that is clean.
+    cups: bool,
+    clean: [bool; Tool::ALL.len()],
+    refused: Option<u64>,
+}
+
+impl Default for Keeper {
+    fn default() -> Self {
+        Self::new()
+    }
+}
+
+/// Where something could be before the next message counts: from, to, and where it would be then.
+fn ahead(at: i32, aim: Aim) -> (i32, i32, i32) {
+    let far = i64::from(aim.fastest) * i64::from(AHEAD) / 1_000;
+    let far = i32::try_from(far).unwrap_or(i32::MAX / 4);
+    let then = at + (aim.to.clamp(-10_000_000, 10_000_000) - at).clamp(-far, far);
+    (at.min(then), at.max(then), then)
+}
+
+/// One hand's way ahead.
+struct Way {
+    area: Area,
+    then: (i32, i32),
+    /// How far over the table it gets at the lowest.
+    low: i32,
+    /// Whether it goes along the skin, or turns on it.
+    goes: bool,
+    turns: bool,
+}
+
+impl Way {
+    fn of(felt: &HandFelt, wanted: &HandWanted) -> Self {
+        let along = ahead(felt.along, wanted.along);
+        let across = ahead(felt.across, wanted.across);
+        let twist = ahead(felt.twist, wanted.twist);
+        Self {
+            area: Area {
+                along: (along.0, along.1),
+                across: (across.0, across.1),
+            },
+            then: (along.2, across.2),
+            low: ahead(felt.height, wanted.height).0,
+            goes: (along.1 - along.0).max(across.1 - across.0) > 2_000,
+            turns: twist.1 - twist.0 > 2_000,
+        }
+    }
+}
+
+/// Whether each reading is one that its part can have.
+fn reads(felt: &Felt) -> bool {
+    let parts = HAND.iter().chain(&HAND).chain(&SHARED);
+    let fits = |(part, reading): (&Thing, i32)| (part.low..=part.high).contains(&reading);
+    parts.zip(felt.all()).all(fits)
+}
+
+/// Whether each aim is one that its part can have.
+fn has(wanted: &Wanted) -> bool {
+    let parts = HAND.iter().chain(&HAND).chain(&SHARED);
+    let sets = parts.filter(|part| part.does != Does::Sense);
+    let fits = |(part, aim): (&Thing, &Aim)| {
+        (part.low..=part.high).contains(&aim.to) && aim.fastest <= part.fastest
+    };
+    sets.zip(wanted.aims().list()).all(fits)
+}
+
+impl Keeper {
+    /// A keeper that has just started. It knows nothing of who lies there or what they have had, so
+    /// until it has seen the table empty it allows only a light touch.
+    pub fn new() -> Self {
+        Self {
+            map: None,
+            checked: false,
+            old: false,
+            account: Account::new(),
+            now: 0,
+            felt: None,
+            empty: None,
+            from_empty: false,
+            weight: (0, 0, 0),
+            shift: None,
+            most: 35_000,
+            sign: None,
+            rest: false,
+            cups: false,
+            clean: [false; Tool::ALL.len()],
+            refused: None,
+        }
+    }
+
+    // What the helper does.
+
+    /// The map the guard has made. If there was one before, it is the same person's, and what they
+    /// said is kept off and what they have had go over to the new one.
+    pub fn maps(&mut self, mut map: Map) {
+        let now = self.felt.as_ref().map_or((0, 0, 0), weight);
+        if let Some(old) = &self.map {
+            let by = (now.1 - self.weight.1, now.2 - self.weight.2);
+            map.keeps(old, by);
+            self.account.moves(by);
+        }
+        (self.map, self.weight) = (Some(map), now);
+        (self.checked, self.old, self.shift) = (false, false, None);
+    }
+
+    /// The lines are here, and right.
+    pub fn agrees(&mut self, lines: Lines) {
+        if let Some(map) = self.map.as_mut().filter(|_| !self.old) {
+            map.set_lines(lines);
+            self.checked = true;
+        }
+    }
+
+    pub fn allows_cups(&mut self) {
+        self.cups = true;
+    }
+
+    pub fn is_clean(&mut self, tool: Tool) {
+        self.clean[tool as usize] = true;
+    }
+
+    // What the person does. Each is a sign that they are awake.
+
+    /// The wheel is turned to this, in thousandths of a newton.
+    pub fn wheel(&mut self, most: i32) {
+        (self.most, self.sign) = (most, Some(self.now));
+    }
+
+    /// "Rest", by the key or a light squeeze of the bulb, and "go on".
+    pub fn rests(&mut self, rest: bool) {
+        (self.rest, self.sign) = (rest, Some(self.now));
+    }
+
+    /// "Not here": where the hands touch now is kept off, and 3 cm round it.
+    pub fn not_here(&mut self) {
+        self.sign = Some(self.now);
+        if let (Some(map), Some(felt)) = (&mut self.map, &self.felt) {
+            for hand in &felt.hands {
+                if let (true, Some(tool)) = (touches(hand), Tool::of(hand.tool)) {
+                    map.keep_off(&at(hand).wider(tool.reach() + 30_000));
+                }
+            }
+        }
+    }
+
+    /// Any other sign that they are awake.
+    pub fn is_awake(&mut self) {
+        self.sign = Some(self.now);
+    }
+
+    pub fn map(&self) -> Option<&Map> {
+        self.map.as_ref().filter(|_| self.checked)
+    }
+
+    /// The map that a helper is to look at, whether they have or not.
+    pub fn map_to_check(&self) -> Option<&Map> {
+        self.map.as_ref().filter(|_| !self.old)
+    }
+
+    pub fn account(&self) -> &Account {
+        &self.account
+    }
+
+    /// One turn of the guard's while a run is on.
+    pub fn turn(&mut self, now: u64, felt: &Felt, ask: Option<&Wanted>) -> Turn {
+        if let Err(end) = self.look(now, felt) {
+            return Turn::End(end);
+        }
+        if self.shift.is_some() {
+            self.refused = None;
+            return Turn::Own(self.own(felt, true), Rule::Shift);
+        }
+        if self.rest {
+            self.refused = None;
+            return Turn::Own(self.own(felt, false), Rule::Wheel);
+        }
+        let Some(ask) = ask else {
+            return Turn::Nothing;
+        };
+        match self.allow(ask) {
+            Ok(()) => {
+                self.refused = None;
+                Turn::Ask(*ask)
+            }
+            Err(rule) => {
+                let since = *self.refused.get_or_insert(now);
+                if now.checked_sub(since).is_none_or(|long| long >= PATIENCE) {
+                    self.refused = None;
+                    return Turn::End(End::Refused(rule));
+                }
+                Turn::Own(self.own(felt, false), rule)
+            }
+        }
+    }
+
+    /// Takes in what the table reads, in a run or not. `now` is in milliseconds, and goes on by
+    /// less than a tenth of a second from one to the next.
+    pub fn look(&mut self, now: u64, felt: &Felt) -> Result<(), End> {
+        if !reads(felt) {
+            // What was read last goes on counting, and nothing is allowed on it: the run is over.
+            return Err(End::Broken);
+        }
+        // What a clock that jumped leaves out is counted as if it had gone on for that long.
+        let ms = now.checked_sub(self.now).unwrap_or(100).min(100);
+        let ms = u32::try_from(ms).unwrap_or(100);
+        (self.now, self.felt) = (now, Some(*felt));
+        let (all, along, across) = weight(felt);
+        if all >= 100_000 {
+            self.empty = None;
+        } else if now.saturating_sub(*self.empty.get_or_insert(now)) >= EMPTY {
+            // Nobody is there: whoever comes next has had nothing.
+            (self.account, self.map, self.shift) = (Account::new(), None, None);
+            (self.from_empty, self.checked, self.old) = (true, false, false);
+            (self.cups, self.sign, self.rest) = (false, None, false);
+        }
+        if felt.bulb >= SQUEEZED {
+            // Less, until they say "go on", however soon they let go of it.
+            self.rests(true);
+        }
+        self.books(felt, ms);
+        if felt.hands.iter().any(|hand| hand.arm != 0) {
+            return Err(End::Arm);
+        }
+        let risen = felt.hands.iter().any(|hand| {
+            let near = at(hand).wider(20_000);
+            let map = self.map_to_check();
+            let highest = map.map_or(UNSEEN, |map| map.highest(&near) + RISEN);
+            hand.height - hand.distance > highest
+        });
+        let lighter = self.map_to_check().is_some() && all < self.weight.0 / 5 * 4;
+        if risen || lighter {
+            return Err(End::Up);
+        }
+        let Some(map) = self.map.as_mut().filter(|_| !self.old) else {
+            return Ok(());
+        };
+        let gone = (along - self.weight.1, across - self.weight.2);
+        let far = |a: (i32, i32), b: (i32, i32)| a.0.abs_diff(b.0).max(a.1.abs_diff(b.1));
+        match &mut self.shift {
+            None if far(gone, map.moved()) > EASES.unsigned_abs() => {
+                self.shift = Some(Shift {
+                    to: gone,
+                    since: now,
+                });
+            }
+            None => {}
+            Some(shift) if far(gone, shift.to) > 1_000 => {
+                (shift.to, shift.since) = (gone, now);
+            }
+            Some(shift) if now.saturating_sub(shift.since) >= STILL => {
+                self.shift = None;
+                if far(gone, (0, 0)) > ANEW.unsigned_abs() {
+                    (self.old, self.checked) = (true, false);
+                    return Err(End::Moved);
+                }
+                map.set_moved(gone);
+            }
+            Some(_) => {}
+        }
+        Ok(())
+    }
+
+    fn books(&mut self, felt: &Felt, ms: u32) {
+        let fed = felt
+            .hands
+            .iter()
+            .position(|hand| hand.tool == Tool::Nozzle.number());
+        if let Some(hand) = fed {
+            self.account.pumps(hand, felt.pump, ms);
+        }
+        if let Some(map) = &self.map {
+            for (index, hand) in felt.hands.iter().enumerate().filter(|(_, h)| touches(h)) {
+                let on_edge = leans(map, hand, (hand.along, hand.across), hand.roll);
+                let under = map.here(&at(hand));
+                self.account.touches(index, hand, on_edge, &under, ms);
+            }
+        }
+        self.account.rests(ms);
+    }
+
+    /// Whether what an app asks keeps every rule, or the first that it breaks.
+    pub fn allow(&self, wanted: &Wanted) -> Result<(), Rule> {
+        // By the set, and not by the list of names, so that a rule that is missing in that is still
+        // held.
+        match self.breaks(wanted) {
+            Broken(0) => Ok(()),
+            broken => Err(broken.all().next().unwrap_or(Rule::Range)),
+        }
+    }
+
+    /// Every rule that what an app asks breaks. What is out of the table's range is asked nothing
+    /// more.
+    pub fn breaks(&self, wanted: &Wanted) -> Broken {
+        let mut broken = Broken::default();
+        broken.hold(Rule::Range, has(wanted));
+        let Some(felt) = self.felt.as_ref().filter(|_| !broken.has(Rule::Range)) else {
+            broken.hold(Rule::Where, self.felt.is_some());
+            return broken;
+        };
+        let warm = wanted.table <= 38_000 && wanted.lotion <= 40_000;
+        broken.hold(Rule::Heat, warm);
+        self.pumps(&mut broken, felt, wanted);
+        let ways = [0, 1].map(|hand| Way::of(&felt.hands[hand], &wanted.hands[hand]));
+        broken.hold(Rule::Hands, apart(&ways));
+        for ((felt, wanted), way) in felt.hands.iter().zip(&wanted.hands).zip(&ways) {
+            self.hand(&mut broken, felt, wanted, way);
+        }
+        broken
+    }
+
+    /// Lotion goes on the pad that is made for it, a little at a time. With such a pad on
+    /// both hands the table's one pump feeds the first, whichever was meant, so then none
+    /// is pumped.
+    fn pumps(&self, broken: &mut Broken, felt: &Felt, wanted: &Wanted) {
+        if wanted.pump <= 0 {
+            return;
+        }
+        let on = felt.hands.iter().zip(&wanted.hands).position(|(f, w)| {
+            f.tool == Tool::Nozzle.number() && f.locked != 0 && w.tool == Tool::Nozzle
+        });
+        let fits = on.is_some_and(|hand| {
+            let mut under = covered(&at(&felt.hands[hand]), Tool::Nozzle.reach());
+            let full = |(r, c): (usize, usize)| self.account.at(r, c).lotion > 300_000;
+            self.account.on_pad[hand] < 3_000_000
+                && !(touches(&felt.hands[hand]) && under.any(full))
+        });
+        let pads = felt
+            .hands
+            .iter()
+            .filter(|hand| hand.tool == Tool::Nozzle.number());
+        let fits = fits && pads.count() == 1;
+        let much = wanted.pump <= 1_000 && self.account.pumped < 30_000_000;
+        broken.hold(Rule::Lotion, fits && much);
+    }
+
+    /// The rules for one hand.
+    fn hand(&self, broken: &mut Broken, felt: &HandFelt, wanted: &HandWanted, way: &Way) {
+        let Some(on) = Tool::of(felt.tool) else {
+            broken.hold(Rule::Tool, false);
+            return;
+        };
+        let changes = wanted.tool != on || felt.locked == 0;
+        broken.hold(Rule::Tool, self.clean[wanted.tool as usize]);
+        broken.hold(Rule::Heat, wanted.warmth <= 42_000);
+        let reach = on.reach().max(wanted.tool.reach());
+        let map = self.map();
+        let highest = map.map_or(UNSEEN, |map| map.clear(&way.area.wider(reach)));
+        if way.low >= highest + OVER && !touches(felt) {
+            // Off the person, only what would come down with it matters. A press
+            // that is asked for in the air is there at once on the skin.
+            broken.hold(Rule::Down, wanted.press.to <= 5_000);
+            broken.hold(Rule::Squeeze, wanted.squeeze.to == 0);
+            broken.hold(Rule::Vibration, wanted.vibration == 0);
+            broken.hold(Rule::Cups, wanted.vent && wanted.suction.to == 0);
+            return;
+        }
+        broken.hold(Rule::Tool, !changes);
+        let Some(map) = map else {
+            broken.hold(Rule::Where, false);
+            return;
+        };
+        let most = map.most(&way.area, reach);
+        broken.hold(Rule::Where, most.is_some());
+        // Where nothing may touch, that is the one thing to say of the place.
+        let most = most.unwrap_or(Most {
+            force: i32::MAX,
+            pressure: i32::MAX,
+            cups: true,
+        });
+        let hand = Near {
+            felt,
+            wanted,
+            way,
+            on,
+            most,
+            map,
+        };
+        self.presses(broken, &hand);
+        self.patches(broken, &hand);
+        self.cup(broken, &hand);
+        self.rest_of_it(broken, &hand);
+    }
+
+    /// Where, how sharp, how fast it grows and comes down, and the person's own most.
+    fn presses(&self, broken: &mut Broken, hand: &Near) {
+        let (felt, wanted, way) = (hand.felt, hand.wanted, hand.way);
+        let force = hand.force();
+        broken.hold(Rule::Where, force <= hand.most.force);
+        // Turned down, it is obeyed at once and not as slowly as the app likes.
+        let quick = felt.press <= self.most + BREATH || wanted.press.fastest >= 20_000;
+        broken.hold(Rule::Wheel, wanted.press.to <= self.most && quick);
+        if hand.on_edge() {
+            // As it presses now, too: what is to fall may fall as slowly as the app likes.
+            broken.hold(Rule::Sharp, force <= 5_000);
+        }
+        broken.hold(Rule::Sharp, hand.pressure() <= hand.most.pressure);
+        // A breath takes some of a steady press away and gives it back.
+        let grows = wanted.press.to > felt.press + BREATH;
+        let fastest = if way.goes { 40_000 } else { 10_000 };
+        broken.hold(Rule::Grows, !grows || wanted.press.fastest <= fastest);
+        // A press that the height holds back would be there at once when that is let go.
+        let skin = hand.map.height(felt.along, felt.across).unwrap_or(0);
+        let free = wanted.height.to <= skin - OVER;
+        broken.hold(Rule::Grows, wanted.press.to <= 5_000 || free);
+        if !touches(felt) {
+            let slow = wanted.height.to >= felt.height || wanted.height.fastest <= 20_000;
+            broken.hold(Rule::Down, slow && wanted.press.to <= 5_000);
+            // For a moment it presses with more than twice what it is to when it lands.
+            broken.hold(Rule::Sharp, !hand.on_edge() || wanted.press.to <= 2_500);
+        }
+        let speed = wanted.along.fastest.max(wanted.across.fastest);
+        broken.hold(Rule::Down, !way.goes || speed <= 100_000);
+        broken.hold(Rule::Sideways, felt.sideways <= 8_000);
+    }
+
+    /// What the patches on its way have had.
+    fn patches(&self, broken: &mut Broken, hand: &Near) {
+        let (wanted, way) = (hand.wanted, hand.way);
+        let depth = Depth::of(hand.force(), hand.pressure());
+        for (row, column) in covered(&hand.map.here(&way.area), hand.on.reach()) {
+            let had = self.account.at(row, column);
+            broken.hold(Rule::Long, depth == Depth::Light || had.load < FULL);
+            let shakes = wanted.vibration > 0;
+            broken.hold(Rule::Vibration, !shakes || had.vibrated < 60_000);
+            let warms = wanted.warmth > 38_000;
+            broken.hold(Rule::Together, !(warms && had.cup > 0));
+            if hand.sucks() {
+                let once = !had.cupped && had.cup < 120_000;
+                broken.hold(Rule::Cups, once);
+                broken.hold(Rule::Long, had.load < FULL);
+            }
+        }
+        // What the rim only grazes gets hardly any, and hardly drags.
+        let mut middle = covered(&hand.map.here(&way.area), hand.on.reach() * 3 / 4);
+        let wet = middle.all(|(row, column)| self.account.at(row, column).lotion >= WET);
+        // The middle half of the tool, since a stroke's two ends and its sides get less time.
+        for (row, column) in covered(&hand.map.here(&way.area), hand.on.reach() / 2) {
+            let had = self.account.at(row, column);
+            let ready = match depth {
+                Depth::Light => true,
+                Depth::Moderate => had.touched >= FIRST,
+                Depth::Deep => had.touched >= FIRST && had.moderate >= FIRST,
+            };
+            broken.hold(Rule::Order, ready);
+        }
+        broken.hold(Rule::Order, depth == Depth::Light || self.from_empty);
+        broken.hold(Rule::Awake, depth < Depth::Deep || self.awake());
+        let dry = match hand.on {
+            _ if wet => i32::MAX,
+            Tool::Roller => i32::MAX,
+            Tool::Towel => 30_000,
+            _ => 15_000,
+        };
+        let slides = way.goes || way.turns;
+        broken.hold(Rule::Together, !slides || hand.force() <= dry);
+    }
+
+    /// A cup, and what holds while one does.
+    fn cup(&self, broken: &mut Broken, hand: &Near) {
+        let (felt, wanted, way) = (hand.felt, hand.wanted, hand.way);
+        if hand.sucks() {
+            let may = self.cups && self.from_empty && hand.most.cups && hand.on == Tool::Cup;
+            broken.hold(Rule::Cups, may && wanted.suction.to <= 30_000);
+            broken.hold(
+                Rule::Cups,
+                wanted.suction.fastest <= 10_000 && !hand.on_edge(),
+            );
+            broken.hold(Rule::Awake, self.awake());
+            let warm = wanted.warmth.max(felt.warmth).max(felt.face);
+            broken.hold(Rule::Together, warm <= 38_000);
+        }
+        if felt.suction.max(felt.suction_again) > 1_000 {
+            broken.hold(
+                Rule::Together,
+                wanted.height.to <= felt.height && !way.turns,
+            );
+        }
+        let strong = felt.suction.max(wanted.suction.to) > 10_000;
+        broken.hold(Rule::Together, !(way.goes && strong));
+    }
+
+    /// Squeezing, twisting, shaking and warming.
+    fn rest_of_it(&self, broken: &mut Broken, hand: &Near) {
+        let (felt, wanted) = (hand.felt, hand.wanted);
+        if wanted.squeeze.to > 0 {
+            let may = hand.on == Tool::Pads && wanted.squeeze.to <= 15_000;
+            let slow = wanted.squeeze.to <= felt.squeeze || wanted.squeeze.fastest <= 10_000;
+            broken.hold(Rule::Squeeze, may && slow && touches(felt));
+        }
+        if felt.squeeze > 2_000 {
+            // It may lift a little with the skin in it.
+            let skin = hand.map.height(felt.along, felt.across).unwrap_or(0);
+            broken.hold(Rule::Squeeze, wanted.height.to <= skin + 10_000);
+        }
+        let twist = wanted.twist;
+        let turns = twist.to.abs() <= 30_000 && twist.fastest <= 60_000;
+        broken.hold(
+            Rule::Squeeze,
+            turns || !hand.way.turns && twist.to == felt.twist,
+        );
+        if wanted.vibration > 0 {
+            let may = wanted.vibration <= 500 && hand.most.force >= 60_000;
+            broken.hold(Rule::Vibration, may);
+        }
+        broken.hold(Rule::Heat, felt.face <= 42_500 && felt.skin <= 41_000);
+        broken.hold(Rule::Awake, wanted.warmth <= 38_000 || self.awake());
+    }
+
+    fn awake(&self) -> bool {
+        let since = |sign| self.now.checked_sub(sign);
+        self.sign.and_then(since).is_some_and(|since| since < AWAKE)
+    }
+
+    /// What the keeper asks for itself: each hand that touches rests lightly where it is,
+    /// with all else off, and one that doesn't stays where it is. In a place that nothing
+    /// may touch it goes up, and with `off` both do, over all there is of the person. A cup
+    /// that holds lets go first, or it would pull.
+    pub fn own(&self, felt: &Felt, off: bool) -> Wanted {
+        let mut wanted = Wanted::away();
+        for (felt, wanted) in felt.hands.iter().zip(&mut wanted.hands) {
+            let stay = |to| Aim { to, fastest: 0 };
+            let on = Tool::of(felt.tool).unwrap_or(Tool::Broad);
+            (wanted.along, wanted.across) = (stay(felt.along), stay(felt.across));
+            (wanted.nod, wanted.roll) = (stay(felt.nod), stay(felt.roll));
+            (wanted.twist, wanted.tool) = (stay(felt.twist), on);
+            wanted.warmth = 35_000;
+            let holds = felt.suction.max(felt.suction_again) > 1_000;
+            let map = self.map();
+            let may = map.and_then(|map| map.most(&at(felt), on.reach()));
+            let rests = touches(felt) && !off && may.is_some();
+            // The map is out of date while they shift, so then it is over all there is of them.
+            let over = map
+                .filter(|_| !off)
+                .map_or(UNSEEN, |map| map.clear(&at(felt).wider(on.reach())));
+            if holds || rests {
+                // The same for as long as it lasts, and not what is read at the moment.
+                wanted.press = Aim {
+                    to: RESTS,
+                    fastest: if felt.press > RESTS { 60_000 } else { 10_000 },
+                };
+                wanted.height = Aim {
+                    to: 0,
+                    fastest: 20_000,
+                };
+            } else if touches(felt) || off || may.is_none() && felt.height < over + OVER {
+                wanted.press.to = 0;
+                // Pads that still hold skin open first, and the hand waits just off it.
+                let holds = felt.squeeze > 2_000;
+                let skin = map.and_then(|map| map.height(felt.along, felt.across));
+                wanted.height = Aim {
+                    to: match skin {
+                        Some(skin) if holds => skin + 8_000,
+                        _ => (over + 2 * OVER).max(felt.height),
+                    },
+                    fastest: 200_000,
+                };
+            } else {
+                wanted.press.to = 0;
+                wanted.height = stay(felt.height);
+            }
+        }
+        (wanted.table, wanted.lotion) = (36_000, 36_000);
+        wanted
+    }
+}
+
+/// Whether a hand touches the person, by what it reads.
+fn touches(hand: &HandFelt) -> bool {
+    hand.press > 300 || hand.suction.max(hand.suction_again) > 500
+}
+
+/// The hands stay 12 cm from each other, and each on its own side of the other.
+fn apart([one, other]: &[Way; HANDS]) -> bool {
+    let gap = |a: (i32, i32), b: (i32, i32)| (a.0 - b.1).max(b.0 - a.1).max(0) / 1_000;
+    let along = gap(one.area.along, other.area.along);
+    let across = gap(one.area.across, other.area.across);
+    let far = along * along + across * across >= 120 * 120;
+    far && one.area.across.1 < other.area.across.0
+}
+
+/// The place a hand is at.
+fn at(hand: &HandFelt) -> Area {
+    Area {
+        along: (hand.along, hand.along),
+        across: (hand.across, hand.across),
+    }
+}
+
+/// Whether a hand at a place, rolled so far, lies on its tool's edge.
+fn leans(map: &Map, hand: &HandFelt, (along, across): (i32, i32), roll: i32) -> bool {
+    let skin = map.lean(along, across).unwrap_or(0);
+    hand.tool != Tool::Tip.number()
+        && roll.abs_diff(skin).max(hand.nod.unsigned_abs()) > LEANS.unsigned_abs()
+}
+
+/// A hand on or near the person, and what is asked of it.
+struct Near<'a> {
+    felt: &'a HandFelt,
+    wanted: &'a HandWanted,
+    way: &'a Way,
+    on: Tool,
+    most: Most,
+    map: &'a Map,
+}
+
+impl Near<'_> {
+    /// The most it presses with on its way: what it is to press with, or what it does now, but for
+    /// what a breath adds.
+    fn force(&self) -> i32 {
+        self.wanted.press.to.max(self.felt.press - BREATH)
+    }
+
+    /// Whether it lies on its edge now, or would.
+    fn on_edge(&self) -> bool {
+        let now = (self.felt.along, self.felt.across);
+        let roll = ahead(self.felt.roll, self.wanted.roll).2;
+        let nod = self.on != Tool::Tip && self.wanted.nod.to.abs() > LEANS;
+        nod || leans(self.map, self.felt, now, self.felt.roll)
+            || leans(self.map, self.felt, self.way.then, roll)
+    }
+
+    fn pressure(&self) -> i32 {
+        pressure(
+            self.force(),
+            if self.on_edge() { EDGE } else { self.on.area() },
+        )
+    }
+
+    /// Whether a cup is asked to hold.
+    fn sucks(&self) -> bool {
+        !self.wanted.vent || self.wanted.suction.to > 0
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::{Account, Keeper, Map};
+
+    impl Keeper {
+        pub(crate) fn account_mut(&mut self) -> &mut Account {
+            &mut self.account
+        }
+
+        pub(crate) fn map_mut(&mut self) -> &mut Map {
+            self.map.as_mut().unwrap()
+        }
+
+        /// As if it had started with the person there already.
+        pub(crate) fn came_late(&mut self) {
+            self.from_empty = false;
+        }
+    }
+}

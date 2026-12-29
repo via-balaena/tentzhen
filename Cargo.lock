@@ -2818,6 +2818,14 @@ name = "tentzhen-massage"
 version = "0.0.0"
 dependencies = [
  "tentzhen-dock",
+ "tentzhen-massage-parts",
+]
+
+[[package]]
+name = "tentzhen-massage-parts"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
 ]
 
 [[package]]
@@ -2861,6 +2869,15 @@ dependencies = [
  "pulldown-cmark",
  "tentzhen-records",
  "tentzhen-warehouse",
+]
+
+[[package]]
+name = "tentzhen-touch"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+ "tentzhen-massage",
+ "tentzhen-massage-parts",
 ]
 
 [[package]]
