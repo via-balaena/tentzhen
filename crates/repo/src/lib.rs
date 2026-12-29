@@ -2903,13 +2903,28 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     }
 
     /// The brain's panel, guard and apps are for partitions on seL4, and speak to a machine in the
-    /// dock's words, so their crate depends on those alone.
+    /// dock's words, so their crate depends on those and on the massage table's own crates: its
+    /// parts by name, the guard's rules, its app, and the pretend table that stands in for a
+    /// machine. The trusted parts name neither the app's crate nor the pretend table's.
     #[test]
-    fn the_menu_depends_on_the_dock_s_words_alone() {
+    fn the_menu_depends_on_the_dock_s_words_and_the_table_s_crates_alone() {
         assert_eq!(
             dependencies_of("firmware/menu", "dependencies"),
-            ["tentzhen-dock"]
+            [
+                "tentzhen-dock",
+                "tentzhen-massage",
+                "tentzhen-massage-parts",
+                "tentzhen-masseur",
+                "tentzhen-touch"
+            ]
         );
+        for part in ["care", "guard", "kinds", "panel", "screen"] {
+            let path = format!("firmware/menu/src/{part}.rs");
+            let code = fs::read_to_string(root().join(&path)).unwrap();
+            for of in ["tentzhen_masseur", "tentzhen_massage::"] {
+                assert!(!code.contains(of), "{path} names {of}");
+            }
+        }
         for kind in ["build-dependencies", "dev-dependencies"] {
             assert_eq!(
                 dependencies_of("firmware/menu", kind),

@@ -6,8 +6,10 @@
 //! it shows, the live app its ask, the machine its answer.
 
 use tentzhen_dock::{Aims, Message};
+use tentzhen_massage::room::Room;
 
-use crate::apps::{App, BackAndForth, Canvas, Checkup, Draw, Look};
+use crate::apps::{App, BackAndForth, Canvas, Checkup, Draw, Look, Massage};
+use crate::care::Says;
 use crate::guard::{Guard, Order, Refused, Shown, Want};
 use crate::kinds::KINDS;
 use crate::panel::{Damaged, Panel};
@@ -17,6 +19,8 @@ use crate::screen::Screen;
 
 /// How long a round is, in milliseconds: six parts of 2 ms each.
 pub const ROUND: u64 = 12;
+/// The place in [`World::plug`] of the massage table.
+pub const TABLE: usize = 3;
 
 /// A part that can be hung, for a test: it does nothing in its turn, and what it left stays.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -32,6 +36,8 @@ pub struct World {
     pub guard: Guard,
     /// The machines, one of which can be plugged in.
     pub machines: [Machine; 3],
+    /// The massage table and whoever lies on it, if there is one.
+    pub room: Option<Room>,
     pub plugged: Option<usize>,
     pub hung: Option<Part>,
     pub shown: Shown,
@@ -39,12 +45,14 @@ pub struct World {
     pub sent: Option<Message>,
     /// What the guard said to the live app's last ask.
     pub answered: Option<Result<(), Refused>>,
-    order: Order,
+    /// What the panel said last, and what the live app asked last, which a test may change.
+    pub order: Order,
+    pub asked: Option<(App, u32, Aims)>,
     answer: Option<Message>,
-    asked: Option<(App, u32, Aims)>,
     back_and_forth: BackAndForth,
     draw: Draw,
-    canvas: Canvas,
+    massage: Massage,
+    pub canvas: Canvas,
 }
 
 impl World {
@@ -62,6 +70,7 @@ impl World {
                 Machine::plotter(number.wrapping_add(2_000_000)),
                 Machine::stranger(number.wrapping_add(3_000_000)),
             ],
+            room: None,
             plugged: None,
             hung: None,
             sent: None,
@@ -69,11 +78,13 @@ impl World {
             order: Order {
                 beat: 0,
                 want: Want::Stop,
+                says: Says::default(),
             },
             answer: None,
             asked: None,
             back_and_forth: BackAndForth::new(),
             draw: Draw::new(HOUSE),
+            massage: Massage::new(),
             canvas: Canvas::EMPTY,
         }
     }
@@ -83,6 +94,9 @@ impl World {
         self.plugged = machine;
         for (index, each) in self.machines.iter_mut().enumerate() {
             each.open = Some(index) != machine;
+        }
+        if let Some(room) = &mut self.room {
+            room.table.open = machine != Some(TABLE);
         }
         // What was on the wire goes with it.
         self.answer = None;
@@ -112,12 +126,15 @@ impl World {
         if self.hung != Some(Part::App)
             && let Some((app, press)) = self.shown.live
         {
+            let (more, next) = self.panel.more_and_next();
             let look = Look {
                 press: Some(press),
                 running: self.shown.open,
                 readings: self.shown.readings,
                 things: self.shown.things,
                 wheel: self.panel.wheel(),
+                more,
+                next,
             };
             let canvas = &mut self.canvas;
             let asks = match app {
@@ -127,6 +144,7 @@ impl World {
                 }
                 App::BackAndForth => self.back_and_forth.turn(&look, canvas),
                 App::Draw => self.draw.turn(&look, canvas),
+                App::Massage => self.massage.turn(&look, self.guard.care(), canvas),
             };
             self.asked = asks.map(|aims| (app, press, aims));
         }
@@ -134,6 +152,13 @@ impl World {
         for (index, machine) in self.machines.iter_mut().enumerate() {
             let message = self.sent.as_ref().filter(|_| self.plugged == Some(index));
             if let Some(answer) = machine.turn(self.now, message) {
+                self.answer = Some(answer);
+            }
+        }
+        if let Some(room) = &mut self.room {
+            let message = self.sent.as_ref().filter(|_| self.plugged == Some(TABLE));
+            let ms = i32::try_from(ROUND).unwrap_or(0);
+            if let Some(answer) = room.turn(ms, message) {
                 self.answer = Some(answer);
             }
         }

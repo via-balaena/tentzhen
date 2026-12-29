@@ -188,7 +188,7 @@ test = "tentzhen-dock on_a_clock_that_stands_still_a_target_never_runs_out"
 [[stage]]
 stage = 2
 closed = false
-shows = "the menu: a panel that takes keys, a guard, a checkup and two apps, and pretend machines to plug in, each in a partition of its own on QEMU"
+shows = "the menu: a panel that takes keys, a guard, a checkup and three apps, and pretend machines to plug in, each in a partition of its own on QEMU"
 
 [[stage.claim]]
 id = "menu-own"
@@ -254,6 +254,11 @@ test = "tentzhen-menu the_terminal_comes_to_show_the_page_and_no_turn_sends_more
 id = "table-lets-go"
 says = "The pretend massage table lets go by itself: with 150 people thrown, tools, places, presses and suctions thrown, and the run ended at a moment thrown by a key, the wire, the bulb, a power cut or silence, each hand was off the person within three seconds, and no cup was pulled off with more than 1.1 kPa left in it. What goes on in it is numbers, and how fast a spring, a vent and a hand are is made up."
 test = "tentzhen-massage at_any_moment_of_anything_the_hands_let_go"
+
+[[stage.claim]]
+id = "table-left"
+says = "When the person gets off while the hands still go up, the pretend table takes it for a fault, and one reset by a person clears it: the hands go to their places and it can be started again."
+test = "tentzhen-massage a_table_that_was_left_is_ready_after_a_reset"
 
 [[stage.claim]]
 id = "table-order"
@@ -369,6 +374,91 @@ test = "tentzhen-touch no_app_is_heard_before_the_map_is_made_and_checked"
 id = "touch-cut-short"
 says = "A look that a stop cut short is begun again from nothing: with another person on the table then, a lower one, the map is of them, within 2 cm at 48 places."
 test = "tentzhen-touch a_look_cut_short_counts_for_nothing"
+
+[[stage.claim]]
+id = "touch-next"
+says = "When the table has been seen empty, the wheel is back where it always begins, and each tool that touched the person before is no longer marked clean, while one that touched nobody still is."
+test = "tentzhen-touch the_next_person_finds_it_as_it_begins"
+
+[[stage.claim]]
+id = "touch-unread"
+says = "After ten seconds with no reading of the table, or with a clock that went back, no app is heard until the hands have looked again and a helper has said yes; nothing more than light is allowed until the table has been seen empty; a yes to cups and a sign of being awake no longer count; and a place the person said \"not here\" of is still kept off. After a millisecond less than ten seconds none of that is so."
+test = "tentzhen-touch a_table_that_went_unread_is_looked_at_anew"
+
+[[stage.claim]]
+id = "touch-unread-time"
+says = "Nine seconds that went unread count for the place under a hand as nine seconds of what is read after them."
+test = "tentzhen-touch the_time_that_went_unread_is_counted"
+
+[[stage.claim]]
+id = "menu-table-whole"
+says = "On the Mac, with every part in one program: on eight pretend people a whole massage is worked by the panel's keys alone, from marking the tools clean and saying yes to each line of the map to the last touch. The guard refuses nothing the app asks, the judge finds no harm, and the run ends by itself with both hands off within five seconds. When that person has got up, the next start is refused until a helper marks the tools clean again."
+test = "tentzhen-menu a_whole_massage_by_keys_alone"
+
+[[stage.claim]]
+id = "menu-table-search"
+says = "On the Mac: 16 pretend people for ten minutes each, with keys, shifts, coughs, squeezes of the bulb, plugs and hung parts thrown at it, and for every other one an app that makes the worst of what it asks for three seconds of each twelve. The judge finds no harm, and each Target the guard sends is inside the table's limits and in a run that a person started. More people have been tried by hand (`docs/massage-table.md`). Not a proof of every ask."
+test = "tentzhen-menu whatever_anyone_does_at_the_table_nobody_is_harmed"
+
+[[stage.claim]]
+id = "menu-table-keys"
+says = "While a person is touched, each of the 256 bytes but the wheel's two and the five of the person's own, and a byte that came in damaged, has the panel want a Stop. Five of those, tried through to the table, have the guard say Stop in the round they come in and both hands off within 0.2 seconds, with no harm."
+test = "tentzhen-menu any_key_but_the_person_s_own_stops_the_hands"
+
+[[stage.claim]]
+id = "menu-table-words"
+says = "Worked by keys on one pretend person: the wheel goes from 2.5 to 60 N by 2.5 N a notch, and a notch back from the softest is felt at once. \"Rest\", or a light squeeze of the bulb, has the hands rest until \"go on\". \"More here\" keeps the hand within ten centimetres for the six seconds it was watched. After \"not here\" the place under it bears nothing. \"Next\" goes through the parts of the massage, and one started after a stop begins with the first."
+test = "tentzhen-menu each_word_does_what_it_says"
+
+[[stage.claim]]
+id = "menu-table-hung"
+says = "On the Mac: with the panel hung both hands are off the person within 0.2 seconds, and with the guard or the app hung within 2.5, since the table then lets go gently by itself. The judge finds no harm, and nothing starts again when the part does."
+test = "tentzhen-menu with_a_part_hung_the_hands_let_go"
+
+[[stage.claim]]
+id = "menu-table-heard"
+says = "What an app asks in each turn while the hands look and while the map waits for a helper is never sent, and a yes to the map before or after this one opens nothing."
+test = "tentzhen-menu no_app_and_no_other_map_s_yes_reaches_the_person"
+
+[[stage.claim]]
+id = "menu-table-cut-short"
+says = "A look that is stopped after forty seconds is begun anew by the next start, and so is a helper's check that was stopped after two of its three lines. While the hands look, the wheel is the person's, and Enter is a Stop."
+test = "tentzhen-menu a_look_and_a_check_that_were_cut_short_begin_again"
+
+[[stage.claim]]
+id = "menu-table-helper"
+says = "The panel names the line a helper is asked about and says how far from the table's foot it is, as they move it by 5 mm a notch and no further than 10 cm, and the map gets the three lines as they were left."
+test = "tentzhen-menu the_helper_sees_which_line_it_is_and_where"
+
+[[stage.claim]]
+id = "menu-table-moves"
+says = "A shift of 6 cm ends the run, and the next one begins with a new look. Getting up under the hands ends it too, the panel says that the table has a fault, and after a person's reset it is ready and starts nothing. The judge finds no harm in either."
+test = "tentzhen-menu a_person_who_moves_or_gets_up_ends_it"
+
+[[stage.claim]]
+id = "menu-table-away"
+says = "Unplugged with the hands on a person, the table has them off within 0.2 seconds. Back after 6 seconds the guard still has the map. After 11, or with another machine plugged in between, the hands have to look again and only a light touch is allowed; and in the second case what was said for the one before, the tools' being clean and the wheel, no longer counts."
+test = "tentzhen-menu a_table_that_was_away_is_looked_at_anew"
+
+[[stage.claim]]
+id = "menu-table-other"
+says = "While the guard waits for a machine to stand still, the readings of another table of the same kind are not taken for this one's."
+test = "tentzhen-menu another_table_s_readings_are_not_this_one_s"
+
+[[stage.claim]]
+id = "menu-table-asks"
+says = "Five minutes after the last key the panel asks on its own line whether the person is awake, and any of their keys takes that away."
+test = "tentzhen-menu the_panel_asks_whether_they_are_awake"
+
+[[stage.claim]]
+id = "menu-table-refused"
+says = "The app is told when what it asks is refused, and goes on to its next part before the guard would end the run."
+test = "tentzhen-menu the_app_is_told_what_is_refused"
+
+[[stage.claim]]
+id = "menu-table-checkup"
+says = "The checkup reads the massage table, sends it nothing but questions, and the person's own \"rest\" is then a Stop."
+test = "tentzhen-menu the_checkup_of_a_table_moves_nothing"
 
 [[stage.claim]]
 id = "massage-whole"

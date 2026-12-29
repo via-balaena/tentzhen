@@ -292,7 +292,9 @@ only to refusing what they say they refuse, and nothing here shows that they are
 
 **A session** begins when a person lies on an empty table and ends when the table has read empty for
 two seconds. Stop doesn't end it: the accounts, the marks and the cups used are kept. If the brain
-starts afresh with someone on the table, there is only light touch until it is empty.
+starts afresh with someone on the table, there is only light touch until it is empty. The same goes
+for a table that went unread for ten seconds, and the hands look again too. When a session ends the
+wheel goes back to where it begins, and the tools that touched someone are no longer marked clean.
 
 What sources there are for the numbers: skin is said to be harmed by 44 °C held for 6 hours, and in
 about half the time for each degree more (slides that cite Moritz and Henriques, as summarised).
@@ -364,7 +366,8 @@ Done 2026-12-29, in `firmware/dock` (`machine-dock.md`, "What is built"):
 **Left out, since nothing would act on it:** a word from each thing for what letting go does with
 it. The brain's file for this kind of machine says it to the person.
 
-**Still to come, in the brain:** five more keys that aren't Stop, for this kind of machine only.
+**In the brain** the panel has the five keys for this kind of machine only. On any other they are
+Stop, as before.
 
 **On a real line:** a Target for 31 things and a Status of 51 are 515 bytes, 44.7 ms at 115,200 baud
 and 5.6 ms at 921,600 (computed). The simulation has no line. The slider goes on working, as a
@@ -406,8 +409,7 @@ thing it is let do, harmed nobody: the second one was tried last on 300 people f
 with `PEOPLE=300` set for the test `a_hostile_app_harms_nobody`. While the rules were being written
 it did harm in five searches, to six of 96 people, three of 24, and one, three and two of 300, each
 time through a hole in the rules or in the table that is now closed and has a test. With one rule
-taken away it does harm, for each of the four rules this was tried with. The brain's guard doesn't
-call any of it yet.
+taken away it does harm, for each of the four rules this was tried with.
 
 **The massage app** (2026-12-29), in `firmware/masseur`: the conductor, and Long strokes with both
 hands. It makes its lanes from the guard's map, by the room there is for each press; begins light
@@ -416,8 +418,33 @@ back; lands both hands together, warm and with 2 N; keeps one hand on the person
 changes its tool; and leaves over a few seconds. It gives way to every key above, and to a person
 who may be asleep. On 300 pretend people, tried once with `PEOPLE=300`, not one of its asks was
 refused and nobody was harmed, and 283 of them had room for firm strokes. Nothing trusts it: six
-hostile twins of it do harm with no guard and none with one. It isn't on the brain's menu yet, and
-has no lotion in it, so its firm strokes are the roller's.
+hostile twins of it do harm with no guard and none with one. It has no lotion in it, so its firm
+strokes are the roller's.
+
+**On the brain's menu** (2026-12-29), in `firmware/menu`: the table is one more machine to plug in,
+and Massage is its app. The guard keeps the rules' session for as long as that table is there, gives
+them every reading of the table's own, and sends what they let through or their own move, never an
+app's ask as it is. So the whole of it can be worked by keys, as a person and a helper would:
+
+`cargo run -p tentzhen-menu --example play fast`, in a terminal of 80 columns and 33 rows. `fast` is
+ten times as fast, since the look takes a minute. `4` plugs the table in and `L` has someone lie
+down. `c` says that every tool is clean, and Enter starts. When the hands have looked, `,` and `.`
+move each of the three lines and Enter says that it is right: the last line on the terminal says
+where they really are, as a helper would see it. Then `n`, `r`, `g`, `m` and `x` are not here, rest,
+go on, more here and next. The capital letters are what the person does: shift, cough, squeeze the
+bulb, get up.
+
+On 300 pretend people for ten minutes each, tried once with `PEOPLE=300`, with keys, shifts, coughs,
+squeezes, plugs and hung parts thrown at it, and every other person's app a hostile one, nobody was
+harmed. **Wiring it in showed three gaps in the rules:** a tool stayed marked clean after it had
+touched someone, the next person got the last one's wheel, and a table that had been unplugged for
+minutes was taken to have the same person on it. The rules see to all three now. After ten seconds
+unread (*made up*) nothing touches until the hands have looked again, and then only lightly until
+the table has been seen empty.
+
+**Not there yet:** the hands' lights don't show the lines, the panel's soft question is a line on
+the screen, nothing asks what the person would like or whether to start at all, and the panel can't
+tell whose hand pressed a key, so a helper's counts as a sign that the person is awake.
 
 **A hard stroke needs a narrow tool.** Between the margin beside the spine and the thin edge of the
 ribs, a broad pad has room for its full force on both sides on 15 of 200 pretend people, the two
@@ -450,8 +477,8 @@ Nothing in it is bought.
 2. **The body and the judge,** before any app, so that the judge isn't written to suit one. Done.
 3. **The guard's rules** and the map, with the hostile apps and the controls. Done.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
-   seen from above. Its app is done, and is not on the menu yet. Then Warmth, Lotion, Kneading,
-   Knots and Cups, one at a time, each with its hostile twin.
+   seen from above. Done 2026-12-29. Then Warmth, Lotion, Kneading, Knots and Cups, one at a time,
+   each with its hostile twin.
 5. **On QEMU,** each part in a partition of its own, as `machine-dock.md`'s stage 2 has it.
 
 ## Not planned here

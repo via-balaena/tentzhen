@@ -7,17 +7,34 @@
 //!   that a key hit over and over stops the machine and doesn't start it again. The same when
 //!   another machine is there, so that a key meant for the menu before it starts nothing.
 //!
+//! - **A machine that touches people has five keys more that aren't a Stop** ([`NOT_HERE`] and the
+//!   others). They and the wheel go to the guard, and only "more here" and "next" to the app. While
+//!   a helper is to look at the lines of the map, the wheel moves a line and [`PICK`] says that it
+//!   is right.
+//!
 //! The wheel's keys are one byte each. An arrow key sends several, and the first would be a Stop.
 
 use tentzhen_dock::{Does, Ended, Unit};
 
+use tentzhen_touch::keeper::{End, Holds};
+use tentzhen_touch::session::Stage;
+
 use crate::apps::{App, Canvas, ROWS};
+use crate::care::{LINE_NOTCHES, Says, Touch, moved};
 use crate::guard::{Order, Place, Shown, Want, Why};
 use crate::screen::{Screen, WIDTH};
 
 pub const BACK: u8 = b',';
 pub const ON: u8 = b'.';
 pub const PICK: [u8; 2] = *b"\r\n";
+/// The person's own, on a machine that touches them.
+pub const NOT_HERE: u8 = b'n';
+pub const REST: u8 = b'r';
+pub const GO_ON: u8 = b'g';
+pub const MORE: u8 = b'm';
+pub const NEXT: u8 = b'x';
+/// A helper says that every tool is clean, while nothing runs.
+pub const CLEAN: u8 = b'c';
 /// How long the keys have to be quiet, in milliseconds.
 pub const QUIET: u64 = 500;
 
@@ -25,6 +42,7 @@ pub const QUIET: u64 = 500;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Damaged;
 
+#[derive(Clone)]
 pub struct Panel {
     beat: u32,
     press: u32,
@@ -36,6 +54,12 @@ pub struct Panel {
     hush: Option<u64>,
     /// The machine the menu is for.
     machine: Option<(u16, u32)>,
+    says: Says,
+    /// How often "more here" and "next" were said since the start.
+    more: u32,
+    next: u32,
+    /// The map whose lines a helper is looking at, which line it is, and how far each was moved.
+    lines: (u32, usize, [i32; 3]),
 }
 
 impl Panel {
@@ -48,6 +72,18 @@ impl Panel {
             wheel: 0,
             hush: Some(0),
             machine: None,
+            says: Says {
+                keys: 0,
+                not_here: 0,
+                rests: 0,
+                rest: false,
+                wheel: 0,
+                clean: 0,
+                agrees: None,
+            },
+            more: 0,
+            next: 0,
+            lines: (0, 0, [0; 3]),
         }
     }
 
@@ -60,7 +96,13 @@ impl Panel {
 
     /// Takes a key.
     pub fn key(&mut self, now: u64, key: Result<u8, Damaged>, shown: &Shown) {
-        if let Want::Run { .. } = self.want {
+        if let Want::Run { app, .. } = self.want {
+            if let (true, Some(touch), Ok(key)) = (app.touches(), &shown.touch, key)
+                && self.says(key, touch)
+            {
+                self.says.keys = self.says.keys.wrapping_add(1);
+                return;
+            }
             match key {
                 Ok(BACK) => self.wheel = self.wheel.saturating_sub(1),
                 Ok(ON) => self.wheel = self.wheel.saturating_add(1),
@@ -75,11 +117,16 @@ impl Panel {
         match key {
             Ok(BACK) => self.pick = self.pick.saturating_sub(1),
             Ok(ON) if self.pick + 1 < Self::menu(shown).count() => self.pick += 1,
+            Ok(CLEAN) if shown.touch.is_some() => {
+                self.says.clean = self.says.clean.wrapping_add(1);
+            }
             Ok(key) if PICK.contains(&key) && shown.place == Place::Ready => {
                 // If this machine is new to the panel, `turn` stops this again before it is wanted.
                 if let Some(app) = Self::menu(shown).nth(self.pick) {
                     self.press = self.press.wrapping_add(1);
-                    self.wheel = 0;
+                    (self.wheel, self.more, self.next) = (0, 0, 0);
+                    self.lines = (0, 0, [0; 3]);
+                    self.says.keys = self.says.keys.wrapping_add(1);
                     self.want = Want::Run {
                         app,
                         press: self.press,
@@ -88,6 +135,37 @@ impl Panel {
             }
             _ => {}
         }
+    }
+
+    /// Takes a key while an app that touches people is live, if it is one that isn't a Stop.
+    fn says(&mut self, key: u8, touch: &Touch) -> bool {
+        let one = |count: &mut u32| *count = count.wrapping_add(1);
+        let checks = touch.stage == Stage::Checks;
+        if checks && self.lines.0 != touch.map {
+            self.lines = (touch.map, 0, [0; 3]);
+        }
+        let (map, line, by) = &mut self.lines;
+        match (key, by.get_mut(*line).filter(|_| checks)) {
+            (BACK, Some(by)) => *by = (*by - 1).max(-LINE_NOTCHES),
+            (ON, Some(by)) => *by = (*by + 1).min(LINE_NOTCHES),
+            (key, Some(_)) if PICK.contains(&key) => {
+                *line += 1;
+                if *line == by.len() {
+                    self.says.agrees = Some((*map, *by));
+                }
+            }
+            (BACK, None) => self.says.wheel = self.says.wheel.wrapping_sub(1),
+            (ON, None) => self.says.wheel = self.says.wheel.wrapping_add(1),
+            (NOT_HERE, _) => one(&mut self.says.not_here),
+            (REST | GO_ON, _) => {
+                one(&mut self.says.rests);
+                self.says.rest = key == REST;
+            }
+            (MORE, _) => one(&mut self.more),
+            (NEXT, _) => one(&mut self.next),
+            _ => return false,
+        }
+        true
     }
 
     fn stop(&mut self, now: u64) {
@@ -117,12 +195,18 @@ impl Panel {
         Order {
             beat: self.beat,
             want: self.want,
+            says: self.says,
         }
     }
 
     /// The notches the live app's wheel has turned.
     pub fn wheel(&self) -> i32 {
         self.wheel
+    }
+
+    /// How often "more here" and "next" were said since the live app's start.
+    pub fn more_and_next(&self) -> (u32, u32) {
+        (self.more, self.next)
     }
 
     /// Whether a key would do something now.
@@ -137,6 +221,7 @@ impl Panel {
         screen.text(0, 0, b"TENTZHEN BRAIN");
         let state: &[u8] = match (shown.place, shown.kind, shown.machine) {
             (Place::Nobody, ..) => b"nothing answers: plug a machine in",
+            (Place::Settling, ..) if shown.fault => b"it has a fault: see to it, and reset it",
             (Place::Settling, ..) => b"stopping it, and asking who it is",
             (_, Some(kind), _) => kind.name.as_bytes(),
             (_, None, _) => b"a machine I don't know: look only",
@@ -148,11 +233,14 @@ impl Panel {
         if let Want::Run { app, .. } = self.want {
             screen.text(row, 0, b"running:");
             screen.text(row, 9, app.name().as_bytes());
-            screen.text(
-                row + 1,
-                0,
-                b", and . turn the wheel    ANY OTHER KEY STOPS IT",
-            );
+            match &shown.touch {
+                Some(touch) if app.touches() => self.person(touch, screen),
+                _ => screen.text(
+                    row + 1,
+                    0,
+                    b", and . turn the wheel    ANY OTHER KEY STOPS IT",
+                ),
+            }
         } else {
             for (line, app) in Self::menu(shown).enumerate() {
                 if line == self.pick {
@@ -171,17 +259,26 @@ impl Panel {
                 _ => b"",
             };
             screen.text(6, 0, help);
+            if let Some(touch) = &shown.touch {
+                let light: &[u8] = b"only lightly: I haven't seen it empty";
+                match (touch.clean, touch.light_only) {
+                    (false, _) => screen.text(7, 0, b"c every tool is clean"),
+                    (true, true) => screen.text(7, 0, light),
+                    (true, false) => screen.text(7, 0, b"every tool is clean"),
+                }
+            }
         }
 
         if let (Some(things), Some(readings)) = (shown.things, shown.readings) {
             let names = shown.kind.map_or(&[][..], |kind| kind.limits);
-            for (line, (thing, at)) in things.list().iter().zip(readings.list()).enumerate() {
-                let row = 8 + line;
-                // The app's space begins below.
-                if row >= APP {
-                    break;
-                }
-                let name = names.get(line).map_or("?", |limit| limit.name);
+            let all = things.list().iter().zip(readings.list()).enumerate();
+            let shows = |(place, _): &(usize, _)| {
+                let kind = shown.kind;
+                kind.is_none_or(|kind| kind.shows.contains(place))
+            };
+            // The app's space begins below them.
+            for (row, (place, (thing, at))) in (8..APP).zip(all.filter(shows)) {
+                let name = names.get(place).map_or("?", |limit| limit.name);
                 screen.text(row, 0, name.as_bytes());
                 screen.bar(row, 10, *at, thing.low, thing.high);
                 let (tenths, unit) = tenths(*at, thing.unit);
@@ -198,6 +295,52 @@ impl Panel {
                 screen.text(APP + line, 5, cells);
             }
         }
+    }
+}
+
+/// What a line of the map is called.
+const LINES: [&[u8]; 3] = [b"the hips' edge", b"the neck's edge", b"the spine"];
+
+impl Panel {
+    /// The lines for whoever is being touched, and for the helper.
+    fn person(&self, touch: &Touch, screen: &mut Screen) {
+        let stage: &[u8] = match touch.stage {
+            Stage::Looks => b"the hands look you over",
+            Stage::Checks => b"a helper checks the map",
+            Stage::Open => b"",
+        };
+        screen.text(2, 26, stage);
+        screen.text(5, 0, b"ANY OTHER KEY STOPS IT");
+        if let (Stage::Checks, Some(lines)) = (touch.stage, touch.lines) {
+            let (_, line, by) = match self.lines {
+                lines if lines.0 == touch.map => lines,
+                _ => (0, 0, [0; 3]),
+            };
+            let at = [lines.hips, lines.neck, lines.middle];
+            if let (Some(name), Some(at), Some(by)) = (LINES.get(line), at.get(line), by.get(line))
+            {
+                screen.text(3, 0, name);
+                screen.text(3, 16, b"is at");
+                screen.number(3, 21, moved(*at, *by) / 100);
+                screen.text(3, 32, b"mm?");
+            }
+            screen.text(4, 0, b", and . move it    Enter: that is right");
+            return;
+        }
+        screen.text(3, 0, b"n not here  r rest  g go on  m more here  x next");
+        screen.text(4, 0, b", softer  . harder    at most");
+        screen.number(4, 29, touch.most / 100);
+        screen.text(4, 40, b"N");
+        let now: &[u8] = match (touch.holds, touch.stage) {
+            (Some(Holds::Shift), _) => b"you moved: the hands wait",
+            (Some(Holds::Rest), _) => b"resting, until you say go on",
+            // Asked by the panel alone, and never by an app.
+            (None, Stage::Open) if touch.awake_for == 0 => {
+                b"still awake? any key above says so. It stays light"
+            }
+            _ => b"",
+        };
+        screen.text(6, 0, now);
     }
 }
 
@@ -218,6 +361,15 @@ fn why_text(why: Why) -> &'static [u8] {
         Why::Panel => b"the panel stood still",
         Why::Silent => b"the machine stopped answering",
         Why::NotNow => b"it couldn't start then",
+        Why::NotClean => b"say that every tool is clean first",
+        Why::Touch(end) => match end {
+            End::Broken => b"the table's readings make no sense",
+            End::Arm => b"something touches a hand",
+            End::Up => b"you are getting up",
+            End::Moved => b"you moved far: it has to look again",
+            End::Refused(_) => b"the app asked for what isn't allowed",
+            End::Nobody => b"nobody's back is there",
+        },
         Why::Machine(ended) => match ended {
             Ended::RanOut => b"the app asked for nothing more",
             Ended::Button => b"the stop button",

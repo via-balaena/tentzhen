@@ -31,6 +31,10 @@ const STILL: u64 = 1_000;
 /// How long the feet have to read nothing before nobody is there, in milliseconds: one bad reading
 /// must not wipe out what the person has had.
 const EMPTY: u64 = 2_000;
+/// How long the table may go unread before someone else may have lain down on it, in milliseconds.
+const UNREAD: u64 = 10_000;
+/// The most the hands press with until the person turns the wheel, in thousandths of a newton.
+const USUAL: i32 = 35_000;
 /// The least pressure in the bulb that is a squeeze, in pascals. A hard one is the table's to
 /// see to, and trips its relay.
 const SQUEEZED: i32 = 5_000;
@@ -197,6 +201,8 @@ pub struct Keeper {
     /// The helper's yes to cups, and to each tool that is clean.
     cups: bool,
     clean: [bool; Tool::ALL.len()],
+    /// The tools that have touched whoever lies there.
+    used: [bool; Tool::ALL.len()],
     refused: Option<u64>,
 }
 
@@ -275,11 +281,12 @@ impl Keeper {
             from_empty: false,
             weight: (0, 0, 0),
             shift: None,
-            most: 35_000,
+            most: USUAL,
             sign: None,
             rest: false,
             cups: false,
             clean: [false; Tool::ALL.len()],
+            used: [false; Tool::ALL.len()],
             refused: None,
         }
     }
@@ -353,6 +360,18 @@ impl Keeper {
         self.map.as_ref().filter(|_| !self.old)
     }
 
+    /// Whether a helper has marked every tool clean, since the person before was last touched.
+    pub fn all_clean(&self) -> bool {
+        self.clean == [true; Tool::ALL.len()]
+    }
+
+    /// Whether nothing but a light touch is allowed, since the table was not seen empty before this
+    /// person lay on it.
+    pub fn is_light_only(&self) -> bool {
+        !self.from_empty
+    }
+
+    /// Why it moves the hands itself, if it does.
     pub fn holds(&self) -> Option<Holds> {
         if self.shift.is_some() {
             Some(Holds::Shift)
@@ -408,16 +427,21 @@ impl Keeper {
         }
     }
 
-    /// Takes in what the table reads, in a run or not. `now` is in milliseconds, and goes on by
-    /// less than a tenth of a second from one to the next.
+    /// Takes in what the table reads, in a run or not. `now` is in milliseconds. After [`UNREAD`]
+    /// without a reading it doesn't know who lies there.
     pub fn look(&mut self, now: u64, felt: &Felt) -> Result<(), End> {
         if !reads(felt) {
             // What was read last goes on counting, and nothing is allowed on it: the run is over.
             return Err(End::Broken);
         }
-        // What a clock that jumped leaves out is counted as if it had gone on for that long.
-        let ms = now.checked_sub(self.now).unwrap_or(100).min(100);
-        let ms = u32::try_from(ms).unwrap_or(100);
+        // The time that went unread is counted as if what is read now had gone on for all of it,
+        // and a clock that went back says nothing of how long that was.
+        let ms = now.checked_sub(self.now).unwrap_or(UNREAD).min(UNREAD);
+        if ms == UNREAD {
+            (self.old, self.checked, self.shift) = (true, false, None);
+            (self.from_empty, self.cups, self.sign) = (false, false, None);
+        }
+        let ms = u32::try_from(ms).unwrap_or(u32::MAX);
         (self.now, self.felt) = (now, Some(*felt));
         let (all, along, across) = weight(felt);
         if all >= 100_000 {
@@ -427,6 +451,10 @@ impl Keeper {
             (self.account, self.map, self.shift) = (Account::new(), None, None);
             (self.from_empty, self.checked, self.old) = (true, false, false);
             (self.cups, self.sign, self.rest) = (false, None, false);
+            self.most = USUAL;
+            for (clean, used) in self.clean.iter_mut().zip(&mut self.used) {
+                *clean &= !core::mem::take(used);
+            }
         }
         if felt.bulb >= SQUEEZED {
             // Less, until they say "go on", however soon they let go of it.
@@ -482,6 +510,10 @@ impl Keeper {
             .position(|hand| hand.tool == Tool::Nozzle.number());
         if let Some(hand) = fed {
             self.account.pumps(hand, felt.pump, ms);
+        }
+        let touching = felt.hands.iter().filter(|hand| touches(hand));
+        for tool in touching.filter_map(|hand| Tool::of(hand.tool)) {
+            self.used[tool as usize] = true;
         }
         if let Some(map) = &self.map {
             for (index, hand) in felt.hands.iter().enumerate().filter(|(_, h)| touches(h)) {
@@ -857,6 +889,16 @@ mod tests {
 
         pub(crate) fn map_mut(&mut self) -> &mut Map {
             self.map.as_mut().unwrap()
+        }
+
+        /// Whether this tool is marked clean.
+        pub(crate) fn takes(&self, tool: super::Tool) -> bool {
+            self.clean[tool as usize]
+        }
+
+        /// Whether a helper has said yes to cups.
+        pub(crate) fn takes_cups(&self) -> bool {
+            self.cups
         }
 
         /// As if it had started with the person there already.

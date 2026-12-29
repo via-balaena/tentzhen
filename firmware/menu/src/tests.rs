@@ -3,12 +3,15 @@
 
 extern crate std;
 
+mod table;
+
 use std::vec::Vec;
 use std::{format, string::String};
 
 use tentzhen_dock::{Aim, Aims, Does, Ended, Message, Readings, Thing, Things, Unit, machine};
 
 use crate::apps::{App, NEAR, together};
+use crate::care::Says;
 use crate::guard::{Guard, NOBODY, Order, PANEL_STILL, Place, Refused, Shown, Want, Why};
 use crate::kinds::{KINDS, Kind, Limit, PLOTTER, SLIDER, place_allowed};
 use crate::panel::{BACK, Damaged, ON, Panel, QUIET};
@@ -654,6 +657,8 @@ struct Dock {
     now: u64,
     order: Order,
     answer: Option<Message>,
+    readings: Readings,
+    still: bool,
 }
 
 impl Dock {
@@ -665,8 +670,11 @@ impl Dock {
             order: Order {
                 beat: 0,
                 want: Want::Stop,
+                says: Says::default(),
             },
             answer: None,
+            readings: Readings::of(&[20_000, 0, 0]).unwrap(),
+            still: true,
         }
     }
 
@@ -696,8 +704,8 @@ impl Dock {
             button: false,
             open: false,
             fault: 0,
-            still: true,
-            readings: Readings::of(&[20_000, 0, 0]).unwrap(),
+            still: self.still,
+            readings: self.readings,
         };
         self.answer = self.machine.hear(&sees, &said);
         said

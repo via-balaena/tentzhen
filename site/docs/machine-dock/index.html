@@ -206,23 +206,27 @@ let go: a Status says only whether it has stopped.</p>
 begins. With a machine whose Stop or Status is laid out another way, the brain says Stop for ever,
 and never gets to a Hello to see its version. So the guard has to tell the person when nothing it
 hears makes sense (stage 2).</p>
-<p><strong>Stage 2's parts</strong> (2026-12-29), in <code>firmware/menu</code>: the panel, the guard, the checkup, two apps
+<p><strong>Stage 2's parts</strong> (2026-12-29), in <code>firmware/menu</code>: the panel, the guard, the checkup, the apps
 and the pretend machines, with the dock's words between the guard and the machine. They take turns
 in one program on a computer, so that the menu and the keys can be tried. <strong>Nothing keeps them apart
 there but the program's own manners.</strong> That is seL4's to do, and no partition runs them yet.</p>
-<p>There are two pretend machines, each with an app:</p>
+<p>There are three pretend machines, each with an app:</p>
 <ul>
 <li>a <strong>slider with a pump</strong>: a carriage on a rail, a pump that is set to a level, and a gauge whose
 pressure goes on for a while after the pump is off. Its app goes back and forth and lays a bead
 one way, and the pump follows the speed;</li>
 <li>a <strong>pen plotter</strong>: two axes and a pen that is lifted. Its app draws a path, which is a list of
-places with speeds, and works out each axis's speed so that all arrive at once.</li>
+places with speeds, and works out each axis's speed so that all arrive at once;</li>
+<li>a <strong>massage table</strong> with two hands and a person on it, whose app is a massage. A machine that
+touches people has five keys more that aren't Stop, and rules of its own in the guard
+(<a href="../massage-table/index.html"><code>massage-table.md</code></a>, "The simulation").</li>
 </ul>
-<p>A third, of a kind the brain has no file for, is there to be looked at.</p>
-<p><strong>To try it:</strong> <code>cargo run -p tentzhen-menu --example play</code>, in a terminal of 60 columns and 28 rows
-or more. <code>1</code>, <code>2</code> and <code>3</code> plug a machine in and <code>0</code> unplugs it, <code>b</code> is its stop button, and Ctrl-C
-ends the program: those are your hands, and the brain doesn't see them. <code>,</code> and <code>.</code> go along the
-menu and turn the wheel, Enter starts, and any other key stops.</p>
+<p>A fourth, of a kind the brain has no file for, is there to be looked at.</p>
+<p><strong>To try it:</strong> <code>cargo run -p tentzhen-menu --example play</code>, in a terminal of 80 columns and 33 rows
+or more. <code>1</code> to <code>4</code> plug a machine in and <code>0</code> unplugs it, <code>b</code> is its stop button, and Ctrl-C ends
+the program: those are your hands, and the brain doesn't see them. <code>,</code> and <code>.</code> go along the menu and
+turn the wheel, Enter starts, and any other key stops. How to work the table is in
+<a href="../massage-table/index.html"><code>massage-table.md</code></a>.</p>
 <table><thead><tr><th>what, on the Mac in one program</th><th>grade</th><th>shown by</th></tr></thead><tbody>
 <tr><td>Whatever the keys and the hands did, each Target was inside the brain's limits, in a run a person started</td><td><code>tested</code></td><td><code>whatever_the_hands_and_the_keys_do_each_target_is_inside_the_limits_of_a_run_a_person_started</code></td></tr>
 <tr><td>One past a limit, the brain's or the machine's, is refused whole</td><td><code>tested</code></td><td><code>a_place_one_past_any_limit_of_either_side_is_refused_and_not_trimmed</code></td></tr>
@@ -254,7 +258,7 @@ Status and "who are you" stay as they are, since those come before a Hello.</p>
 <p>Each load of a board needs Jon's approval (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Rules for the board").</p>
 <table><thead><tr><th>stage</th><th>what it does</th><th>what shows it works</th><th>needs</th></tr></thead><tbody>
 <tr><td>1. The words</td><td>the six messages, in Rust, as fixed bytes ending in a check value, and the two ends' rules about runs, on the Mac</td><td><strong>One reading:</strong> a Verus proof that the reader takes a frame as the layout has it and no other way. <strong>By hand:</strong> frames written out by hand, and the crate built for both chips. <strong>Damage:</strong> a frame with a byte changed, lost or added is refused, the bytes that mark a frame's ends among them. <strong>A bad line:</strong> the two ends talk over a stream that loses, cuts, repeats and delays bytes, and the machine never moves outside a run. <strong>Swapped:</strong> the other machine is there between one message and the next, with the same count, and refuses. <strong>Button and plug:</strong> pressed and let go, or open for less than one message, and nothing moves until a Start</td><td>nothing bought</td></tr>
-<tr><td>2. The menu, on QEMU</td><td>a panel that takes keys, a guard, the checkup, two apps, and a pretend machine in a part of its own</td><td><strong>Limits:</strong> a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. <strong>By value:</strong> the Targets that arrive are judged by what they say, not by how the machine moved. <strong>Takeover,</strong> on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. <strong>One live:</strong> an app that was not started asks, before and after, and nothing reaches the machine. <strong>Policy:</strong> the description gives each app its files and nothing else. <strong>Hung:</strong> the guard, the panel and the app, each stopped alone, and the machine stops. <strong>Controls:</strong> a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test</td><td>stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read</td></tr>
+<tr><td>2. The menu, on QEMU</td><td>a panel that takes keys, a guard, the checkup, the apps, and a pretend machine in a part of its own</td><td><strong>Limits:</strong> a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. <strong>By value:</strong> the Targets that arrive are judged by what they say, not by how the machine moved. <strong>Takeover,</strong> on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. <strong>One live:</strong> an app that was not started asks, before and after, and nothing reaches the machine. <strong>Policy:</strong> the description gives each app its files and nothing else. <strong>Hung:</strong> the guard, the panel and the app, each stopped alone, and the machine stops. <strong>Controls:</strong> a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test</td><td>stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read</td></tr>
 <tr><td>3. The brain on the board</td><td>stage 2's brain on the VisionFive 2, with the Mac playing the machine down a second serial port</td><td>measurement records, with the time from the key to the Stop on the line</td><td>a second serial port ("Open"); Jon's approval for each run</td></tr>
 <tr><td>4. A real machine's end</td><td>the controller's program on a Pico 2 W, with lights where motors would be, and the plug</td><td>the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up</td><td>the Pico as a lab target, or Jon's approval each time; the plug</td></tr>
 <tr><td>5. One small motor</td><td>one axis on the bench, on a low-voltage supply</td><td>the same, with the motor turning, and the button pressed and let go with the controller's program running and hung</td><td>its limits in <code>lab/limits.toml</code>; Jon's approval</td></tr>

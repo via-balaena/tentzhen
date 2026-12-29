@@ -963,6 +963,22 @@ fn a_sensor_that_is_stuck_ends_the_run_before_it_hurts() {
     }
 }
 
+/// Someone who gets off while the hands still go up is a fault, which a reset clears for good,
+/// since it goes by the weight there is then.
+#[test]
+fn a_table_that_was_left_is_ready_after_a_reset() {
+    let mut bench = held();
+    bench.go(500);
+    bench.room.body.here = false;
+    bench.go(4_000);
+    assert_eq!(bench.room.table.fault(), fault::WEIGHT);
+    assert!(!bench.room.table.parked());
+    bench.room.table.reset();
+    bench.go(6_000);
+    assert_eq!(bench.room.table.fault(), 0);
+    assert!(bench.room.table.parked() && bench.brain.state() == State::Ready);
+}
+
 /// Tools are changed only with the hand up, whatever is asked.
 #[test]
 fn a_tool_changes_only_off_the_body() {

@@ -2,9 +2,10 @@
 //! how fast the brain lets each thing go, and the apps for it. The machine states limits of its
 //! own when it is plugged in, and the stricter of the two holds.
 //!
-//! Both kinds here are pretend ones ([`crate::pretend`]).
+//! All the kinds here are pretend ones ([`crate::pretend`], and `firmware/massage`).
 
 use tentzhen_dock::{Aim, Aims, Does, Thing, Things, Unit};
+use tentzhen_massage_parts::{HAND, PARTS, SHARED};
 
 use crate::apps::App;
 
@@ -32,6 +33,10 @@ pub struct Kind {
     pub limits: &'static [Limit],
     /// The apps for it. The checkup is for every machine and is not listed.
     pub apps: &'static [App],
+    /// Which of its things the panel shows, by their places in the list.
+    pub shows: &'static [usize],
+    /// Whether it touches people, and is held to the rules for that ([`crate::care`]) besides.
+    pub touches: bool,
 }
 
 /// A carriage on a rail with a pump on it.
@@ -66,6 +71,8 @@ pub const SLIDER: Kind = Kind {
         },
     ],
     apps: &[App::BackAndForth],
+    shows: &[0, 1, 2],
+    touches: false,
 };
 
 /// Two axes over a sheet of paper, and a pen that is lifted by a third.
@@ -100,10 +107,82 @@ pub const PLOTTER: Kind = Kind {
         },
     ],
     apps: &[App::Draw],
+    shows: &[0, 1, 2],
+    touches: false,
+};
+
+/// The names of a hand's parts, in the order of [`HAND`].
+macro_rules! hand {
+    ($hand:literal) => {
+        [
+            concat!($hand, " along"),
+            concat!($hand, " across"),
+            concat!($hand, " height"),
+            concat!($hand, " nod"),
+            concat!($hand, " roll"),
+            concat!($hand, " presses"),
+            concat!($hand, " twist"),
+            concat!($hand, " squeeze"),
+            concat!($hand, " shakes"),
+            concat!($hand, " heater"),
+            concat!($hand, " suction"),
+            concat!($hand, " vent"),
+            concat!($hand, " tool"),
+            concat!($hand, " light"),
+            concat!($hand, " off skin"),
+            concat!($hand, " tool on"),
+            concat!($hand, " suction again"),
+            concat!($hand, " is warm"),
+            concat!($hand, " skin"),
+            concat!($hand, " sideways"),
+            concat!($hand, " arm"),
+        ]
+    };
+}
+
+/// The table's own file: every part, as far and as fast as the machine itself has it. What keeps a
+/// person safe is not in here but in the rules, which go by who lies there.
+const TABLE_LIMITS: [Limit; PARTS] = {
+    let hands = [hand!("a"), hand!("b")];
+    let shared = [
+        "table", "lotion", "pump", "left", "foot 1", "foot 2", "foot 3", "foot 4", "bulb",
+    ];
+    let mut all = [SLIDER.limits[0]; PARTS];
+    let mut at = 0;
+    while at < PARTS {
+        let (hand, own) = (at / HAND.len(), at % HAND.len());
+        let (name, part) = if hand < hands.len() {
+            (hands[hand][own], &HAND[own])
+        } else {
+            (shared[own], &SHARED[own])
+        };
+        all[at] = Limit {
+            name,
+            does: part.does,
+            unit: part.unit,
+            low: part.low,
+            high: part.high,
+            fastest: part.fastest,
+        };
+        at += 1;
+    }
+    all
+};
+
+/// A massage table with two hands, `a` and `b` (`docs/massage-table.md`).
+pub const TABLE: Kind = Kind {
+    number: tentzhen_massage_parts::KIND,
+    name: "massage table",
+    hold: 100,
+    limits: &TABLE_LIMITS,
+    apps: &[App::Massage],
+    // How hard each hand presses, and how warm what it touches with is.
+    shows: &[5, 26, 17, 38],
+    touches: true,
 };
 
 /// Every kind the brain can move.
-pub const KINDS: &[Kind] = &[SLIDER, PLOTTER];
+pub const KINDS: &[Kind] = &[SLIDER, PLOTTER, TABLE];
 
 /// Whether one thing may be sent to one place, by the brain's limits and by the machine's. A
 /// path's points can each be asked this, one after another.

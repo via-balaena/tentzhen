@@ -236,9 +236,9 @@ impl Hand {
         self.set += (aim.to - self.set).clamp(-step, step);
     }
 
-    /// Goes up or down for a step. It goes no lower than `lowest`, and on the skin it goes as far as
-    /// makes it press as hard as it is set to, by what `felt` says. A cup that holds keeps it down
-    /// by its latch.
+    /// Goes up or down for a step. It goes no lower than `lowest`, and on the skin it goes as far
+    /// as makes it press as hard as it is set to, by what `felt` says. A cup that holds keeps it
+    /// down by its latch.
     fn settle(&mut self, body: &Body, lowest: i32, fastest: u32, felt: i32, wrong: &Wrong) {
         let point = self.point(body);
         let (skin, firm) = (body.height(point), body.firm(point));
@@ -347,8 +347,9 @@ pub struct Table {
     lotion_warm: i64,
     lotion_left: i64,
     pumping: i32,
-    /// What the feet felt when no hand pressed.
+    /// What the feet felt when no hand pressed, and whether that is to be felt anew.
     bare: i32,
+    anew: bool,
     /// For how long each two readings have not agreed, in milliseconds.
     apart: [i32; 3],
     pub wrong: Wrong,
@@ -374,6 +375,7 @@ impl Table {
             lotion_left: 200_000_000,
             pumping: 0,
             bare: 0,
+            anew: false,
             apart: [0; 3],
             wrong: Wrong::default(),
         }
@@ -386,10 +388,12 @@ impl Table {
     }
 
     /// A person has seen to what was wrong, and says the hands may go to their places. It does
-    /// nothing while the bulb is still squeezed, and what is still wrong is found again.
+    /// nothing while the bulb is still squeezed, and what is still wrong is found again. Whoever
+    /// lay there may have left since, so the weight is taken as it is now.
     pub fn reset(&mut self) {
         if (LEAK..HARD).contains(&self.bulb) {
             (self.tripped, self.fault, self.apart) = (false, 0, [0; 3]);
+            self.anew = true;
         }
     }
 
@@ -552,7 +556,7 @@ impl Table {
     fn agrees(&mut self, felt: &Felt) {
         let feet: i32 = felt.feet.iter().sum();
         let press: i32 = felt.hands.iter().map(|hand| hand.press).sum();
-        if self.parked() {
+        if self.parked() || core::mem::take(&mut self.anew) {
             self.bare = feet;
         }
         let any = |apart: fn(&HandFelt) -> bool| felt.hands.iter().any(apart);
@@ -731,7 +735,8 @@ impl Hand {
         self.change(body, 0, off, wrong);
     }
 
-    /// Goes on changing its tool, if it is, for a step. The new one is warm and has no lotion on it.
+    /// Goes on changing its tool, if it is, for a step. The new one is warm and has no lotion on
+    /// it.
     fn changes(&mut self) {
         if self.changing > 0 {
             self.changing -= STEP;

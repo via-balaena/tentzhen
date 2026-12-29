@@ -10,11 +10,16 @@
 //! - **Only the live app is heard,** and only for the run it was started for. What it asks is
 //!   allowed or refused whole ([`Kind::allows`]), and never trimmed to fit.
 //! - **The checkup moves nothing:** no run is begun for it, and what it asks is refused.
+//! - **A machine that touches people has more rules** ([`crate::care`]), and what an app asks of it
+//!   is held to them in the turn it would be sent in.
 
 use tentzhen_dock::brain::{End, State};
 use tentzhen_dock::{Aims, Ended, Message, Readings, Things};
+use tentzhen_massage_parts::Wanted;
+use tentzhen_touch::keeper;
 
 use crate::apps::App;
+use crate::care::{Care, Says, Touch};
 use crate::kinds::Kind;
 
 /// How long the panel's count may stand still, in milliseconds.
@@ -33,11 +38,13 @@ pub enum Want {
     },
 }
 
-/// What the panel says each turn: what it wants, and a count it raises.
+/// What the panel says each turn: what it wants, a count it raises, and what the person and the
+/// helper have said to a machine that touches people.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Order {
     pub beat: u32,
     pub want: Want,
+    pub says: Says,
 }
 
 /// Why the last run is over, or didn't begin.
@@ -53,6 +60,10 @@ pub enum Why {
     Silent,
     /// It was asked for when it couldn't begin.
     NotNow,
+    /// Not every tool that touches people is marked clean.
+    NotClean,
+    /// The rules for a machine that touches people ended it, and say why.
+    Touch(keeper::End),
 }
 
 /// Why what an app asked is refused.
@@ -100,6 +111,10 @@ pub struct Shown {
     /// The last press that is over, and why.
     pub done: u32,
     pub why: Option<Why>,
+    /// Whether the machine said last that something is wrong with it, for a person to see to.
+    pub fault: bool,
+    /// How it is with the person, when the machine is one that touches them.
+    pub touch: Option<Touch>,
 }
 
 pub struct Guard {
@@ -112,6 +127,9 @@ pub struct Guard {
     live: Option<(App, u32)>,
     done: u32,
     why: Option<Why>,
+    care: Option<Care>,
+    /// What the live app asks of a machine that touches people, until the rules have judged it.
+    asked: Option<Wanted>,
 }
 
 impl Guard {
@@ -127,7 +145,14 @@ impl Guard {
             live: None,
             done: 0,
             why: None,
+            care: None,
+            asked: None,
         }
+    }
+
+    /// What it keeps while the machine is one that touches people, which its app is let read.
+    pub fn care(&self) -> Option<&Care> {
+        self.care.as_ref()
     }
 
     /// The brain's file for the machine that is there, if it has one and the machine's things are
@@ -154,6 +179,7 @@ impl Guard {
             .checked_sub(self.beat_at)
             .is_some_and(|still| still < PANEL_STILL);
         self.now = now;
+        self.cares(heard, &order.says);
 
         if let Some((app, press)) = self.live {
             let on = matches!(self.end.state(), State::Starting | State::Running);
@@ -179,11 +205,9 @@ impl Guard {
             && self.live.is_none()
             && press != self.done
         {
-            if self.begin(app) {
-                self.live = Some((app, press));
-                self.why = None;
-            } else {
-                (self.done, self.why) = (press, Some(Why::NotNow));
+            match self.begin(app) {
+                Ok(()) => (self.live, self.why) = (Some((app, press)), None),
+                Err(why) => (self.done, self.why) = (press, Some(why)),
             }
         }
     }
@@ -196,19 +220,50 @@ impl Guard {
         (self.done, self.why) = (press, Some(why));
     }
 
-    /// Begins a run for `app`, or says that it can't.
-    fn begin(&mut self, app: App) -> bool {
+    /// Begins a run for `app`, or says why it can't.
+    fn begin(&mut self, app: App) -> Result<(), Why> {
         if !app.moves() {
-            return self.end.here().is_some();
+            return self.end.here().map(|_| ()).ok_or(Why::NotNow);
         }
-        match self.kind() {
-            Some(kind) if kind.apps.contains(&app) => self.end.start(kind.hold).is_ok(),
-            _ => false,
+        let kind = self.kind().filter(|kind| kind.apps.contains(&app));
+        let kind = kind.ok_or(Why::NotNow)?;
+        if self.care.as_ref().is_some_and(|care| !care.ready()) {
+            return Err(Why::NotClean);
+        }
+        self.end.start(kind.hold).map_err(|_| Why::NotNow)?;
+        if let Some(care) = &mut self.care {
+            care.begins();
+        }
+        Ok(())
+    }
+
+    /// Keeps what a machine that touches people needs kept, for as long as no other machine comes.
+    fn cares(&mut self, heard: Option<&Message>, says: &Says) {
+        let touches = self.kind().is_some_and(|kind| kind.touches);
+        if let Some(here) = self.end.here() {
+            let of = (here.kind, here.serial);
+            if self
+                .care
+                .as_ref()
+                .is_some_and(|care| !touches || care.of != of)
+            {
+                self.care = None;
+            }
+            if touches && self.care.is_none() {
+                self.care = Some(Care::new(of, says));
+            }
+        }
+        if let Some(care) = &mut self.care {
+            care.told(says);
+            if let Some(message) = heard {
+                care.hears(message);
+            }
         }
     }
 
     /// Takes where the app `app`, in the run of press `press`, wants everything to be. The last
-    /// one taken in a turn is the one sent.
+    /// one taken in a turn is the one sent, or, when it is for a machine that touches people, the
+    /// one judged ([`Care::turn`]).
     pub fn ask(&mut self, app: App, press: u32, aims: &Aims) -> Result<(), Refused> {
         if self.live != Some((app, press)) {
             return Err(Refused::NotLive);
@@ -222,6 +277,10 @@ impl Guard {
         if !kind.allows(&here.things, aims) {
             return Err(Refused::Limits);
         }
+        if self.care.is_some() {
+            self.asked = Some(Wanted::of(aims).ok_or(Refused::Limits)?);
+            return Ok(());
+        }
         self.end
             .target(kind.hold, *aims)
             .map_err(|_| Refused::NotNow)
@@ -229,7 +288,29 @@ impl Guard {
 
     /// The one message of this turn.
     pub fn say(&mut self) -> Message {
+        self.touch();
         self.end.say()
+    }
+
+    /// A turn of the rules for a machine that touches people, if it is one.
+    fn touch(&mut self) {
+        let asked = self.asked.take();
+        let kind = self.kind();
+        let Some(care) = &mut self.care else {
+            return;
+        };
+        let (Some((_, press)), Some(kind), State::Running) = (self.live, kind, self.end.state())
+        else {
+            return care.looks(self.now);
+        };
+        match care.turn(self.now, asked.as_ref()) {
+            Ok(Some(wanted)) => {
+                // One that can't be sent now is left out, and the run runs out if it goes on so.
+                let _ = self.end.target(kind.hold, wanted.aims());
+            }
+            Ok(None) => {}
+            Err(end) => self.over(press, Why::Touch(end)),
+        }
     }
 
     /// What the panel is to show.
@@ -258,6 +339,8 @@ impl Guard {
             open: self.end.state() == State::Running,
             done: self.done,
             why: self.why,
+            fault: self.end.last().is_some_and(|(said, _)| said.fault != 0),
+            touch: self.care.as_ref().map(Care::shown),
         }
     }
 }

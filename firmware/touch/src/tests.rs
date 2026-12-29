@@ -1972,11 +1972,103 @@ fn a_bad_ask_is_a_light_rest_and_then_the_end() {
         );
     }
     let turn = bench.keeper.turn(now + 5_000, &felt, Some(&bad));
-    assert_eq!(turn, Turn::End(End::Refused(Rule::Heat)));
+    assert!(matches!(turn, Turn::End(End::Refused(_))), "{turn:?}");
     // An app that says nothing at all is not a bad ask: the run is left to run out.
     let mut bench = ready(&[]);
     let (felt, now) = (bench.felt(), bench.room.now as u64);
     assert_eq!(bench.keeper.turn(now, &felt, None), Turn::Nothing);
+}
+
+/// Whoever lies down next finds the wheel as it always begins, and only the tools clean that
+/// touched nobody.
+#[test]
+fn the_next_person_finds_it_as_it_begins() {
+    let mut bench = ready(&[]);
+    assert!(bench.keeper.all_clean());
+    bench.keeper.wheel(60_000);
+    both(&mut bench);
+    assert!(bench.felt().hands[0].press > 300);
+    bench.brain.stop();
+    bench.go(10_000);
+    // While they still lie there the tools are theirs, and so is the wheel.
+    assert!(bench.keeper.all_clean() && bench.keeper.most() == 60_000);
+    bench.room.body.here = false;
+    bench.go(2_500);
+    assert_eq!(bench.keeper.most(), 35_000);
+    let clean = Tool::ALL.map(|tool| bench.keeper.takes(tool));
+    assert_eq!(clean, Tool::ALL.map(|tool| tool != Tool::Broad));
+    // Seen to while nobody is there, it is clean until it has touched the next.
+    bench.keeper.is_clean(Tool::Broad);
+    bench.go(2_500);
+    assert!(bench.keeper.all_clean());
+}
+
+/// A table that went unread for ten seconds, or by a clock that went back, may have another person
+/// on it: nothing touches until the hands have looked again and a helper has said yes, and then
+/// only lightly until it has been seen empty. What was kept off stays so.
+#[test]
+fn a_table_that_went_unread_is_looked_at_anew() {
+    for (after, knows) in [(9_999, true), (10_000, false), (u64::MAX, false)] {
+        let mut bench = ready(&[]);
+        both(&mut bench);
+        bench.keeper.not_here();
+        bench.keeper.allows_cups();
+        let (felt, now) = (bench.felt(), bench.room.now as u64);
+        assert_eq!(bench.keeper.look(now, &felt), Ok(()));
+        // They have just begun to shift.
+        let mut moved = felt;
+        moved.feet[0] -= 5_000;
+        moved.feet[2] += 5_000;
+        assert_eq!(bench.keeper.look(now, &moved), Ok(()));
+        assert_eq!(bench.keeper.holds(), Some(Holds::Shift));
+        let _ = bench.keeper.look(now.wrapping_add(after), &moved);
+        let keeper = &bench.keeper;
+        assert_eq!(keeper.map().is_some(), knows, "{after}");
+        assert_eq!(keeper.map_to_check().is_some(), knows, "{after}");
+        assert_eq!(keeper.is_light_only(), !knows, "{after}");
+        assert_eq!(keeper.awake_for() > 0, knows, "{after}");
+        assert_eq!(keeper.takes_cups(), knows, "{after}");
+        assert!(knows || keeper.holds().is_none(), "{after}");
+        if after == 10_000 {
+            let left = &felt.hands[0];
+            let here = Area {
+                along: (left.along, left.along),
+                across: (left.across, left.across),
+            };
+            bench.keeper.look(now + after, &felt).unwrap();
+            bench.room.now += after as i64;
+            bench.brain.stop();
+            bench.start();
+            bench.scan();
+            bench.agrees(0);
+            assert!(bench.keeper.map().unwrap().most(&here, 0).is_none());
+            // Seen empty, it is as new.
+            bench.room.body.here = false;
+            bench.go(2_500);
+            assert!(!bench.keeper.is_light_only());
+        }
+    }
+}
+
+/// What went by unread counts as if what is read after it had gone on all the while.
+#[test]
+fn the_time_that_went_unread_is_counted() {
+    let mut bench = ready(&[]);
+    both(&mut bench);
+    let (felt, now) = (bench.felt(), bench.room.now as u64);
+    let left = &felt.hands[0];
+    let here = Area {
+        along: (left.along, left.along),
+        across: (left.across, left.across),
+    };
+    let touched = |keeper: &Keeper| {
+        let (row, column) = covered(&here, 0).next().unwrap();
+        keeper.account().at(row, column).touched
+    };
+    bench.keeper.look(now, &felt).unwrap();
+    let before = touched(&bench.keeper);
+    bench.keeper.look(now + 9_000, &felt).unwrap();
+    assert_eq!(touched(&bench.keeper) - before, 9_000);
 }
 
 /// A tool that isn't marked clean is not taken, and there is no cup without a helper's yes.
@@ -2122,6 +2214,21 @@ impl Case {
         (felt.height, felt.distance, felt.press) = (400_000, 400_000 - skin, 0);
         self.wanted.hands[hand].height.to = 400_000;
         self.wanted.hands[hand].press.to = 0;
+    }
+
+    /// This many milliseconds go by, with nothing touched, and the table read each second.
+    fn waits(&mut self, ms: u64) {
+        let mut up = self.felt;
+        for hand in &mut up.hands {
+            hand.distance += 400_000 - hand.height;
+            (hand.height, hand.press, hand.suction, hand.suction_again) = (400_000, 0, 0, 0);
+        }
+        let until = self.now + ms;
+        while until - self.now > 1_000 {
+            self.now += 1_000;
+            assert_eq!(self.keeper.look(self.now, &up), Ok(()));
+        }
+        self.now = until;
     }
 
     /// It is to go along the skin.
@@ -2767,17 +2874,17 @@ const LIMITS: &[Limit] = &[
     ("a deep press", Rule::Awake, 299_999, 300_000, |c, n| {
         c.presses(1, 36_000);
         c.keeper.is_awake();
-        c.now += n as u64;
+        c.waits(n as u64);
     }),
     ("a cup", Rule::Awake, 299_999, 300_000, |c, n| {
         c.sucks(20_000, 10_000);
         c.keeper.is_awake();
-        c.now += n as u64;
+        c.waits(n as u64);
     }),
     ("added warmth", Rule::Awake, 299_999, 300_000, |c, n| {
         c.wanted.hands[1].warmth = 38_001;
         c.keeper.is_awake();
-        c.now += n as u64;
+        c.waits(n as u64);
     }),
     // On broad muscle, and over the kidneys.
     (

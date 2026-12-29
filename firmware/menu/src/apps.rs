@@ -5,7 +5,11 @@
 //! What it draws goes in a space of its own on the screen ([`Canvas`]), marked as the app's.
 
 use tentzhen_dock::{Aim, Aims, Readings, Things};
+use tentzhen_massage_parts::Felt;
+use tentzhen_masseur::conductor::{Masseur, Word};
+use tentzhen_masseur::{Sees, view};
 
+use crate::care::Care;
 use crate::path::{AXES, Stop};
 
 /// Which app.
@@ -17,22 +21,30 @@ pub enum App {
     BackAndForth,
     /// The plotter's.
     Draw,
+    /// The massage table's.
+    Massage,
 }
 
 impl App {
-    pub const ALL: [App; 3] = [App::Checkup, App::BackAndForth, App::Draw];
+    pub const ALL: [App; 4] = [App::Checkup, App::BackAndForth, App::Draw, App::Massage];
 
     pub fn name(self) -> &'static str {
         match self {
             App::Checkup => "checkup",
             App::BackAndForth => "back and forth",
             App::Draw => "draw a house",
+            App::Massage => "massage",
         }
     }
 
     /// Whether it may ask for moves.
     pub fn moves(self) -> bool {
         self != App::Checkup
+    }
+
+    /// Whether it touches people, and so has the person's own keys.
+    pub fn touches(self) -> bool {
+        self == App::Massage
     }
 }
 
@@ -48,6 +60,9 @@ pub struct Look {
     pub things: Option<Things>,
     /// Notches the wheel has turned since the start, one way and back.
     pub wheel: i32,
+    /// How often "more here" and "next" were said since the start.
+    pub more: u32,
+    pub next: u32,
 }
 
 /// An app's space on the screen.
@@ -327,6 +342,68 @@ pub fn together(
     }
     each
 }
+
+/// The massage: the app itself is `firmware/masseur`, and here it is given what it may see. It
+/// begins anew with each press.
+#[derive(Default)]
+pub struct Massage {
+    press: Option<u32>,
+    masseur: Masseur,
+    more: u32,
+    next: u32,
+}
+
+impl Massage {
+    pub const fn new() -> Self {
+        Self {
+            press: None,
+            masseur: Masseur::new(),
+            more: 0,
+            next: 0,
+        }
+    }
+
+    /// `care` is what the guard lets it read of the person.
+    pub fn turn(&mut self, look: &Look, care: Option<&Care>, canvas: &mut Canvas) -> Option<Aims> {
+        if look.press != self.press {
+            *self = Self {
+                press: look.press,
+                ..Self::new()
+            };
+        }
+        for (said, heard, word) in [
+            (look.more, &mut self.more, Word::More),
+            (look.next, &mut self.next, Word::Next),
+        ] {
+            if said != *heard {
+                self.masseur.hears(word);
+                *heard = said;
+            }
+        }
+        *canvas = Canvas::EMPTY;
+        let (care, felt) = (care?, Felt::of(look.readings.as_ref()?)?);
+        let keeper = &care.session().keeper;
+        let sees = Sees {
+            felt: &felt,
+            map: keeper.map()?,
+            had: keeper.account(),
+            most: keeper.most(),
+            awake_for: keeper.awake_for(),
+            holds: keeper.holds(),
+            refused: care.refused(),
+        };
+        let wanted = self.masseur.turn(&sees);
+        for (row, cells) in view::draw(&sees).iter().enumerate() {
+            canvas.text(row, 0, cells);
+        }
+        let (app, part) = self.masseur.says();
+        canvas.text(view::ROWS, 0, app.as_bytes());
+        canvas.text(view::ROWS, 14, part.as_bytes());
+        wanted.map(|wanted| wanted.aims())
+    }
+}
+
+const _: () = assert!(view::ROWS < ROWS && view::COLUMNS <= COLUMNS);
 
 /// Reads, and asks for nothing.
 #[derive(Clone, Debug, Default)]

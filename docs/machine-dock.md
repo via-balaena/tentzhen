@@ -184,25 +184,29 @@ begins. With a machine whose Stop or Status is laid out another way, the brain s
 and never gets to a Hello to see its version. So the guard has to tell the person when nothing it
 hears makes sense (stage 2).
 
-**Stage 2's parts** (2026-12-29), in `firmware/menu`: the panel, the guard, the checkup, two apps
+**Stage 2's parts** (2026-12-29), in `firmware/menu`: the panel, the guard, the checkup, the apps
 and the pretend machines, with the dock's words between the guard and the machine. They take turns
 in one program on a computer, so that the menu and the keys can be tried. **Nothing keeps them apart
 there but the program's own manners.** That is seL4's to do, and no partition runs them yet.
 
-There are two pretend machines, each with an app:
+There are three pretend machines, each with an app:
 
 - a **slider with a pump**: a carriage on a rail, a pump that is set to a level, and a gauge whose
   pressure goes on for a while after the pump is off. Its app goes back and forth and lays a bead
   one way, and the pump follows the speed;
 - a **pen plotter**: two axes and a pen that is lifted. Its app draws a path, which is a list of
-  places with speeds, and works out each axis's speed so that all arrive at once.
+  places with speeds, and works out each axis's speed so that all arrive at once;
+- a **massage table** with two hands and a person on it, whose app is a massage. A machine that
+  touches people has five keys more that aren't Stop, and rules of its own in the guard
+  (`massage-table.md`, "The simulation").
 
-A third, of a kind the brain has no file for, is there to be looked at.
+A fourth, of a kind the brain has no file for, is there to be looked at.
 
-**To try it:** `cargo run -p tentzhen-menu --example play`, in a terminal of 60 columns and 28 rows
-or more. `1`, `2` and `3` plug a machine in and `0` unplugs it, `b` is its stop button, and Ctrl-C
-ends the program: those are your hands, and the brain doesn't see them. `,` and `.` go along the
-menu and turn the wheel, Enter starts, and any other key stops.
+**To try it:** `cargo run -p tentzhen-menu --example play`, in a terminal of 80 columns and 33 rows
+or more. `1` to `4` plug a machine in and `0` unplugs it, `b` is its stop button, and Ctrl-C ends
+the program: those are your hands, and the brain doesn't see them. `,` and `.` go along the menu and
+turn the wheel, Enter starts, and any other key stops. How to work the table is in
+`massage-table.md`.
 
 | what, on the Mac in one program | grade | shown by |
 |---|---|---|
@@ -245,7 +249,7 @@ Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the b
 | stage | what it does | what shows it works | needs |
 |---|---|---|---|
 | 1. The words | the six messages, in Rust, as fixed bytes ending in a check value, and the two ends' rules about runs, on the Mac | **One reading:** a Verus proof that the reader takes a frame as the layout has it and no other way. **By hand:** frames written out by hand, and the crate built for both chips. **Damage:** a frame with a byte changed, lost or added is refused, the bytes that mark a frame's ends among them. **A bad line:** the two ends talk over a stream that loses, cuts, repeats and delays bytes, and the machine never moves outside a run. **Swapped:** the other machine is there between one message and the next, with the same count, and refuses. **Button and plug:** pressed and let go, or open for less than one message, and nothing moves until a Start | nothing bought |
-| 2. The menu, on QEMU | a panel that takes keys, a guard, the checkup, two apps, and a pretend machine in a part of its own | **Limits:** a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. **By value:** the Targets that arrive are judged by what they say, not by how the machine moved. **Takeover,** on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. **One live:** an app that was not started asks, before and after, and nothing reaches the machine. **Policy:** the description gives each app its files and nothing else. **Hung:** the guard, the panel and the app, each stopped alone, and the machine stops. **Controls:** a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test | stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read |
+| 2. The menu, on QEMU | a panel that takes keys, a guard, the checkup, the apps, and a pretend machine in a part of its own | **Limits:** a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. **By value:** the Targets that arrive are judged by what they say, not by how the machine moved. **Takeover,** on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. **One live:** an app that was not started asks, before and after, and nothing reaches the machine. **Policy:** the description gives each app its files and nothing else. **Hung:** the guard, the panel and the app, each stopped alone, and the machine stops. **Controls:** a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test | stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read |
 | 3. The brain on the board | stage 2's brain on the VisionFive 2, with the Mac playing the machine down a second serial port | measurement records, with the time from the key to the Stop on the line | a second serial port ("Open"); Jon's approval for each run |
 | 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
 | 5. One small motor | one axis on the bench, on a low-voltage supply | the same, with the motor turning, and the button pressed and let go with the controller's program running and hung | its limits in `lab/limits.toml`; Jon's approval |
