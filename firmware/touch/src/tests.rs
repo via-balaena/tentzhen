@@ -3335,8 +3335,9 @@ fn not_here_is_heard_while_skin_is_lifted() {
     }
 }
 
-/// What the keeper asks by itself: a light rest on the skin with the tool that is on, slowly where
-/// that is more than it presses now; no lift while a cup holds; and pads that hold skin open first.
+/// What the keeper asks by itself: a light rest on the skin with the tool that is on, no harder
+/// than the wheel says, and slowly where that is more than it presses now; no lift while a cup
+/// holds; and pads that hold skin open first.
 #[test]
 fn the_keeper_s_own_ask_is_a_careful_one() {
     let own = |case: &Case, off| case.keeper.own(&case.felt, off).hands[1];
@@ -3350,6 +3351,13 @@ fn the_keeper_s_own_ask_is_a_careful_one() {
             assert_eq!((own.tool, own.height.to), (tool, 0));
         }
         assert!(own(&case, true).height.to > case.skin(1) + 70_000);
+        // The wheel is for this too.
+        case.keeper.wheel(2_500);
+        for (press, fastest) in [(2_000, 10_000), (3_000, 60_000)] {
+            case.presses(1, press);
+            let press = own(&case, false).press;
+            assert_eq!(press, Aim { to: 2_500, fastest }, "{tool:?}");
+        }
     }
     let mut case = Case::on(Make::USUAL);
     case.has(1, Tool::Cup);
@@ -3371,13 +3379,27 @@ fn the_keeper_s_own_ask_is_a_careful_one() {
         assert!(own.height.to >= skin + lifts, "{squeeze}");
         assert_eq!(own.height.to > skin + 10_000, squeeze == 2_000);
     }
-    // Where the skin is lower than the map has it, the pads that hold it wait lower too, and not
-    // higher where their eye is wrong.
-    for (sees, skin) in [(15_000, -10_000), (5_000, 0), (0, 0)] {
+    // As they shift the map is out of date. The pads that hold skin wait over it as they see it,
+    // lower than the map has it or higher, and no more than 30 mm higher: their eye may be wrong.
+    let shifts = [
+        (5_000, 15_000, -10_000),
+        (15_000, 5_000, 10_000),
+        (45_000, 0, 30_000),
+    ];
+    for (over, sees, skin) in shifts {
         let mut case = Case::on(Make::USUAL);
-        case.lifts(5_000, 5_000);
+        case.lifts(5_000, over);
         case.felt.hands[1].distance = sees;
         let waits = own(&case, true).height.to;
+        assert_eq!(waits, case.skin(1) + skin + 8_000, "{over} {sees}");
+    }
+    // While they lie still, no higher than over the map's.
+    for (sees, skin) in [(15_000, -10_000), (0, 0)] {
+        let mut case = Case::on(Make::USUAL);
+        case.at([(400_000, -100_000), (400_000, 0)]);
+        case.lifts(5_000, 5_000);
+        case.felt.hands[1].distance = sees;
+        let waits = own(&case, false).height.to;
         assert_eq!(waits, case.skin(1) + skin + 8_000, "{sees}");
     }
     // Lifted with skin in them they come down with it. High up the gauge is wrong.

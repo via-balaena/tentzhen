@@ -108,7 +108,9 @@ pub fn leaves(sees: &Sees, hand: usize) -> HandWanted {
     let felt = &sees.felt.hands[hand];
     let mut wanted = still(sees, hand);
     if felt.press > 1_000 {
-        wanted.press.fastest = 1_500;
+        if felt.press <= sees.most {
+            wanted.press.fastest = 1_500;
+        }
         wanted.height = Aim {
             to: 0,
             fastest: 20_000,

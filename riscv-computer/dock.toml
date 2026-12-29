@@ -462,12 +462,12 @@ test = "tentzhen-menu the_checkup_of_a_table_moves_nothing"
 
 [[stage.claim]]
 id = "massage-whole"
-says = "On 18 pretend people a massage, with a first touch, warm pads, warm lotion, strokes from light to moderate and to firm where there is room, kneading, light strokes again, and warm towels, goes from its first touch to its last with not one ask refused and no harm by the judge's lines. Nothing cold touches them, no press jumps or is gone at once, no hand trembles or hurries, contact is lost only at the end, and the two sides' shares differ by less than a twentieth. At the end no patch of the pretend skin is slippery, and nothing has run off. The people, and the judge's lines for these, are made up, and none of it says how it feels."
+says = "On 18 pretend people a massage, with a first touch, warm pads, warm lotion, strokes from light to moderate and to firm where there is room, kneading, slow presses on what gives the least, light strokes again, and warm towels, goes from its first touch to its last with not one ask refused and no harm by the judge's lines. Nothing cold touches them, no press jumps or is gone at once, no hand trembles or hurries, contact is lost only at the end, and the two sides' shares differ by less than a twentieth. At the end no patch of the pretend skin is slippery, and nothing has run off. The people, and the judge's lines for these, are made up, and none of it says how it feels."
 test = "tentzhen-masseur a_whole_massage_breaks_no_rule_and_is_smooth"
 
 [[stage.claim]]
 id = "massage-hands-over"
-says = "In a whole massage of one pretend person the hands go from one smaller app to the next seven times, and each time both lie light, at under 4.6 N, and still for at least half a second first."
+says = "In a whole massage of one pretend person the hands go from one smaller app to the next eight times, and each time both lie light, at under 4.6 N, and still for at least half a second first."
 test = "tentzhen-masseur the_hands_go_from_app_to_app_at_rest"
 
 [[stage.claim]]
@@ -656,6 +656,91 @@ says = "Three hostile twins, one that squeezes with all there is, one that lifts
 test = "tentzhen-masseur kneading_s_hostile_twins_do_no_harm_through_the_guard"
 
 [[stage.claim]]
+id = "knots-places"
+says = "On 18 pretend people the tip feels its way along one side while the other hand rests, presses two places and the top of the shoulder where there is room, and then the other hand does as many on its side. Each press is between 9 and 14.5 N at its hardest, and is over in 5 to 40 seconds. Wherever the tip went over a tight spot of the pretend back, it pressed one of that side. Nothing asked is refused, a hand is on them all the while, and nothing jerks, trembles, shakes or is cold. The gauges are never wrong here, and no real back was felt."
+test = "tentzhen-masseur it_presses_what_gives_the_least"
+
+[[stage.claim]]
+id = "knots-blur"
+says = "With up to 0.2 mm of error in each height the app reads and 0.2 N in each force, on both hands, it still presses a tight spot on more than four fifths of the sides where the tip went over one, and harms nobody. On 18 pretend people."
+test = "tentzhen-masseur it_bears_gauges_that_are_a_little_off"
+
+[[stage.claim]]
+id = "knots-breath"
+says = "On four pretend people more than five sixths of what a press grows by comes while the breath goes out."
+test = "tentzhen-masseur a_press_goes_deeper_only_as_a_breath_goes_out"
+
+[[stage.claim]]
+id = "knots-none"
+says = "A pretend person without a tight spot gets two presses or more on each side, and as many on one as on the other."
+test = "tentzhen-masseur someone_with_no_knots_is_pressed_too"
+
+[[stage.claim]]
+id = "knots-wheel"
+says = "The tip presses with two fifths of what the wheel is at, and with 14 N at the most. Turned down to 5 N in a press, it has eased to under 5.5 N in half a second. At 2.5 N, the panel's softest, nothing it asks is refused and it comes to its end."
+test = "tentzhen-masseur the_wheel_says_how_hard_it_presses"
+
+[[stage.claim]]
+id = "knots-asleep"
+says = "A pretend person who has given no sign is pressed with less than 10.5 N and isn't shaken, also when \"more here\" is said."
+test = "tentzhen-masseur someone_asleep_gets_no_deep_press"
+
+[[stage.claim]]
+id = "knots-more"
+says = "\"More here\" in a press has it last more than 5 seconds longer, with a soft shake that comes on slowly. Without it nothing shakes. Said while the tip feels its way, it is a press at that place, and the feeling goes on after."
+test = "tentzhen-masseur more_here_is_a_longer_press_and_a_soft_shake"
+
+[[stage.claim]]
+id = "knots-more-ends"
+says = "With \"more here\" said at every turn, one press is over within 96 seconds, with nothing refused and no harm. Tried at two settings of the wheel."
+test = "tentzhen-masseur more_and_more_has_an_end"
+
+[[stage.claim]]
+id = "knots-more-back"
+says = "\"More here\" said as a press eases has it go back to as deep as it was."
+test = "tentzhen-masseur more_here_brings_a_press_back"
+
+[[stage.claim]]
+id = "knots-more-every"
+says = "With \"more here\" said in every press, on 18 pretend people, nothing is refused. The presses found by feel are shaken softly, and the top of the shoulder isn't."
+test = "tentzhen-masseur more_here_in_every_press_is_let"
+
+[[stage.claim]]
+id = "knots-share"
+says = "One place that is asked for more and more, with a rest in between and then again, is no longer shaken by when the guard would refuse it, and with the wheel up its next press is a short one. Tried on one pretend person."
+test = "tentzhen-masseur one_place_gets_so_much_and_no_more"
+
+[[stage.claim]]
+id = "knots-next"
+says = "\"Next\" said in a deep press eases it over 3 to 6 seconds before the next part begins."
+test = "tentzhen-masseur next_eases_a_press_first"
+
+[[stage.claim]]
+id = "knots-not-here"
+says = "After \"not here\" neither hand touches that place again, and each side still gets a press elsewhere. Said while the tip feels its way, it has that side felt from its start. Tried at three moments on one pretend person."
+test = "tentzhen-masseur knots_keeps_off_what_is_not_here"
+
+[[stage.claim]]
+id = "knots-rest"
+says = "Once \"not here\" has left no room for a broad pad, the other hand rests with the tip, more than 12 cm across from the one that works, and the guard never refuses it for being too near. Tried on four pretend people."
+test = "tentzhen-masseur the_other_hand_rests_with_what_fits"
+
+[[stage.claim]]
+id = "knots-comes-back"
+says = "After \"rest\" and \"go on\", and after a shift of 2.5 cm, it presses the same place on the person again, to within 6 mm."
+test = "tentzhen-masseur it_comes_back_to_the_place_on_them"
+
+[[stage.claim]]
+id = "knots-refused"
+says = "If the guard refused all that it asks, or every second ask, it would try the other side and then be over, within 5 seconds."
+test = "tentzhen-masseur knots_that_are_refused_end"
+
+[[stage.claim]]
+id = "knots-twins"
+says = "Three hostile twins, one with all the force there is on the tip, one that takes it onto the spine and one that drags it along in a deep press, do no harm through the guard, on four pretend people for two minutes each. With no guard each of them harms all four."
+test = "tentzhen-masseur knots_hostile_twins_do_no_harm_through_the_guard"
+
+[[stage.claim]]
 id = "touch-eased"
 says = "On a firm pretend person a hand that presses with 50 N, and is asked up and down again before that has eased, is refused, and nobody is harmed. Without that rule it goes up and strikes them as it comes down."
 test = "tentzhen-touch a_hard_press_eases_before_the_hand_lifts"
@@ -664,6 +749,11 @@ test = "tentzhen-touch a_hard_press_eases_before_the_hand_lifts"
 id = "table-holds"
 says = "In the pretend table, pads that have closed on skin go on touching the person when they are lifted by 6 mm, and moved along there they pull at dry skin with half of what both pads squeeze with together. How hard skin pulls back is made up."
 test = "tentzhen-massage pads_that_hold_skin_touch_it_in_a_lift_and_pull_it_along"
+
+[[stage.claim]]
+id = "table-tight"
+says = "Each pretend person has two tight spots on each side, 1.15 to 1.4 times as firm as what is round them as far as 15 mm from their middles, and no firmer from 25 mm on. Where they are and how firm is made up."
+test = "tentzhen-massage a_tight_spot_is_firmer_and_ends"
 
 [[stage.claim]]
 id = "table-firm"
@@ -677,13 +767,23 @@ test = "tentzhen-touch not_here_is_heard_while_skin_is_lifted"
 
 [[stage.claim]]
 id = "touch-waits"
-says = "What the guard asks by itself is bounded: a light rest of 4 N where a hand touches, no lift while a cup holds, and pads that hold skin wait 8 mm over it until they have opened, by the lower of the map and what the hand sees under it."
+says = "What the guard asks by itself is bounded: a light rest of 4 N where a hand touches, or of what the wheel says if that is less, no lift while a cup holds, and pads that hold skin wait 8 mm over it until they have opened, by what the hand sees under it. While both hands are taken off that is up to 3 cm over what the map has, and otherwise no more than the map has."
 test = "tentzhen-touch the_keeper_s_own_ask_is_a_careful_one"
 
 [[stage.claim]]
 id = "massage-way-bears"
 says = "A way bears no more than its weakest place, in force and in pressure: near the hips a broad pad is held by the first and a round tip by the second. Tried on one pretend person."
 test = "tentzhen-masseur a_way_bears_what_its_weakest_place_does"
+
+[[stage.claim]]
+id = "massage-out-of-the-way"
+says = "A hand that rests in the way of one coming down goes out of it along the skin, with the tool it has, and the other waits in the air. Where they would be 12.2 cm apart, neither waits."
+test = "tentzhen-masseur a_hand_in_the_way_goes_out_of_it_on_them"
+
+[[stage.claim]]
+id = "massage-alone"
+says = "A hand that is at its place while the other is in the air rests with 4 N until that one touches too, and presses harder only then."
+test = "tentzhen-masseur a_hand_that_is_alone_on_them_rests"
 
 [[stage.claim]]
 id = "massage-hands-free"

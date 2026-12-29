@@ -1,13 +1,15 @@
 //! Both hands together, one on each side of the spine: how they come to where they are to be, and
 //! how they rest while one smaller app gives them to the next.
 
-use tentzhen_massage_parts::{HANDS, HandWanted};
+use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
 
 use crate::hand::{self, Goal, REST};
 use crate::{Sees, TURN};
 
 /// Which way out from the spine each hand is.
 pub const SIDES: [i32; HANDS] = [-1, 1];
+/// The guard keeps the hands 12 cm from each other, and this is just more, in micrometres.
+pub const NEAR: u32 = 121_000;
 /// How long what is asked may be refused before an app goes on to something else, in milliseconds.
 const REFUSED: u32 = 1_500;
 /// How often it may begin to be refused before the same.
@@ -31,10 +33,26 @@ pub fn come(sees: &Sees, goals: &[Goal; HANDS]) -> [HandWanted; HANDS] {
         let across = goals[hand].across + sees.map.moved().1;
         SIDES[hand] * (across - sees.felt.hands[hand].across)
     });
-    let waits = |hand: usize| !touch[hand] && out[hand] < -1_000 && out[1 - hand] > 1_000;
+    let waits = |hand: usize| {
+        let other = 1 - hand;
+        let across = goals[hand].across + sees.map.moved().1;
+        let near = across.abs_diff(sees.felt.hands[other].across) < NEAR;
+        !touch[hand] && out[hand] < -1_000 && out[other] > 1_000 && near
+    };
     if let Some(hand) = [0, 1].into_iter().find(|hand| waits(*hand)) {
         let mut both = [0, 1].map(|hand| hand::goes(sees, hand, &goals[hand]));
         both[hand] = hand::waits(sees, hand);
+        // The other goes out of the way on them, with the tool it has, if it can.
+        let other = 1 - hand;
+        let tool = Tool::of(sees.felt.hands[other].tool).unwrap_or(goals[other].tool);
+        let has = Goal {
+            tool,
+            press: REST,
+            ..goals[other]
+        };
+        if hand::slides(sees, other, &has) {
+            both[other] = hand::glides(sees, other, &has);
+        }
         return both;
     }
     if touch == [false, false] {

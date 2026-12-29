@@ -19,6 +19,7 @@ use tentzhen_touch::map::{Area, Lines};
 use tentzhen_touch::session::Stage;
 
 mod kneading;
+mod knots;
 mod lotion;
 mod together;
 mod warmth;

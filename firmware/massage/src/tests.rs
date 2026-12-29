@@ -5,7 +5,7 @@ use std::vec::Vec;
 use tentzhen_dock::brain::{End, State};
 use tentzhen_dock::{Aim, Ended, Message};
 
-use crate::body::{Body, Make, Place, Point, TICK, Touch};
+use crate::body::{Body, KNOTS, Make, Place, Point, TICK, Touch};
 use crate::judge::Harm;
 use crate::parts::{Felt, HAND, SHARED};
 use crate::parts::{HandWanted, PARKED, PARTS, SETS, Tool, Wanted, things};
@@ -309,6 +309,50 @@ fn the_skin_is_as_firm_as_its_make_says() {
         }
     }
     assert_eq!(kinds.len(), 8, "{kinds:?}");
+}
+
+/// Someone thrown has two tight spots on each side, in broad muscle or the tops of the shoulders or
+/// near them. Each is as much firmer as they are made to be as far as 15 mm from its middle, half
+/// as much at 20 mm, and no firmer from 25 mm on.
+#[test]
+fn a_tight_spot_is_firmer_and_ends() {
+    let mut dice = Dice(12);
+    let mut tried = 0;
+    for _ in 0..200 {
+        let make = Make::thrown(|n| dice.below(n));
+        assert!((1_150..1_400).contains(&make.tight));
+        let body = Body::new(make);
+        let bare = Body::new(Make {
+            knots: [None; KNOTS],
+            ..make
+        });
+        let sides = make.knots.map(|knot| knot.unwrap().out.signum());
+        assert_eq!(sides.iter().filter(|side| **side == 1).count(), 2);
+        for knot in make.knots.into_iter().flatten() {
+            assert!((180_000..460_000).contains(&knot.up) && knot.out.abs() < 120_000);
+            for (far, part) in [(0, 10), (15_000, 10), (20_000, 5), (25_000, 0)] {
+                for (up, out) in [(far, 0), (-far, 0), (0, far), (0, -far), (far, far)] {
+                    let point = Point {
+                        up: knot.up + up,
+                        out: knot.out + out,
+                    };
+                    // Where another one is near, it is as firm as the firmer of the two.
+                    let near = |other: &Point| {
+                        let away = other.up.abs_diff(point.up);
+                        *other != knot && away.max(other.out.abs_diff(point.out)) < 25_000
+                    };
+                    if make.knots.iter().flatten().any(near) {
+                        continue;
+                    }
+                    let firm = bare.firm(point);
+                    let more = firm * ((make.tight - 1_000) * part / 10) / 1_000;
+                    assert_eq!(body.firm(point), firm + more, "{far}");
+                    tried += 1;
+                }
+            }
+        }
+    }
+    assert!(tried > 10_000, "{tried}");
 }
 
 /// How far the skin leans is the slope of its height, to about a degree, on many bodies, as far out

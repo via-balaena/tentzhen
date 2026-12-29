@@ -5,6 +5,7 @@ extern crate std;
 
 use std::vec::Vec;
 
+use super::Dice;
 use crate::conductor::Masseur;
 use crate::{Sees, TURN};
 use tentzhen_dock::brain::{End as Brain, State};
@@ -34,6 +35,10 @@ pub struct Together {
     pub twist: fn(&mut Wanted, &Felt, &Lines),
     /// There is no guard once the app is open: what is asked is sent, whatever it breaks.
     pub trusts: bool,
+    /// How far off each height, in micrometres, and each press, in thousandths of a newton, may
+    /// be that the app reads.
+    pub blur: (i32, i32),
+    dice: Dice,
 }
 
 impl Together {
@@ -51,6 +56,8 @@ impl Together {
             broken: Vec::new(),
             twist: |_, _, _| {},
             trusts: false,
+            blur: (0, 0),
+            dice: Dice::new(number.into()),
         };
         all.room.body.here = false;
         all.goes(2_500);
@@ -112,11 +119,12 @@ impl Together {
     }
 
     fn guard(&mut self, now: u64, felt: &Felt) {
+        let seen = self.blurred(*felt);
         let keeper = &self.session.keeper;
         let ask: Option<Wanted> = match keeper.map() {
             Some(map) if !self.done => {
                 let sees = Sees {
-                    felt,
+                    felt: &seen,
                     map,
                     had: keeper.account(),
                     most: keeper.most(),
@@ -164,6 +172,17 @@ impl Together {
                 self.brain.stop();
             }
         }
+    }
+
+    fn blurred(&mut self, mut felt: Felt) -> Felt {
+        let mut off = |most: i32| self.dice.below(most.unsigned_abs() * 2 + 1) as i32 - most;
+        for hand in &mut felt.hands {
+            if self.blur != (0, 0) && hand.press > 0 {
+                hand.height += off(self.blur.0);
+                hand.press = (hand.press + off(self.blur.1)).max(0);
+            }
+        }
+        felt
     }
 
     pub fn goes(&mut self, ms: u32) {

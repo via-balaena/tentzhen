@@ -44,7 +44,7 @@ const BREATH: i32 = 1_500;
 /// and no further, in thousandths of a newton and micrometres.
 const HOLDS: i32 = 2_000;
 const LIFTS: i32 = 10_000;
-/// What the keeper's own light rest presses with.
+/// What the keeper's own light rest presses with, where the wheel doesn't say less.
 const RESTS: i32 = 4_000;
 /// How much higher than on the map the person is when they are getting up.
 const RISEN: i32 = 30_000;
@@ -754,7 +754,7 @@ impl Keeper {
         let quick = felt.squeeze <= self.most || wanted.squeeze.fastest >= 20_000;
         broken.hold(Rule::Wheel, wanted.squeeze.to <= self.most && quick);
         if felt.squeeze > HOLDS {
-            let skin = held(felt, hand.map.height(felt.along, felt.across));
+            let skin = held(felt, hand.map.height(felt.along, felt.across), 0);
             broken.hold(Rule::Squeeze, wanted.height.to <= skin + LIFTS);
         }
         let twist = wanted.twist;
@@ -781,6 +781,7 @@ impl Keeper {
     /// that holds lets go first, or it would pull.
     pub fn own(&self, felt: &Felt, off: bool) -> Wanted {
         let mut wanted = Wanted::away();
+        let rest = RESTS.min(self.most);
         for (felt, wanted) in felt.hands.iter().zip(&mut wanted.hands) {
             let stay = |to| Aim { to, fastest: 0 };
             let tool = Tool::of(felt.tool).unwrap_or(Tool::Broad);
@@ -801,8 +802,8 @@ impl Keeper {
             if holds || rests {
                 // The same for as long as it lasts, and not what is read at the moment.
                 wanted.press = Aim {
-                    to: RESTS,
-                    fastest: if felt.press > RESTS { 60_000 } else { 10_000 },
+                    to: rest,
+                    fastest: if felt.press > rest { 60_000 } else { 10_000 },
                 };
                 wanted.height = Aim {
                     to: 0,
@@ -815,7 +816,8 @@ impl Keeper {
                 let skin = map.and_then(|map| map.height(felt.along, felt.across));
                 wanted.height = Aim {
                     to: if holds {
-                        held(felt, skin) + 8_000
+                        // Someone who shifts slides higher or lower under it than the map has.
+                        held(felt, skin, if off { RISEN } else { 0 }) + 8_000
                     } else {
                         (over + 2 * OVER).max(felt.height)
                     },
@@ -837,11 +839,11 @@ pub fn touches(hand: &HandFelt) -> bool {
     presses(hand) || hand.squeeze > HOLDS && hand.distance <= 2 * LIFTS
 }
 
-/// How high the skin is that a hand's pads hold: the lower of what the map has and what the hand
-/// sees under it. While someone shifts the map is out of date, and a hand's eye may be broken.
-fn held(hand: &HandFelt, map: Option<i32>) -> i32 {
+/// How high the skin is that a hand's pads hold, by what the hand sees under it, and no more than
+/// so far over what the map has: a hand's eye may be broken.
+fn held(hand: &HandFelt, map: Option<i32>, over: i32) -> i32 {
     let sees = hand.height - hand.distance;
-    map.unwrap_or(UNSEEN).min(sees).max(0)
+    map.map_or(UNSEEN, |map| map + over).min(sees).max(0)
 }
 
 /// Whether it presses on them, or a cup of its holds.

@@ -333,6 +333,79 @@ fn two_hands_do_not_wait_for_each_other() {
     assert!(wanted[0].height.to > 220_000, "{wanted:?}");
 }
 
+/// A hand that is at its goal while the other is still in the air rests until that one is on them
+/// too, and only then presses as hard as it is to.
+#[test]
+fn a_hand_that_is_alone_on_them_rests() {
+    let all = person(0);
+    let mut felt = all.felt.unwrap();
+    let lane = all.lanes().moderate.unwrap();
+    let middle = all.lines().middle;
+    let goals = [0, 1].map(|hand| Goal {
+        tool: Tool::Roller,
+        along: lane.along.0,
+        across: middle + SIDES[hand] * lane.out,
+        press: 20_000,
+        speed: 40_000,
+        slow: 0,
+    });
+    for (hand, felt) in felt.hands.iter_mut().enumerate() {
+        (felt.along, felt.across) = (goals[hand].along, goals[hand].across);
+        (felt.tool, felt.press, felt.height) = (Tool::Roller.number(), 4_000, 220_000);
+    }
+    for (other, presses) in [(0, 4_000), (4_000, 20_000)] {
+        felt.hands[1].press = other;
+        let sees = Sees {
+            felt: &felt,
+            ..all.sees()
+        };
+        assert_eq!(both::come(&sees, &goals)[0].press.to, presses);
+    }
+}
+
+/// Where one hand is up and the other is in its way on the skin, that one goes out of it without
+/// leaving them, with the tool it has, and the first waits. With room for both, neither waits, nor
+/// for one that is where it is to be.
+#[test]
+fn a_hand_in_the_way_goes_out_of_it_on_them() {
+    let all = person(0);
+    let mut felt = all.felt.unwrap();
+    let middle = all.lines().middle;
+    let out = all.lanes().light.unwrap().out;
+    let along = all.lines().hips + 280_000;
+    let goals = |out: i32| {
+        [0, 1].map(|hand| Goal {
+            tool: Tool::Roller,
+            along,
+            across: middle + SIDES[hand] * out,
+            press: 4_000,
+            speed: 40_000,
+            slow: 0,
+        })
+    };
+    let mut comes = |from: [i32; 2], out: i32| {
+        for (hand, felt) in felt.hands.iter_mut().enumerate() {
+            (felt.along, felt.across) = (along, middle + SIDES[hand] * from[hand]);
+            (felt.tool, felt.press, felt.height) = (Tool::Tip.number(), 0, 400_000);
+        }
+        (felt.hands[1].press, felt.hands[1].height) = (2_000, 220_000);
+        let sees = Sees {
+            felt: &felt,
+            ..all.sees()
+        };
+        both::come(&sees, &goals(out))
+    };
+    let [up, on] = comes([out + 60_000, 120_000 - out], out);
+    assert_eq!((up.across.fastest, up.along.fastest), (0, 0), "{up:?}");
+    assert_eq!((on.height.to, on.across.to), (0, middle + out), "{on:?}");
+    assert_eq!((on.tool, on.press.to), (Tool::Tip, 4_000));
+    let [up, on] = comes([out + 60_000, 122_000 - out], out);
+    assert!(up.across.fastest > 0 && on.height.to == 0, "{up:?} {on:?}");
+    assert_eq!(on.across.fastest, 0, "{on:?}");
+    let [up, _] = comes([110_000, 50_000], 50_000);
+    assert!(up.across.fastest > 0, "{up:?}");
+}
+
 /// "Not here" said at each place of the second line until that is gone: the kneading goes on with
 /// what there is, and the other side gets its own.
 #[test]
@@ -450,7 +523,7 @@ fn more_and_next_are_heard_by_kneading() {
     all.until_kneading();
     all.masseur.hears(Word::Next);
     all.goes(100);
-    assert_eq!(all.app(), "long strokes");
+    assert_eq!(all.app(), "knots");
 }
 
 /// After "not here" said in a squeeze the pads let go, neither hand touches the place again, and it

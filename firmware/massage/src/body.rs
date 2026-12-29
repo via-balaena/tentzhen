@@ -23,6 +23,12 @@ pub const SKIN: i32 = 33_000;
 pub const WET: i32 = 20_000;
 const FULL: i32 = 400_000;
 
+/// How many tight spots someone has at the most. One is as tight as it gets so far round its
+/// middle, and no tighter than the rest from so far on, in micrometres.
+pub const KNOTS: usize = 4;
+const TIGHT: i32 = 15_000;
+const LOOSE: i32 = 25_000;
+
 /// A place on the body, in micrometres.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Point {
@@ -71,6 +77,9 @@ pub struct Make {
     pub hair: i32,
     /// A sore spot.
     pub sore: Option<Point>,
+    /// Tight spots, and how firm the muscle is there, in thousandths of what it is beside them.
+    pub knots: [Option<Point>; KNOTS],
+    pub tight: i32,
 }
 
 impl Make {
@@ -85,6 +94,8 @@ impl Make {
         weight: 700_000,
         hair: 0,
         sore: None,
+        knots: [None; KNOTS],
+        tight: 1_250,
     };
 
     /// Someone thrown. `below` gives a number under the one it is given.
@@ -104,7 +115,31 @@ impl Make {
             weight: between(450_000, 1_100_000),
             hair: 0,
             sore: None,
+            ..Self::USUAL
         }
+        .knotted()
+    }
+
+    /// The same person with tight spots in the broad muscle and the tops of the shoulders. Where
+    /// comes from their other numbers, so that the numbers thrown after them stay the same.
+    fn knotted(mut self) -> Self {
+        let all = [self.hips, self.high, self.firm, self.breath, self.weight];
+        let mut mixed = all.iter().fold(7_u32, |mixed, part| {
+            (mixed ^ part.unsigned_abs()).wrapping_mul(16_777_619)
+        });
+        let mut between = |low: i32, high: i32| {
+            mixed = (mixed ^ (mixed >> 15)).wrapping_mul(0x2c1b_3c6d) ^ (mixed >> 12);
+            low + i32::try_from((mixed >> 8) % low.abs_diff(high)).unwrap_or(0)
+        };
+        self.tight = between(1_150, 1_400);
+        self.knots = core::array::from_fn(|knot| {
+            let side = if knot % 2 == 0 { -1 } else { 1 };
+            Some(Point {
+                up: between(180_000, 460_000),
+                out: side * between(40_000, 120_000),
+            })
+        });
+        self
     }
 }
 
@@ -300,7 +335,19 @@ impl Body {
             Place::Thin | Place::Armpit | Place::Below => 12_000,
             Place::Spine | Place::Neck => 25_000,
         };
-        (usual * self.make.firm / 1_000).max(1)
+        let firm = usual * self.make.firm / 1_000;
+        (firm + firm * self.knotted(point) / 1_000).max(1)
+    }
+
+    /// How much firmer a tight spot makes it, in thousandths.
+    pub fn knotted(&self, point: Point) -> i32 {
+        let far = |knot: &Point| {
+            let far = knot.up.abs_diff(point.up).max(knot.out.abs_diff(point.out));
+            i32::try_from(far).unwrap_or(LOOSE)
+        };
+        let nearest = self.make.knots.iter().flatten().map(far).min();
+        let part = LOOSE - nearest.unwrap_or(LOOSE).clamp(TIGHT, LOOSE);
+        (self.make.tight - 1_000) * (part / 10) / ((LOOSE - TIGHT) / 10)
     }
 
     /// Whether loose hair lies there.

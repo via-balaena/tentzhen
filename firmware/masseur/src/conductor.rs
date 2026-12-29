@@ -6,6 +6,7 @@ use tentzhen_massage_parts::{HANDS, HandWanted, Wanted};
 use tentzhen_touch::keeper::Holds;
 
 use crate::kneading::Kneading;
+use crate::knots::Knots;
 use crate::lotion::{Lotion, Wipe};
 use crate::strokes::{LongStrokes, Piece};
 use crate::warmth::{self, Warmth};
@@ -28,10 +29,11 @@ enum App {
     Lotion(Lotion),
     Wipe(Wipe),
     Kneading(Kneading),
+    Knots(Knots),
 }
 
 /// How many there are in a massage, one after another.
-const APPS: usize = 8;
+const APPS: usize = 9;
 /// How long the hands rest from one app to the next, in milliseconds.
 const HANDS_OVER: u32 = 600;
 
@@ -43,9 +45,10 @@ const fn app(place: usize) -> Option<App> {
         2 => App::Lotion(Lotion::new()),
         3 => App::Strokes(LongStrokes::new(Piece::Strokes)),
         4 => App::Kneading(Kneading::new()),
-        5 => App::Strokes(LongStrokes::new(Piece::Again)),
-        6 => App::Wipe(Wipe::new()),
-        7 => App::Strokes(LongStrokes::new(Piece::Last)),
+        5 => App::Knots(Knots::new()),
+        6 => App::Strokes(LongStrokes::new(Piece::Again)),
+        7 => App::Wipe(Wipe::new()),
+        8 => App::Strokes(LongStrokes::new(Piece::Last)),
         APPS.. => return None,
     })
 }
@@ -59,6 +62,7 @@ impl App {
             Self::Lotion(lotion) => lotion.turn(sees),
             Self::Wipe(wipe) => wipe.turn(sees).map(|hands| (hands, 0)),
             Self::Kneading(kneading) => kneading.turn(sees).map(|hands| (hands, 0)),
+            Self::Knots(knots) => knots.turn(sees).map(|hands| (hands, 0)),
         }
     }
 
@@ -74,6 +78,8 @@ impl App {
             (Self::Wipe(wipe), Word::Next) => wipe.next(),
             (Self::Kneading(kneading), Word::More) => kneading.more(),
             (Self::Kneading(kneading), Word::Next) => kneading.next(),
+            (Self::Knots(knots), Word::More) => knots.more(),
+            (Self::Knots(knots), Word::Next) => knots.next(),
         }
     }
 
@@ -84,6 +90,7 @@ impl App {
             // What there is on them says where it is.
             Self::Lotion(_) | Self::Wipe(_) => {}
             Self::Kneading(kneading) => kneading.again(),
+            Self::Knots(knots) => knots.again(),
         }
     }
 }
@@ -126,6 +133,7 @@ impl Masseur {
             Some(App::Warmth(warmth)) => ("warmth", warmth.says()),
             Some(App::Lotion(lotion)) => ("lotion", lotion.says()),
             Some(App::Kneading(kneading)) => ("kneading", kneading.says()),
+            Some(App::Knots(knots)) => ("knots", knots.says()),
             Some(App::Wipe(_)) => ("lotion", "a warm towel takes it off"),
             None => ("", "both hands have left"),
         };
