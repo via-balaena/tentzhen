@@ -2,7 +2,7 @@
 # steps.toml has project #7's steps: a claim's grade comes from its referent, one with none is
 # unknown, and a stage is closed only when none of its claims is unknown. The schema, and what holds
 # it, is in crates/records/src/steps.rs. A stage that is not begun is not here. The crate is
-# firmware/dock.
+# firmware/dock, and stage 2's parts are in firmware/menu.
 
 [[stage]]
 stage = 1
@@ -173,3 +173,80 @@ test = "tentzhen-dock with_its_number_the_same_again_an_old_answer_ends_its_stop
 id = "dock-clock"
 says = "A limit of it. While the machine's clock stands still no time runs out, and the last target drives on. What cuts the motors then has to run off another clock."
 test = "tentzhen-dock on_a_clock_that_stands_still_a_target_never_runs_out"
+
+[[stage]]
+stage = 2
+closed = false
+shows = "the menu: a panel that takes keys, a guard, a checkup and two apps, and pretend machines to plug in, each in a partition of its own on QEMU"
+
+[[stage.claim]]
+id = "menu-own"
+says = "On the Mac, with every part in one program: the menu is the plugged machine's own apps and the checkup, for the slider, for the plotter, and from one straight to the other. A machine of a kind the brain has no file for has the checkup alone, and with nothing plugged in there is no menu."
+test = "tentzhen-menu the_menu_is_the_plugged_machine_s_own"
+
+[[stage.claim]]
+id = "menu-limits"
+says = "On the Mac: 300 times for 20 s, with keys, plugs, stop buttons and hung parts thrown at it, each Target the guard sent was inside the brain's limits for that kind of machine, for each thing it moves or switches, and was sent with an app live after a person had pressed Enter; and no machine that was not plugged in, or that the brain has no file for, moved. The pretend machines let everything go at least as far and as fast as the brain's files do, so what the machine's own limits add is another claim's (`menu-one-past`). Not a proof of every ask."
+test = "tentzhen-menu whatever_the_hands_and_the_keys_do_each_target_is_inside_the_limits_of_a_run_a_person_started"
+
+[[stage.claim]]
+id = "menu-one-past"
+says = "One place is allowed at each limit and refused one past it, by whichever of the brain's and the machine's is the stricter; and what an app asks past one, or for too few things or too many, the guard refuses whole."
+test = "tentzhen-menu a_place_one_past_any_limit_of_either_side_is_refused_and_not_trimmed"
+
+[[stage.claim]]
+id = "menu-keys"
+says = "On the Mac: with either app moving its machine, each of the 256 bytes but the wheel's two, and a byte that came in damaged, has the guard say Stop in the round it comes in, and nothing is driven after that round. What the key takes to get there through partitions is not in it."
+test = "tentzhen-menu any_key_but_the_wheel_s_stops_the_machine_and_so_does_a_damaged_one"
+
+[[stage.claim]]
+id = "menu-hush"
+says = "Enter hit every round, every fifth, or just inside the half second the keys have to be quiet, for 10 s, stops the machine and starts nothing."
+test = "tentzhen-menu a_key_hit_over_and_over_stops_it_and_starts_nothing"
+
+[[stage.claim]]
+id = "menu-swap"
+says = "An Enter that comes in the first half second after another machine is shown starts nothing on it."
+test = "tentzhen-menu a_key_meant_for_the_menu_before_starts_nothing_on_the_next_machine"
+
+[[stage.claim]]
+id = "menu-hung"
+says = "On the Mac: with the panel, the guard or the app hung alone, either machine is driven no longer than 112 ms, 112 ms and 124 ms after, and moves again only when a person starts it."
+test = "tentzhen-menu with_the_panel_the_guard_or_the_app_hung_alone_the_machine_stops"
+
+[[stage.claim]]
+id = "menu-plug"
+says = "On the Mac: unplugged, or with its stop button in, for one round or for many, either machine stops, and plugging it back in or letting the button go starts nothing."
+test = "tentzhen-menu a_plug_or_a_button_come_and_gone_stops_it_and_starts_nothing"
+
+[[stage.claim]]
+id = "menu-one-live"
+says = "The guard refuses what an app asks that was not started, before a run, in another's and after its own, and what the live one asks for another run than its own."
+test = "tentzhen-menu an_app_that_was_not_started_reaches_nothing"
+
+[[stage.claim]]
+id = "menu-checkup"
+says = "The checkup reads each of the three pretend machines, and the guard refuses it a move and begins no run for it."
+test = "tentzhen-menu the_checkup_reads_and_can_t_move_anything"
+
+[[stage.claim]]
+id = "menu-draws"
+says = "On the Mac: the plotter's app goes through the path it is given, a list of places with speeds, twice, with the pen no more than 0.15 mm off the path's lines wherever it is down. The machine is made up: its motors start and stop at once and miss nothing."
+test = "tentzhen-menu the_plotter_draws_the_path_it_is_given_and_the_run_ends_by_itself_and_again"
+
+[[stage.claim]]
+id = "menu-screen"
+says = "What the panel draws comes to be what a terminal shows, with no more bytes sent in a turn than it is let, and each line of an app's own space has the app's mark."
+test = "tentzhen-menu the_terminal_comes_to_show_the_page_and_no_turn_sends_more_than_it_may"
+
+[[stage.claim]]
+id = "menu-limits-proved"
+says = "Whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still."
+
+[[stage.claim]]
+id = "menu-partitions"
+says = "On QEMU, on the verified kernel, the panel, the guard, each app and the pretend machine run in partitions of their own, the description gives each app its files and nothing else, and all that is claimed above of one program is so of them."
+
+[[stage.claim]]
+id = "menu-takeover"
+says = "With the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds."

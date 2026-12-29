@@ -1,10 +1,10 @@
 # A brain that docks to machines
 
-**Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed").
-Of the stages below, the first is written, and runs on the Mac ("What is built"). No brain and no
-machine is.** Every other claim here is `unknown` until a stage earns it a grade
-(`verification.md`). It rests on what project #7 has shown so far (`riscv-computer.md`, "Step 4 has
-begun"), and it is part of that project.
+**Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed"). Of
+the stages below, the first is written, and the second is begun: its parts run on the Mac, in one
+program with pretend machines ("What is built"). No brain and no machine is built.** Every other
+claim here is `unknown` until a stage earns it a grade (`verification.md`). It rests on what project
+#7 has shown so far (`riscv-computer.md`, "Step 4 has begun"), and it is part of that project.
 
 One small computer that plugs into a machine to run it, then unplugs and runs another. Jon,
 2026-12-28: "one machine at a time, like an ipod. Almost like an old school ipod plugged into a
@@ -167,13 +167,48 @@ number too, and each is shown to matter
 (`on_a_clock_that_stands_still_a_target_never_runs_out`,
 `with_its_number_the_same_again_an_old_talk_moves_the_machine`). No controller is written. That is
 stage 4's to show, with lights for motors. The brain's own limits, its panel and its apps are
-stage 2's. And no message yet says what "stopped" is for a machine, to coast, to brake or to hold: a
-Status says only that it has stopped.
+stage 2's, below. And no message yet says what "stopped" is for a machine, to coast, to brake or to
+hold: a Status says only that it has stopped.
 
 **Where it stays stopped and doesn't say why.** On a line that says every frame twice no run ever
 begins. With a machine whose Stop or Status is laid out another way, the brain says Stop for ever,
 and never gets to a Hello to see its version. So the guard has to tell the person when nothing it
 hears makes sense (stage 2).
+
+**Stage 2's parts** (2026-12-29), in `firmware/menu`: the panel, the guard, the checkup, two apps
+and the pretend machines, with the dock's words between the guard and the machine. They take turns
+in one program on a computer, so that the menu and the keys can be tried. **Nothing keeps them apart
+there but the program's own manners.** That is seL4's to do, and no partition runs them yet.
+
+There are two pretend machines, each with an app:
+
+- a **slider with a pump**: a carriage on a rail, a pump that is set to a level, and a gauge whose
+  pressure goes on for a while after the pump is off. Its app goes back and forth and lays a bead
+  one way, and the pump follows the speed;
+- a **pen plotter**: two axes and a pen that is lifted. Its app draws a path, which is a list of
+  places with speeds, and works out each axis's speed so that all arrive at once.
+
+A third, of a kind the brain has no file for, is there to be looked at.
+
+**To try it:** `cargo run -p tentzhen-menu --example play`, in a terminal of 60 columns and 28 rows
+or more. `1`, `2` and `3` plug a machine in and `0` unplugs it, `b` is its stop button, and Ctrl-C
+ends the program: those are your hands, and the brain doesn't see them. `,` and `.` go along the
+menu and turn the wheel, Enter starts, and any other key stops.
+
+| what, on the Mac in one program | grade | shown by |
+|---|---|---|
+| Whatever the keys and the hands did, each Target was inside the brain's limits, in a run a person started | `tested` | `whatever_the_hands_and_the_keys_do_each_target_is_inside_the_limits_of_a_run_a_person_started` |
+| One past a limit, the brain's or the machine's, is refused whole | `tested` | `a_place_one_past_any_limit_of_either_side_is_refused_and_not_trimmed` |
+| Any key but the wheel's two stops the machine in the round it comes in, and so does a damaged one | `tested` | `any_key_but_the_wheel_s_stops_the_machine_and_so_does_a_damaged_one` |
+| The panel, the guard and the app hung, each alone: the machine is driven no longer than 124 ms after | `tested` | `with_the_panel_the_guard_or_the_app_hung_alone_the_machine_stops` |
+| What a person sees and does: the menu is the plugged machine's, a key hit over and over starts nothing, and a key meant for one machine starts nothing on the next | `tested` | `the_menu_is_the_plugged_machine_s_own`, `a_key_hit_over_and_over_stops_it_and_starts_nothing`, `a_key_meant_for_the_menu_before_starts_nothing_on_the_next_machine` |
+
+The rest, with what is still to be shown, is in `riscv-computer/dock.toml`. The pretend motors start
+and stop at once and miss nothing, so how well a real machine follows a path is `unknown`.
+
+**The times it uses,** each a first guess to be tried: a target holds for 100 ms, the panel's count
+may stand still for 100 ms, and the keys have to be quiet for half a second. **The wheel is not the
+arrow keys:** one of those sends several bytes, and the first would be a Stop.
 
 ## Is the dock's language just Rust?
 

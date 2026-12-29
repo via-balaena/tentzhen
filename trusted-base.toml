@@ -268,6 +268,26 @@ code = [
 lines = 1257
 
 [[entry]]
+id = "dock-parts"
+assumes = """
+The brain's own trusted parts, ours, which nothing proves (firmware/menu; docs/machine-dock.md, \
+"What is built"): the guard, with the check of one place against both sides' limits and the brain's \
+files for the two kinds of machine it can move; the panel, with what each key does; and the \
+screen. Tests hold their rules, with all the parts in one program on a computer, where nothing \
+keeps the parts apart: that is seL4's to do, and no partition runs them yet. The limits in the \
+files are for pretend machines and are made up. The apps are not in this entry, since what they \
+ask is checked and not trusted, and nor are the pretend machines and the program that gives each \
+part its turn, which only the tests and a person at a terminal use."""
+code = [
+    "firmware/menu/src/lib.rs",
+    "firmware/menu/src/guard.rs",
+    "firmware/menu/src/kinds.rs",
+    "firmware/menu/src/panel.rs",
+    "firmware/menu/src/screen.rs",
+]
+lines = 663
+
+[[entry]]
 id = "verus"
 assumes = """
 Verus, in its makers' build of release 0.2026.07.12.0b42f4c, and the Z3 it brings: that what they \
@@ -454,6 +474,6 @@ proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
 proof_lines = 1148
 
 [count]
-unproved = 13537
+unproved = 14200
 proved = 456
 proof = 2444

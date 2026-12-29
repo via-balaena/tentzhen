@@ -2902,6 +2902,23 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         }
     }
 
+    /// The brain's panel, guard and apps are for partitions on seL4, and speak to a machine in the
+    /// dock's words, so their crate depends on those alone.
+    #[test]
+    fn the_menu_depends_on_the_dock_s_words_alone() {
+        assert_eq!(
+            dependencies_of("firmware/menu", "dependencies"),
+            ["tentzhen-dock"]
+        );
+        for kind in ["build-dependencies", "dev-dependencies"] {
+            assert_eq!(
+                dependencies_of("firmware/menu", kind),
+                Vec::<String>::new(),
+                "{kind}"
+            );
+        }
+    }
+
     /// The Quality Gate runs every check of the dock's crate: its build for both ends' chips,
     /// Verus over it, by the Verus the step before installs, and Kani, with a summary of satisfied
     /// covers for each harness. The crate has none of what [`unproved`] lists, and what the proof

@@ -1,0 +1,12 @@
+[package]
+name = "tentzhen-menu"
+version = "0.0.0"
+description = "The brain that docks to machines, before seL4 keeps its parts apart: the panel's menu and keys, the guard's limits, a checkup and two apps, and two pretend machines to plug in"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The dock's words alone: each part is for a partition on seL4.
+[dependencies]
+tentzhen-dock = { path = "../dock" }

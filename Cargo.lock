@@ -2814,6 +2814,13 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-menu"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+]
+
+[[package]]
 name = "tentzhen-ninep"
 version = "0.0.0"
 
