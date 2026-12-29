@@ -77,8 +77,6 @@ struct Doing {
     /// On them, and pressing while they get up.
     on: i32,
     under: i32,
-    /// Whether its pads have taken hold of skin.
-    grips: bool,
     /// Whether it touches them, or did in the last half second, and how long since.
     touched: bool,
     since: i32,
@@ -239,8 +237,7 @@ impl Judge {
         if doing.dragging > 300 {
             self.does(Harm::Dragged);
         }
-        doing.grips = hand.squeeze() > 2_000 && (doing.grips || hand.force > 0);
-        if doing.grips && (hand.squeeze() > 20_000 || hand.squeeze() > 5_000 && over > 25_000) {
+        if hand.grips && (hand.squeeze() > 20_000 || hand.squeeze() > 5_000 && over > 25_000) {
             self.does(Harm::Pinched);
         }
         if let Some((since, _)) = table.letting() {

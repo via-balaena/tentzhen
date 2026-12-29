@@ -28,7 +28,7 @@ pub const REST: i32 = 4_000;
 /// How far over what is wanted a press may be for the hand to glide on.
 const EASED: i32 = 4_000;
 /// What it lands with: firm skin gives so little that more is there at once, as a knock.
-const LANDS: i32 = 2_000;
+pub const LANDS: i32 = 2_000;
 /// How high it goes from place to place.
 const HIGH: i32 = 400_000;
 /// How warm the tool's face is to be before it touches.

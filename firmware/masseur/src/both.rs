@@ -59,8 +59,9 @@ pub fn come(sees: &Sees, goals: &[Goal; HANDS]) -> [HandWanted; HANDS] {
     }
     // One rests on them while the other has to lift.
     let first = hand::slides(sees, 0, &goals[0]);
+    let waits = first && !touch[1];
     [0, 1].map(|hand| {
-        if hand == 0 || first {
+        if hand == 0 && !waits || hand == 1 && first {
             hand::goes(sees, hand, &goals[hand])
         } else {
             hand::rests(sees, hand)

@@ -220,8 +220,10 @@ impl Lotion {
 /// How hard and how fast the towels go.
 const WIPES: i32 = 8_000;
 const WIPING: u32 = 50_000;
-/// A patch with less than this is dry, in nanolitres.
-const DRY: i32 = 8_000;
+/// A patch is dry that has less than one part in so many of what the wettest had when the towels
+/// began. The guard reckons that lotion soaks in fast, so late in a massage it takes them all for
+/// nearly dry, and they are not. What it has of each against the others stays right.
+const DRY: i32 = 10;
 /// How far inside its rim a towel has a patch well under it, and how far just so, though it stops a
 /// millimetre short, in micrometres. The guard's account takes for dry whatever it gets to, but the
 /// patches there are 2 cm and lie only roughly on the person.
@@ -235,6 +237,8 @@ pub struct Wipe {
     /// Which patches had lotion when it began and have not been well under a towel since: a bit for
     /// each column.
     wet: Option<[u32; ROWS]>,
+    /// A patch with less than this is dry, in nanolitres.
+    dry: i32,
     /// The way they are on, and whether they have come to where it begins.
     lane: Option<Lane>,
     goes: bool,
@@ -255,6 +259,7 @@ impl Wipe {
     pub const fn new() -> Self {
         Self {
             wet: None,
+            dry: 0,
             lane: None,
             goes: false,
             up: true,
@@ -314,7 +319,13 @@ impl Wipe {
     /// so there is an end to them.
     fn finds(&mut self, sees: &Sees) {
         const { assert!(COLUMNS <= 32) };
-        let lotion = |(row, column): (usize, usize)| sees.had.at(row, column).lotion >= DRY;
+        if self.wet.is_none() {
+            let patches = (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row, column)));
+            let most = patches.map(|(row, column)| sees.had.at(row, column).lotion);
+            self.dry = (most.max().unwrap_or(0) / DRY).max(1);
+        }
+        let dry = self.dry;
+        let lotion = |(row, column): (usize, usize)| sees.had.at(row, column).lotion >= dry;
         let wet = self.wet.get_or_insert_with(|| {
             from_fn(|row| {
                 let columns = (0..COLUMNS).filter(|column| lotion((row, *column)));

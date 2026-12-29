@@ -163,6 +163,22 @@ impl Lane {
         self.along.1 - self.along.0
     }
 
+    /// How many places there are along it with no more than so much from one to the next.
+    pub fn places(&self, apart: i32) -> u32 {
+        1 + self.long().unsigned_abs().div_ceil(apart.unsigned_abs())
+    }
+
+    /// How far along one of them is, counted from the end that a hand going up or down begins at.
+    pub fn place(&self, apart: i32, place: u32, up: bool) -> i32 {
+        let last = self.places(apart) as i32 - 1;
+        let far = self.long() / last.max(1) * last.min(place as i32);
+        if up {
+            self.along.0 + far
+        } else {
+            self.along.1 - far
+        }
+    }
+
     /// Whether a tool may press this hard all along it, on both sides.
     fn bears(&self, map: &Map, tool: Tool, press: i32) -> bool {
         let far = STEP + AT_ONCE;
@@ -226,7 +242,12 @@ impl Lane {
 
     /// The longest there is wherever it may be, the nearest to the spine of those as long.
     pub fn longest(map: &Map, tool: Tool, press: i32) -> Option<Self> {
-        (40_000..130_000)
+        Self::longest_from(map, tool, press, 40_000)
+    }
+
+    /// The same of those that are at least so far out.
+    pub fn longest_from(map: &Map, tool: Tool, press: i32, from: i32) -> Option<Self> {
+        (from..130_000)
             .step_by(1_000)
             .filter_map(|out| Self::longest_at(map, tool, press, out))
             .rev()

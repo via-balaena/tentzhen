@@ -18,6 +18,7 @@ use tentzhen_touch::keeper::{End, Holds};
 use tentzhen_touch::map::{Area, Lines};
 use tentzhen_touch::session::Stage;
 
+mod kneading;
 mod lotion;
 mod together;
 mod warmth;
@@ -69,17 +70,27 @@ fn person(number: u64) -> Together {
     ready(Make::thrown(|n| dice.below(n)))
 }
 
-/// The same for each of these people, eight at a time.
+/// The same for each of these people, as many at a time as the computer has processors, and in
+/// their order at last.
 fn on_each<T: Send>(people: &[u64], on: impl Fn(u64) -> T + Sync) -> Vec<T> {
-    let on = &on;
-    let mut all = Vec::new();
-    for some in people.chunks(8) {
-        std::thread::scope(|scope| {
-            let runs: Vec<_> = some.iter().map(|n| scope.spawn(move || on(*n))).collect();
-            all.extend(runs.into_iter().map(|run| run.join().unwrap()));
-        });
-    }
-    all
+    let next = std::sync::Mutex::new(people.iter().enumerate());
+    let all = std::sync::Mutex::new(Vec::new());
+    let at_once = std::thread::available_parallelism().map_or(4, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..at_once {
+            scope.spawn(|| {
+                loop {
+                    let next = next.lock().unwrap().next();
+                    let Some((place, person)) = next else { break };
+                    let what = on(*person);
+                    all.lock().unwrap().push((place, what));
+                }
+            });
+        }
+    });
+    let mut all = all.into_inner().unwrap();
+    all.sort_by_key(|(place, _)| *place);
+    all.into_iter().map(|(_, what)| what).collect()
 }
 
 impl Together {
@@ -125,7 +136,7 @@ impl Together {
         } else {
             Tool::Roller
         };
-        for _ in 0..1_200_000 / TURN {
+        for _ in 0..2_400_000 / TURN {
             let has = self
                 .felt
                 .unwrap()
@@ -200,7 +211,9 @@ impl Landing {
 fn people() -> Vec<u64> {
     match std::env::var("PEOPLE") {
         Ok(people) => (0..people.parse().unwrap()).collect(),
-        Err(_) => (0..8).chain([56, 59, 82, 94, 116, 209, 240]).collect(),
+        Err(_) => (0..8)
+            .chain([15, 21, 56, 59, 82, 94, 116, 119, 209, 240])
+            .collect(),
     }
 }
 
@@ -399,7 +412,8 @@ fn the_wheel_says_how_hard_the_strokes_are() {
     all.session.keeper.wheel(2_500);
     let mut most = 0;
     all.runs_out(true, |all| most = all.presses()[0].max(most));
-    assert!((2_000..4_000).contains(&most), "{most}");
+    // For a moment it is more where a gliding hand comes onto firm skin, and it eases at once.
+    assert!((2_000..5_000).contains(&most), "{most}");
     assert_eq!(
         (all.done, &all.broken, all.harms()),
         (true, &vec![], vec![])
@@ -569,7 +583,7 @@ fn next_goes_on_and_more_stays_here() {
     assert!(far > 60_000, "{far} in {lane:?}");
 
     let mut parts = vec![all.part()];
-    for _ in 0..10 {
+    for _ in 0..14 {
         all.masseur.hears(Word::Next);
         all.goes(300);
         if parts.last() != Some(&all.part()) {

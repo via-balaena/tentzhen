@@ -479,13 +479,55 @@ fn lotion_and_towels_keep_off_what_is_not_here() {
     }
 }
 
+/// "Not here" said just where a way of the towels ends: they look for other ways, and don't try to
+/// get to that end until they give up.
+#[test]
+fn not_here_at_the_end_of_a_way_is_not_the_end_of_the_towels() {
+    // Level with each other, and both with some force.
+    let wiping = |all: &Together| {
+        let [one, other] = all.felt.unwrap().hands.map(|hand| hand.along);
+        let level = one.abs_diff(other) < 1_000;
+        let towels = all.tools() == [Tool::Towel.number(); 2];
+        level && towels && all.presses().iter().all(|press| *press > 4_000)
+    };
+    let begin = || {
+        let mut all = person(0);
+        all.until_wipe();
+        while !wiping(&all) || all.presses()[1] < 7_000 {
+            all.turn();
+        }
+        all
+    };
+    // As far as they get together.
+    let mut all = begin();
+    let from = all.along();
+    let mut end = from;
+    while wiping(&all) {
+        end = all.along();
+        all.turn();
+    }
+    assert!(end.abs_diff(from) > 50_000, "{from} {end}");
+
+    let mut all = begin();
+    while all.along().abs_diff(end) > 5_000 {
+        all.turn();
+    }
+    all.session.keeper.not_here();
+    let mut ms = 0;
+    while all.app() == "lotion" {
+        ms += if wiping(&all) { TURN } else { 0 };
+        all.turn();
+    }
+    assert!(ms > 5_000 && all.harms().is_empty(), "{ms}");
+}
+
 /// A towel in each hand goes over all there is, with at least one of them always on them and
 /// neither lifted more than a few times, and nothing is slippery after it. On some of these, ways
 /// chosen by the guard's account alone left a place or two.
 #[test]
 fn towels_take_it_off_wherever_it_is() {
     let mut some = people();
-    some.extend([10, 14, 21, 93, 276]);
+    some.extend([10, 14, 93, 276]);
     let all = on_each(&some, |number| {
         let mut all = person(number);
         all.until_wipe();

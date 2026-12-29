@@ -59,6 +59,8 @@ pub mod fault {
 const CLEAR: i32 = 60_000;
 /// How far the skin gives before a cup that holds has pulled the hand's lift up short.
 const GIVES: i32 = 5_000;
+/// The most that two pads squeeze with and still let go of skin, in thousandths of a newton.
+const HELD: i32 = 2_000;
 /// The least suction that holds the lift's latch, in pascals, and the least the gauges call some.
 const HOLDS: i32 = 1_000;
 /// The hardest a hand can press, whatever it is told: its motor is no stronger.
@@ -133,6 +135,8 @@ pub struct Hand {
     /// For how long it has been off the skin, in milliseconds.
     off: i32,
     pub sideways: i32,
+    /// Its pads have closed on skin and hold it, on them or lifted a little.
+    pub grips: bool,
     /// Something touches it that isn't its tool's to touch.
     pub arm: bool,
     /// The most suction a cup of its held when it was pulled off, in pascals.
@@ -161,6 +165,7 @@ impl Hand {
             turning: 0,
             off: 0,
             sideways: 0,
+            grips: false,
             arm: false,
             torn: 0,
         }
@@ -201,7 +206,7 @@ impl Hand {
     }
 
     pub fn touches(&self) -> bool {
-        self.force > 0 || self.suction() > 0
+        self.force > 0 || self.suction() > 0 || self.grips
     }
 
     /// Whether its tool lies on its edge: it leans more than a little from how the skin does.
@@ -247,7 +252,7 @@ impl Hand {
         let mut to = if at <= skin {
             // Up at 400 mm each second at the most, and down at 100, or 40 when it has just come.
             let down = if self.off == 0 { 100 } else { 40 };
-            at - ((self.set - felt) / firm).clamp(-400 * STEP, down * STEP)
+            at - deep(self.set - felt, firm).clamp(-400 * STEP, down * STEP)
         } else {
             // Within 30 mm of the skin it is slow.
             let step = if at - skin < 30_000 {
@@ -255,7 +260,7 @@ impl Hand {
             } else {
                 step
             };
-            (at - step).max(skin - self.set / firm)
+            (at - step).max(skin - deep(self.set, firm))
         };
         to = to.max(at.saturating_add(step).min(lowest));
         if !wrong.latch && self.suction() > HOLDS {
@@ -264,9 +269,10 @@ impl Hand {
         if wrong.lift {
             to = at;
         }
-        self.force = ((skin - to).max(0) * firm).min(STALLS);
+        let force = i64::from((skin - to).max(0)) * i64::from(firm) / 1_000;
+        self.force = i32::try_from(force).unwrap_or(STALLS).min(STALLS);
         if self.force == STALLS {
-            to = skin - STALLS / firm;
+            to = skin - deep(STALLS, firm);
         }
         self.off = if self.force > 0 {
             0
@@ -767,6 +773,7 @@ impl Hand {
                 && self.at[HEIGHT] < body.height(there) + 80_000
         });
         self.sideways = 0;
+        self.grips = self.squeeze() > HELD && (self.grips || self.force > 0);
         if !self.touches() || body.place(point) == Place::Off {
             return;
         }
@@ -790,7 +797,9 @@ impl Hand {
                 _ => 500,
             };
             let holds = i64::from(self.at[SUCTION]) * i64::from(self.tool.area()) / 1_000;
-            let pressed = i64::from(self.force) + holds;
+            // Each of the two pads holds on to the skin between them.
+            let squeezed = if self.grips { 2 * self.squeeze() } else { 0 };
+            let pressed = i64::from(self.force + squeezed) + holds;
             self.sideways = i32::try_from(pressed * grips / 1_000).unwrap_or(i32::MAX);
         }
     }
@@ -806,3 +815,9 @@ const _: () = {
     assert!(matches!(HAND[SQUEEZE].unit, Unit::Millinewton));
     assert!(matches!(HAND[SUCTION].unit, Unit::Pascal));
 };
+
+/// How far in a force presses, in micrometres, where the body pushes back with so many newtons for
+/// each metre.
+fn deep(force: i32, firm: i32) -> i32 {
+    i32::try_from(i64::from(force) * 1_000 / i64::from(firm)).unwrap_or(0)
+}

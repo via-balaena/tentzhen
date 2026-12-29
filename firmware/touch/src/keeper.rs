@@ -40,6 +40,10 @@ const USUAL: i32 = 35_000;
 const SQUEEZED: i32 = 5_000;
 /// How much of a steady press a breath takes and gives, in thousandths of a newton.
 const BREATH: i32 = 1_500;
+/// Pads that squeeze with more than this have hold of the skin between them, and may lift it so far
+/// and no further, in thousandths of a newton and micrometres.
+const HOLDS: i32 = 2_000;
+const LIFTS: i32 = 10_000;
 /// What the keeper's own light rest presses with.
 const RESTS: i32 = 4_000;
 /// How much higher than on the map the person is when they are getting up.
@@ -643,19 +647,22 @@ impl Keeper {
         let quick = felt.press <= self.most + BREATH || wanted.press.fastest >= 20_000;
         broken.hold(Rule::Wheel, wanted.press.to <= self.most && quick);
         if hand.on_edge() {
-            // As it presses now, too: what is to fall may fall as slowly as the app likes.
-            broken.hold(Rule::Sharp, force <= 5_000);
+            // As it presses now, too: what is to fall may fall as slowly as the app likes. And it
+            // stays in one place, since it presses much harder for a moment where the skin rises.
+            broken.hold(Rule::Sharp, force <= 5_000 && !way.goes);
         }
         broken.hold(Rule::Sharp, hand.pressure() <= hand.most.pressure);
         // A breath takes some of a steady press away and gives it back.
         let grows = wanted.press.to > felt.press + BREATH;
         let fastest = if way.goes { 40_000 } else { 10_000 };
         broken.hold(Rule::Grows, !grows || wanted.press.fastest <= fastest);
-        // A press that the height holds back would be there at once when that is let go.
+        // A press that the height holds back would be there at once when that is let go. So it is
+        // eased before the hand lifts, by what is felt and not only by what is asked for next.
         let skin = hand.map.height(felt.along, felt.across).unwrap_or(0);
         let free = wanted.height.to <= skin - OVER;
-        broken.hold(Rule::Grows, wanted.press.to <= 5_000 || free);
-        if !touches(felt) {
+        let eased = wanted.press.to <= 5_000 && felt.press <= 5_000 + BREATH;
+        broken.hold(Rule::Grows, eased || free);
+        if !presses(felt) {
             let slow = wanted.height.to >= felt.height || wanted.height.fastest <= 20_000;
             broken.hold(Rule::Down, slow && wanted.press.to <= 5_000);
             // For a moment it presses with more than twice what it is to when it lands.
@@ -737,13 +744,18 @@ impl Keeper {
         let (felt, wanted) = (hand.felt, hand.wanted);
         if wanted.squeeze.to > 0 {
             let may = hand.on == Tool::Pads && wanted.squeeze.to <= 15_000;
-            let slow = wanted.squeeze.to <= felt.squeeze || wanted.squeeze.fastest <= 10_000;
-            broken.hold(Rule::Squeeze, may && slow && touches(felt));
+            let looser = wanted.squeeze.to <= felt.squeeze;
+            let slow = looser || wanted.squeeze.fastest <= 10_000;
+            // Lifted, they press on nobody and still have hold of them, and may not close further.
+            let on = presses(felt) || touches(felt) && looser;
+            broken.hold(Rule::Squeeze, may && slow && on);
         }
-        if felt.squeeze > 2_000 {
-            // It may lift a little with the skin in it.
-            let skin = hand.map.height(felt.along, felt.across).unwrap_or(0);
-            broken.hold(Rule::Squeeze, wanted.height.to <= skin + 10_000);
+        // The wheel is for this too, and is obeyed at once.
+        let quick = felt.squeeze <= self.most || wanted.squeeze.fastest >= 20_000;
+        broken.hold(Rule::Wheel, wanted.squeeze.to <= self.most && quick);
+        if felt.squeeze > HOLDS {
+            let skin = held(felt, hand.map.height(felt.along, felt.across));
+            broken.hold(Rule::Squeeze, wanted.height.to <= skin + LIFTS);
         }
         let twist = wanted.twist;
         let turns = twist.to.abs() <= 30_000 && twist.fastest <= 60_000;
@@ -771,19 +783,21 @@ impl Keeper {
         let mut wanted = Wanted::away();
         for (felt, wanted) in felt.hands.iter().zip(&mut wanted.hands) {
             let stay = |to| Aim { to, fastest: 0 };
-            let on = Tool::of(felt.tool).unwrap_or(Tool::Broad);
+            let tool = Tool::of(felt.tool).unwrap_or(Tool::Broad);
             (wanted.along, wanted.across) = (stay(felt.along), stay(felt.across));
             (wanted.nod, wanted.roll) = (stay(felt.nod), stay(felt.roll));
-            (wanted.twist, wanted.tool) = (stay(felt.twist), on);
+            (wanted.twist, wanted.tool) = (stay(felt.twist), tool);
             wanted.warmth = 35_000;
             let holds = felt.suction.max(felt.suction_again) > 1_000;
             let map = self.map();
-            let may = map.and_then(|map| map.most(&at(felt), on.reach()));
-            let rests = touches(felt) && !off && may.is_some();
+            let may = map.and_then(|map| map.most(&at(felt), tool.reach()));
+            // Pads that have lifted skin come down with it as they open.
+            let on = touches(felt);
+            let rests = on && !off && may.is_some();
             // The map is out of date while they shift, so then it is over all there is of them.
             let over = map
                 .filter(|_| !off)
-                .map_or(UNSEEN, |map| map.clear(&at(felt).wider(on.reach())));
+                .map_or(UNSEEN, |map| map.clear(&at(felt).wider(tool.reach())));
             if holds || rests {
                 // The same for as long as it lasts, and not what is read at the moment.
                 wanted.press = Aim {
@@ -794,15 +808,16 @@ impl Keeper {
                     to: 0,
                     fastest: 20_000,
                 };
-            } else if touches(felt) || off || may.is_none() && felt.height < over + OVER {
+            } else if on || off || may.is_none() && felt.height < over + OVER {
                 wanted.press.to = 0;
                 // Pads that still hold skin open first, and the hand waits just off it.
-                let holds = felt.squeeze > 2_000;
+                let holds = felt.squeeze > HOLDS;
                 let skin = map.and_then(|map| map.height(felt.along, felt.across));
                 wanted.height = Aim {
-                    to: match skin {
-                        Some(skin) if holds => skin + 8_000,
-                        _ => (over + 2 * OVER).max(felt.height),
+                    to: if holds {
+                        held(felt, skin) + 8_000
+                    } else {
+                        (over + 2 * OVER).max(felt.height)
                     },
                     fastest: 200_000,
                 };
@@ -816,8 +831,21 @@ impl Keeper {
     }
 }
 
-/// Whether a hand touches the person, by what it reads.
-fn touches(hand: &HandFelt) -> bool {
+/// Whether a hand touches the person, by what it reads: it presses on them, or its pads have lifted
+/// a little with skin between them. High in the air a gauge that says so is broken.
+pub fn touches(hand: &HandFelt) -> bool {
+    presses(hand) || hand.squeeze > HOLDS && hand.distance <= 2 * LIFTS
+}
+
+/// How high the skin is that a hand's pads hold: the lower of what the map has and what the hand
+/// sees under it. While someone shifts the map is out of date, and a hand's eye may be broken.
+fn held(hand: &HandFelt, map: Option<i32>) -> i32 {
+    let sees = hand.height - hand.distance;
+    map.unwrap_or(UNSEEN).min(sees).max(0)
+}
+
+/// Whether it presses on them, or a cup of its holds.
+fn presses(hand: &HandFelt) -> bool {
     hand.press > 300 || hand.suction.max(hand.suction_again) > 500
 }
 

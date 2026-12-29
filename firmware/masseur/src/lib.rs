@@ -4,6 +4,7 @@
 //! - [`conductor`]: says which smaller app has the hands, and hands them over at rest;
 //! - [`strokes`]: long strokes along both sides of the spine, from light to firm and back, and the
 //!   first touch and the last;
+//! - [`kneading`]: two pads that squeeze, lift a little, turn and let go, place by place;
 //! - [`lotion`]: warm lotion, spread along one side and then the other;
 //! - [`warmth`]: warm pads that lie on one place after another, and how warm all is kept;
 //! - [`both`]: how both hands come to where they are to be, one always on them;
@@ -20,6 +21,7 @@
 pub mod both;
 pub mod conductor;
 pub mod hand;
+pub mod kneading;
 pub mod lotion;
 pub mod strokes;
 pub mod view;

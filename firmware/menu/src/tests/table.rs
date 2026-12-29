@@ -137,16 +137,21 @@ fn massaged(number: u64) -> World {
     world
 }
 
-/// The same for each of these people, eight at a time.
+/// The same for each of these people, as many at a time as the computer has processors.
 fn on_each(people: core::ops::Range<u64>, on: impl Fn(u64) + Sync) {
-    let on = &on;
-    for some in people.collect::<Vec<_>>().chunks(8) {
-        std::thread::scope(|scope| {
-            some.iter().for_each(|number| {
-                scope.spawn(move || on(*number));
+    let people = std::sync::Mutex::new(people);
+    let at_once = std::thread::available_parallelism().map_or(4, usize::from);
+    std::thread::scope(|scope| {
+        for _ in 0..at_once {
+            scope.spawn(|| {
+                loop {
+                    let next = people.lock().unwrap().next();
+                    let Some(number) = next else { break };
+                    on(number);
+                }
             });
-        });
-    }
+        }
+    });
 }
 
 fn says(world: &World) -> String {

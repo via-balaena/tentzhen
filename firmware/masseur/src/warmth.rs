@@ -104,7 +104,7 @@ impl Warmth {
         let lane = self.lane?;
         let goals = [0, 1].map(|hand| Goal {
             tool: Tool::Broad,
-            along: self.along(&lane),
+            along: lane.place(APART, self.place, self.up),
             across: sees.map.lines().middle + SIDES[hand] * lane.out,
             press: LIES,
             speed: SPEED,
@@ -129,24 +129,9 @@ impl Warmth {
         Some(wanted)
     }
 
-    /// The places from one end to the other.
-    fn places(lane: &Lane) -> u32 {
-        1 + lane.long().unsigned_abs().div_ceil(APART.unsigned_abs())
-    }
-
     /// How long they lie at each, each time: at the far end once, and at the others twice.
     fn each(lane: &Lane) -> u32 {
-        (ALL / (WAYS * Self::places(lane) - 1)).min(LONGEST)
-    }
-
-    fn along(&self, lane: &Lane) -> i32 {
-        let last = Self::places(lane) as i32 - 1;
-        let far = lane.long() / last.max(1) * self.place as i32;
-        if self.up {
-            lane.along.0 + far
-        } else {
-            lane.along.1 - far
-        }
+        (ALL / (WAYS * lane.places(APART) - 1)).min(LONGEST)
     }
 
     /// The longest way there is, from the end that the hands are nearer to.
@@ -167,7 +152,7 @@ impl Warmth {
 
     /// On to the next place, and from the last one back the way they came.
     fn goes_on(&mut self) {
-        let places = self.lane.map_or(1, |lane| Self::places(&lane));
+        let places = self.lane.map_or(1, |lane| lane.places(APART));
         self.lain = 0;
         self.place += 1;
         if self.place >= places {

@@ -2,6 +2,7 @@
 //! top.
 
 use tentzhen_massage_parts::HandFelt;
+use tentzhen_touch::keeper::touches;
 use tentzhen_touch::map::{self, Area, LYING};
 
 use crate::Sees;
@@ -42,7 +43,7 @@ pub fn draw(sees: &Sees) -> [[u8; COLUMNS]; ROWS] {
     }
     for (hand, felt) in sees.felt.hands.iter().enumerate() {
         let (row, column) = place(sees, felt);
-        let shows = if felt.press > 500 { ON } else { OVER };
+        let shows = if touches(felt) { ON } else { OVER };
         let cell = cells.get_mut(row).and_then(|line| line.get_mut(column));
         if let (Some(cell), Some(shows)) = (cell, shows.get(hand)) {
             *cell = *shows;

@@ -290,7 +290,8 @@ impl Body {
         i32::try_from(angle).unwrap_or(0)
     }
 
-    /// How hard the body pushes back, in newtons for each millimetre pressed in.
+    /// How hard the body pushes back, in newtons for each metre pressed in, so that it needn't be
+    /// rounded to whole ones for each millimetre.
     pub fn firm(&self, point: Point) -> i32 {
         let usual = match self.place(point) {
             Place::Off => 60_000,
@@ -299,7 +300,7 @@ impl Body {
             Place::Thin | Place::Armpit | Place::Below => 12_000,
             Place::Spine | Place::Neck => 25_000,
         };
-        (usual / 1_000 * self.make.firm / 1_000).max(2)
+        (usual * self.make.firm / 1_000).max(1)
     }
 
     /// Whether loose hair lies there.

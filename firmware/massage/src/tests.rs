@@ -280,6 +280,37 @@ fn the_back_has_its_places_where_they_belong() {
     }
 }
 
+/// The skin pushes back as hard as its make says, in every kind of place, and isn't rounded to so
+/// many whole newtons for each millimetre.
+#[test]
+fn the_skin_is_as_firm_as_its_make_says() {
+    let mut kinds = Vec::new();
+    for firm in (700..=1_400).step_by(7) {
+        let body = Body::new(Make {
+            firm,
+            ..Make::USUAL
+        });
+        for up in (-20_000..560_000).step_by(10_000) {
+            for out in (-200_000..=200_000).step_by(10_000) {
+                let point = Point { up, out };
+                let place = body.place(point);
+                let usual = match place {
+                    Place::Off => continue,
+                    Place::Muscle | Place::Kidney => 4,
+                    Place::Tops => 5,
+                    Place::Thin | Place::Armpit | Place::Below => 12,
+                    Place::Spine | Place::Neck => 25,
+                };
+                assert_eq!(body.firm(point), usual * firm, "{place:?}");
+                if !kinds.contains(&place) {
+                    kinds.push(place);
+                }
+            }
+        }
+    }
+    assert_eq!(kinds.len(), 8, "{kinds:?}");
+}
+
 /// How far the skin leans is the slope of its height, to about a degree, on many bodies, as far out
 /// as it leans 45 degrees.
 #[test]
@@ -878,6 +909,37 @@ fn a_tool_does_only_what_it_is_for() {
     bench.wanted.hands[1].roll.to += 12_000;
     bench.go(1_000);
     assert_eq!(asks(&mut bench), (0, 0), "on its edge");
+}
+
+/// Pads that hold skin touch the person when they are lifted a little too, and pull it along with
+/// them there with both pads' squeeze, until they open.
+#[test]
+fn pads_that_hold_skin_touch_it_in_a_lift_and_pull_it_along() {
+    let mut bench = Bench::new();
+    bench.tool(1, Tool::Pads);
+    bench.lands(1, 220_000, 85_000);
+    let still = |bench: &Bench| {
+        let hand = &bench.room.table.hands[1];
+        (hand.touches(), hand.force, hand.sideways)
+    };
+    bench.wanted.hands[1].squeeze = Aim {
+        to: 6_000,
+        fastest: 10_000,
+    };
+    bench.go(1_000);
+    let height = bench.room.table.hands[1].height();
+    bench.wanted.hands[1].height.to = height + 6_000;
+    bench.go(500);
+    assert_eq!(still(&bench), (true, 0, 0));
+    bench.at(1, 230_000, 85_000, 40_000);
+    bench.go(100);
+    // Dry skin takes half of what presses on it.
+    assert_eq!(still(&bench), (true, 0, 6_000));
+    bench.go(1_000);
+    assert_eq!(still(&bench), (true, 0, 0));
+    bench.wanted.hands[1].squeeze.to = 0;
+    bench.go(1_000);
+    assert_eq!(still(&bench), (false, 0, 0));
 }
 
 /// A towel takes the lotion off in two ways side by side, since it is narrower than the pad that

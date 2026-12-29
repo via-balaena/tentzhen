@@ -192,11 +192,13 @@ fn the_hands_go_from_app_to_app_at_rest() {
         }
     });
     let strokes = "long strokes";
-    let order = [strokes, "warmth", "lotion", strokes, "lotion", strokes, ""];
+    let order = [
+        strokes, "warmth", "lotion", strokes, "kneading", strokes, "lotion", strokes, "",
+    ];
     assert_eq!(apps, order);
     assert_eq!(all.room.judge.comfort.trembles, 0);
     assert!(
-        rests.len() == 6 && rests.iter().all(|ms| *ms >= 500),
+        rests.len() == 7 && rests.iter().all(|ms| *ms >= 500),
         "{rests:?}"
     );
 }

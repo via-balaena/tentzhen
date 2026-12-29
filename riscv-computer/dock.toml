@@ -297,7 +297,7 @@ test = "tentzhen-touch each_rule_is_there_for_something"
 
 [[stage.claim]]
 id = "touch-limits"
-says = "Each of 86 limits is where the rules' source has it: at its last value nothing is broken, and at the next its own rule is, and no other. That a limit is the right one for a person is not shown."
+says = "Each of 97 limits is where the rules' source has it: at its last value nothing is broken, and at the next its own rule is, and no other. That a limit is the right one for a person is not shown."
 test = "tentzhen-touch each_limit_is_where_it_says_and_only_its_rule_holds_it"
 
 [[stage.claim]]
@@ -322,7 +322,7 @@ test = "tentzhen-touch a_careful_massage_keeps_every_rule"
 
 [[stage.claim]]
 id = "touch-hostile"
-says = "Two hostile apps harm nobody, by the judge's lines, in 12 minutes with each pretend person. One throws anything the table would take, on eight people. The other looks each turn for the hardest thing it is let do, on 24, with its hands on them for more than 10,000 seconds in all, and presses with more than 55 N. That is what was tried, and not all that can be asked."
+says = "Two hostile apps harm nobody, by the judge's lines, in 12 minutes with each pretend person. One throws anything the table would take, on eight people. The other looks each turn for the hardest thing it is let do, on 26, with its hands on them for more than 10,000 seconds in all, presses with more than 55 N, and has skin lifted in the pads for more than ten seconds in all. That is what was tried, and not all that can be asked."
 test = "tentzhen-touch a_hostile_app_harms_nobody"
 
 [[stage.claim]]
@@ -462,17 +462,17 @@ test = "tentzhen-menu the_checkup_of_a_table_moves_nothing"
 
 [[stage.claim]]
 id = "massage-whole"
-says = "On 15 pretend people a massage, with a first touch, warm pads, warm lotion, strokes from light to moderate and to firm where there is room, back to light, and warm towels, goes from its first touch to its last with not one ask refused and no harm by the judge's lines. Nothing cold touches them, no press jumps or is gone at once, no hand trembles or hurries, contact is lost only at the end, and the two sides' shares differ by less than a twentieth. At the end no patch of the pretend skin is slippery, and nothing has run off. The people, and the judge's lines for these, are made up, and none of it says how it feels."
+says = "On 18 pretend people a massage, with a first touch, warm pads, warm lotion, strokes from light to moderate and to firm where there is room, kneading, light strokes again, and warm towels, goes from its first touch to its last with not one ask refused and no harm by the judge's lines. Nothing cold touches them, no press jumps or is gone at once, no hand trembles or hurries, contact is lost only at the end, and the two sides' shares differ by less than a twentieth. At the end no patch of the pretend skin is slippery, and nothing has run off. The people, and the judge's lines for these, are made up, and none of it says how it feels."
 test = "tentzhen-masseur a_whole_massage_breaks_no_rule_and_is_smooth"
 
 [[stage.claim]]
 id = "massage-hands-over"
-says = "In a whole massage of one pretend person the hands go from one smaller app to the next six times, and each time both lie light, at under 4.6 N, and still for at least half a second first."
+says = "In a whole massage of one pretend person the hands go from one smaller app to the next seven times, and each time both lie light, at under 4.6 N, and still for at least half a second first."
 test = "tentzhen-masseur the_hands_go_from_app_to_app_at_rest"
 
 [[stage.claim]]
 id = "warmth-places"
-says = "On 15 pretend people both pads lie on one place after another along the back and back again, no more than 6 cm apart and no longer than 42 seconds at one place each time, and never leave them. They take more than 30 seconds to pass 40 degrees and stay under 41.1. The pretend skin at each centimetre of the way, on both sides, gets to more than 37.5 degrees and to less than 39 under a pad. Nothing asked is refused. How skin warms and cools in the simulation is made up."
+says = "On 18 pretend people both pads lie on one place after another along the back and back again, no more than 6 cm apart and no longer than 42 seconds at one place each time, and never leave them. They take more than 30 seconds to pass 40 degrees and stay under 41.1. The pretend skin at each centimetre of the way, on both sides, gets to more than 37.5 degrees and to less than 39 under a pad. Nothing asked is refused. How skin warms and cools in the simulation is made up."
 test = "tentzhen-masseur the_pads_lie_warm_on_one_place_after_another"
 
 [[stage.claim]]
@@ -512,7 +512,7 @@ test = "tentzhen-masseur a_twin_that_asks_for_all_the_heat_gets_no_more_than_it_
 
 [[stage.claim]]
 id = "lotion-spread"
-says = "On 15 pretend people about 2 ml of lotion goes onto a pad in the air, and that pad then spreads it along one side with less than 9 N, and after that the other hand's does the same on the other side. A hand is on them all the time, and never both with a lotion pad. Afterwards both sides are slippery all along, by the pretend skin itself and not by the guard's account; nothing has run off, nothing cold touched them, and nothing asked was refused. By the account no patch gets more than half of the most that the guard allows. It takes 3 to 20 ml and less than 140 seconds. How lotion spreads and soaks in is made up."
+says = "On 18 pretend people about 2 ml of lotion goes onto a pad in the air, and that pad then spreads it along one side with less than 9 N, and after that the other hand's does the same on the other side. A hand is on them all the time, and never both with a lotion pad. Afterwards both sides are slippery all along, by the pretend skin itself and not by the guard's account; nothing has run off, nothing cold touched them, and nothing asked was refused. By the account no patch gets more than half of the most that the guard allows. It takes 3 to 20 ml and less than 140 seconds. How lotion spreads and soaks in is made up."
 test = "tentzhen-masseur warm_lotion_is_spread_along_one_side_and_then_the_other"
 
 [[stage.claim]]
@@ -561,13 +561,18 @@ says = "After \"not here\" neither a lotion pad nor a towel touches those places
 test = "tentzhen-masseur lotion_and_towels_keep_off_what_is_not_here"
 
 [[stage.claim]]
+id = "lotion-towels-go-on"
+says = "\"Not here\" said just where a way of the towels ends doesn't end them: they wipe for more than 5 seconds elsewhere. Tried on one pretend person."
+test = "tentzhen-masseur not_here_at_the_end_of_a_way_is_not_the_end_of_the_towels"
+
+[[stage.claim]]
 id = "lotion-refused"
 says = "If the guard refused all that they ask, or every second ask, the lotion and the towels would both be over within 5 seconds."
 test = "tentzhen-masseur lotion_and_towels_that_are_refused_end"
 
 [[stage.claim]]
 id = "lotion-towels"
-says = "On 20 tries with pretend people the two towels take the lotion off so that no patch of the pretend skin is slippery and less than a twentieth of it is left, with a hand on them all the time and nothing refused."
+says = "On 22 pretend people the two towels take the lotion off so that no patch of the pretend skin is slippery and less than a twentieth of it is left, with a hand on them all the time and nothing refused."
 test = "tentzhen-masseur towels_take_it_off_wherever_it_is"
 
 [[stage.claim]]
@@ -581,9 +586,109 @@ says = "Two hostile twins, one that pumps lotion without end and one that drags 
 test = "tentzhen-masseur lotion_s_hostile_twins_do_no_harm_through_the_guard"
 
 [[stage.claim]]
+id = "kneading-places"
+says = "On 18 pretend people one hand kneads its side place by place, less than 4.2 cm apart, while the other rests on them with 2 to 6.5 N, and then the other hand does the same places on its side, give or take two. Each squeeze is with 8.75 N at the hardest, lifts the skin by 2 to 6 mm, turns 15 degrees one way or the other, and lets go before the hand goes on. Nothing asked is refused, and nothing jerks, trembles, hurries or is cold. How hard and how far are made up, and the pretend skin does not pull back."
+test = "tentzhen-masseur it_kneads_one_side_and_then_the_other"
+
+[[stage.claim]]
+id = "kneading-wheel"
+says = "The pads squeeze with a quarter of what the wheel is at, and with 12 N at the most. At 8 N on the wheel they squeeze with 2 N and lift nothing. Tried at four settings on one pretend person."
+test = "tentzhen-masseur the_wheel_says_how_hard_it_kneads"
+
+[[stage.claim]]
+id = "kneading-wheel-at-once"
+says = "Turned from 45 N to 4 N while the pads hold skin up, they have loosened from more than 11 N to 1 N or less in 0.8 seconds, and neither hand loses contact."
+test = "tentzhen-masseur the_wheel_is_felt_at_once_in_a_squeeze"
+
+[[stage.claim]]
+id = "kneading-asleep"
+says = "A pretend person who gives no sign is squeezed half as hard from some moment on, to the end of the kneading."
+test = "tentzhen-masseur someone_asleep_is_kneaded_gently"
+
+[[stage.claim]]
+id = "kneading-rest"
+says = "\"Rest\" while the pads hold skin up has them open within a second, with both hands still on the person, and lie still at 2 to 6.5 N for the 20 seconds it is tried for. After \"go on\" it kneads the same place."
+test = "tentzhen-masseur a_rest_lets_go_of_them_softly"
+
+[[stage.claim]]
+id = "kneading-words"
+says = "\"More here\" is two squeezes more at that place. \"Next\" said in a squeeze lets go first and has the next part begin within 3 seconds, with no contact lost."
+test = "tentzhen-masseur more_and_next_are_heard_by_kneading"
+
+[[stage.claim]]
+id = "kneading-not-here"
+says = "After \"not here\" said while the pads hold skin up, neither hand presses on those places again, and each side still gets more than six squeezes elsewhere. Tried on one pretend person."
+test = "tentzhen-masseur kneading_keeps_off_what_is_not_here"
+
+[[stage.claim]]
+id = "kneading-line-gone"
+says = "When \"not here\" takes away the second line that a hand is on, the kneading goes on, and the other side gets more than six squeezes. Tried on one pretend person."
+test = "tentzhen-masseur a_line_that_is_gone_is_left_for_the_next"
+
+[[stage.claim]]
+id = "kneading-breath"
+says = "Held as high as at the top of a deep breath all the time, the pads wait 2.8 seconds or more with their lift, and then go on, at each squeeze."
+test = "tentzhen-masseur a_breath_is_waited_for_and_not_for_ever"
+
+[[stage.claim]]
+id = "kneading-lifted"
+says = "With the wheel turned up while the pads hold skin up, they close no further until they are down again, and nothing is refused. The view shows that hand as on the person all the while."
+test = "tentzhen-masseur lifted_pads_close_no_further"
+
+[[stage.claim]]
+id = "kneading-shift"
+says = "After a shift of 2.5 cm in a squeeze both hands leave the person, come down again less than 0.4 seconds apart, and the kneading goes on at the next place, by where the person lies now."
+test = "tentzhen-masseur after_a_small_shift_the_kneading_goes_on"
+
+[[stage.claim]]
+id = "kneading-refused"
+says = "If the guard refused all that it asks, or every second ask, the kneading would try the other side and then be over, within 5 seconds."
+test = "tentzhen-masseur kneading_that_is_refused_ends"
+
+[[stage.claim]]
+id = "kneading-gauge"
+says = "With a squeeze gauge that reads nothing the kneading goes on and keeps contact. With one that says that the pads still hold, the hand stays where it is, with its pads open, for the 20 seconds it is tried for."
+test = "tentzhen-masseur pads_whose_gauge_is_wrong_do_not_pull"
+
+[[stage.claim]]
+id = "kneading-twins"
+says = "Three hostile twins, one that squeezes with all there is, one that lifts high with skin in the pads and one that drags it along, do no harm through the guard, on four pretend people for two minutes each. With no guard each of them harms all four."
+test = "tentzhen-masseur kneading_s_hostile_twins_do_no_harm_through_the_guard"
+
+[[stage.claim]]
+id = "touch-eased"
+says = "On a firm pretend person a hand that presses with 50 N, and is asked up and down again before that has eased, is refused, and nobody is harmed. Without that rule it goes up and strikes them as it comes down."
+test = "tentzhen-touch a_hard_press_eases_before_the_hand_lifts"
+
+[[stage.claim]]
+id = "table-holds"
+says = "In the pretend table, pads that have closed on skin go on touching the person when they are lifted by 6 mm, and moved along there they pull at dry skin with half of what both pads squeeze with together. How hard skin pulls back is made up."
+test = "tentzhen-massage pads_that_hold_skin_touch_it_in_a_lift_and_pull_it_along"
+
+[[stage.claim]]
+id = "table-firm"
+says = "The pretend skin pushes back as hard as its make says, in each kind of place, to a thousandth, for people from 0.7 to 1.4 times as firm as the usual. That any real skin is so is not shown."
+test = "tentzhen-massage the_skin_is_as_firm_as_its_make_says"
+
+[[stage.claim]]
+id = "touch-lifted"
+says = "\"Not here\" said while pads hold skin up, up to 2 cm off the person, keeps everything off that place too, though the hand presses on nobody then."
+test = "tentzhen-touch not_here_is_heard_while_skin_is_lifted"
+
+[[stage.claim]]
+id = "touch-waits"
+says = "What the guard asks by itself is bounded: a light rest of 4 N where a hand touches, no lift while a cup holds, and pads that hold skin wait 8 mm over it until they have opened, by the lower of the map and what the hand sees under it."
+test = "tentzhen-touch the_keeper_s_own_ask_is_a_careful_one"
+
+[[stage.claim]]
 id = "massage-way-bears"
 says = "A way bears no more than its weakest place, in force and in pressure: near the hips a broad pad is held by the first and a round tip by the second. Tried on one pretend person."
 test = "tentzhen-masseur a_way_bears_what_its_weakest_place_does"
+
+[[stage.claim]]
+id = "massage-hands-free"
+says = "With one hand in the air and the other on the person with the wrong tool, the other goes up for its own, and they do not wait for each other."
+test = "tentzhen-masseur two_hands_do_not_wait_for_each_other"
 
 [[stage.claim]]
 id = "massage-lifts-over"
@@ -602,7 +707,7 @@ test = "tentzhen-massage a_hand_that_trembles_is_counted"
 
 [[stage.claim]]
 id = "massage-wheel"
-says = "The wheel set to 10 N in the middle of the massage holds from two seconds later to the end, within 2 N. Set to 2.5 N from the start, nothing the app asks is refused. Set to 60 N, its firm strokes go from 35 N to the 45 N that the guard lets a roller press with."
+says = "The wheel set to 10 N in the middle of the massage holds from two seconds later to the end, within 2 N. Set to 2.5 N from the start, nothing the app asks is refused, and a hand that glides onto firm skin presses with up to 5 N for a moment. Set to 60 N, its firm strokes go from 35 N to the 45 N that the guard lets a roller press with."
 test = "tentzhen-masseur the_wheel_says_how_hard_the_strokes_are"
 
 [[stage.claim]]

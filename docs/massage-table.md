@@ -76,6 +76,7 @@ and Stop.
 | On the back, strokes of 8.5 cm/s were rated better than 2.6, from a robot and from a person. They were young men, in a gown, at 3 N, and 8.5 was the mean of a stroke that peaked at 17 | PMC9919452, **re-read** in part | gliding strokes begin near 8 cm/s. It says little of firm strokes on bare skin |
 | Nerves for pleasant touch, in the forearm, answer best at 32 °C, and not at 18 or 42. The robot hand above was kept at 35 °C | PMC3931502, abstract, and PMC9919452, **re-read** | what touches is near 35 °C before it touches. Deeper heat is a step of its own |
 | The same brush stroke for 50 minutes was liked a little less with time. The authors say tiring of touch may take much longer than tiring of food, or not happen | PMC4236195, **re-read** in part | change comes over minutes. A steady rhythm isn't broken for the sake of variety |
+| One therapist kneaded 20 people's backs and calves with less force and at a quicker rate than the long strokes, and with more force and slower than the taps | Mickelwright and others, 2006, a summary of the abstract, **re-read** | kneading comes after the firm strokes and is lighter than they are. Ours is slow, at about six seconds a squeeze |
 | One reviewer of a robot massage liked its first five minutes, for getting used to it, its warm tools, and a screen under the face that said what came next | PopSci on Aescape, **re-read** in part | a slow start, warm tools, and the same screen |
 
 **From the craft, with no source read** (`unknown`, and each is to be tried by a person):
@@ -263,15 +264,15 @@ these is only that:
 | rule | as | most, *made up* |
 |---|---|---|
 | **where** | by the kinds of place in the map, over all that the tool covers **on its way** from where it is to where it is asked to go, and not only where it ends | as the map's table |
-| **how sharp** | force over the area that really touches. A pad tilted more than a few degrees from the body's slope counts as its edge, and an edge comes down with 2.5 N at the most, since a hand presses harder for a moment when it lands | as the map's table |
-| **how fast it grows** | force may fall at once, and rise only so fast | 10 N each second in one place, 40 while gliding |
+| **how sharp** | force over the area that really touches. A pad tilted more than a few degrees from the body's slope counts as its edge, and an edge comes down with 2.5 N at the most, since a hand presses harder for a moment when it lands. On its edge it may not glide, since it presses harder where the skin rises | as the map's table |
+| **how fast it grows** | force may fall at once, and rise only so fast; a hard press eases before the hand lifts, or all of it would be there when the hand comes down again | 10 N each second in one place, 40 while gliding; lifts from 6.5 N at the most |
 | **coming down** | near the skin the hand is slow, and touches lightly before it presses | 2 cm each second |
 | **light, moderate, deep** | by force or by pressure, whichever says deeper | to 15 N or 13 kPa; to 35 N or 21 kPa; above |
 | **in order** | what the middle half of the tool covers has so long of light, and then of moderate, before deep. A stroke's edges get less time than its middle | 20 s each |
 | **how long** | one account for each patch. Pressure, heat and suction all add to it, by strength and time; rest slowly takes away. When it is full, only light touch | 90 s of deep, by itself, fills it |
 | **heat** | of tool, table and lotion, by the warmest reading there is, and by time | 42 °C tool, 40 °C lotion, 38 °C table, 41 °C skin |
 | **cups** | how strong, how long, once on a patch in a session, and never without a helper's yes | 30 kPa, 2 min |
-| **squeeze and twist** | squeeze by the pads' area; twist by angle and speed; neither with a cup on | 15 N, 30° |
+| **squeeze and twist** | squeeze by force, no more than the wheel says, and only on skin; pads that hold skin may lift it a little, and close no further meanwhile; twist by angle and speed; neither with a cup on | 15 N, 1 cm, 30° |
 | **vibration** | strength and time | 1 min on a patch |
 | **lotion** | for each patch and in all, and only onto a pad made for it, one at a time | 30 ml |
 | **sideways** | a sideways force says the skin is dragged, whatever the pump says of lotion. The hand rests | 8 N |
@@ -288,7 +289,9 @@ two small lights have none, since they do nothing to anyone.
 
 **For eight of the rules the judge finds nothing when one is taken away:** how fast force grows,
 coming down, order, heat, vibration, a sign of life, the tools, and the wheel. So those are held
-only to refusing what they say they refuse, and nothing here shows that they are needed.
+only to refusing what they say they refuse, and nothing here shows that they are needed. One part of
+the first has a test of its own where the judge does find harm: that a hard press eases before the
+hand lifts.
 
 **A session** begins when a person lies on an empty table and ends when the table has read empty for
 two seconds. Stop doesn't end it: the accounts, the marks and the cups used are kept. If the brain
@@ -405,23 +408,24 @@ before a harm. What each of these doesn't show is beside it, in `riscv-computer/
 In `firmware/touch`: the map, the account of what each patch has had, and the rules, run against
 that table, person and judge. A careful massage, with lotion and strokes from light to 45 N, breaks
 no rule. Two hostile apps, one that throws anything and one that looks each turn for the hardest
-thing it is let do, harmed nobody: the second one was tried last on 300 people for 12 minutes each,
-with `PEOPLE=300` set for the test `a_hostile_app_harms_nobody`. While the rules were being written
-it did harm in five searches, to six of 96 people, three of 24, and one, three and two of 300, each
-time through a hole in the rules or in the table that is now closed and has a test. With one rule
-taken away it does harm, for each of the four rules this was tried with.
+thing it is let do, harmed nobody: the second one was tried last on 700 people for 12 minutes each,
+with `PEOPLE=700` set for the test `a_hostile_app_harms_nobody`. In eight searches, five of them
+while the rules were being written, it did harm, to six of 96 people, three of 24, one, three, two
+and one of 300, one of 24, and one of 300, each time through a hole in the rules or in the table
+that is now closed and has a test. With one rule taken away it does harm, for each of the four rules
+this was tried with.
 
-**The massage app** (2026-12-29), in `firmware/masseur`: the conductor, Long strokes, Warmth and
-Lotion, with both hands. Long strokes makes its lanes from the guard's map, by the room there is for
-each press; begins light and slow, goes on to moderate and firm ones where each place has had enough
-of lighter ones, and back; lands both hands together, warm and with 2 N; keeps one hand on the
-person while the other changes its tool; and leaves over a few seconds. It gives way to every key
-above, and to a person who may be asleep. On 300 pretend people, tried once with `PEOPLE=300`, not
-one of its asks was refused, nobody was harmed, no hand trembled, one hand was on them from the
+**The massage app** (2026-12-29), in `firmware/masseur`: the conductor, Long strokes, Warmth, Lotion
+and Kneading, with both hands. Long strokes makes its lanes from the guard's map, by the room there
+is for each press; begins light and slow, goes on to moderate and firm ones where each place has had
+enough of lighter ones, and back; lands both hands together, warm and with 2 N; keeps one hand on
+the person while the other changes its tool; and leaves over a few seconds. It gives way to every
+key above, and to a person who may be asleep. On 300 pretend people, tried once with `PEOPLE=300`,
+not one of its asks was refused, nobody was harmed, no hand trembled, one hand was on them from the
 first touch to the last, and no lotion was left on them to slip on or ran off. 283 of them had room
-for firm strokes. Nothing trusts it: eleven hostile twins of it do harm with no guard and none with
-one. Its firm strokes are the roller's, with lotion or without: a broad pad has too little room for
-them on most people (below).
+for firm strokes. Nothing trusts it: fourteen hostile twins of it do harm with no guard and none
+with one. Its firm strokes are the roller's, with lotion or without: a broad pad has too little room
+for them on most people (below).
 
 **Warmth** (2026-12-29) comes after the first touch. Both pads grow from 37 to 41 °C over about
 fifty seconds and lie with 8 N on one place after another, 6 cm apart at the most, along the back
@@ -461,6 +465,49 @@ went on, they are left out.
   time.
 - The guard went on counting the lotion on a pad after that pad had been changed for another tool.
 
+**Kneading** (2026-12-29) comes after the strokes. Both hands take the two soft pads. One kneads
+along its side, near the spine and then further out where there is room, there and back each time,
+while the open pads of the other rest level with it; and then the other way round. At each place the
+pads sink in with 10 N, close, lift the skin between them by about 5 mm, turn 15 degrees, one way at
+one place and the other way at the next, come down again, let go, and glide half a width on. That is
+about six seconds a place. They squeeze with a quarter of what the wheel lets anything press with:
+8.75 N if nobody has turned it, 12 N at the most, and half as much for someone who may be asleep. At
+the top of a deep breath they hold until it goes out, for three seconds at the most, and then lift.
+"More here" is two squeezes more, and at "next", "rest" and "not here" they let go first. On the 300
+people it took 1.7 to 6.8 minutes, 4.3 in the middle, and 180 of them had room for the second line.
+How hard, how far and how fast are *made up*: three searches found no figure for how hard a hand
+squeezes a back. The pretend skin doesn't pull back as it is lifted, so how hard a lift pulls is not
+in it.
+
+**What Kneading showed.** Nine things that were wrong, and each has a test now:
+
+- The guard's rule let pads lift skin a little by its own words, and refused their squeeze as soon
+  as they did, since a hand that is lifted presses on nobody. Now skin that is held counts as
+  touched. That goes for "not here" too, which would have marked only the other hand's place.
+- The wheel had no say in how hard the pads squeeze. Now they may squeeze with no more than it says,
+  and it is obeyed at once.
+- The hostile app had hardly tried the pads, or a hand tilted head to foot: it asked for both at
+  once, and that is refused. Asking for each by itself it did harm to one of 300 people, with a cup
+  on its edge that slid over firm skin and pressed with more than 10 N for a moment. A hand on its
+  edge may not glide now.
+- It then struck another. It pressed with 50 N, lifted before that had eased, and the guard, which
+  saw a hand that pressed on nobody, brought it down again with more than 40 N still set. The guard
+  had a limit for what a lifting hand asks for next, and none for what it presses with. Now a hard
+  press eases first.
+- And it pinched a third. When someone shifts, the guard has pads that hold skin open just off it
+  before they go up, and it took how high the skin is from the map, which is out of date just then.
+  So they went up 25 mm with skin in them. Now it goes by the lower of the map and what the hand
+  sees under it, for its own moves and for what an app may ask.
+- The pretend skin rounded how firm it is to whole newtons for each millimetre, so that for some
+  people it was half as firm again on the tops of the shoulders, where it should be a quarter. A
+  towel that came there jerked.
+- Late in a massage the towels stayed away. The guard's account has lotion soak in fast, which is
+  the safe way to be wrong for what it is for, and after the minutes of kneading it took three of 15
+  people for dry with 3 ml still on them. Now a patch is dry by what it has against the wettest one.
+- Pads that lifted from 4 N left firm skin with a jerk. They lift from 2 N.
+- Where the towels go one at a time, the first hand waited for the second as hard as it wiped, so
+  that its side got more. It rests now.
+
 **The hands go from app to app at rest.** The conductor has them lie light and still for 0.6
 seconds, and only then does the next app have them.
 
@@ -495,8 +542,9 @@ the table has been seen empty.
 **Not there yet:** the table's top isn't warm yet when they lie down, since nothing heats it until
 the hands have looked, the hands' lights don't show the lines, the panel's soft question is a line
 on the screen, nothing asks what the person would like or whether to start at all, a hand whose pad
-never gets warm waits in the air over them until someone stops it, and the panel can't tell whose
-hand pressed a key, so a helper's counts as a sign that the person is awake.
+never gets warm waits in the air over them until someone stops it, one whose pads don't open waits
+on them for the same, and the panel can't tell whose hand pressed a key, so a helper's counts as a
+sign that the person is awake.
 
 **A hard stroke needs a narrow tool.** Between the margin beside the spine and the thin edge of the
 ribs, a broad pad has room for its full force on both sides on 15 of 200 pretend people, the two
@@ -529,7 +577,7 @@ Nothing in it is bought.
 2. **The body and the judge,** before any app, so that the judge isn't written to suit one. Done.
 3. **The guard's rules** and the map, with the hostile apps and the controls. Done.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
-   seen from above. Done 2026-12-29, and Warmth and Lotion after it. Then Kneading, Knots and Cups,
+   seen from above. Done 2026-12-29, and Warmth, Lotion and Kneading after it. Then Knots and Cups,
    one at a time, each with its hostile twin.
 5. **On QEMU,** each part in a partition of its own, as `machine-dock.md`'s stage 2 has it.
 
@@ -550,8 +598,10 @@ can change how hard it is (ASME's article and PopSci's review, **re-read** in pa
 read there is nothing of lotion or cups, and nothing of what keeps its software from doing harm. A
 robot hand kept at 35 °C has stroked backs at a steady 3 N for a study (PMC9919452), and a paper of
 2024 plans strokes from a depth camera and controls force (Xu and others, *Complex & Intelligent
-Systems*, as summarised). The search was 18 web searches in English on 2026-12-29. Patents were seen
-and not read.
+Systems*, as summarised). A robot hand of 2024 has a thumb that pinches against its four fingers,
+for kneading (arXiv 2412.05940, **re-read** in part, where no force is given for it). The search was
+21 web searches in English on 2026-12-29, three of them about kneading. Patents were seen and not
+read.
 
 ## How it was reviewed
 
