@@ -339,20 +339,25 @@ frees the cup from the hand. A trap keeps lotion out of the vent's line.
 **Heaters, the pump and the vacuum have cut-offs of their own,** with no software: a heater stuck on
 is stopped by a thermal switch in it, and the vacuum by a relief valve.
 
-## What the dock has to learn
+## What the dock had to learn
 
-| today | needed |
+Done 2026-12-29, in `firmware/dock` (`machine-dock.md`, "What is built"):
+
+| before | now |
 |---|---|
-| 16 things in a machine at the most | 51 here, so a limit past that, and a Hello in more than one piece |
+| 16 things in a machine at the most | 64, and 51 are needed here. A Hello of them all is one frame, where this page first had it in pieces |
 | no unit for force | a thousandth of a newton |
-| "stopped" is the machine's own meaning, and unsaid | each thing says what letting go does with it, and a Status says when it is under way |
-| a machine moves only in a run | the machine moves only in a run, or to let go |
-| a run that runs out is like any other stop | it lets go gently, and says why |
-| any key but the wheel's two is Stop | five more keys have a meaning, for this kind of machine only |
-| 115,200 baud | a Target for 31 things and a Status of 51 are 515 bytes on the line, 44.7 ms at that rate and 5.6 ms at 921,600 (computed). The simulation has no line |
+| a machine moves only in a run | the machine's end may also let go when a run ends, by itself. It says it hasn't stopped until that is done, which a Status could already say |
+| a run that ran out is like any other stop | the machine's end can ask what ended the run, and let go gently for that one |
 
-These change the words, so the version changes, the reader is proved again, and the checks of both
-ends' rules are made again. The slider goes on working, as a second machine to swap to.
+**Left out, since nothing would act on it:** a word from each thing for what letting go does with
+it. The brain's file for this kind of machine says it to the person.
+
+**Still to come, in the brain:** five more keys that aren't Stop, for this kind of machine only.
+
+**On a real line:** a Target for 31 things and a Status of 51 are 515 bytes, 44.7 ms at 115,200 baud
+and 5.6 ms at 921,600 (computed). The simulation has no line. The slider goes on working, as a
+second machine to swap to.
 
 ## The simulation
 
@@ -395,7 +400,7 @@ and are never copied from it.
 
 Nothing in it is bought.
 
-1. **The dock's words:** more things, force, and letting go, proved and checked again.
+1. **The dock's words:** more things, force, and letting go, proved and checked again. Done.
 2. **The body and the judge,** before any app, so that the judge isn't written to suit one.
 3. **The guard's rules** and the map, with the hostile apps and the controls.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back

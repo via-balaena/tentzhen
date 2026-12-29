@@ -412,8 +412,8 @@ jobs:
                END { if (bad || n != 23) exit 1 }' "$RUNNER_TEMP/kani-ninep.txt"
       - name: Kani checks the rules of the dock's two ends
         # As the steps above: it fails on a cover that is never satisfied, and each of the
-        # twelve harnesses has some. The twelve took 98 s in one run on an arm64 Mac, which
-        # read 7.9 GB of memory at the most (2026-12-28).
+        # twelve harnesses has some. On an arm64 Mac the slowest took 52 s, and the one that
+        # reads the most memory read 7.4 GB (2026-12-29, one run of each).
         timeout-minutes: 30
         run: |
           set -o pipefail

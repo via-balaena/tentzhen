@@ -11,7 +11,7 @@ shows = "the words: the dock's messages as bytes, a reader that is proved, and b
 
 [[stage.claim]]
 id = "dock-proved"
-says = "Verus proves the reader of the dock's messages, for a frame of any length: the function `Message::read` is one call of (`read`, in `reader.rs`) gives a message exactly when the message can be written and the frame is that message's, with its check value, by the layout that `firmware/dock/src/layout.rs` writes out (`a_frame_is_read_as_the_message_it_is` there, with the contract on `read`), and it refuses every other frame. No two messages have one frame (`a_frame_is_one_message_s`), and none that can be written has one past 250 bytes (`a_frame_fits_the_line`). In the proof a list is the things in it, sixteen at the most. Not in it: `Message::read` itself, which carries no contract and is that one call, by which name a frame is refused, the writer, the line, and the two ends' rules."
+says = "Verus proves the reader of the dock's messages, for a frame of any length: the function `Message::read` is one call of (`read`, in `reader.rs`) gives a message exactly when the message can be written and the frame is that message's, with its check value, by the layout that `firmware/dock/src/layout.rs` writes out (`a_frame_is_read_as_the_message_it_is` there, with the contract on `read`), and it refuses every other frame. No two messages have one frame (`a_frame_is_one_message_s`), and none that can be written has one past 922 bytes (`a_frame_fits_the_line`). In the proof a list is the things in it, sixty-four at the most. Not in it: `Message::read` itself, which carries no contract and is that one call, by which name a frame is refused, the writer, the line, and the two ends' rules."
 proof = "firmware/dock/src/layout.rs; Verus 0.2026.07.12.0b42f4c"
 
 [[stage.claim]]
@@ -26,7 +26,7 @@ trusted = "dock-layout"
 
 [[stage.claim]]
 id = "dock-written"
-says = "A message is written as `SHAPE` says, each field in its place at its width, and read back as itself: 20,000 messages thrown, more than 2,000 of each of the seven, each written also by a second writer that follows `SHAPE`'s text and knows no message, come out the same. The longest is 250 bytes. The version a Hello carries is the CRC-32C of that text, so a change to it is a new version. Of every message it is not shown."
+says = "A message is written as `SHAPE` says, each field in its place at its width, and read back as itself: 20,000 messages thrown, more than 2,000 of each of the seven, each written also by a second writer that follows `SHAPE`'s text and knows no message, come out the same. The longest is 922 bytes, a Hello of sixty-four things. The version a Hello carries is the CRC-32C of that text, so a change to it is a new version. Of every message it is not shown."
 test = "tentzhen-dock every_message_is_laid_out_as_the_shape_says_and_read_back"
 
 [[stage.claim]]
@@ -41,12 +41,12 @@ test = "tentzhen-dock the_check_value_is_the_rfc_s"
 
 [[stage.claim]]
 id = "dock-refused"
-says = "A frame that is no message is refused by a name of its own for each way tried: cut short at each byte, one byte too long, a wrong check value, a first byte that is no message's, another version, a list of more than sixteen, and a byte that stands for no word."
+says = "A frame that is no message is refused by a name of its own for each way tried: cut short at each byte, one byte too long, a wrong check value, a first byte that is no message's, another version, a list of more than sixty-four, and a byte that stands for no word."
 test = "tentzhen-dock a_frame_that_is_no_message_is_refused"
 
 [[stage.claim]]
 id = "dock-line"
-says = "A frame goes on the line with a 0 at each end and none between, for three bytes more, and comes off as it went on: every string of one to six bytes that are each 0, 1, 2 or 255, and for each length to 254 no 0s, nothing but 0s, one 0 at each place, and bytes thrown."
+says = "A frame goes on the line with a 0 at each end and none between, for three bytes more, and one more for each whole 254 bytes with no 0 in them that more of the frame comes after, and comes off as it went on: every string of one to six bytes that are each 0, 1, 2 or 255; for each length to 922 no 0s, nothing but 0s, and bytes thrown; and one 0, at each place in each length under 300, and past that at the places and lengths beside a multiple of 254 or an end."
 test = "tentzhen-dock a_frame_of_any_bytes_comes_off_the_line_as_it_went_on"
 
 [[stage.claim]]
@@ -58,6 +58,11 @@ check = "tentzhen-dock a_short_frame_comes_off_the_line_as_it_went_on; Kani 0.68
 id = "dock-damage"
 says = "On the line, with each of the seven frames written by hand: each byte changed to each other, each byte lost, and each of the 256 bytes added at each place, the 0s that mark the ends among them. None is heard as another message. The message itself is still heard only where what was lost or added is outside it, and the next frame is always heard. One byte at a time, in those seven frames: more damage than that is caught by the check value or it is not, and its 32 bits let some through."
 test = "tentzhen-dock a_damaged_frame_is_never_another_message_and_the_next_is_heard"
+
+[[stage.claim]]
+id = "dock-damage-long"
+says = "The same of the longest frames, a Hello, a Target and a Status of sixty-four things each, which the line breaks up: each byte lost, and at each place four values put in and four added."
+test = "tentzhen-dock the_longest_frames_damaged_are_never_another_message"
 
 [[stage.claim]]
 id = "dock-bad-line"
@@ -105,6 +110,11 @@ says = "The machine refuses a target past one of its own limits, by one in each 
 test = "tentzhen-dock the_machine_keeps_its_own_limits"
 
 [[stage.claim]]
+id = "dock-machine-limits-many"
+says = "The machine's check of a target, with sixty-four things, the most there can be, of which 48 can be moved or switched, each with limits of its own: on every limit it is allowed, and with any one of the 48 one past any of its limits, or with one aim too few or too many, it is not."
+test = "tentzhen-dock each_of_as_many_things_as_there_can_be_is_held_to_its_own_limits"
+
+[[stage.claim]]
 id = "dock-look"
 says = "The machine's end gives something to drive only in a run that was on, with the button out, the wire closed, no fault, a clock that did not go back, and the run's time not up; and a look begins no run. The talk goes with the run, and goes too when the button, the wire or a fault comes or goes and when the clock goes back; no other look ends it. It is shown of one look from any state in which a run has a talk and nothing is held, which every check here shows kept, so it holds after any number of messages and looks."
 check = "tentzhen-dock a_look_drives_only_in_a_run_that_was_on; Kani 0.68.0; one look from any such state"
@@ -117,7 +127,7 @@ check = "tentzhen-dock a_start_begins_a_run_only_in_this_talk_with_nothing_held;
 [[stage.claim]]
 id = "dock-target"
 says = "A Target begins no run, and changes one that is on only when it is for this machine, of its talk, past the last count, inside the machine's limits and no longer than its longest; and then the run is that target, for that long from then."
-check = "tentzhen-dock a_target_changes_only_a_run_that_is_on; Kani 0.68.0; one Target from any such state"
+check = "tentzhen-dock a_target_changes_only_a_run_that_is_on; Kani 0.68.0; one Target from any such state, with eight things and eight aims at the most"
 
 [[stage.claim]]
 id = "dock-question"

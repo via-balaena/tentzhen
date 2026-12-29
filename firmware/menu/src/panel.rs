@@ -240,5 +240,6 @@ fn tenths(at: i32, unit: Unit) -> (i32, &'static [u8]) {
         Unit::MilliCelsius => (at / 100, b"C"),
         Unit::Pascal => (at / 100, b"kPa"),
         Unit::Thousandth => (at, b"%"),
+        Unit::Millinewton => (at / 100, b"N"),
     }
 }

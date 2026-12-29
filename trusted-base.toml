@@ -241,7 +241,7 @@ the RFC's five examples the check value is the RFC's (`dock-check-value`). The l
 are the file's, which only Verus reads. The lemmas are in another file, and are counted as proof \
 (`dock-reader`)."""
 code = ["firmware/dock/src/layout.rs"]
-lines = 275
+lines = 276
 
 [[entry]]
 id = "dock-rules"
@@ -265,7 +265,7 @@ code = [
     "firmware/dock/src/machine.rs",
     "firmware/dock/src/brain.rs",
 ]
-lines = 1257
+lines = 1308
 
 [[entry]]
 id = "dock-parts"
@@ -285,7 +285,7 @@ code = [
     "firmware/menu/src/panel.rs",
     "firmware/menu/src/screen.rs",
 ]
-lines = 663
+lines = 664
 
 [[entry]]
 id = "verus"
@@ -469,11 +469,11 @@ the theorem (lemmas.rs)."""
 claim = "dock-proved"
 rests_on = ["dock-layout", "verus"]
 code = ["firmware/dock/src/reader.rs"]
-lines = 270
+lines = 271
 proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
-proof_lines = 1148
+proof_lines = 1149
 
 [count]
-unproved = 14200
-proved = 456
-proof = 2444
+unproved = 14253
+proved = 457
+proof = 2445

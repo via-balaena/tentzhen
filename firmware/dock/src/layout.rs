@@ -139,6 +139,7 @@ pub open spec fn p_unit(v: Unit, rest: Seq<u8>) -> Seq<u8> {
             Unit::MilliCelsius => 5,
             Unit::Pascal => 6,
             Unit::Thousandth => 7,
+            Unit::Millinewton => 8,
         },
         rest,
     )
@@ -246,12 +247,12 @@ pub open spec fn p_readings(l: Seq<i32>, rest: Seq<u8>) -> Seq<u8> {
     p8(l.len() as u8, p_each_reading(l, rest))
 }
 
-/// A message that can be written: each list has sixteen at the most.
+/// A message that can be written: each list has sixty-four at the most.
 pub open spec fn wf(m: MessageV) -> bool {
     match m {
-        MessageV::Hello { things, .. } => things.len() <= 16,
-        MessageV::Target { aims, .. } => aims.len() <= 16,
-        MessageV::Status { readings, .. } => readings.len() <= 16,
+        MessageV::Hello { things, .. } => things.len() <= 64,
+        MessageV::Target { aims, .. } => aims.len() <= 64,
+        MessageV::Status { readings, .. } => readings.len() <= 64,
         _ => true,
     }
 }
@@ -355,13 +356,13 @@ pub proof fn a_frame_is_one_message_s(m: MessageV, other: MessageV)
     a_frame_is_read_as_the_message_it_is(frame(m), other);
 }
 
-/// No message that can be written has a frame past 250 bytes, so each fits in [`FRAME`], which is
-/// as long as a frame may be to go on the line for three bytes more (`line.rs`).
+/// No message that can be written has a frame past 922 bytes, so each fits in [`FRAME`], the longest
+/// the line's framing takes (`line.rs`).
 pub proof fn a_frame_fits_the_line(m: MessageV)
     requires
         wf(m),
     ensures
-        frame(m).len() <= 250 <= FRAME,
+        frame(m).len() <= 922 <= FRAME,
 {
     how_long_a_body_is(m);
 }

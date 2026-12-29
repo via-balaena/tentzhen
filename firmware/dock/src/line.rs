@@ -4,8 +4,9 @@
 //!
 //! On the line a frame is a 0, a byte that says how far on the next 0 of the frame was, the
 //! frame's bytes with each of its own 0s written as how far on the one after it is, and a 0. For a
-//! last one, it is how far on the end is. So a frame of up to [`FRAME`] bytes takes three more.
-//! The 0 before it is ours, and COBS needs only the one after: with it, whatever came in before a
+//! last one, it is how far on the end is. A byte can't say more than 255, so one that does stands
+//! for 254 bytes with no 0 after them, and if the frame goes on another such byte follows. So a
+//! frame takes three bytes more, and up to one more for each 254 of its own before the last. The 0 before it is ours, and COBS needs only the one after: with it, whatever came in before a
 //! frame, such as the end of another when the plug goes in, is let go and the frame is not.
 //!
 //! Nothing here says a frame is whole. A byte that is changed, lost or added is caught by the
@@ -14,7 +15,10 @@
 use crate::FRAME;
 
 /// The most bytes a frame takes on the line.
-pub const LINE: usize = FRAME + 3;
+pub const LINE: usize = FRAME + 3 + (FRAME - 1) / 254;
+
+/// The most of them between its two 0s.
+const BETWEEN: usize = LINE - 2;
 
 /// Writes `frame` as it goes on the line, and gives how many bytes that is. `None` when it is
 /// empty or longer than [`FRAME`]; no message's is.
@@ -25,7 +29,14 @@ pub fn put(frame: &[u8], out: &mut [u8; LINE]) -> Option<usize> {
     out[0] = 0;
     // Where the byte that says how far the next 0 is goes, and how far it is so far.
     let (mut says, mut far) = (1, 1);
-    for (&byte, at) in frame.iter().zip(2..) {
+    let mut at = 2;
+    for &byte in frame {
+        if far == u8::MAX {
+            // As far as a byte can say, and the frame goes on.
+            out[says] = far;
+            (says, far) = (at, 1);
+            at += 1;
+        }
         if byte == 0 {
             out[says] = far;
             (says, far) = (at, 1);
@@ -33,18 +44,18 @@ pub fn put(frame: &[u8], out: &mut [u8; LINE]) -> Option<usize> {
             out[at] = byte;
             far += 1;
         }
+        at += 1;
     }
     out[says] = far;
-    let end = frame.len() + 2;
-    out[end] = 0;
-    Some(end + 1)
+    out[at] = 0;
+    Some(at + 1)
 }
 
 /// What takes bytes off the line and finds the frames in them.
 #[derive(Clone, Debug)]
 pub struct Ear {
     /// What has come since the last 0: a frame as it is on the line, but for its two 0s.
-    heard: [u8; FRAME + 1],
+    heard: [u8; BETWEEN],
     len: usize,
     /// More has come than any frame is.
     over: bool,
@@ -61,7 +72,7 @@ impl Default for Ear {
 impl Ear {
     pub const fn new() -> Self {
         Self {
-            heard: [0; FRAME + 1],
+            heard: [0; BETWEEN],
             len: 0,
             over: false,
             given: false,
@@ -97,20 +108,36 @@ impl Ear {
     }
 }
 
-/// The frame in `stuffed`, which has no 0: each byte that says how far the next is becomes the 0
-/// it stood for, but the first, which stood for none. `None` when they don't end where it does.
+/// The frame in `stuffed`, which has no 0. Each byte that says how far the next is stood for a 0,
+/// but the first, and one after a byte that said all it could, which stood for none and is taken
+/// out. `None` when they don't end where `stuffed` does, or when [`put`] writes no frame so.
 fn unstuffed(stuffed: &mut [u8]) -> Option<&[u8]> {
-    let mut at = 0;
-    while at < stuffed.len() {
-        let far = core::mem::replace(&mut stuffed[at], 0);
-        // A 0 can't come in, and would never end this.
-        at += usize::from(far.max(1));
+    // How far the next byte that says so is, and how much of the frame is in its place, which is
+    // never past the byte being read.
+    let (mut far, mut len) = (1, 0);
+    // Whether that next one stands for no 0, and whether nothing has come since one that stood for
+    // none: then the frame would have ended before it.
+    let (mut joined, mut idle) = (true, true);
+    for at in 0..stuffed.len() {
+        let byte = stuffed[at];
+        far -= 1;
+        if far > 0 {
+            stuffed[len] = byte;
+            len += 1;
+            idle = false;
+            continue;
+        }
+        if !joined {
+            stuffed[len] = 0;
+            len += 1;
+        }
+        // A 0 can't come in, and would say nothing.
+        (idle, joined, far) = (joined, byte == u8::MAX, byte.max(1));
     }
-    // The last says how far the end is.
-    if at != stuffed.len() || stuffed.len() < 2 {
+    if far != 1 || idle || len > FRAME {
         return None;
     }
-    stuffed.get(1..)
+    stuffed.get(..len)
 }
 
 /// Checked with Kani: any bytes, to a bound.
@@ -156,12 +183,22 @@ mod tests {
     use std::vec;
     use std::vec::Vec;
 
-    /// A frame goes on the line with a 0 at each end and none between, for three bytes more, and
-    /// comes off as it went on.
+    /// A frame goes on the line with a 0 at each end and none between, for three bytes more and one
+    /// for each whole 254 with no 0 that more of the frame comes after, and comes off as it went on.
     fn goes_and_comes(frame: &[u8]) {
         let mut line = [0xaa; LINE];
         let len = put(frame, &mut line).unwrap();
-        assert_eq!(len, frame.len() + 3);
+        let mut full = 0;
+        let mut runs = frame.split(|&b| b == 0).peekable();
+        while let Some(run) = runs.next() {
+            let last = runs.peek().is_none();
+            full += if last {
+                run.len().saturating_sub(1)
+            } else {
+                run.len()
+            } / 254;
+        }
+        assert_eq!(len, frame.len() + 3 + full);
         assert_eq!((line[0], line[len - 1]), (0, 0));
         assert!(line[1..len - 1].iter().all(|&b| b != 0), "{frame:02x?}");
         let mut ear = Ear::new();
@@ -186,7 +223,9 @@ mod tests {
         for len in 1..=FRAME {
             goes_and_comes(&vec![0xff; len]);
             goes_and_comes(&vec![0; len]);
-            for at in 0..len {
+            // Past 300, only the lengths and the places beside a whole 254 or an end.
+            let beside = |at: usize| at < 300 || at % 254 < 3 || at % 254 > 251 || at + 3 > FRAME;
+            for at in (0..len).filter(|&at| beside(len) && (beside(at) || at + 3 > len)) {
                 let mut frame = vec![0xff; len];
                 frame[at] = 0;
                 goes_and_comes(&frame);
@@ -201,6 +240,7 @@ mod tests {
         let mut line = [0xaa; LINE];
         assert_eq!(put(&[], &mut line), None);
         assert_eq!(put(&[1; FRAME], &mut line), Some(LINE));
+        assert_eq!(LINE, 928);
         assert_eq!(put(&[1; FRAME + 1], &mut line), None);
     }
 
@@ -219,6 +259,23 @@ mod tests {
             let mut out = [0xaa; LINE];
             let len = put(frame, &mut out).unwrap();
             assert_eq!(&out[..len], line);
+        }
+        // 254 with no 0, then with one more after them: a 7, a 0, and both.
+        for (more, line) in [
+            (&[][..], &[0][..]),
+            (&[7], &[2, 7, 0]),
+            (&[0], &[1, 1, 0]),
+            (&[0, 7], &[1, 2, 7, 0]),
+            (&[7, 0], &[2, 7, 1, 0]),
+        ] {
+            let mut frame = vec![9; 254];
+            frame.extend(more);
+            let mut whole = vec![0, 255];
+            whole.extend([9; 254]);
+            whole.extend(line);
+            let mut out = [0xaa; LINE];
+            let len = put(&frame, &mut out).unwrap();
+            assert_eq!(out[..len], whole, "{more:?}");
         }
     }
 
@@ -241,16 +298,28 @@ mod tests {
         }
         // More than any frame, and then a frame.
         for extra in [0, 1, 300] {
-            let mut line = vec![1; FRAME + 2 + extra];
+            let mut line = vec![1; BETWEEN + 1 + extra];
             line.extend([0, 2, 5, 0]);
             assert_eq!(hears(&line), [[5]], "{extra}");
         }
-        // The longest there is, and one more.
-        let mut whole = vec![0xff; FRAME + 1];
-        whole.push(0);
-        assert_eq!(hears(&whole), [[0xff; FRAME]]);
-        whole.insert(0, 0xff);
-        assert_eq!(hears(&whole), nothing);
+        // As many 0s as the longest frame has bytes, and one more, which is fewer than can come.
+        for (zeros, frames) in [(FRAME, vec![vec![0; FRAME]]), (FRAME + 1, nothing.clone())] {
+            let mut line = vec![1; zeros + 1];
+            line.push(0);
+            assert_eq!(hears(&line), frames, "{zeros}");
+        }
+        // The longest there is, and one more of its bytes.
+        let mut line = [0xaa; LINE];
+        assert_eq!(put(&[0xff; FRAME], &mut line), Some(LINE));
+        assert_eq!(hears(&line), [[0xff; FRAME]]);
+        let mut more = line.to_vec();
+        more.insert(LINE - 1, 0xff);
+        assert_eq!(hears(&more), nothing);
+        // 254 bytes, and then a last byte that says nothing comes after them. No frame is put so.
+        let mut whole = vec![0, 255];
+        whole.extend([9; 254]);
+        assert_eq!(hears(&[&whole[..], &[0]].concat()), [[9; 254]]);
+        assert_eq!(hears(&[&whole[..], &[1, 0]].concat()), nothing);
         // Let go of by hand, halfway through.
         let mut ear = Ear::new();
         assert_eq!([0, 3, 5].map(|b| ear.take(b).is_some()), [false; 3]);

@@ -143,7 +143,8 @@ so a key hit over and over stops the machine and doesn't start it again.</li>
 </ul>
 <p><strong>What is asked of the machine's end.</strong> The brain can't make these true:</p>
 <ul>
-<li>it powers up stopped, and moves only in a run, on a target of that run;</li>
+<li>it powers up stopped, and moves only in a run, on a target of that run, or to let go when one
+ends;</li>
 <li>its own number in Hello is new each time it powers up;</li>
 <li>its clock goes on. A target's time runs out by that clock alone, so what cuts the motors when the
 clock stands still has to run off another;</li>
@@ -154,7 +155,10 @@ in;</li>
 <li>its stop button cuts the motors' power with no software in the way, and its motors go off when its
 own program hangs;</li>
 <li>it says what "stopped" is for it: to coast, to brake or to hold. A raised arm that lets go falls,
-so this is each machine's own answer.</li>
+so this is each machine's own answer;</li>
+<li>if it has to move to stop, as one that presses on something has to let go of it, it does that by
+itself, outside a run, in an order no message can change, and says it has not stopped until it is
+done. The guard says Stop until then, and no Start is taken.</li>
 </ul>
 <h2 id="what-is-built">What is built</h2>
 <p><strong>Stage 1's words</strong> (2026-12-28), in <code>firmware/dock</code>, which both ends are to be built from. It has
@@ -163,24 +167,29 @@ no standard library, and depends on nothing.</p>
 <tr><td>The reader takes a frame as its layout has it and no other way: exactly when the message can be written and the frame is that message's, check value and all</td><td><code>proven</code></td><td>Verus 0.2026.07.12, <code>firmware/dock/src/layout.rs</code></td></tr>
 <tr><td>That layout is the one written in words beside it (<code>SHAPE</code>, <code>firmware/dock/src/lib.rs</code>)</td><td><code>trusted</code></td><td><code>dock-layout</code> in <code>trusted-base.toml</code>; on 20,000 messages the two agree (<code>every_message_is_laid_out_as_the_shape_says_and_read_back</code>)</td></tr>
 <tr><td>Seven frames written out by hand are the messages</td><td><code>tested</code></td><td><code>the_frames_written_by_hand_are_the_messages</code></td></tr>
-<tr><td>Damage: any one byte of those frames changed, lost or added, the bytes that mark the ends too, never makes another message, and the next frame is heard</td><td><code>tested</code></td><td><code>a_damaged_frame_is_never_another_message_and_the_next_is_heard</code></td></tr>
+<tr><td>Damage: any one byte of those frames changed, lost or added, the bytes that mark the ends too, never makes another message, and the next frame is heard. So it is of the longest frames, on fewer values of each byte</td><td><code>tested</code></td><td><code>a_damaged_frame_is_never_another_message_and_the_next_is_heard</code>, <code>the_longest_frames_damaged_are_never_another_message</code></td></tr>
 <tr><td>A bad line: bytes lost, changed, added, held back and old frames said again, with the button, the wire, faults and restarts at any time. A judge that asks neither end finds the machine driven only in a run a person started after the last stop</td><td><code>tested</code></td><td><code>on_a_bad_line_the_machine_never_moves_outside_a_run</code>, and its control, <code>on_a_good_line_a_start_begins_a_run</code></td></tr>
 <tr><td>Swapped: another machine in its place, alike in all but its serial number or its kind, refuses</td><td><code>tested</code></td><td><code>another_machine_in_its_place_refuses_what_was_for_the_first</code></td></tr>
 <tr><td>After a person's stop, with every Stop lost and the line holding back what was sent before, the machine is driven for less than two holds</td><td><code>tested</code></td><td><code>what_was_sent_before_a_stop_drives_for_two_holds_at_the_most</code></td></tr>
 <tr><td>Button and plug: come and gone, and nothing moves until a person starts it</td><td><code>tested</code></td><td><code>a_button_or_a_plug_let_go_starts_nothing</code>, <code>a_start_from_before_a_button_was_let_go_is_refused</code></td></tr>
-<tr><td>From any state the machine's end can be in, no one message and no one look drives it outside a run, begins a run but for a right Start, or keeps one on after a Stop</td><td><code>checked</code></td><td>Kani 0.68.0: <code>a_look_drives_only_in_a_run_that_was_on</code>, <code>a_start_begins_a_run_only_in_this_talk_with_nothing_held</code>, <code>a_target_changes_only_a_run_that_is_on</code>, <code>a_question_begins_no_run</code>, <code>a_machine_s_own_words_are_only_a_look</code>, <code>a_stop_always_ends_the_run</code></td></tr>
+<tr><td>From any state the machine's end can be in, no one message and no one look drives it outside a run, begins a run but for a right Start, or keeps one on after a Stop. Of a Target it is checked with eight things at the most, and its limits tested with sixty-four</td><td><code>checked</code></td><td>Kani 0.68.0: <code>a_look_drives_only_in_a_run_that_was_on</code>, <code>a_start_begins_a_run_only_in_this_talk_with_nothing_held</code>, <code>a_target_changes_only_a_run_that_is_on</code>, <code>a_question_begins_no_run</code>, <code>a_machine_s_own_words_are_only_a_look</code>, <code>a_stop_always_ends_the_run</code></td></tr>
 <tr><td>The brain's end says a Start only when a person asked for one, and once, and a Target only in a run with its last message answered</td><td><code>checked</code></td><td>Kani 0.68.0: <code>a_start_is_said_only_when_a_person_asked</code>, <code>a_start_or_a_target_is_taken_only_when_it_may_be_sent</code></td></tr>
 </tbody></table>
 <p>Every claim of the stage, with what each does not show, is in <code>riscv-computer/dock.toml</code>.</p>
 <p><strong>A frame</strong> is one byte that says which message, its fields, and a CRC-32C of all of that (RFC
 3720), four bytes. Ask is two of the seven: "who are you" and "how are you". On the line it is
-written with no 0 in it (COBS), so that a 0 can mark both ends, for three bytes more.</p>
+written with no 0 in it (COBS), so that a 0 can mark both ends, for three bytes more, and up to one
+more for each 254 of a long frame's.</p>
+<p><strong>A machine has sixty-four things at the most.</strong> It was sixteen until 2026-12-29, when a massage
+table was planned that has 51 (<a href="../massage-table/index.html"><code>massage-table.md</code></a>), and a unit was added then for force, a
+thousandth of a newton. A Hello of them all is still one frame.</p>
 <table><thead><tr><th>message</th><th>bytes on the line</th><th>time at 115,200 baud</th></tr></thead><tbody>
 <tr><td>"who are you"</td><td>12</td><td>1.0 ms</td></tr>
 <tr><td>"how are you", or Stop</td><td>26</td><td>2.3 ms</td></tr>
 <tr><td>Target, for two things</td><td>45</td><td>3.9 ms</td></tr>
 <tr><td>Status, with three readings</td><td>45</td><td>3.9 ms</td></tr>
-<tr><td>Hello, with sixteen things, the most there can be</td><td>253</td><td>22.0 ms</td></tr>
+<tr><td>Hello, with sixteen things</td><td>253</td><td>22.0 ms</td></tr>
+<tr><td>Hello, with sixty-four, the most there can be</td><td>928</td><td>80.6 ms</td></tr>
 </tbody></table>
 <p>(Computed, not measured: ten bits to a byte.)</p>
 <p><strong>To run it:</strong> <code>cargo test -p tentzhen-dock</code>; <code>cargo kani -p tentzhen-dock</code>; and
@@ -188,12 +197,11 @@ written with no 0 in it (COBS), so that a 0 can mark both ends, for three bytes 
 "117 verified, 0 errors".</p>
 <p><strong>What it doesn't show.</strong> The rules rest on the controller saying what it sees: that the button was
 in, or the wire open, at any moment since it last looked. They rest on its clock and on its new
-number too, and each is shown to matter
-(<code>on_a_clock_that_stands_still_a_target_never_runs_out</code>,
+number too, and each is shown to matter (<code>on_a_clock_that_stands_still_a_target_never_runs_out</code>,
 <code>with_its_number_the_same_again_an_old_talk_moves_the_machine</code>). No controller is written. That is
-stage 4's to show, with lights for motors. The brain's own limits, its panel and its apps are
-stage 2's, below. And no message yet says what "stopped" is for a machine, to coast, to brake or to
-hold: a Status says only that it has stopped.</p>
+stage 4's to show, with lights for motors. The brain's own limits, its panel and its apps are stage
+2's, below. And no message says what "stopped" is for a machine, to coast, to brake, to hold or to
+let go: a Status says only whether it has stopped.</p>
 <p><strong>Where it stays stopped and doesn't say why.</strong> On a line that says every frame twice no run ever
 begins. With a machine whose Stop or Status is laid out another way, the brain says Stop for ever,
 and never gets to a Hello to see its version. So the guard has to tell the person when nothing it
@@ -282,8 +290,8 @@ bytes and the board's is <code>unknown</code> (<code>riscv-computer/ns16550</cod
 whole. What is left is a port that holds more, a slower line, or wires that hold the sender back.</li>
 <li><strong>The brain's turn is to be longer than a message and its answer take (stage 3).</strong> In a talk it
 hears only the answer to the last message it sent. With shorter turns every answer is late, and it
-stops the machine: a test with too short a turn did just that. Hello is the longest, 22 ms, and if
-only that comes late the brain asks who is there for ever.</li>
+stops the machine: a test with too short a turn did just that. Hello is the longest, up to 81 ms,
+and if only that comes late the brain asks who is there for ever.</li>
 <li><strong>The second serial port (stage 3).</strong> seL4's device tree for the Star64 lists six and marks five
 <code>disabled</code>; the pump's guard needs one too (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>, "Open", "The ports").</li>
 <li><strong>Where the two numbers in Hello begin (stages 3 and 4).</strong> Each has to begin anew at each start,
@@ -309,10 +317,10 @@ first (Wikipedia, "SAE J1772"; the standard was not read). Which connector is no
 whether it carries the brain's power.</li>
 <li><strong>Starting by itself (later).</strong> Today the Mac loads the board's RAM each time. A brain that is
 carried has to start from its own storage.</li>
-<li><strong>The next machine (stage 2).</strong> A massage table, as a pretend one, since this brain is for machines
-a person is with (<a href="../massage-table/index.html"><code>massage-table.md</code></a>, a draft). It asks more of the dock than the slider and the
-plotter do: more than 16 things, a unit for force, and a machine that lets go when a run ends,
-where today it moves only in one. None of that is built.</li>
+<li><strong>The next machine (stage 2).</strong> A massage table, as a pretend one, since this brain is for
+machines a person is with (<a href="../massage-table/index.html"><code>massage-table.md</code></a>, a draft). It asks more of the dock than the slider
+and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine
+that lets go when a run ends. No machine that does is built, nor a pretend one.</li>
 <li><strong>Order.</strong> The pump's guard and this share the serial line, the way it is watched, and the second
 port. Which goes on the board first is Jon's to say.</li>
 </ul>

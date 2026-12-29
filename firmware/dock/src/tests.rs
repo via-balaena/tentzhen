@@ -105,7 +105,7 @@ fn by_hand() -> Vec<(Message, Vec<u8>)> {
             },
             vec![
                 3, // a Hello
-                0xa2, 0x7f, 0x41, 0x69, // of this version
+                0xe8, 0xe2, 0x98, 0x14, // of this version
                 0x34, 0x12, // kind
                 0x15, 0xcd, 0x5b, 0x07, // serial
                 0x04, 0x03, 0x02, 0x01, // brain
@@ -122,7 +122,7 @@ fn by_hand() -> Vec<(Message, Vec<u8>)> {
                 0x60, 0xf0, 0xff, 0xff, // from -4000
                 0x48, 0xe8, 0x01, 0x00, // to 125000
                 0, 0, 0, 0, //
-                0xfd, 0x2f, 0x85, 0xed,
+                0x7b, 0x1c, 0xcf, 0x2c,
             ],
         ),
         (
@@ -264,7 +264,7 @@ const DOES: [(Does, &str); 3] = [
     (Does::Switch, "switch"),
     (Does::Sense, "sense"),
 ];
-const UNITS: [(Unit, &str); 8] = [
+const UNITS: [(Unit, &str); 9] = [
     (Unit::One, "one"),
     (Unit::Micrometre, "micrometre"),
     (Unit::Millidegree, "millidegree"),
@@ -273,6 +273,7 @@ const UNITS: [(Unit, &str); 8] = [
     (Unit::MilliCelsius, "thousandth of a degree Celsius"),
     (Unit::Pascal, "pascal"),
     (Unit::Thousandth, "thousandth"),
+    (Unit::Millinewton, "thousandth of a newton"),
 ];
 const ANSWERS: [(Answer, &str); 7] = [
     (Answer::Obeyed, "obeyed"),
@@ -316,7 +317,7 @@ fn any_message(dice: &mut Dice) -> (Message, Fields) {
     one("kind", head.kind.into());
     one("serial", head.serial.into());
     let hold = dice.u32() as u16;
-    let listed = dice.below(17) as i64;
+    let listed = dice.below(65) as i64;
     let mut list = |name, count| (0..count).for_each(|_| one(name, listed));
     list("listed", 1);
     let signed = |dice: &mut Dice| dice.u32() as i32;
@@ -327,7 +328,7 @@ fn any_message(dice: &mut Dice) -> (Message, Fields) {
             one("longest", hold.into());
             let things: Vec<Thing> = (0..listed)
                 .map(|_| {
-                    let (does, unit) = (dice.below(3), dice.below(8));
+                    let (does, unit) = (dice.below(3), dice.below(9));
                     let thing = Thing {
                         does: DOES[does as usize].0,
                         unit: UNITS[unit as usize].0,
@@ -470,7 +471,12 @@ fn every_message_is_laid_out_as_the_shape_says_and_read_back() {
         longest = longest.max(frame.len());
         *seen.entry(frame[0]).or_insert(0) += 1;
     }
-    assert_eq!(longest, 250, "the longest, a Hello of sixteen things");
+    assert_eq!(
+        longest, FRAME,
+        "the longest, a Hello of as many things as there can be"
+    );
+    let most = format!("a list: {THINGS} at the most");
+    assert_eq!(SHAPE.lines().filter(|l| **l == most).count(), 1);
     assert!(
         seen.len() == 7 && seen.values().all(|&n| n > 2000),
         "{seen:?}"
@@ -529,9 +535,9 @@ fn a_frame_that_is_no_message_is_refused() {
         hello[at] ^= 1;
         assert_eq!(read(&hello), Err(Refused::Version), "{at}");
     }
-    // Each list's count: past sixteen, whatever follows it.
+    // Each list's count: past sixty-four, whatever follows it.
     for (code, at) in [(3, 21), (5, 21), (7, 25)] {
-        for count in 17..=255 {
+        for count in 65..=255 {
             let mut many = body(code);
             many[at] = count;
             many.resize(6000, 0);
@@ -541,7 +547,7 @@ fn a_frame_that_is_no_message_is_refused() {
     // Each byte that stands for a word: those that do, and no other.
     for (code, at, words) in [
         (3, 22, 1..=3), // does
-        (3, 23, 0..=7), // unit
+        (3, 23, 0..=8), // unit
         (7, 19, 0..=6), // answer
         (7, 20, 0..=1), // run
         (7, 21, 0..=1), // still
@@ -561,7 +567,7 @@ fn a_frame_that_is_no_message_is_refused() {
 }
 
 #[test]
-fn a_list_has_sixteen_at_the_most() {
+fn a_list_has_sixty_four_at_the_most() {
     let thing = Thing {
         does: Does::Move,
         unit: Unit::One,
@@ -570,12 +576,12 @@ fn a_list_has_sixteen_at_the_most() {
         fastest: 3,
     };
     let aim = Aim { to: 4, fastest: 5 };
-    for n in 0..=16 {
+    for n in 0..=64 {
         assert_eq!(Things::of(&vec![thing; n]).unwrap().list(), vec![thing; n]);
         assert_eq!(Aims::of(&vec![aim; n]).unwrap().list(), vec![aim; n]);
         assert_eq!(Readings::of(&vec![6; n]).unwrap().list(), vec![6; n]);
     }
-    for n in [17, 256, 272] {
+    for n in [65, 256, 320] {
         assert_eq!(Things::of(&vec![thing; n]), None);
         assert_eq!(Aims::of(&vec![aim; n]), None);
         assert_eq!(Readings::of(&vec![6; n]), None);
@@ -625,6 +631,49 @@ fn a_damaged_frame_is_never_another_message_and_the_next_is_heard() {
         }
     }
     assert_eq!(tried, 7 + 253 * 256 + 260 * 256);
+}
+
+/// The same of the longest frames, a Hello, a Target and a Status of as many things as there can be,
+/// which the line breaks up: each byte changed to four others and lost, and four added at each place.
+#[test]
+fn the_longest_frames_damaged_are_never_another_message() {
+    let mut dice = Dice(7);
+    let most = |code| loop {
+        let (message, fields) = any_message(&mut Dice(dice.roll()));
+        if fields["code"][0] == code && fields["listed"][0] == THINGS as i64 {
+            return message;
+        }
+    };
+    let next = Message::Who { brain: 77 };
+    let after = on_the_line(&next);
+    for message in [3, 5, 7].map(most) {
+        let line = on_the_line(&message);
+        assert!(line.len() > 258, "broken up");
+        let hears = |mut line: Vec<u8>, whole: Option<Message>| {
+            line.extend(&after);
+            let expected: Vec<Message> = whole.into_iter().chain([next]).collect();
+            assert_eq!(heard(&line), expected);
+        };
+        let last = line.len() - 1;
+        for at in 0..=last {
+            let ends = at == 0 || at == last;
+            for other in [0, 1, 0xff, line[at] ^ 0x10] {
+                if other != line[at] {
+                    let mut changed = line.clone();
+                    changed[at] = other;
+                    hears(changed, None);
+                }
+                let mut added = line.clone();
+                added.insert(at, other);
+                let outside = at == 0 || other == 0 && (at == 1 || at == last);
+                hears(added, outside.then_some(message));
+            }
+            let mut lost = line.clone();
+            lost.remove(at);
+            hears(lost, ends.then_some(message));
+        }
+        hears(line, Some(message));
+    }
 }
 
 // ---- both ends, and a line between them

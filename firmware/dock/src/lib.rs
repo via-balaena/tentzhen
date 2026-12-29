@@ -49,16 +49,15 @@ use reader::{check, read};
 
 /// The most things one machine can have: what it can move, switch and sense, together.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const THINGS: usize = 16;
+pub const THINGS: usize = 64;
 
-/// The longest frame. A Hello of [`THINGS`] things is 250 bytes, and up to 254 a frame goes on
-/// the line for three bytes more ([`line`]).
+/// The longest frame: a Hello of [`THINGS`] things.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const FRAME: usize = 254;
+pub const FRAME: usize = 922;
 
 /// Every message's fields in order, each with its bytes, and every byte that stands for a word.
 /// It is here to be read, and its CRC-32C is [`VERSION`], so a change to it is a new version. A
-/// test holds the writer to it, field by field.
+/// test holds the writer to it, field by field, and [`THINGS`] to its longest list.
 pub const SHAPE: &str = "\
 who 1: brain 4
 how 2: head
@@ -71,8 +70,9 @@ head: brain 4, machine 4, kind 2, serial 4, count 4
 things: count 1, each: does 1, unit 1, low 4, high 4, fastest 4
 aims: count 1, each: to 4, fastest 4
 readings: count 1, each: 4
+a list: 64 at the most
 does: move 1, switch 2, sense 3
-unit: one 0, micrometre 1, millidegree 2, millivolt 3, milliamp 4, thousandth of a degree Celsius 5, pascal 6, thousandth 7
+unit: one 0, micrometre 1, millidegree 2, millivolt 3, milliamp 4, thousandth of a degree Celsius 5, pascal 6, thousandth 7, thousandth of a newton 8
 answer: obeyed 0, machine 1, talk 2, count 3, run 4, held 5, limits 6
 ended: none 0, stop 1, ran out 2, button 3, wire 4, fault 5, asked 6, clock 7
 run, still: no 0, yes 1
@@ -81,7 +81,7 @@ then the CRC-32C of all before it 4
 
 /// The CRC-32C of [`SHAPE`], which a test recomputes.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
-pub const VERSION: u32 = 0x6941_7fa2;
+pub const VERSION: u32 = 0x1498_e2e8;
 
 /// What a thing of a machine's is for.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
@@ -110,6 +110,8 @@ pub enum Unit {
     Pascal,
     /// A thousandth of the whole: a pump at half is 500.
     Thousandth,
+    /// A thousandth of a newton: how hard something presses.
+    Millinewton,
 }
 
 /// One thing a machine can move, switch or sense, with its limits, as the machine states them.
@@ -489,6 +491,7 @@ impl Unit {
             Self::MilliCelsius => 5,
             Self::Pascal => 6,
             Self::Thousandth => 7,
+            Self::Millinewton => 8,
         }
     }
 }
@@ -522,8 +525,8 @@ impl Ended {
     }
 }
 
-/// A frame as it is written. The longest a message comes to is 250 bytes, so none runs out of
-/// room.
+/// A frame as it is written. The longest a message comes to is [`FRAME`] bytes, so none runs out
+/// of room.
 struct Writer<'a> {
     out: &'a mut [u8; FRAME],
     at: usize,
@@ -581,25 +584,32 @@ mod checks {
         }
     }
 
-    /// Any list of things there can be. No rule looks at a unit, so they have one.
-    pub(crate) fn any_things() -> Things {
-        let count = kani::any_where(|&count| usize::from(count) <= THINGS);
-        let all = core::array::from_fn(|_| Thing {
-            does: any_does(),
-            unit: Unit::One,
-            low: kani::any(),
-            high: kani::any(),
-            fastest: kani::any(),
-        });
+    /// Any list of things there can be, of `most` at the most. No rule looks at a unit, so they
+    /// have one.
+    pub(crate) fn any_things(most: usize) -> Things {
+        let count = kani::any_where(|&count| usize::from(count) <= most);
+        let mut all = [empty::THING; THINGS];
+        for thing in all.iter_mut().take(most) {
+            *thing = Thing {
+                does: any_does(),
+                unit: Unit::One,
+                low: kani::any(),
+                high: kani::any(),
+                fastest: kani::any(),
+            };
+        }
         Things { count, all }
     }
 
-    pub(crate) fn any_aims() -> Aims {
-        let count = kani::any_where(|&count| usize::from(count) <= THINGS);
-        let all = core::array::from_fn(|_| Aim {
-            to: kani::any(),
-            fastest: kani::any(),
-        });
+    pub(crate) fn any_aims(most: usize) -> Aims {
+        let count = kani::any_where(|&count| usize::from(count) <= most);
+        let mut all = [empty::AIM; THINGS];
+        for aim in all.iter_mut().take(most) {
+            *aim = Aim {
+                to: kani::any(),
+                fastest: kani::any(),
+            };
+        }
         Aims { count, all }
     }
 

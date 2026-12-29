@@ -3012,7 +3012,7 @@ pub(crate) fn read(frame: &[u8]) -> Result<Message, Refused> {
     requires
         wf(m),
     ensures
-        frame(m).len() <= 250 <= FRAME,
+        frame(m).len() <= 922 <= FRAME,
 {
 ",
             ),
