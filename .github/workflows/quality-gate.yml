@@ -24,35 +24,25 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
-  gate:
-    name: Quality Gate
+  # The gate's checks run side by side, each kind in a job of its own, and the last job, whose name
+  # main's ruleset requires, passes only if every other passed. In one job, one check after
+  # another, they took 100 minutes on pull request 111 (52778380613, 2026-12-30), 40 of them Kani's
+  # on 9P's messages, and 114 on main with no saved cargo build (52448211804, 2026-12-29).
+  plan:
+    name: Which steps this run needs
+    outputs:
+      cocotb: ${{ steps.plan.outputs.cocotb }}
+      qemu: ${{ steps.plan.outputs.qemu }}
     runs-on: ubuntu-24.04
-    # Where a run's time goes (read from the runs' step times, 2026-11-25). With the cargo cache
-    # warm, a run took 15.5 to 23.5 minutes, of which the cocotb step took 8.6 to 12.6 (runs
-    # 45301374184 and 45507023087). The two runs after #55 changed Cargo.lock took 42.6 and 53
-    # (45511173856 and 45511675177): clippy, the tests and the build pages each took 8 to 15
-    # minutes, and cocotb 12 to 17. Why they rebuilt, with main's cache restored by its prefix,
-    # is `unknown`.
-    # Building project #7's tools took 18 and 25 minutes in the first two runs that built them
-    # (their steps' comment, below), and the gate run of the pull request that added them 47 in
-    # all; its next run restored them from the cache in 10 s and took 27 minutes in all
-    # (47266383134, 2026-12-03).
-    # The run of the pull request that added the checks of 9P's messages took 74 minutes
-    # (52223834479, 2026-12-28): those checks 25 min 13 s, cocotb 16 min 23 s, project #7's QEMU
-    # tests 12 min 53 s. The runs on main after each of three merges took 9 min 39 s to
-    # 22 min 19 s longer than their pull request's last run, each from when it was made to its
-    # last change (52108581263 after 52104628237, 51971952948 after 51969171644, 51953770872
-    # after 51950650956; 2026-12-26 and -27); why is `unknown`. So the limit, 90 minutes until
-    # then, is 120.
-    timeout-minutes: 120
+    timeout-minutes: 10
     steps:
-      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - &checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # On a pull request, the gateware's cocotb tests, the slowest step in the runs timed on
-      # 2026-11-25 (above), and project #7's QEMU tests run only when the pull request changes a
-      # path the step lists (docs/architecture.md, "Rules"); every run on main, and every run
-      # started by hand, runs them. The gate itself runs on every pull request: a workflow skipped
+      # On a pull request, the gateware's cocotb tests and project #7's QEMU tests run only when
+      # the pull request changes a path the step lists (docs/architecture.md, "Rules"); every run
+      # on main, and every run started by hand, runs them. The gate itself runs on every pull request: a workflow skipped
       # by a `paths:` filter leaves its required check "Pending", and the pull request blocked
       # (github/docs at bd60abd2de,
       # data/reusables/actions/workflows/triggering-a-workflow-paths2.md). The names are
@@ -106,68 +96,32 @@ jobs:
           echo "qemu=$qemu" >> "$GITHUB_OUTPUT"
           echo "The gateware's cocotb tests run: $cocotb"
           echo "Project #7's QEMU tests run: $qemu"
-      - name: Install the toolchain rust-toolchain.toml pins
+
+  lint:
+    name: "Format, lint, what is generated, and what never changes"
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - &toolchain
+        name: Install the toolchain rust-toolchain.toml pins
         run: rustup toolchain install && rustup show active-toolchain
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+      # What cargo built. Main's runs alone save it: a pull request can restore what main saved,
+      # and what a pull request saves only it can restore (github/docs at 4810584fb4,
+      # content/actions/reference/workflows-and-actions/dependency-caching.md), out of the 10 GB
+      # GitHub keeps for a repo. On 2026-12-30 pull request 111 had 5.2 GB saved, and main none.
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: |
             ~/.cargo/registry/index
             ~/.cargo/registry/cache
             ~/.cargo/git/db
             target
-          key: cargo-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
-          restore-keys: cargo-${{ runner.os }}-
+          key: cargo-lint-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-lint-${{ runner.os }}-
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets --locked -- -D warnings
-      # MNIST for crates/littlebit's tests, which re-score the committed training runs. Its terms
-      # are unread, so it is fetched, never committed; the tests refuse a file that is not its pin
-      # in models/littlebit/mnist.toml, so this step only downloads.
-      - uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/mnist
-          key: mnist-${{ hashFiles('models/littlebit/mnist.toml') }}
-      - name: Fetch MNIST from the mirror models/littlebit/mnist.toml names
-        run: |
-          mkdir -p "$RUNNER_TEMP/mnist"
-          mirror=$(sed -n 's/^mirror = "\(.*\)"$/\1/p' models/littlebit/mnist.toml)
-          for f in $(sed -n 's/^"\([a-z0-9-]*\.gz\)" = .*/\1/p' models/littlebit/mnist.toml); do
-            [ -f "$RUNNER_TEMP/mnist/$f" ] || curl -sSfL -o "$RUNNER_TEMP/mnist/$f" "$mirror$f"
-          done
-          ls -l "$RUNNER_TEMP/mnist"
-      - run: cargo test --workspace --locked
-        env:
-          MNIST_DIR: ${{ runner.temp }}/mnist
-      # The frames the tests of 9P's messages hold are to be Plan 9's own bytes. The one ignored
-      # test of firmware/ninep fetches five files of Plan 9's source at the commit it names, holds
-      # each to its git id, builds them with the runner's C compiler around
-      # firmware/ninep/plan9/driver.c, and compares what that prints with the tests' frames. The
-      # step fails unless one test ran and passed.
-      - name: 9P's test frames are what Plan 9's own C writes
-        run: |
-          set -o pipefail
-          cargo test --locked -p tentzhen-ninep -- --ignored | tee "$RUNNER_TEMP/ninep-plan9.txt"
-          grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/ninep-plan9.txt"
-      # The gateware's cocotb tests, on Verilator, with OSS CAD Suite's Linux build of the same day
-      # as the lab computer's. The archive is cached, and checked against its sha256 every run.
-      # The full-network test has the golden model score MNIST's 10,000 test images, by `cargo
-      # run`, into its own temporary folder, so it needs MNIST too.
-      - name: OSS CAD Suite's archive, from the cache
-        if: steps.plan.outputs.cocotb == 'true'
-        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
-        with:
-          path: ${{ runner.temp }}/oss-cad-suite-linux-x64-20261121.tgz
-          key: oss-cad-suite-linux-x64-20261121
-      - name: The gateware's cocotb tests, on Verilator from OSS CAD Suite 2026-11-21
-        if: steps.plan.outputs.cocotb == 'true'
-        env:
-          MNIST_DIR: ${{ runner.temp }}/mnist
-        run: |
-          f="$RUNNER_TEMP/oss-cad-suite-linux-x64-20261121.tgz"
-          [ -f "$f" ] || curl -sSfL -o "$f" "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-11-21/oss-cad-suite-linux-x64-20261121.tgz"
-          echo "da62ff9cd16a69fc23607f3430459a3ca405561063e93910bf71d99012bb59e2  $f" | sha256sum -c -
-          tar xzf "$f" -C "$RUNNER_TEMP"
-          source "$RUNNER_TEMP/oss-cad-suite/environment"
-          python3 -m pytest -q -rA gateware
       - name: The enforcer builds for the RP2350, with no standard library
         run: cargo build -p tentzhen-enforcer --target thumbv8m.main-none-eabi --locked
       - name: The fab verifier's judge builds for the RP2350, with no standard library
@@ -198,6 +152,136 @@ jobs:
         run: |
           cargo build -p tentzhen-menu -p tentzhen-massage -p tentzhen-touch -p tentzhen-masseur \
             --target riscv64imac-unknown-none-elf --locked
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
+        with:
+          python-version: '3.14.7'
+      - name: The mural SVGs are exactly what brand/mural.py draws
+        run: python3 brand/mural.py && test -z "$(git status --porcelain -- brand)"
+      - name: The site's images are brand/'s files, byte for byte
+        run: for f in site/img/*.svg; do cmp "$f" "brand/$(basename "$f")"; done
+      - name: The build pages are exactly what crates/site generates
+        run: |
+          cargo run -q -p tentzhen-site --locked
+          git status --porcelain -- site
+          test -z "$(git status --porcelain -- site)"
+      - name: A published build version never changes
+        # On every run but a push to main, which has nothing to compare with. A run started by hand
+        # on a branch must check this too: it posts the same Quality Gate check a PR's run does.
+        if: github.event_name != 'push'
+        env:
+          BASE: origin/main
+        run: |
+          git fetch -q --depth=1 origin main
+          for f in $(git ls-tree -r --name-only "$BASE" -- builds | grep -E '^builds/[^/]+/v[0-9]+\.toml$'); do
+            git show "$BASE:$f" | grep -q '^status = "published"' || continue
+            if ! git diff --quiet "$BASE" -- "${f%.toml}.*"; then
+              echo "::error file=$f::$f is published; change it in a new version instead"
+              exit 1
+            fi
+          done
+      - name: The lab log only grows
+        # Each of main's log files must be the start of the same file here: entries are added at
+        # the end, never changed, moved or removed (crates/records/src/log.rs). On every run but a
+        # push to main, as above.
+        if: github.event_name != 'push'
+        env:
+          BASE: origin/main
+        run: |
+          git fetch -q --depth=1 origin main
+          for f in $(git ls-tree -r --name-only "$BASE" -- lab/log | grep -E '^lab/log/[^/]+\.jsonl$'); do
+            if [ ! -f "$f" ] || ! cmp -s -n "$(git cat-file -s "$BASE:$f")" <(git show "$BASE:$f") "$f"; then
+              echo "::error file=$f::$f is the lab log, which only grows: add entries at its end and change none"
+              exit 1
+            fi
+          done
+      - name: A measurement record never changes
+        # Each of main's measurement records must be here, byte for byte: a record is what was
+        # measured, and a new measurement is a new record (crates/records/src/measurement.rs). On
+        # every run but a push to main, as above.
+        if: github.event_name != 'push'
+        env:
+          BASE: origin/main
+        run: |
+          git fetch -q --depth=1 origin main
+          for f in $(git ls-tree -r --name-only "$BASE" -- lab/records | grep -E '^lab/records/[^/]+\.toml$'); do
+            if [ ! -f "$f" ] || ! cmp -s <(git show "$BASE:$f") "$f"; then
+              echo "::error file=$f::$f is a measurement record, which never changes: measure again in a new record"
+              exit 1
+            fi
+          done
+      - if: github.event_name == 'push' && steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.built.outputs.cache-primary-key }}
+
+  tests:
+    name: The workspace's tests
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *toolchain
+      - id: built
+        uses: actions/cache/restore@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: cargo-tests-${{ runner.os }}-${{ hashFiles('rust-toolchain.toml', 'Cargo.lock') }}
+          restore-keys: cargo-tests-${{ runner.os }}-
+      # MNIST for crates/littlebit's tests, which re-score the committed training runs. Its terms
+      # are unread, so it is fetched, never committed; the tests refuse a file that is not its pin
+      # in models/littlebit/mnist.toml, so this step only downloads.
+      - &mnist-cache
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/mnist
+          key: mnist-${{ hashFiles('models/littlebit/mnist.toml') }}
+      - &mnist
+        name: Fetch MNIST from the mirror models/littlebit/mnist.toml names
+        run: |
+          mkdir -p "$RUNNER_TEMP/mnist"
+          mirror=$(sed -n 's/^mirror = "\(.*\)"$/\1/p' models/littlebit/mnist.toml)
+          for f in $(sed -n 's/^"\([a-z0-9-]*\.gz\)" = .*/\1/p' models/littlebit/mnist.toml); do
+            [ -f "$RUNNER_TEMP/mnist/$f" ] || curl -sSfL -o "$RUNNER_TEMP/mnist/$f" "$mirror$f"
+          done
+          ls -l "$RUNNER_TEMP/mnist"
+      - run: cargo test --workspace --locked
+        env:
+          MNIST_DIR: ${{ runner.temp }}/mnist
+      # The frames the tests of 9P's messages hold are to be Plan 9's own bytes. The one ignored
+      # test of firmware/ninep fetches five files of Plan 9's source at the commit it names, holds
+      # each to its git id, builds them with the runner's C compiler around
+      # firmware/ninep/plan9/driver.c, and compares what that prints with the tests' frames. The
+      # step fails unless one test ran and passed.
+      - name: 9P's test frames are what Plan 9's own C writes
+        run: |
+          set -o pipefail
+          cargo test --locked -p tentzhen-ninep -- --ignored | tee "$RUNNER_TEMP/ninep-plan9.txt"
+          grep -q '^test result: ok. 1 passed; 0 failed; 0 ignored' "$RUNNER_TEMP/ninep-plan9.txt"
+      - if: github.event_name == 'push' && steps.built.outputs.cache-hit != 'true'
+        uses: actions/cache/save@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: |
+            ~/.cargo/registry/index
+            ~/.cargo/registry/cache
+            ~/.cargo/git/db
+            target
+          key: ${{ steps.built.outputs.cache-primary-key }}
+
+  proofs:
+    name: Verus's proofs
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    steps:
+      - *checkout
       # Verus proves the reader of 9P's frames (firmware/ninep; docs/riscv-computer.md, "Step 4
       # has begun"): each function of the reader that carries a contract returns what it says,
       # and what the contract on `read` says is the layout that layout.rs writes out from the
@@ -237,6 +321,57 @@ jobs:
           set -o pipefail
           "$RUNNER_TEMP/verus/verus-x86-linux/verus" --crate-type=lib --edition=2024 firmware/dock/src/lib.rs 2>&1 | tee "$RUNNER_TEMP/verus-dock.txt"
           grep -qx 'verification results:: 117 verified, 0 errors' "$RUNNER_TEMP/verus-dock.txt"
+
+  # The one test is r16 on MNIST's 10,000 test images: 185 s of the 310 s the 57 took on an arm64
+  # Mac (2026-12-30, one run). The rest is every test but that one, so none is in neither part.
+  cocotb:
+    name: The gateware's tests, ${{ matrix.part }}
+    needs: plan
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: one
+            tests: gateware/cores/tests/test_littlebit_network.py::test_littlebit_network[A]
+          - part: the rest
+            tests: gateware --deselect gateware/cores/tests/test_littlebit_network.py::test_littlebit_network[A]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *toolchain
+      - *mnist-cache
+      - *mnist
+      # The gateware's cocotb tests, on Verilator, with OSS CAD Suite's Linux build of the same day
+      # as the lab computer's. The archive is cached, and checked against its sha256 every run.
+      # The full-network test has the golden model score MNIST's 10,000 test images, by `cargo
+      # run`, into its own temporary folder, so it needs MNIST too.
+      - name: OSS CAD Suite's archive, from the cache
+        if: needs.plan.outputs.cocotb == 'true'
+        uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
+        with:
+          path: ${{ runner.temp }}/oss-cad-suite-linux-x64-20261121.tgz
+          key: oss-cad-suite-linux-x64-20261121
+      - name: The gateware's cocotb tests, on Verilator from OSS CAD Suite 2026-11-21
+        if: needs.plan.outputs.cocotb == 'true'
+        env:
+          MNIST_DIR: ${{ runner.temp }}/mnist
+          TESTS: ${{ matrix.tests }}
+        run: |
+          f="$RUNNER_TEMP/oss-cad-suite-linux-x64-20261121.tgz"
+          [ -f "$f" ] || curl -sSfL -o "$f" "https://github.com/YosysHQ/oss-cad-suite-build/releases/download/2026-11-21/oss-cad-suite-linux-x64-20261121.tgz"
+          echo "da62ff9cd16a69fc23607f3430459a3ca405561063e93910bf71d99012bb59e2  $f" | sha256sum -c -
+          tar xzf "$f" -C "$RUNNER_TEMP"
+          source "$RUNNER_TEMP/oss-cad-suite/environment"
+          python3 -m pytest -q -rA $TESTS
+
+  riscv-computer:
+    name: "Project #7: its host tests, and its system on QEMU"
+    needs: plan
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    steps:
+      - *checkout
       # Project #7's workspace (riscv-computer/), on rust-sel4's nightly compiler, which its own
       # rust-toolchain.toml pins: the serial driver, the system's description and the build tool,
       # on the host. Our changes to rust-sel4's initializer and loader are in no workspace: here
@@ -270,13 +405,13 @@ jobs:
       # tests' step then took 5.5 and 3.7 minutes (2026-12-03).
       - name: "Project #7's tools, from the cache"
         id: riscv-tools
-        if: steps.plan.outputs.qemu == 'true'
+        if: needs.plan.outputs.qemu == 'true'
         uses: actions/cache@55cc8345863c7cc4c66a329aec7e433d2d1c52a9 # v6.1.0
         with:
           path: ~/riscv-computer-tools
           key: riscv-computer-tools-linux-x64-binutils-2.47-gcc-16.2.0-dtc-1.8.1-qemu-11.1.3-cmake-4.4.5-ninja-1.13.2-uv-0.13.7-build-1
       - name: "Project #7's tools, built from their sources"
-        if: steps.plan.outputs.qemu == 'true' && steps.riscv-tools.outputs.cache-hit != 'true'
+        if: needs.plan.outputs.qemu == 'true' && steps.riscv-tools.outputs.cache-hit != 'true'
         run: |
           set -euo pipefail
           tools="$HOME/riscv-computer-tools"
@@ -335,7 +470,7 @@ jobs:
             --extra-ldflags="-L$tools/lib -Wl,-rpath,$tools/lib" > /dev/null &&
             make -s -j"$jobs" && make -s install)
       - name: "Project #7's QEMU tests: its system built from source and booted on QEMU"
-        if: steps.plan.outputs.qemu == 'true'
+        if: needs.plan.outputs.qemu == 'true'
         working-directory: riscv-computer
         env:
           # rust-sel4's sel4-sys runs bindgen, which loads libclang: LLVM 18's, as Ubuntu 24.04
@@ -371,12 +506,22 @@ jobs:
           rustc 1.101.0-nightly
           EOF
           rm -rf target/xtask
-      - name: Kani checks the enforcer's rules
-        # Kani is pinned here; `cargo kani setup` fetches the toolchain that release uses.
+
+  kani:
+    name: Kani's checks
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *toolchain
+      # Kani is pinned here; `cargo kani setup` fetches the toolchain that release uses.
+      - &kani
+        name: Install Kani
         run: |
           cargo install --locked kani-verifier --version 0.68.0
           cargo kani setup
-          cargo kani -p tentzhen-enforcer
+      - name: Kani checks the enforcer's rules
+        run: cargo kani -p tentzhen-enforcer
       - name: Kani checks the fab verifier's log reader and findings table
         # Kani passes a harness whose kani::cover! is never satisfied, so this step fails on one:
         # each harness covers a case it must reach, so that none passes by reaching nothing. The
@@ -398,21 +543,6 @@ jobs:
           cargo kani -p tentzhen-pump-guard | tee "$RUNNER_TEMP/kani-pump-guard.txt"
           awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
                END { if (bad || n != 4) exit 1 }' "$RUNNER_TEMP/kani-pump-guard.txt"
-      - name: Kani checks the reader and the writer of 9P's messages
-        # As the two steps above: it fails on a cover that is never satisfied, and each of the
-        # twenty-three harnesses has some. The twenty-three took 633 s in one run on an arm64
-        # Mac, which read 6.8 GB of memory at the most (2026-12-27), and the step 25 min 13 s
-        # and 21 min 22 s on the runner in two runs (52223834479 and 52234982931,
-        # 2026-12-28); the memory it read there is not measured. With the reader as Verus
-        # proves it they took 829 s and 809 s in two runs on that Mac, which read 7.1 GB and
-        # 7.9 GB (2026-12-28), and the step 25 min 28 s on the runner in one run
-        # (52256511532). The limit was 45 minutes before that reader, and is 60.
-        timeout-minutes: 60
-        run: |
-          set -o pipefail
-          cargo kani -p tentzhen-ninep | tee "$RUNNER_TEMP/kani-ninep.txt"
-          awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
-               END { if (bad || n != 23) exit 1 }' "$RUNNER_TEMP/kani-ninep.txt"
       - name: Kani checks the rules of the dock's two ends
         # As the steps above: it fails on a cover that is never satisfied, and each of the
         # twelve harnesses has some. On an arm64 Mac the slowest took 52 s, and the one that
@@ -423,60 +553,94 @@ jobs:
           cargo kani -p tentzhen-dock | tee "$RUNNER_TEMP/kani-dock.txt"
           awk '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
                END { if (bad || n != 12) exit 1 }' "$RUNNER_TEMP/kani-dock.txt"
-      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
-        with:
-          python-version: '3.14.7'
-      - name: The mural SVGs are exactly what brand/mural.py draws
-        run: python3 brand/mural.py && test -z "$(git status --porcelain -- brand)"
-      - name: The site's images are brand/'s files, byte for byte
-        run: for f in site/img/*.svg; do cmp "$f" "brand/$(basename "$f")"; done
-      - name: The build pages are exactly what crates/site generates
-        run: |
-          cargo run -q -p tentzhen-site --locked
-          git status --porcelain -- site
-          test -z "$(git status --porcelain -- site)"
-      - name: A published build version never changes
-        # On every run but a push to main, which has nothing to compare with. A run started by hand
-        # on a branch must check this too: it posts the same Quality Gate check a PR's run does.
-        if: github.event_name != 'push'
+
+  # In four parts of about ten minutes, by the longest each harness took in two runs (52726314615
+  # and 52778380613, 2026-12-30). A test in crates/repo holds each harness to one part
+  # (`the_gate_runs_every_check_of_the_9p_messages`).
+  kani-ninep:
+    name: Kani's checks of 9P's messages, part ${{ matrix.part }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - part: 1
+            harnesses: >-
+              serve::checks::a_read_is_answered_under_its_tag_within_the_size_agreed
+              serve::checks::a_stat_or_a_wstat_is_answered_under_its_tag_within_the_size_agreed
+              checks::a_message_is_written_into_room_for_it_or_refused
+              checks::a_walk_s_reply_that_is_written_is_read_back_with_its_qids
+              page::checks::a_long_frame_is_not_sent_and_any_page_is_taken_or_not
+          - part: 2
+            harnesses: >-
+              serve::checks::an_attach_an_open_or_a_create_is_answered_under_its_tag_within_the_size_agreed
+              serve::checks::any_walk_of_three_names_is_answered_under_its_tag_within_the_size_agreed
+              page::checks::a_reader_takes_a_whole_frame_or_none
+              checks::a_stat_is_read_or_refused
+              checks::a_walk_s_names_are_packed_and_written_into_room_for_them_or_refused
+              checks::a_stat_is_written_into_room_for_it_or_refused
+          - part: 3
+            harnesses: >-
+              checks::a_frame_is_read_or_refused
+              serve::checks::a_message_that_names_no_fid_is_answered_under_its_tag_within_the_size_agreed
+              checks::a_stat_that_is_written_is_read_back_the_same
+              checks::a_walk_s_reply_is_read_or_refused_and_gives_its_qids
+              serve::checks::what_is_no_message_gets_an_error_under_its_tag_or_nothing
+              checks::a_walk_s_qids_are_packed_and_written_into_room_for_them_or_refused
+          - part: 4
+            harnesses: >-
+              serve::checks::a_write_a_clunk_or_a_remove_is_answered_under_its_tag_within_the_size_agreed
+              checks::a_message_that_is_written_is_read_back_the_same
+              checks::a_walk_is_read_or_refused_and_gives_its_names
+              checks::a_walk_that_is_written_is_read_back_with_its_names
+              page::checks::a_frame_sent_is_taken_as_it_was_sent_and_one_cut_short_is_not_taken
+              checks::the_size_field_is_a_frame_s_length_or_refused
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    steps:
+      - *checkout
+      - *toolchain
+      - *kani
+      - name: Kani checks the reader and the writer of 9P's messages
+        # It fails on a cover that is never satisfied, as the steps of the job above do, and unless
+        # each harness its part names has some. The twenty-three took 633 s in one run on an arm64
+        # Mac, which read 6.8 GB of memory at the most (2026-12-27), and the step 25 min 13 s
+        # and 21 min 22 s on the runner in two runs (52223834479 and 52234982931,
+        # 2026-12-28); the memory it read there is not measured. With the reader as Verus
+        # proves it they took 829 s and 809 s in two runs on that Mac, which read 7.1 GB and
+        # 7.9 GB (2026-12-28), and the step 33 and 40 minutes on the runner in two runs
+        # (52726314615 and 52778380613, 2026-12-30), which is why they are in four parts.
         env:
-          BASE: origin/main
+          HARNESSES: ${{ matrix.harnesses }}
         run: |
-          git fetch -q --depth=1 origin main
-          for f in $(git ls-tree -r --name-only "$BASE" -- builds | grep -E '^builds/[^/]+/v[0-9]+\.toml$'); do
-            git show "$BASE:$f" | grep -q '^status = "published"' || continue
-            if ! git diff --quiet "$BASE" -- "${f%.toml}.*"; then
-              echo "::error file=$f::$f is published; change it in a new version instead"
-              exit 1
-            fi
+          set -o pipefail
+          read -ra names <<< "$HARNESSES"
+          cargo kani -p tentzhen-ninep --exact "${names[@]/#/--harness=}" | tee "$RUNNER_TEMP/kani-ninep.txt"
+          awk -v asked="${#names[@]}" '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
+               END { if (bad || n != asked) exit 1 }' "$RUNNER_TEMP/kani-ninep.txt"
+
+  gate:
+    name: Quality Gate
+    needs: [plan, lint, tests, proofs, cocotb, riscv-computer, kani, kani-ninep]
+    # Always, and it reads the others' results itself: by default a job one of whose needs failed is
+    # skipped, and "A job that is skipped will report its status as "Success". It will not prevent a
+    # pull request from merging, even if it is a required check" (github/docs at 4810584fb4,
+    # data/reusables/actions/workflows/skipped-job-status-checks-passing.md).
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - name: Every job passed
+        env:
+          RESULTS: ${{ join(needs.*.result, ' ') }}
+          COCOTB: ${{ needs.plan.outputs.cocotb }}
+          QEMU: ${{ needs.plan.outputs.qemu }}
+        # A plan that said neither true nor false would leave its steps out of a job that passes.
+        run: |
+          echo "The jobs: $RESULTS. The plan: cocotb $COCOTB, QEMU $QEMU"
+          [ -n "$RESULTS" ]
+          for said in "$COCOTB" "$QEMU"; do
+            [ "$said" = true ] || [ "$said" = false ]
           done
-      - name: The lab log only grows
-        # Each of main's log files must be the start of the same file here: entries are added at
-        # the end, never changed, moved or removed (crates/records/src/log.rs). On every run but a
-        # push to main, as above.
-        if: github.event_name != 'push'
-        env:
-          BASE: origin/main
-        run: |
-          git fetch -q --depth=1 origin main
-          for f in $(git ls-tree -r --name-only "$BASE" -- lab/log | grep -E '^lab/log/[^/]+\.jsonl$'); do
-            if [ ! -f "$f" ] || ! cmp -s -n "$(git cat-file -s "$BASE:$f")" <(git show "$BASE:$f") "$f"; then
-              echo "::error file=$f::$f is the lab log, which only grows: add entries at its end and change none"
-              exit 1
-            fi
-          done
-      - name: A measurement record never changes
-        # Each of main's measurement records must be here, byte for byte: a record is what was
-        # measured, and a new measurement is a new record (crates/records/src/measurement.rs). On
-        # every run but a push to main, as above.
-        if: github.event_name != 'push'
-        env:
-          BASE: origin/main
-        run: |
-          git fetch -q --depth=1 origin main
-          for f in $(git ls-tree -r --name-only "$BASE" -- lab/records | grep -E '^lab/records/[^/]+\.toml$'); do
-            if [ ! -f "$f" ] || ! cmp -s <(git show "$BASE:$f") "$f"; then
-              echo "::error file=$f::$f is a measurement record, which never changes: measure again in a new record"
-              exit 1
-            fi
+          for result in $RESULTS; do
+            [ "$result" = success ]
           done

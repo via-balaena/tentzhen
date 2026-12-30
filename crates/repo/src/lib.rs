@@ -1227,10 +1227,10 @@ mod tests {
     }
 
     /// The cocotb tests, and the step that restores OSS CAD Suite's archive for them, follow the
-    /// step "Which steps this run needs", which comes before them, and so do project #7's QEMU
+    /// step "Which steps this run needs", whose job theirs needs, and so do project #7's QEMU
     /// tests and the two steps that give them their tools; each one's `if:` is exactly its part
     /// of the plan (the tools are built only when the cache has none), and no other step reads
-    /// the plan, so it skips nothing else.
+    /// the plan but the last job's, so it skips nothing else.
     #[test]
     fn only_the_cocotb_and_qemu_steps_follow_the_plan() {
         let (_, gate) = workflows()
@@ -1253,20 +1253,39 @@ mod tests {
         ] {
             assert!(steps[plan].contains(needed), "the plan lacks {needed:?}");
         }
-        let cocotb = "        if: steps.plan.outputs.cocotb == 'true'";
-        let qemu = "        if: steps.plan.outputs.qemu == 'true'";
+        let jobs = jobs(&gate);
+        let job = |name: &str| -> &str {
+            let found = jobs.iter().find(|(n, _)| n == name);
+            &found.unwrap_or_else(|| panic!("no job {name}")).1
+        };
+        assert!(job("plan").contains(
+            "    outputs:
+      cocotb: ${{ steps.plan.outputs.cocotb }}
+      qemu: ${{ steps.plan.outputs.qemu }}
+"
+        ));
+        assert!(job("plan").contains("      - name: Which steps this run needs\n"));
+        for (name, step) in [
+            ("cocotb", "      - name: The gateware's cocotb tests"),
+            ("riscv-computer", "      - name: \"Project #7's QEMU tests"),
+        ] {
+            assert!(job(name).contains("\n    needs: plan\n"), "{name}");
+            assert!(job(name).contains(step), "{name}");
+        }
+        let cocotb = "        if: needs.plan.outputs.cocotb == 'true'";
+        let qemu = "        if: needs.plan.outputs.qemu == 'true'";
         let expected = [
             (named("OSS CAD Suite's archive, from the cache\n"), cocotb),
             (named("The gateware's cocotb tests"), cocotb),
             (named("\"Project #7's tools, from the cache\"\n"), qemu),
             (
                 named("\"Project #7's tools, built from their sources\"\n"),
-                "        if: steps.plan.outputs.qemu == 'true' && steps.riscv-tools.outputs.cache-hit != 'true'",
+                "        if: needs.plan.outputs.qemu == 'true' && steps.riscv-tools.outputs.cache-hit != 'true'",
             ),
             (named("\"Project #7's QEMU tests"), qemu),
         ];
         let following: Vec<usize> = (0..steps.len())
-            .filter(|&i| steps[i].contains("steps.plan"))
+            .filter(|&i| steps[i].contains("        if: needs.plan"))
             .collect();
         assert_eq!(
             following,
@@ -1274,7 +1293,6 @@ mod tests {
             "only the cocotb and QEMU steps read the plan"
         );
         for (i, if_) in expected {
-            assert!(plan < i, "the plan comes first");
             let ifs: Vec<&str> = steps[i]
                 .lines()
                 .filter(|l| l.trim_start().starts_with("if:"))
@@ -1285,6 +1303,111 @@ mod tests {
             steps[expected[2].0].contains("\n        id: riscv-tools\n"),
             "the cache step is the one the build's `if:` reads"
         );
+    }
+
+    /// The job main's ruleset requires, `Quality Gate`, needs every other job of its workflow,
+    /// always runs, since GitHub counts a skipped job as one that passed (the comment beside it),
+    /// and passes only when each of them succeeded and the plan said true or false of each thing
+    /// it plans. No other job has an `if:`, so none is left out, and no other has its name. Only
+    /// main's runs save what cargo built. Text, and the step's script run here: that GitHub gives
+    /// the script each job's result is seen on a pull request.
+    #[test]
+    fn the_quality_gate_passes_only_when_every_other_job_did() {
+        let (_, gate) = workflows()
+            .into_iter()
+            .find(|(f, _)| f == "quality-gate.yml")
+            .unwrap();
+        let jobs = jobs(&gate);
+        let named = |text: &str| text.lines().any(|l| l == "    name: Quality Gate");
+        let ((last, required), others) = jobs.split_last().unwrap();
+        assert!(named(required), "{last} is the job the ruleset requires");
+        assert!(others.len() >= 8);
+        for (name, text) in others {
+            assert!(!named(text), "{name} has the required job's name");
+            assert!(
+                !text.lines().any(|l| l.starts_with("    if:")),
+                "{name} could be skipped"
+            );
+        }
+        let names: Vec<&str> = others.iter().map(|(n, _)| n.as_str()).collect();
+        let needs = format!("    needs: [{}]\n", names.join(", "));
+        assert!(required.contains(&needs), "{last} lacks {needs:?}");
+        assert!(required.contains("\n    if: always()\n"));
+        for given in [
+            "          RESULTS: ${{ join(needs.*.result, ' ') }}\n",
+            "          COCOTB: ${{ needs.plan.outputs.cocotb }}\n",
+            "          QEMU: ${{ needs.plan.outputs.qemu }}\n",
+        ] {
+            assert!(required.contains(given), "{last} lacks {given:?}");
+        }
+        let script = gate_step("Every job passed");
+        let passes = |results: &str, cocotb: &str, qemu: &str| {
+            let out = Command::new("bash")
+                .args(["-e", "-c", &script])
+                .env("RESULTS", results)
+                .env("COCOTB", cocotb)
+                .env("QEMU", qemu)
+                .output()
+                .unwrap();
+            out.status.success()
+        };
+        let all = vec!["success"; others.len()];
+        for (cocotb, qemu) in [("true", "true"), ("false", "true"), ("true", "false")] {
+            assert!(passes(&all.join(" "), cocotb, qemu));
+        }
+        for at in 0..all.len() {
+            for other in ["failure", "cancelled", "skipped"] {
+                let mut results = all.clone();
+                results[at] = other;
+                assert!(!passes(&results.join(" "), "true", "true"), "{results:?}");
+            }
+        }
+        for (results, cocotb, qemu) in [
+            ("", "true", "true"),
+            (all.join(" ").as_str(), "", "true"),
+            (all.join(" ").as_str(), "true", ""),
+        ] {
+            assert!(
+                !passes(results, cocotb, qemu),
+                "{results:?} {cocotb} {qemu}"
+            );
+        }
+        let saves: Vec<&str> = gate
+            .split("\n      - ")
+            .filter(|step| step.contains("uses: actions/cache/save@"))
+            .collect();
+        assert_eq!(saves.len(), 2);
+        for step in saves {
+            let only =
+                "if: github.event_name == 'push' && steps.built.outputs.cache-hit != 'true'\n";
+            assert!(step.starts_with(only), "{step}");
+        }
+    }
+
+    /// The gate's two parts of the gateware's tests are one test and every test but that one, so
+    /// that together they are all of them.
+    #[test]
+    fn the_gate_s_two_parts_of_the_gateware_s_tests_are_all_of_them() {
+        let (_, gate) = workflows()
+            .into_iter()
+            .find(|(f, _)| f == "quality-gate.yml")
+            .unwrap();
+        let jobs = jobs(&gate);
+        let (_, cocotb) = jobs.iter().find(|(n, _)| n == "cocotb").unwrap();
+        let parts: Vec<&str> = cocotb
+            .lines()
+            .filter_map(|l| l.strip_prefix("            tests: "))
+            .collect();
+        let [one, rest] = parts[..] else {
+            panic!("two parts: {parts:?}")
+        };
+        assert_eq!(rest, format!("gateware --deselect {one}"));
+        let (file, test) = one.split_once("::").unwrap();
+        let source = fs::read_to_string(root().join(file)).unwrap();
+        let name = test.split('[').next().unwrap();
+        assert!(source.contains(&format!("\ndef {name}(")), "{one}");
+        assert!(cocotb.contains("\n          TESTS: ${{ matrix.tests }}\n"));
+        assert!(cocotb.contains("\n          python3 -m pytest -q -rA $TESTS\n"));
     }
 
     /// Whether a dependency names exactly one version: `=x.y.z`, or for one from git, a whole
@@ -2584,9 +2707,10 @@ mod tests {
         assert_eq!(ids, ["nine-p-reader", "dock-reader"]);
     }
 
-    /// The Quality Gate's Kani step for 9P's messages counts a summary of satisfied covers for
-    /// each harness the crate has, in whichever of its files, so one that reaches none of its
-    /// covers, or has none, fails it. And the gate runs the crate's one ignored test, which
+    /// The Quality Gate's Kani step for 9P's messages runs in parts, and each harness the crate
+    /// has, in whichever of its files, is named in one part, once. The step counts a summary of
+    /// satisfied covers for each harness its part names, so one that reaches none of its covers,
+    /// or has none, fails it. And the gate runs the crate's one ignored test, which
     /// holds the tests' frames to Plan 9's own C, and fails unless one test ran. And its Verus
     /// step runs its makers' build of the release it names, held to a sha256, over the crate
     /// under the edition Cargo builds it under, and passes on one count alone, which the spec
@@ -2629,15 +2753,48 @@ mod tests {
         assert!(harnesses >= 23);
         assert_eq!(marked("#[ignore"), 1);
         let gate = fs::read_to_string(root().join(".github/workflows/quality-gate.yml")).unwrap();
-        let kani = format!(
-            "        run: |
+        let kani = "        env:
+          HARNESSES: ${{ matrix.harnesses }}
+        run: |
           set -o pipefail
-          cargo kani -p tentzhen-ninep | tee \"$RUNNER_TEMP/kani-ninep.txt\"
-          awk '/cover properties satisfied/ {{ n++; if ($2 != $4) bad = 1 }}
-               END {{ if (bad || n != {harnesses}) exit 1 }}' \"$RUNNER_TEMP/kani-ninep.txt\"
-"
-        );
-        assert!(gate.contains(&kani), "the gate lacks:\n{kani}");
+          read -ra names <<< \"$HARNESSES\"
+          cargo kani -p tentzhen-ninep --exact \"${names[@]/#/--harness=}\" | tee \"$RUNNER_TEMP/kani-ninep.txt\"
+          awk -v asked=\"${#names[@]}\" '/cover properties satisfied/ { n++; if ($2 != $4) bad = 1 }
+               END { if (bad || n != asked) exit 1 }' \"$RUNNER_TEMP/kani-ninep.txt\"
+";
+        assert!(gate.contains(kani), "the gate lacks:\n{kani}");
+        // Each file's harnesses are in its module `checks`, and lib.rs's in the crate's own.
+        let mut has = Vec::new();
+        for file in &files {
+            let text = fs::read_to_string(file).unwrap();
+            let module = match file.file_stem().unwrap().to_str().unwrap() {
+                "lib" => String::new(),
+                name => format!("{name}::"),
+            };
+            let mut lines = text.lines();
+            while let Some(line) = lines.next() {
+                if line.trim().starts_with("#[kani::proof") {
+                    let name = lines
+                        .find_map(|l| l.trim().strip_prefix("fn "))
+                        .and_then(|l| l.split('(').next())
+                        .unwrap();
+                    has.push(format!("{module}checks::{name}"));
+                }
+            }
+        }
+        assert_eq!(has.len(), harnesses);
+        let jobs = jobs(&gate);
+        let (_, parts) = jobs.iter().find(|(n, _)| n == "kani-ninep").unwrap();
+        let mut asked: Vec<String> = parts
+            .lines()
+            .filter_map(|l| l.strip_prefix("              "))
+            .filter(|l| l.contains("checks::") && !l.contains(' '))
+            .map(str::to_string)
+            .collect();
+        has.sort();
+        asked.sort();
+        assert_eq!(asked, has, "each harness is in one part, once");
+        assert!(parts.contains(kani), "the parts are the step's");
         let ignored = "        run: |
           set -o pipefail
           cargo test --locked -p tentzhen-ninep -- --ignored | tee \"$RUNNER_TEMP/ninep-plan9.txt\"
