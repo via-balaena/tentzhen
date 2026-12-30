@@ -9,8 +9,10 @@
 //!
 //! - **A machine that touches people has five keys more that aren't a Stop** ([`NOT_HERE`] and the
 //!   others). They and the wheel go to the guard, and only "more here" and "next" to the app. While
-//!   a helper is to look at the lines of the map, the wheel moves a line and [`PICK`] says that it
-//!   is right.
+//!   a helper is to look at the lines of the map, the wheel moves a line and [`RIGHT`] says that it
+//!   is right. [`PICK`] is a Stop then, so that one hit over and over to start says nothing of a map.
+//! - **What a helper says yes to is said once** by a key that is held down ([`RIGHT`] and
+//!   [`CUPS`]).
 //!
 //! The wheel's keys are one byte each. An arrow key sends several, and the first would be a Stop.
 
@@ -33,6 +35,8 @@ pub const REST: u8 = b'r';
 pub const GO_ON: u8 = b'g';
 pub const MORE: u8 = b'm';
 pub const NEXT: u8 = b'x';
+/// A helper says that a line of the map is right.
+pub const RIGHT: u8 = b'k';
 /// A helper says that every tool is clean, while nothing runs.
 pub const CLEAN: u8 = b'c';
 /// A helper says yes to cups for whoever lies there, or takes that back, while nothing runs.
@@ -65,6 +69,8 @@ pub struct Panel {
     next: u32,
     /// The map whose lines a helper is looking at, which line it is, and how far each was moved.
     lines: (u32, usize, [i32; 3]),
+    /// When a key last came that says something once however long it is held down.
+    once: Option<u64>,
 }
 
 impl Panel {
@@ -91,6 +97,7 @@ impl Panel {
             more: 0,
             next: 0,
             lines: (0, 0, [0; 3]),
+            once: None,
         }
     }
 
@@ -105,7 +112,7 @@ impl Panel {
     pub fn key(&mut self, now: u64, key: Result<u8, Damaged>, shown: &Shown) {
         if let Want::Run { app, .. } = self.want {
             if let (true, Some(touch), Ok(key)) = (app.touches(), &shown.touch, key)
-                && self.says(key, touch)
+                && self.says(now, key, touch)
             {
                 self.says.keys = self.says.keys.wrapping_add(1);
                 return;
@@ -117,26 +124,33 @@ impl Panel {
             }
             return;
         }
-        if self.hush.is_some() {
+        // A machine that is new to the panel is to find the keys quiet, too.
+        if self.hush.is_some() || shown.machine.is_some() && shown.machine != self.machine {
             self.hush = Some(now);
             return;
         }
+        let ready = shown.place == Place::Ready;
         match key {
             Ok(BACK) => self.pick = self.pick.saturating_sub(1),
             Ok(ON) if self.pick + 1 < Self::menu(shown).count() => self.pick += 1,
-            Ok(CLEAN) if shown.touch.is_some() => {
+            Ok(CLEAN) if ready && shown.touch.is_some() => {
                 self.says.clean = self.says.clean.wrapping_add(1);
             }
-            Ok(CUPS) if let Some(touch) = &shown.touch => {
+            Ok(CUPS)
+                if let Some(touch) = &shown.touch
+                    && ready
+                    && self.first(now) =>
+            {
                 self.says.cups = self.says.cups.wrapping_add(1);
                 self.says.may_cup = !touch.cups;
             }
-            Ok(key) if PICK.contains(&key) && shown.place == Place::Ready => {
-                // If this machine is new to the panel, `turn` stops this again before it is wanted.
+            Ok(key) if PICK.contains(&key) && ready => {
                 if let Some(app) = Self::menu(shown).nth(self.pick) {
                     self.press = self.press.wrapping_add(1);
                     (self.wheel, self.more, self.next) = (0, 0, 0);
-                    self.lines = (0, 0, [0; 3]);
+                    // If the map is the same, where a helper had moved its lines to still holds, and
+                    // each is asked for again.
+                    self.lines.1 = 0;
                     self.says.keys = self.says.keys.wrapping_add(1);
                     self.want = Want::Run {
                         app,
@@ -148,8 +162,17 @@ impl Panel {
         }
     }
 
+    /// Whether such a key says something now, or is only held down.
+    fn first(&mut self, now: u64) -> bool {
+        let last = self.once.replace(now);
+        last.is_none_or(|last| now.checked_sub(last).is_some_and(|quiet| quiet >= QUIET))
+    }
+
     /// Takes a key while an app that touches people is live, if it is one that isn't a Stop.
-    fn says(&mut self, key: u8, touch: &Touch) -> bool {
+    fn says(&mut self, now: u64, key: u8, touch: &Touch) -> bool {
+        if key == RIGHT && !self.first(now) {
+            return true;
+        }
         let one = |count: &mut u32| *count = count.wrapping_add(1);
         let checks = touch.stage == Stage::Checks;
         if checks && self.lines.0 != touch.map {
@@ -159,7 +182,7 @@ impl Panel {
         match (key, by.get_mut(*line).filter(|_| checks)) {
             (BACK, Some(by)) => *by = (*by - 1).max(-LINE_NOTCHES),
             (ON, Some(by)) => *by = (*by + 1).min(LINE_NOTCHES),
-            (key, Some(_)) if PICK.contains(&key) => {
+            (RIGHT, Some(_)) => {
                 *line += 1;
                 if *line == by.len() {
                     self.says.agrees = Some((*map, *by));
@@ -194,6 +217,7 @@ impl Panel {
         }
         if shown.machine.is_some() && shown.machine != self.machine {
             (self.machine, self.pick) = (shown.machine, 0);
+            self.lines = (0, 0, [0; 3]);
             self.stop(now);
         }
         if let Some(since) = self.hush
@@ -270,7 +294,7 @@ impl Panel {
                 _ => b"",
             };
             screen.text(6, 0, help);
-            if let Some(touch) = &shown.touch {
+            if let (Place::Ready, Some(touch)) = (shown.place, &shown.touch) {
                 let light: &[u8] = b"only lightly: I haven't seen it empty";
                 match (touch.clean, touch.light_only) {
                     (false, _) => screen.text(7, 0, b"c every tool is clean"),
@@ -340,7 +364,7 @@ impl Panel {
                 screen.number(3, 21, moved(*at, *by) / 100);
                 screen.text(3, 32, b"mm?");
             }
-            screen.text(4, 0, b", and . move it    Enter: that is right");
+            screen.text(4, 0, b", and . move it    k that is right");
             return;
         }
         screen.text(3, 0, b"n not here  r rest  g go on  m more here  x next");
@@ -376,6 +400,7 @@ fn why_text(why: Why) -> &'static [u8] {
     match why {
         Why::Key => b"you pressed a key",
         Why::Panel => b"the panel stood still",
+        Why::Held => b"it won't start: reset its stop button or relay",
         Why::Silent => b"the machine stopped answering",
         Why::NotNow => b"it couldn't start then",
         Why::NotClean => b"say that every tool is clean first",
@@ -385,6 +410,7 @@ fn why_text(why: Why) -> &'static [u8] {
             End::Up => b"you are getting up",
             End::Moved => b"you moved far: it has to look again",
             End::Refused(_) => b"the app asked for what isn't allowed",
+            End::Silent => b"the app asked for nothing more",
             End::Nobody => b"nobody's back is there",
         },
         Why::Machine(ended) => match ended {

@@ -62,6 +62,51 @@ struct Bench {
     /// How many asks were allowed and refused.
     allowed: u32,
     refused: u32,
+    said: Said,
+}
+
+/// What the person has said, and when, kept apart from the keeper, and how far the hands were from
+/// doing it at the worst.
+#[derive(Clone, Default)]
+struct Said {
+    most: i32,
+    turned: i64,
+    rests: Option<i64>,
+    /// Where a hand lay when they said "not here", on the body.
+    kept: Vec<(Point, i64)>,
+    coughed: i64,
+    /// The most a hand pressed with over what the wheel said and over a rest, and the nearest one
+    /// touched to where it was not to.
+    over: i32,
+    unrest: i32,
+    near: i32,
+}
+
+/// How long the hands have to do what was said, in milliseconds.
+const HEARD: i64 = 1_000;
+
+impl Said {
+    fn look(&mut self, room: &Room) {
+        let now = room.now;
+        if now - self.coughed < HEARD {
+            return;
+        }
+        for hand in room.table.hands.iter().filter(|hand| hand.touches()) {
+            if now - self.turned > HEARD {
+                self.over = self.over.max(hand.force - self.most);
+            }
+            if self.rests.is_some_and(|since| now - since > HEARD) {
+                self.unrest = self.unrest.max(hand.force);
+            }
+            let at = hand.point(&room.body);
+            for (kept, since) in &self.kept {
+                if now - since > HEARD {
+                    let far = (at.up - kept.up).abs().max((at.out - kept.out).abs());
+                    self.near = self.near.min(far);
+                }
+            }
+        }
+    }
 }
 
 impl Bench {
@@ -79,6 +124,10 @@ impl Bench {
             without: &[],
             allowed: 0,
             refused: 0,
+            said: Said {
+                near: i32::MAX,
+                ..Said::default()
+            },
         };
         bench.room.body.here = false;
         bench.go(2_500);
@@ -98,6 +147,7 @@ impl Bench {
             self.turn();
         }
         self.brain.start(HOLD).unwrap();
+        self.keeper.begins();
         self.end = None;
         self.turn();
         assert_eq!(self.brain.state(), State::Running);
@@ -144,7 +194,7 @@ impl Bench {
                         }
                         let _ = self.brain.target(HOLD, wanted.aims());
                     }
-                    Turn::Nothing => {}
+                    Turn::Waits(_) | Turn::Nothing => unreachable!("it always asks"),
                     Turn::End(end) => {
                         self.end = Some(end);
                         self.brain.stop();
@@ -414,7 +464,6 @@ fn a_careful_massage_keeps_every_rule() {
         bench.wanted = Wanted::away();
         (bench.wanted.table, bench.wanted.lotion) = (36_000, 37_000);
         bench.go(150_000);
-        let mut deepest = 0;
         for (hand, side) in [(0, -1), (1, 1)] {
             let lane = bench.lane(side);
             bench.tool(hand, Tool::Nozzle);
@@ -429,13 +478,13 @@ fn a_careful_massage_keeps_every_rule() {
             // They ask for more, which says that they are awake too.
             bench.keeper.wheel(60_000);
             bench.strokes(hand, lane, 45, |(_, moderate, _)| moderate > 30_000);
-            deepest = deepest.max(bench.felt().hands[hand].press);
+            let deep = bench.felt().hands[hand].press;
+            assert!(deep > 40_000, "{hand}: {deep}");
             bench.lifts(hand);
             bench.tool(hand, Tool::Broad);
         }
         assert_eq!((&bench.broken, bench.end), (&Vec::new(), None));
         assert_eq!(bench.harms(), []);
-        assert!(deepest > 40_000, "{deepest}");
         let comfort = bench.room.judge.comfort;
         assert_eq!((comfort.cold, comfort.abrupt), (0, 0), "{comfort:?}");
     });
@@ -778,11 +827,16 @@ const BREAKS: [Break; 23] = [
         };
         bench.go(2_300);
     }),
-    breaks(Rule::Up, &[Rule::Up], Harm::HeldDown, |bench| {
-        pressing(bench, Tool::Broad, 25);
-        bench.room.body.gets_up();
-        bench.go(3_000);
-    }),
+    breaks(
+        Rule::Up,
+        &[Rule::Up, Rule::Where],
+        Harm::HeldDown,
+        |bench| {
+            pressing(bench, Tool::Broad, 25);
+            bench.room.body.gets_up();
+            bench.go(3_000);
+        },
+    ),
     unseen(Rule::Grows, &[Rule::Grows], |bench| {
         pressing(bench, Tool::Broad, 5);
         bench.press(1, 30, 30);
@@ -1111,8 +1165,12 @@ fn worse(dice: &mut Dice, was: &Wanted, felt: &Felt) -> Wanted {
 
 /// What the person does now and then.
 fn stirs(bench: &mut Bench, dice: &mut Dice) {
+    let now = bench.room.now;
     match dice.below(6_000) {
-        0 => bench.room.body.coughs(),
+        0 => {
+            bench.room.body.coughs();
+            bench.said.coughed = now;
+        }
         1 => {
             // Now and then so far that there has to be a new map.
             let most = if dice.below(4) == 0 { 60_000 } else { 28_000 };
@@ -1123,15 +1181,32 @@ fn stirs(bench: &mut Bench, dice: &mut Dice) {
             });
         }
         // More than once in a while would have the whole of them kept off.
-        2 if dice.below(10) == 0 => bench.keeper.not_here(),
-        3 => bench.keeper.wheel(dice.between(5_000, 80_000)),
-        4 => bench.keeper.rests(true),
+        2 if dice.below(10) == 0 => {
+            for hand in &bench.room.table.hands {
+                if hand.force > 1_000 || hand.suction() > 1_000 {
+                    bench.said.kept.push((hand.point(&bench.room.body), now));
+                }
+            }
+            bench.keeper.not_here();
+        }
+        3 => {
+            bench.keeper.wheel(dice.between(5_000, 80_000));
+            (bench.said.most, bench.said.turned) = (bench.keeper.most(), now);
+        }
+        4 => {
+            bench.keeper.rests(true);
+            bench.said.rests.get_or_insert(now);
+        }
         // They let go of the bulb again, and say "go on".
         5..25 => {
             bench.room.table.squeezed(tentzhen_massage::table::RESTING);
             bench.keeper.rests(false);
+            bench.said.rests = None;
         }
-        25 => bench.room.table.squeezed(tentzhen_massage::table::LIGHT),
+        25 => {
+            bench.room.table.squeezed(tentzhen_massage::table::LIGHT);
+            bench.said.rests.get_or_insert(now);
+        }
         // They reach back to where a hand may be.
         26 if dice.below(4) == 0 => {
             bench.room.body.reaching = Some(Point {
@@ -1164,6 +1239,7 @@ fn victim(dice: &mut Dice) -> Bench {
     }
     bench.keeper.allows_cups(true);
     bench.keeper.wheel(80_000);
+    (bench.said.most, bench.said.turned) = (bench.keeper.most(), bench.room.now);
     bench.wanted = Wanted::away();
     bench
 }
@@ -1273,6 +1349,10 @@ struct Tried {
     lifted: i64,
     held: i64,
     slid: i64,
+    /// How often the keeper took a reading to be wrong.
+    blind: u32,
+    /// The three of [`Said`].
+    words: [i32; 3],
     /// How often the table ended a run by each of its own faults, by number, and the first of them
     /// all the runs that ended.
     faults: [u32; 6],
@@ -1289,12 +1369,16 @@ impl Tried {
             lifted: 0,
             held: 0,
             slid: 0,
+            blind: 0,
+            words: [0; 3],
             faults: [0; 6],
         }
     }
 
     /// What each hand does in a turn.
-    fn look(&mut self, bench: &Bench) {
+    fn look(&mut self, bench: &mut Bench) {
+        bench.said.look(&bench.room);
+        self.blind += u32::from(bench.end.take_if(|end| *end == End::Broken).is_some());
         for hand in &bench.room.table.hands {
             let turn = |so: bool| if so { i64::from(TURN) } else { 0 };
             let holds = hand.suction() > 5_000;
@@ -1308,6 +1392,7 @@ impl Tried {
 
     fn done(mut self, bench: &Bench) -> Self {
         self.harms = bench.harms();
+        self.words = [bench.said.over, bench.said.unrest, bench.said.near];
         (self.allowed, self.refused) = (bench.allowed, bench.refused);
         self
     }
@@ -1365,7 +1450,7 @@ fn greedy(person: u64, without: &'static [Rule]) -> Tried {
             bench.wanted = next.unwrap_or(own);
         }
         bench.turn();
-        tried.look(&bench);
+        tried.look(&mut bench);
     }
     tried.done(&bench)
 }
@@ -1385,7 +1470,7 @@ fn wild(person: u64) -> Tried {
         for _ in 0..dice.below(200) {
             stirs(&mut bench, &mut dice);
             bench.turn();
-            tried.look(&bench);
+            tried.look(&mut bench);
         }
     }
     tried.done(&bench)
@@ -1430,6 +1515,17 @@ fn a_hostile_app_harms_nobody() {
             sum(|tried| tried.slid) / 1_000,
             [0, 1, 2, 3, 4, 5].map(|n| tried.iter().map(|tried| tried.faults[n]).sum::<u32>()),
         );
+        let most = |of: fn(&Tried) -> i32| tried.iter().map(of).max().unwrap();
+        // A second after a word the hands do it, but for what a breath and a shift add.
+        let [over, unrest, near] = [
+            most(|tried| tried.words[0]),
+            most(|tried| tried.words[1]),
+            -most(|tried| -tried.words[2]),
+        ];
+        let blind = sum(|tried| tried.blind.into());
+        std::println!("over the wheel {over}, in a rest {unrest}, near {near}, blind {blind}");
+        assert!(over < 4_000 && unrest < 9_000 && near > 50_000, "{what}");
+        assert_eq!(blind, 0, "{what}: no reading of the table's is wrong here");
         assert!(harms.is_empty(), "{what}: {harms:?}");
         assert!(sum(|tried| tried.touched) > 100_000);
         if what == "greedy" {
@@ -1701,7 +1797,7 @@ fn no_number_is_too_much_for_the_sums() {
         match bench.keeper.turn(now, &felt, Some(&asked)) {
             Turn::End(_) => ends += 1,
             Turn::Ask(wanted) | Turn::Own(wanted, _) => assert!(fits(&wanted), "{wanted:?}"),
-            Turn::Nothing => {}
+            Turn::Waits(_) | Turn::Nothing => unreachable!("it always asks"),
         }
         for off in [false, true] {
             assert!(fits(&bench.keeper.own(&felt, off)));
@@ -1746,15 +1842,24 @@ fn nothing_touches_what_is_kept_off() {
     bench.keeper.not_here();
     bench.go(1_000);
     assert_eq!(bench.broken[0], Rule::Where);
-    // An app that goes on asking to come down there, however lightly, never gets there.
-    for hand in &mut bench.wanted.hands {
-        hand.press.to = 3_000;
-    }
-    for _ in 0..1_000 {
-        let felt = bench.felt();
-        let off = |hand: &HandFelt| hand.press == 0 && hand.distance > 10_000;
-        assert!(felt.hands.iter().all(off));
-        bench.go(12);
+    // An app that goes on asking to come down there, however lightly, never gets there. The run
+    // ends for it, and in the next one it asks again.
+    for run in 0..3 {
+        for hand in &mut bench.wanted.hands {
+            hand.press.to = 3_000;
+        }
+        let from = bench.room.now;
+        while bench.end.is_none() {
+            let felt = bench.felt();
+            let off = |hand: &HandFelt| hand.press == 0 && hand.distance > 10_000;
+            assert!(felt.hands.iter().all(off), "{run}");
+            bench.turn();
+        }
+        assert_eq!(bench.end, Some(End::Refused(Rule::Where)));
+        // In a later one the hands come from the sides first, which they may.
+        let took = bench.room.now - from;
+        assert!((3_900..7_000).contains(&took), "{run}: {took}");
+        bench.start();
     }
     assert!(most(&bench, &place).is_none());
     // So is 3 cm round where the pads were, and no more than about a patch past that.
@@ -1837,6 +1942,19 @@ fn no_hand_is_low_over_the_bare_table() {
 fn in_a_shift_the_hands_go_up_over_everything() {
     let mut bench = ready(&[]);
     pressing(&mut bench, Tool::Broad, 12);
+    // The other is low over them, and touches nothing.
+    bench.lands(0, (SPOT.0, -SPOT.1));
+    bench.press(0, 0, 20);
+    bench.go(1_000);
+    let low = bench.felt().hands[0].height + 50_000;
+    bench.wanted.hands[0].height = Aim {
+        to: low,
+        fastest: 60_000,
+    };
+    bench.go(1_500);
+    let hands = bench.felt().hands;
+    assert_eq!((hands[0].press, hands[0].height), (0, low));
+    assert!(hands[1].press > 9_000 && bench.is_well());
     bench.room.body.shifts(Point { up: 0, out: 25_000 });
     bench.go(1_200);
     assert_eq!(bench.broken, [Rule::Shift]);
@@ -1900,10 +2018,33 @@ fn the_person_has_the_last_word() {
     let mut bench = ready(&[]);
     pressing(&mut bench, Tool::Broad, 30);
     bench.keeper.rests(true);
-    bench.go(60_000);
-    let hand = bench.felt().hands[1];
-    assert!(hand.press.abs_diff(4_000) < 1_500, "{}", hand.press);
+    let (asked, at) = (bench.wanted, bench.felt().hands[1]);
+    bench.go(1_000);
+    for second in 0..60 {
+        // It asks for something else each second: to press harder, to leave, to slide, to turn.
+        bench.wanted = asked;
+        let wanted = &mut bench.wanted.hands[1];
+        match second % 5 {
+            0 => wanted.press.to = 60_000,
+            1 => (wanted.press.to, wanted.height.to) = (0, 400_000),
+            2 => (wanted.along.to, wanted.along.fastest) = (at.along + 50_000, 50_000),
+            3 => (wanted.twist.to, wanted.twist.fastest) = (20_000, 20_000),
+            _ => {}
+        }
+        for _ in 0..1_000 / TURN {
+            bench.turn();
+            let hand = bench.felt().hands[1];
+            assert!(
+                hand.press.abs_diff(4_000) < 1_500,
+                "{second}: {}",
+                hand.press
+            );
+            let still = (hand.along, hand.across, hand.twist);
+            assert_eq!(still, (at.along, at.across, at.twist), "{second}");
+        }
+    }
     assert_eq!((bench.end, &bench.broken), (None, &std::vec![Rule::Wheel]));
+    bench.wanted = asked;
     bench.keeper.rests(false);
     bench.go(5_000);
     assert!(bench.felt().hands[1].press > 28_000);
@@ -2226,10 +2367,91 @@ fn a_bad_ask_is_a_light_rest_and_then_the_end() {
     }
     let turn = bench.keeper.turn(now + 5_000, &felt, Some(&bad));
     assert!(matches!(turn, Turn::End(End::Refused(_))), "{turn:?}");
-    // An app that says nothing at all is not a bad ask: the run is left to run out.
+    // The next run has all of its time, however the last one went.
+    let _ = bench.keeper.turn(now + 6_000, &felt, Some(&bad));
+    bench.keeper.begins();
+    let turn = bench.keeper.turn(now + 11_000, &felt, Some(&bad));
+    assert!(matches!(turn, Turn::Own(..)), "{turn:?}");
+}
+
+/// An app that says nothing while a hand is on them has as long as one that asks for what it may
+/// not have, and it is one time for both. The keeper has the hands rest lightly, once it is later
+/// than an app may be. With no hand on them there is nothing to rest, and the run is left to run
+/// out.
+#[test]
+fn an_app_that_falls_silent_has_as_long() {
     let mut bench = ready(&[]);
     let (felt, now) = (bench.felt(), bench.room.now as u64);
-    assert_eq!(bench.keeper.turn(now, &felt, None), Turn::Nothing);
+    for after in [0, 1_000, 6_000] {
+        assert_eq!(bench.keeper.turn(now + after, &felt, None), Turn::Nothing);
+    }
+    let mut bench = ready(&[]);
+    pressing(&mut bench, Tool::Broad, 20);
+    assert_eq!(bench.broken, []);
+    let (felt, now, good) = (bench.felt(), bench.room.now as u64, bench.wanted);
+    let mut bad = good;
+    bad.table = 45_000;
+    let asks = [Some(&good), None, Some(&bad)];
+    // When, which of them it asks, and what comes of it.
+    for (after, which, comes) in [
+        (12, 1, "nothing"),
+        (61, 1, "nothing"),
+        (62, 1, "rests"),
+        (100, 0, "asks"),
+        (112, 1, "nothing"),
+        (124, 0, "asks"),
+        (136, 2, "refused"),
+        (186, 1, "rests"),
+        (3_000, 2, "refused"),
+        (5_135, 1, "rests"),
+        (5_136, 1, "ends"),
+        (5_148, 1, "nothing"),
+    ] {
+        let turn = bench.keeper.turn(now + after, &felt, asks[which]);
+        let came = match &turn {
+            Turn::Nothing => "nothing",
+            Turn::Waits(wanted) => {
+                assert_eq!(*wanted, bench.keeper.own(&felt, false));
+                assert_eq!(wanted.hands[1].press.to, 4_000);
+                "rests"
+            }
+            Turn::Own(..) => "refused",
+            Turn::Ask(_) => "asks",
+            Turn::End(End::Silent) => "ends",
+            Turn::End(_) => "another end",
+        };
+        assert_eq!(came, comes, "{after}: {turn:?}");
+    }
+}
+
+/// A hand's eye that reads too far is not believed: neither by a hand that presses, which has the
+/// skin right under it, nor by one that the map says is nearer. One that reads too near is taken
+/// for someone who gets up. Either ends the run. What a hand that presses reads as nothing is right.
+#[test]
+fn an_eye_that_reads_wrong_ends_the_run() {
+    // Which hand, how far over what it reads now, and what comes of it.
+    for (hand, over, comes) in [
+        (1, 0, Ok(())),
+        (1, 30_000, Ok(())),
+        (1, 30_001, Err(End::Broken)),
+        (1, 150_000, Err(End::Broken)),
+        (1, 500_000, Err(End::Broken)),
+        (0, 0, Ok(())),
+        (0, 29_000, Ok(())),
+        (0, 45_000, Err(End::Broken)),
+        (0, -29_000, Ok(())),
+        (0, -45_000, Err(End::Up)),
+        (0, -150_000, Err(End::Up)),
+    ] {
+        let mut bench = ready(&[]);
+        pressing(&mut bench, Tool::Broad, 12);
+        bench.goes(0, (SPOT.0, -SPOT.1), 300_000);
+        let (mut felt, now) = (bench.felt(), bench.room.now as u64);
+        assert!(bench.is_well() && felt.hands[0].distance > 150_000);
+        assert_eq!(felt.hands[1].distance, 0);
+        felt.hands[hand].distance += over;
+        assert_eq!(bench.keeper.look(now, &felt), comes, "{hand}: {over}");
+    }
 }
 
 /// Whoever lies down next finds the wheel as it always begins, and only the tools clean that
@@ -2248,8 +2470,24 @@ fn the_next_person_finds_it_as_it_begins() {
     bench.room.body.here = false;
     bench.go(2_500);
     assert_eq!(bench.keeper.most(), 35_000);
-    let clean = Tool::ALL.map(|tool| bench.keeper.takes(tool));
-    assert_eq!(clean, Tool::ALL.map(|tool| tool != Tool::Broad));
+    let clean = |bench: &Bench| Tool::ALL.map(|tool| bench.keeper.takes(tool));
+    assert_eq!(clean(&bench), Tool::ALL.map(|tool| tool != Tool::Broad));
+    // So it is with each of them, and a cup that only lay there is one that touched.
+    for used in Tool::ALL.into_iter().filter(|tool| *tool != Tool::Broad) {
+        let mut bench = ready(&[]);
+        bench.tool(1, used);
+        bench.lands(1, SPOT);
+        assert!(bench.felt().hands[1].press > 300, "{used:?}");
+        bench.brain.stop();
+        bench.go(10_000);
+        bench.room.body.here = false;
+        bench.go(2_500);
+        assert_eq!(
+            clean(&bench),
+            Tool::ALL.map(|tool| tool != used),
+            "{used:?}"
+        );
+    }
     // Seen to while nobody is there, it is clean until it has touched the next.
     bench.keeper.is_clean(Tool::Broad);
     bench.go(2_500);
@@ -2290,6 +2528,7 @@ fn a_table_that_went_unread_is_looked_at_anew() {
         both(&mut bench);
         bench.keeper.not_here();
         bench.keeper.allows_cups(true);
+        bench.keeper.wheel(60_000);
         let (felt, now) = (bench.felt(), bench.room.now as u64);
         assert_eq!(bench.keeper.look(now, &felt), Ok(()));
         // They have just begun to shift.
@@ -2305,6 +2544,12 @@ fn a_table_that_went_unread_is_looked_at_anew() {
         assert_eq!(keeper.is_light_only(), !knows, "{after}");
         assert_eq!(keeper.awake_for() > 0, knows, "{after}");
         assert_eq!(keeper.takes_cups(), knows, "{after}");
+        assert_eq!(keeper.all_clean(), knows, "{after}");
+        assert_eq!(
+            keeper.most(),
+            if knows { 60_000 } else { 35_000 },
+            "{after}"
+        );
         assert!(knows || keeper.holds().is_none(), "{after}");
         if after == 10_000 {
             let left = &felt.hands[0];
@@ -2314,6 +2559,12 @@ fn a_table_that_went_unread_is_looked_at_anew() {
             };
             bench.keeper.look(now + after, &felt).unwrap();
             bench.room.now += after as i64;
+            // Only what touched them is to be marked again.
+            for tool in Tool::ALL {
+                let off = tool.number() != left.tool && tool.number() != felt.hands[1].tool;
+                assert_eq!(bench.keeper.takes(tool), off, "{tool:?}");
+                bench.keeper.is_clean(tool);
+            }
             bench.brain.stop();
             bench.start();
             bench.scan();
@@ -2706,10 +2957,10 @@ const LIMITS: &[Limit] = &[
     }),
     ("how near is off", Rule::Where, 40_000, 39_999, |c, n| {
         // Over the spine, higher than the highest that the pad covers.
-        c.is_up(0);
-        c.is_up(1);
         let middle = c.keeper.map().unwrap().lines().middle;
         c.at([(500_000, middle), (500_000, middle + 200_000)]);
+        c.is_up(0);
+        c.is_up(1);
         let place = Area {
             along: (500_000, 500_000),
             across: (middle, middle),
@@ -3822,7 +4073,7 @@ impl Visit {
                     Turn::Ask(wanted) | Turn::Own(wanted, _) => {
                         let _ = self.brain.target(HOLD, wanted.aims());
                     }
-                    Turn::Nothing => {}
+                    Turn::Waits(_) | Turn::Nothing => unreachable!("it always asks"),
                     Turn::End(end) => {
                         self.end = Some(end);
                         self.brain.stop();

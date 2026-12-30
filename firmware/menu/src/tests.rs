@@ -347,18 +347,19 @@ fn the_wheel_sets_the_speed_and_stands_it_still_at_0() {
 
 #[test]
 fn with_the_panel_the_guard_or_the_app_hung_alone_the_machine_stops() {
-    for (machine, kind) in MACHINES {
+    for (machine, _) in MACHINES {
         for part in [Part::Panel, Part::Guard, Part::App] {
             let mut world = moving(machine);
             world.hung = Some(part);
             let took = until_still(&mut world);
+            // As riscv-computer/dock.toml says it, and not from what the code has.
             let most = match part {
                 // The guard sees it, and says Stop in that turn.
-                Part::Panel => PANEL_STILL + ROUND,
+                Part::Panel => 112,
                 // The last target runs out, and the machine sees that by itself.
-                Part::Guard => u64::from(kind.hold) + ROUND,
+                Part::Guard => 112,
                 // The same, after what it had already asked is sent.
-                Part::App => u64::from(kind.hold) + 2 * ROUND,
+                Part::App => 124,
             };
             assert!(took <= most, "{part:?} hung: {took} ms, {most} allowed");
             // Nor does it begin again when the part does.
@@ -367,6 +368,89 @@ fn with_the_panel_the_guard_or_the_app_hung_alone_the_machine_stops() {
             assert!(!moves(&mut world), "{part:?}");
             assert_eq!(world.shown.live, None);
         }
+    }
+}
+
+/// A start that was asked for while the guard stood still is not begun when it goes on again: the
+/// person has seen nothing happen, and may be somewhere else by then.
+#[test]
+fn a_start_from_while_the_guard_hung_begins_nothing() {
+    for (hung, begins) in [(ROUND, true), (PANEL_STILL, false), (60_000, false)] {
+        let mut world = ready(0);
+        world.hung = Some(Part::Guard);
+        world.round(&[ENTER]);
+        go(&mut world, hung - ROUND);
+        world.hung = None;
+        go(&mut world, 200);
+        assert_eq!(world.shown.live.is_some(), begins, "{hung}");
+        assert_eq!(moves(&mut world), begins, "{hung}");
+        if !begins {
+            assert_eq!(world.shown.why, Some(Why::NotNow));
+        }
+    }
+}
+
+/// The screen says what stopped it, in words, and not what stopped another run or another machine.
+#[test]
+fn the_screen_says_why_it_stopped() {
+    let says = |world: &World| {
+        let mut screen = Screen::new();
+        world.draw(&mut screen);
+        let row = String::from_utf8(screen.rows()[5].to_vec()).unwrap();
+        String::from(row.trim_end())
+    };
+    type Ends = fn(&mut World);
+    let ends: [(Ends, &str); 5] = [
+        (
+            |world| world.round(&[Ok(b' ')]),
+            "stopped: you pressed a key",
+        ),
+        (
+            |world| world.machines[0].button = true,
+            "stopped: the stop button",
+        ),
+        (
+            |world| {
+                world.plug(None);
+                world.round(&[]);
+                world.plug(Some(0));
+            },
+            "stopped: it was unplugged",
+        ),
+        (
+            |world| world.hung = Some(Part::Panel),
+            "stopped: the panel stood still",
+        ),
+        (
+            |world| world.hung = Some(Part::App),
+            "stopped: the app asked for nothing more",
+        ),
+    ];
+    for (end, words) in ends {
+        let mut world = moving(0);
+        assert_eq!(says(&world), "");
+        end(&mut world);
+        go(&mut world, 1_000);
+        // The panel is what draws, so one that hung says it when it goes on.
+        world.hung = None;
+        world.round(&[]);
+        assert_eq!(says(&world), words);
+        // A start that its button keeps from beginning is another matter.
+        world.machines[0].button = true;
+        go(&mut world, 1_000);
+        world.round(&[ENTER]);
+        go(&mut world, 1_000);
+        assert_eq!(
+            says(&world),
+            "stopped: it won't start: reset its stop button or relay"
+        );
+        // Nor is it anything to the next machine.
+        world.plug(Some(1));
+        go(&mut world, 1_000);
+        assert_eq!(
+            (says(&world), world.shown.place),
+            (String::new(), Place::Ready)
+        );
     }
 }
 
@@ -386,16 +470,13 @@ fn a_plug_or_a_button_come_and_gone_stops_it_and_starts_nothing() {
                 world.plug(Some(machine));
                 assert_eq!(until_still(&mut world), 0, "out {out}, button {button}");
                 assert_eq!(world.shown.live, None);
-                let why = [
-                    Why::Silent,
-                    Why::Machine(Ended::Button),
-                    Why::Machine(Ended::Wire),
-                ];
-                assert!(
-                    why.contains(&world.shown.why.unwrap()),
-                    "{:?}",
-                    world.shown.why
-                );
+                // Out for as long as three answers take, all the brain knows is that there were none.
+                let why = match (button, out) {
+                    (true, _) => Why::Machine(Ended::Button),
+                    (false, 1 | 2) => Why::Machine(Ended::Wire),
+                    (false, _) => Why::Silent,
+                };
+                assert_eq!(world.shown.why, Some(why), "out {out}, button {button}");
                 assert_eq!(world.shown.place, Place::Ready);
             }
         }
@@ -780,12 +861,7 @@ fn a_start_the_machine_refuses_is_over_and_is_not_said_again() {
             Some(Message::Start { .. } | Message::Target { .. })
         ));
     }
-    assert_eq!(world.shown.live, None);
-    assert!(
-        matches!(world.shown.why, Some(Why::Machine(_))),
-        "{:?}",
-        world.shown.why
-    );
+    assert_eq!((world.shown.live, world.shown.why), (None, Some(Why::Held)));
     // Letting it go starts nothing.
     world.machines[0].button = false;
     go(&mut world, 1_000);
@@ -851,7 +927,7 @@ fn whatever_the_hands_and_the_keys_do_each_target_is_inside_the_limits_of_a_run_
     let (mut targets, mut starts, mut swaps) = (0, 0, 0);
     for number in 0..300 {
         let mut world = World::new(number * 77);
-        let mut pressed = false;
+        let (mut entered, mut started) = (None, false);
         for _ in 0..rounds(20_000) {
             let mut keys = Vec::new();
             match throw.to(2_000) {
@@ -871,13 +947,21 @@ fn whatever_the_hands_and_the_keys_do_each_target_is_inside_the_limits_of_a_run_
                 }
                 _ => {}
             }
-            pressed |= keys.contains(&ENTER);
+            if keys.contains(&ENTER) && world.hung != Some(Part::Panel) {
+                entered = Some(world.now);
+            }
             let before = places(&world);
             world.round(&keys);
-            starts += u32::from(matches!(world.sent, Some(Message::Start { .. })));
+            if let Some(Message::Start { .. }) = world.sent {
+                starts += 1;
+                started = true;
+                // Each is one press of Enter, just now.
+                let since = world.now - entered.take().expect("a start with no Enter");
+                assert!(since < PANEL_STILL + ROUND, "{since} ms after it");
+            }
             if let Some(aims) = target(&world) {
                 targets += 1;
-                assert!(pressed, "a target with no start");
+                assert!(started, "a target with no start");
                 let live = world.shown.live.expect("a target with no app live").0;
                 let kind = KINDS.iter().find(|kind| kind.apps == [live]).unwrap();
                 let driven = kind.limits.iter().filter(|l| l.does != Does::Sense);

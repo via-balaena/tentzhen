@@ -17,9 +17,10 @@
 //!
 //! **Stopping may take more than standing still.** A machine that presses on something, or holds it,
 //! has to let go of it, by itself and in its own order, and that is a movement outside a run. No
-//! message asks for it and none can change it. While it goes on the machine says it is not `still`,
-//! so the brain goes on saying Stop, and no Start is taken until it is done. [`End::ended`] says
-//! what ended the run, for a machine that lets go gently when a target only ran out.
+//! message asks for it and none can change its order, though one may make it quicker. While it goes
+//! on the machine says it is not `still`, so the brain goes on saying Stop, and no Start is taken
+//! until it is done. [`End::ended`] says what ended the run, for a machine that lets go gently when
+//! a target only ran out.
 //!
 //! What it asks of the controller that runs it, which nothing here can check, is on [`Sees`] and
 //! [`End::new`]. The stop button cuts the motors' power by itself; this only learns of it.

@@ -515,6 +515,10 @@ fn more_here_in_every_press_is_let() {
         assert_eq!(pressed, seen.all.len());
         let tops = [0, 1].map(|hand| seen.by(hand).nth(2));
         let shook: Vec<_> = seen.all.iter().map(|press| press.shook).collect();
+        assert!(
+            seen.by(1).take(2).all(|press| press.shook == 300),
+            "{shook:?}"
+        );
         assert!(tops.iter().flatten().all(|top| top.shook == 0), "{shook:?}");
         assert!(
             seen.by(0).take(2).all(|press| press.shook == 300),

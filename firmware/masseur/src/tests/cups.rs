@@ -694,7 +694,7 @@ fn they_begin_near_and_only_together() {
 #[test]
 fn stopped_at_any_moment_no_cup_is_pulled() {
     let moments: Vec<u64> = (0..24).collect();
-    on_each(&moments, |moment| {
+    let held = on_each(&moments, |moment| {
         let mut dice = Dice::new(moment);
         let mut all = person(moment % 6);
         all.until_cups();
@@ -703,13 +703,21 @@ fn stopped_at_any_moment_no_cup_is_pulled() {
             all.is_awake();
             all.turn();
         }
+        if moment % 4 > 1 {
+            all.until_they_hold(3_000);
+        }
+        let holds = all.suction().iter().any(|suction| *suction > 1_100);
         all.brain.stop();
         all.goes(3_000);
         for hand in &all.room.table.hands {
             assert!(!hand.touches() && hand.suction() == 0, "{moment}");
         }
         assert_eq!(all.harms(), [], "{moment}");
+        holds
     });
+    let held = held.iter().filter(|held| **held).count();
+    println!("a cup held at {held} of 24");
+    assert!(held >= 12, "{held}");
 }
 
 /// What each twin makes of a hand's ask while its cup holds, and the harm it is after.

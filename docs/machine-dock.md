@@ -316,7 +316,7 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **The next machine (stage 2).** A massage table, as a pretend one, since this brain is for
   machines a person is with (`massage-table.md`, a draft). It asks more of the dock than the slider
   and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine
-  that lets go when a run ends. No machine that does is built, nor a pretend one.
+  that lets go when a run ends. A pretend one is built (above), and no real one.
 - **Order.** The pump's guard and this share the serial line, the way it is watched, and the second
   port. Which goes on the board first is Jon's to say.
 

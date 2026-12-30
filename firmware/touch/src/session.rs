@@ -50,6 +50,7 @@ impl Session {
     /// A run begins. A look that was not finished is begun again.
     pub fn begins(&mut self) {
         self.scan = Scan::new();
+        self.keeper.begins();
     }
 
     /// One turn of the guard's while a run is on. What an app asks counts only once it is open.

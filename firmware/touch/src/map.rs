@@ -274,6 +274,14 @@ impl Map {
         self.top(area, |high| high)
     }
 
+    /// The lowest in an area, if all of it was seen.
+    pub fn lowest(&self, area: &Area) -> Option<i32> {
+        let here = self.here(area);
+        let mut high = touching(&here.wider(PATCH / 2)).map(|(row, column)| self.high[row][column]);
+        let all = whole(&here).then(|| high.try_fold(i32::MAX, |low, high| Some(low.min(high?))));
+        all.flatten()
+    }
+
     /// What a hand has to be over to be out of their way in an area. The bare table counts
     /// as high as anyone is: they may slide over it, and into the side of what is low
     /// there.

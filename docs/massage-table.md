@@ -201,7 +201,9 @@ them.
 **5. Clean.** Each tool, the face rest and the bulb is marked used after a session. The guard takes
 no tool that a helper hasn't marked clean.
 
-**6. Hair up, necklaces off,** since what twists can catch them.
+**6. Hair up, necklaces off,** since what twists can catch them. No rule of the guard's knows of
+hair, so nothing else keeps it safe: with 15 cm of it loose down the back, a whole massage caught it
+(`loose_hair_is_caught`).
 
 ## The map
 
@@ -329,11 +331,12 @@ So when a run ends the machine **lets go** by itself, in one order that no messa
 | | when | how |
 |---|---|---|
 | quick | a hard squeeze, any Stop, a fault, a touch on the arm, getting up | at once |
-| gentle | the run ran out: the brain or the app fell silent | the force falls over 2 s |
+| gentle | the run ran out: the brain fell silent | the force falls over 2 s |
 
-**An app's bad request doesn't end the massage.** The guard refuses it whole, as today, and then
-asks for a light rest itself. The app has 5 s (*made up*) to ask for something allowed, and then the
-run ends. The massage app can move on to the next sub-app before that.
+**An app's bad request doesn't end the massage, and neither does its silence.** The guard refuses a
+bad one whole, as today. After that, or after 50 ms with none, it asks for a light rest itself. The
+app has 5 s (*made up*) to ask for something allowed, and then the run ends. The massage app can
+move on to the next sub-app before that.
 
 **With no power at all** it is the same order, by springs and air alone: the vent and the pads are
 sprung open, the press is slack, and a weight carries the hand up. **The suction itself holds the
@@ -385,7 +388,7 @@ second machine to swap to.
 
 **A pretend body** that is not still: it has a shape, a softness for each kind of place, a warmth
 that heat goes into and leaves slowly, hair, arms that reach back, a breath, a shift now and then, a
-cough, and a person who gets up in the middle. It also dozes.
+cough, and a person who gets up in the middle.
 
 **A judge** that sees the body and trusts nobody. It keeps two lists:
 
@@ -425,12 +428,14 @@ Lotion, Kneading, Knots and Cups, with both hands. Long strokes makes its lanes 
 map, by the room there is for each press; begins light and slow, goes on to moderate and firm ones
 where each place has had enough of lighter ones, and back; lands both hands together, warm and with
 2 N; keeps one hand on the person while the other changes its tool; and leaves over a few seconds.
-It gives way to every key above, and to a person who may be asleep. On 300 pretend people, tried
-once with `PEOPLE=300`, not one of its asks was refused, nobody was harmed, no hand trembled, one
-hand was on them from the first touch to the last, and no lotion was left on them to slip on or ran
-off. 283 of them had room for firm strokes. Nothing trusts it: twenty-one hostile twins of it do
-harm with no guard and none with one. Its firm strokes are the roller's, with lotion or without: a
-broad pad has too little room for them on most people (below).
+It gives way to every key above, and to a person who may be asleep. An app that is refused all it
+asks for three seconds gives the hands to the next one. On 300 pretend people who lie still and
+never cough, with the lines of the map just right, tried once with `PEOPLE=300`, not one of its asks
+was refused, nobody was harmed, no hand trembled, one hand was on them from the first touch to the
+last, and no lotion was left on them to slip on or ran off. 283 of them had room for firm strokes.
+Nothing trusts it: twenty-one hostile twins of it do harm with no guard and none with one. Its firm
+strokes are the roller's, with lotion or without: a broad pad has too little room for them on most
+people (below).
 
 **Warmth** (2026-12-29) comes after the first touch. Both pads grow from 37 to 41 °C over about
 fifty seconds and lie with 8 N on one place after another, 6 cm apart at the most, along the back
@@ -657,10 +662,10 @@ app's ask as it is. So the whole of it can be worked by keys, as a person and a 
 `cargo run -p tentzhen-menu --example play fast`, in a terminal of 80 columns and 33 rows. `fast` is
 ten times as fast, since the look takes a minute. `4` plugs the table in and `L` has someone lie
 down. `c` says that every tool is clean, `y` that there may be cups, and Enter starts. When the
-hands have looked, `,` and `.` move each of the three lines and Enter says that it is right: the
-last line on the terminal says where they really are, as a helper would see it. Then `n`, `r`, `g`,
-`m` and `x` are not here, rest, go on, more here and next. The capital letters are what the person
-does: shift, cough, squeeze the bulb, get up.
+hands have looked, `,` and `.` move each of the three lines and `k` says that it is right: the last
+line on the terminal says where they really are, as a helper would see it. Then `n`, `r`, `g`, `m`
+and `x` are not here, rest, go on, more here and next. The capital letters are what the person does:
+shift, cough, squeeze the bulb, get up.
 
 On 300 pretend people for ten minutes each, tried once with `PEOPLE=300`, half of them from where
 the cups begin, with keys, shifts, coughs, squeezes, plugs and hung parts thrown at it, and every
@@ -670,21 +675,42 @@ wheel, and a table that had been unplugged for minutes was taken to have the sam
 rules see to all three now. After ten seconds unread (*made up*) nothing touches until the hands
 have looked again, and then only lightly until the table has been seen empty.
 
-**Not there yet:** the table's top isn't warm yet when they lie down, since nothing heats it until
-the hands have looked, the hands' lights don't show the lines, the panel's soft question is a line
-on the screen, nothing asks what the person would like or whether to start at all, a hand whose pad
-never gets warm waits in the air over them until someone stops it, one whose pads don't open waits
-on them for the same, nothing asks where it is tight, and the panel can't tell whose hand pressed a
-key, so a helper's counts as a sign that the person is awake, and anyone's `y` as a helper's yes to
-cups.
+**Not there yet:** nothing asks for the hard squeeze before a session; after a cut the hands park on
+the reset alone, without waiting for a word at the panel; the table's top isn't warm yet when they
+lie down, since nothing heats it until the hands have looked; the hands' lights don't show the
+lines; the panel's soft question is a line on the screen; nothing asks what the person would like or
+whether to start at all; a hand whose pad never gets warm waits in the air over them until someone
+stops it, and one whose pads don't open waits on them for the same; nothing asks where it is tight;
+no tone calls the helper when a cup stays on, and the panel says nothing of it; and the panel can't
+tell whose hand pressed a key, so a helper's counts as a sign that the person is awake, and anyone's
+`y` as a helper's yes to cups.
+
+**A cough isn't smooth yet.** With one every 97 seconds a whole massage harmed none of 20 people and
+went on to its end. But the back drops from under the hands faster than they follow, so on most of
+them contact was lost for a moment, cups snapped and presses jumped
+(`a_cough_harms_nobody_and_it_goes_on`).
+
+**A second look** (2026-12-30), by three readers who hadn't built it, each at one part, found what
+the look before had passed over:
+
+- **At the panel,** nine things. Enter hit over and over started it and also said yes to a map
+  nobody had looked at. Someone who lay down after ten seconds without a plug got the last person's
+  tools, wheel and rest. An app that fell silent had the hands let go quickly and not gently. The
+  time an app had to do better ran on into the next run. A start pressed while the guard hung began
+  when it went on again. Each is closed and has a test.
+- **In the claims,** fourteen whose test still passed when the claim was made false, and nine ways
+  in which others said more than was tried. The tests are tighter now or the claims narrower. Two of
+  them hid something: an app that was refused all it asked didn't give the hands on in time, and a
+  hand's eye that read too far was believed.
 
 **A hard stroke needs a narrow tool.** Between the margin beside the spine and the thin edge of the
 ribs, a broad pad has room for its full force on both sides on 15 of 200 pretend people, the two
 pads on 62, and the roller on 174. So the app has to choose by the room there is.
 
-**Not in it yet:** the person doesn't doze or say anything. Of the comfort list it counts something
-cold, contact lost, a press that jumps, hurry, each side's share and an abrupt end. The others need
-an app to have a rhythm or a depth to keep.
+**Not in it yet:** the person doesn't doze or say anything, has no arms at their sides, and nobody
+who is thrown has loose hair or a sore spot. Of the comfort list it counts something cold, contact
+lost, a press that jumps, hurry, each side's share and an abrupt end. The others need an app to have
+a rhythm or a depth to keep.
 
 **What shows it works:**
 

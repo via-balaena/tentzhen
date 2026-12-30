@@ -8,7 +8,7 @@ use std::sync::Mutex;
 use std::vec;
 use std::vec::Vec;
 
-use tentzhen_dock::{Ended, Message, Readings, machine};
+use tentzhen_dock::{Aims, Ended, Message, Readings, machine};
 use tentzhen_massage::body::{Make, Point};
 use tentzhen_massage::judge::Harm;
 use tentzhen_massage::room::Room;
@@ -21,7 +21,9 @@ use super::{Dock, ENTER, Throw, go, rounds, target};
 use crate::apps::App;
 use crate::care::{HARDEST, LINE_NOTCH, NOTCH, SOFTEST, Touch, moved};
 use crate::guard::{Place, Want, Why};
-use crate::panel::{BACK, CLEAN, CUPS, Damaged, GO_ON, MORE, NEXT, NOT_HERE, ON, QUIET, REST};
+use crate::panel::{
+    BACK, CLEAN, CUPS, Damaged, GO_ON, MORE, NEXT, NOT_HERE, ON, QUIET, REST, RIGHT,
+};
 use crate::screen::Screen;
 use crate::world::{Part, ROUND, TABLE, World};
 
@@ -117,6 +119,12 @@ fn looked(number: u64) -> World {
     world
 }
 
+/// The helper says that the line they are asked about is right.
+fn right_now(world: &mut World) {
+    go(world, QUIET);
+    world.round(&[Ok(RIGHT)]);
+}
+
 /// The helper turns the wheel for each line until it is where they see it, and says yes.
 fn agrees(world: &mut World) {
     let right = lines(world);
@@ -129,7 +137,7 @@ fn agrees(world: &mut World) {
         for _ in 0..notches.abs() {
             world.round(&[Ok(if notches < 0 { BACK } else { ON })]);
         }
-        world.round(&[ENTER]);
+        right_now(world);
     }
     go(world, 2 * ROUND);
     assert_eq!(touch(world).stage, Stage::Open);
@@ -175,6 +183,27 @@ fn on_each(people: core::ops::Range<u64>, on: impl Fn(u64) + Sync) {
     });
 }
 
+/// The parts of a massage, one after another, as the screen has them.
+const PARTS: [&str; 10] = [
+    "long strokes",
+    "warmth",
+    "lotion",
+    "long strokes",
+    "kneading",
+    "knots",
+    "cups",
+    "long strokes",
+    "lotion",
+    "long strokes",
+];
+
+/// Which of them has the hands now, or nothing when none has.
+fn part(world: &World) -> String {
+    let says = says(world);
+    let part = PARTS.iter().find(|part| says.starts_with(**part));
+    part.map_or(String::new(), |part| String::from(*part))
+}
+
 fn says(world: &World) -> String {
     String::from_utf8(world.canvas.0[11].to_vec()).unwrap()
 }
@@ -203,7 +232,7 @@ fn a_whole_massage_by_keys_alone() {
     on_each(0..8, |number| {
         let mut world = looked(number);
         agrees(&mut world);
-        let mut refused = Vec::new();
+        let (mut refused, mut apps) = (Vec::new(), Vec::new());
         let mut cups = 0;
         for round in 0..rounds(2_400_000) {
             // They are awake, and say so.
@@ -214,6 +243,10 @@ fn a_whole_massage_by_keys_alone() {
             };
             world.round(keys);
             refused.extend(world.guard.care().unwrap().refused());
+            let app = part(&world);
+            if apps.last() != Some(&app) && world.shown.live.is_some() {
+                apps.push(app);
+            }
             cups += u64::from(left(&world).suction > 5_000) * ROUND;
             if world.shown.live.is_none() {
                 break;
@@ -223,6 +256,13 @@ fn a_whole_massage_by_keys_alone() {
         assert_eq!(cups > 80_000, has_cups(number), "{number}: {cups}");
         assert_eq!(cups > 0, has_cups(number), "{number}: {cups}");
         refused.dedup();
+        // All of them came, and in this order.
+        let order = PARTS.into_iter();
+        let order: Vec<_> = order
+            .filter(|app| has_cups(number) || *app != "cups")
+            .collect();
+        assert_eq!(apps[..order.len()], order, "{number}");
+        assert!(apps[order.len()..].iter().all(String::is_empty), "{apps:?}");
         assert_eq!((refused, harms(&world)), (vec![], vec![]), "{number}");
         assert_eq!(world.shown.why, Some(Why::Machine(Ended::RanOut)));
         assert!(off_in(&mut world) < 5_000);
@@ -276,16 +316,29 @@ fn any_key_but_the_person_s_own_stops_the_hands() {
 /// The panel, the guard and the app, each hung alone while the hands are on the person.
 #[test]
 fn with_a_part_hung_the_hands_let_go() {
-    for part in [Part::Panel, Part::Guard, Part::App] {
+    // With the panel hung the guard says stop. With the guard hung the last target runs out, and the
+    // table lets go gently by itself. With the app hung the guard has the hands rest lightly for as
+    // long as an app has that is refused.
+    for (part, from, to) in [
+        (Part::Panel, 0, 200),
+        (Part::Guard, 1_500, 2_500),
+        (Part::App, 4_800, 5_400),
+    ] {
         let mut world = massaged(2);
+        until(&mut world, 900_000, |world| {
+            presses(world).iter().any(|press| *press > 14_000)
+        });
         world.hung = Some(part);
-        let took = off_in(&mut world);
-        // With the panel hung the guard says stop. With either other the last target runs out, and
-        // the table lets go gently by itself.
-        assert!(
-            took <= if part == Part::Panel { 200 } else { 2_500 },
-            "{part:?}: {took} ms"
-        );
+        if part == Part::App {
+            go(&mut world, 500);
+            for _ in 0..rounds(4_000) {
+                world.round(&[]);
+                assert!(presses(&world).iter().all(|press| *press < 6_000));
+            }
+            assert_eq!(world.shown.place, Place::Live);
+        }
+        let took = off_in(&mut world) + if part == Part::App { 4_500 } else { 0 };
+        assert!((from..=to).contains(&took), "{part:?}: {took} ms");
         assert_eq!(harms(&world), vec![], "{part:?}");
         world.hung = None;
         go(&mut world, 3_000);
@@ -325,8 +378,10 @@ fn each_word_does_what_it_says() {
         } else {
             world.round(&[Ok(REST)]);
         }
-        go(&mut world, 5_000);
-        assert_eq!(touch(&world).holds, Some(Holds::Rest));
+        for _ in 0..rounds(60_000) {
+            world.round(&[]);
+            assert_eq!(touch(&world).holds, Some(Holds::Rest));
+        }
         // The guard rests them itself, which is no refusal of what the app asks.
         assert_eq!(world.guard.care().unwrap().refused(), None);
         assert!(row(&world, 6).starts_with("resting, until you say go on"));
@@ -371,14 +426,22 @@ fn each_word_does_what_it_says() {
     go(&mut world, 2 * ROUND);
     assert!(!bears(&world));
     // Next: from part to part, to the last touch.
-    let mut parts = Vec::new();
-    for _ in 0..12 {
-        parts.push(says(&world));
+    let mut parts = std::vec![part(&world)];
+    for _ in 0..60 {
         world.round(&[Ok(NEXT)]);
-        go(&mut world, 3_000);
+        for _ in 0..rounds(1_500) {
+            world.round(&[]);
+            if parts.last() != Some(&part(&world)) && world.shown.live.is_some() {
+                parts.push(part(&world));
+            }
+        }
     }
-    parts.dedup();
-    assert!(parts.len() >= 4, "{parts:?}");
+    parts.retain(|part| !part.is_empty());
+    let first = PARTS.iter().position(|part| *part == parts[0]).unwrap();
+    let rest = PARTS[first..]
+        .iter()
+        .filter(|part| has_cups(0) || **part != "cups");
+    assert_eq!(parts, rest.copied().collect::<Vec<_>>());
     assert_eq!(harms(&world), vec![]);
     // Started again it is the first part, whatever was said before.
     world.round(&[Ok(b' ')]);
@@ -387,7 +450,7 @@ fn each_word_does_what_it_says() {
     });
     world.round(&[ENTER]);
     until(&mut world, 60_000, |world| presses(world)[0] > 1_500);
-    assert_eq!(says(&world), parts[0]);
+    assert_eq!(part(&world), PARTS[0]);
 }
 
 /// What the hands look at is not kept when it is stopped in the middle, and neither is a line that
@@ -419,7 +482,8 @@ fn a_look_and_a_check_that_were_cut_short_begin_again() {
     });
     assert!(world.now - from > 45_000, "{} ms", world.now - from);
     // Two of the three.
-    world.round(&[ENTER, Ok(ON), ENTER]);
+    right_now(&mut world);
+    right_now(&mut world);
     assert!(row(&world, 3).starts_with("the spine"));
     world.round(&[Ok(b' ')]);
     again(&mut world);
@@ -428,7 +492,8 @@ fn a_look_and_a_check_that_were_cut_short_begin_again() {
     assert_eq!(touch(&world).stage, Stage::Checks);
     assert!(row(&world, 3).starts_with("the hips' edge"));
     // And for another map the panel begins again with the first line, as it was guessed.
-    world.round(&[Ok(ON), ENTER]);
+    world.round(&[Ok(ON)]);
+    right_now(&mut world);
     let (mut panel, mut shown) = (world.panel.clone(), world.shown);
     shown.touch.as_mut().unwrap().map += 1;
     panel.key(world.now, Ok(ON), &shown);
@@ -587,6 +652,7 @@ fn whatever_anyone_does_at_the_table_nobody_is_harmed() {
         let hostile = number % 2 == 1;
         let (mut targets, mut starts, mut changed, mut cups) = (0, 0, 0, 0);
         let (mut touched, mut ended, mut squeezes) = (0, 0, 0);
+        let mut entered = None;
         for round in 0..rounds(600_000) {
             let mut keys = Vec::new();
             match throw.to(12_000) {
@@ -631,7 +697,10 @@ fn whatever_anyone_does_at_the_table_nobody_is_harmed() {
                 world.hung = None;
                 world.room.as_mut().unwrap().table.reset();
                 // The first of the menu, wherever the wheel has left it.
-                keys.extend([Ok(BACK), ENTER]);
+                keys.extend([Ok(CLEAN), Ok(BACK), ENTER]);
+            }
+            if keys.contains(&ENTER) && world.hung != Some(Part::Panel) {
+                entered = Some(world.now);
             }
             let stage = world.shown.touch.map(|touch| touch.stage);
             if stage == Some(Stage::Checks) {
@@ -649,7 +718,12 @@ fn whatever_anyone_does_at_the_table_nobody_is_harmed() {
             }
             let live = world.shown.live;
             world.round(&keys);
-            starts += u32::from(matches!(world.sent, Some(Message::Start { .. })));
+            if let Some(Message::Start { .. }) = world.sent {
+                starts += 1;
+                // Each is one press of Enter, just now.
+                let since = world.now - entered.take().expect("a start with no Enter");
+                assert!(since < 200, "{since} ms after it");
+            }
             if let Some(aims) = target(&world) {
                 targets += 1;
                 assert!(live.is_some() && world.shown.live == live);
@@ -699,7 +773,7 @@ fn agrees_again(world: &mut World) {
             for _ in 0..notches.abs() {
                 world.round(&[Ok(if notches < 0 { BACK } else { ON })]);
             }
-            world.round(&[ENTER]);
+            right_now(world);
         }
     }
 }
@@ -741,6 +815,9 @@ fn a_table_that_was_away_is_looked_at_anew() {
     ] {
         let mut world = massaged(5);
         let map = touch(&world).map;
+        world.round(&[Ok(ON); 10]);
+        go(&mut world, 2 * ROUND);
+        assert_eq!(touch(&world).most, HARDEST);
         world.plug(between);
         // The table finds by itself that its wire is open, and is quick.
         go(&mut world, 200);
@@ -758,9 +835,9 @@ fn a_table_that_was_away_is_looked_at_anew() {
             "{away}"
         );
         assert_eq!(harms(&world), vec![]);
-        if between.is_some() {
+        if stage == Stage::Looks {
             // What was said for the one before isn't for this one, and its map has another number.
-            assert_eq!((shown.clean, shown.most), (false, 35_000));
+            assert_eq!((shown.clean, shown.most), (false, 35_000), "{away}");
             world.round(&[Ok(CLEAN)]);
             go(&mut world, 2 * ROUND);
             assert!(row(&world, 7).starts_with("only lightly"));
@@ -770,6 +847,23 @@ fn a_table_that_was_away_is_looked_at_anew() {
             });
             assert_ne!(touch(&world).map, map);
             agrees(&mut world);
+            // An app that asks for more than a light touch doesn't get it.
+            let mut hardest = 0;
+            for round in 0..rounds(60_000) {
+                if let Some((_, _, aims)) = &mut world.asked
+                    && round % 200 < 100
+                {
+                    let mut wanted = Wanted::of(aims).unwrap();
+                    for hand in &mut wanted.hands {
+                        hand.press.to = hand.press.to.max(30_000);
+                    }
+                    *aims = wanted.aims();
+                }
+                world.round(&[]);
+                hardest = presses(&world).into_iter().fold(hardest, i32::max);
+            }
+            assert!((3_000..16_000).contains(&hardest), "{hardest}");
+            assert_eq!(world.shown.place, Place::Live);
         }
     }
 }
@@ -820,9 +914,15 @@ fn the_panel_asks_whether_they_are_awake() {
     assert!(!light(&world));
     until(&mut world, 61_000, |world| touch(world).awake_for == 0);
     assert!(asks(&world) && light(&world));
-    world.round(&[Ok(MORE)]);
-    go(&mut world, 2 * ROUND);
-    assert!(!asks(&world) && touch(&world).awake_for > 299_000);
+    // Any of their own keys takes it away. Each is tried on the table as it is now.
+    for key in [MORE, NEXT, NOT_HERE, REST, GO_ON, ON, BACK] {
+        let mut world = massaged(6);
+        until(&mut world, 310_000, asks);
+        world.round(&[Ok(key)]);
+        go(&mut world, 2 * ROUND);
+        assert!(!asks(&world), "{key}");
+        assert!(touch(&world).awake_for > 299_000, "{key}");
+    }
 }
 
 /// The lines a helper is asked about, and how far they have moved each, are on the panel.
@@ -839,17 +939,18 @@ fn the_helper_sees_which_line_it_is_and_where() {
     shows(&world, "the hips' edge", guess.hips);
     world.round(&[Ok(ON), Ok(ON), Ok(ON)]);
     shows(&world, "the hips' edge", guess.hips + 15_000);
-    world.round(&[Ok(BACK), ENTER]);
+    world.round(&[Ok(BACK)]);
+    right_now(&mut world);
     shows(&world, "the neck's edge", guess.neck);
     // No further than ten centimetres, either way.
     world.round(&[Ok(ON); 30]);
     shows(&world, "the neck's edge", guess.neck + 100_000);
     world.round(&[Ok(BACK); 19]);
-    world.round(&[ENTER]);
+    right_now(&mut world);
     world.round(&[Ok(BACK); 30]);
     shows(&world, "the spine", guess.middle - 100_000);
     world.round(&[Ok(ON); 18]);
-    world.round(&[ENTER]);
+    right_now(&mut world);
     go(&mut world, 2 * ROUND);
     let set = world.guard.care().unwrap().session().keeper.map().unwrap();
     let mut right = guess;
@@ -884,4 +985,222 @@ fn the_checkup_of_a_table_moves_nothing() {
     }
     world.round(&[Ok(REST)]);
     assert_eq!((world.shown.live, world.shown.why), (None, Some(Why::Key)));
+}
+
+/// Enter is for the start, and says nothing of a map: hit over and over it starts and stops, and no
+/// hand comes down on someone whose map no helper has said yes to. The key that says so says it
+/// once, however long it is held, so that each line is looked at.
+#[test]
+fn no_key_hit_over_and_over_says_that_a_map_is_right() {
+    for (key, every) in [
+        (ENTER, 0),
+        (ENTER, 1),
+        (ENTER, 3),
+        (ENTER, 45),
+        (Ok(RIGHT), 1),
+        (Ok(RIGHT), 3),
+    ] {
+        let mut world = looked(1);
+        if key == ENTER {
+            world.round(&[Ok(b' ')]);
+            until(&mut world, 20_000, |world| {
+                world.shown.place == Place::Ready && world.panel.listens()
+            });
+        }
+        let checks = touch(&world);
+        assert_eq!(checks.stage, Stage::Checks);
+        if every == 0 {
+            world.round(&[key; 40]);
+        }
+        for round in 0..rounds(60_000) {
+            let hit = every > 0 && round % every == 0;
+            world.round(if hit {
+                core::slice::from_ref(&key)
+            } else {
+                &[]
+            });
+            assert_eq!(touch(&world).stage, Stage::Checks, "{key:?} {every}");
+            assert_eq!(presses(&world), [0, 0]);
+        }
+        if key == Ok(RIGHT) {
+            // The first of them was for the first line, and the second is asked for now.
+            assert!(row(&world, 3).starts_with("the neck's edge"));
+            assert_eq!(world.shown.place, Place::Live);
+        }
+    }
+}
+
+/// Where a helper moved a line to is kept when the run ends before they are done, and each line is
+/// asked for again. It isn't kept for another table's map.
+#[test]
+fn a_line_that_was_moved_stays_where_it_was_moved_to() {
+    for between in [None, Some(0)] {
+        let mut world = looked(1);
+        let guess = touch(&world).lines.unwrap().hips;
+        world.round(&[Ok(ON); 20]);
+        go(&mut world, QUIET);
+        world.round(&[Ok(RIGHT)]);
+        go(&mut world, ROUND);
+        assert!(row(&world, 3).starts_with("the neck's edge"));
+        world.plug(between);
+        go(&mut world, 1_000);
+        world.plug(Some(TABLE));
+        until(&mut world, 20_000, |world| {
+            world.shown.place == Place::Ready && world.shown.touch.is_some()
+        });
+        go(&mut world, QUIET + ROUND);
+        world.round(&[Ok(CLEAN)]);
+        world.round(&[ENTER]);
+        until(&mut world, 80_000, |world| {
+            touch(world).stage == Stage::Checks
+        });
+        let at = touch(&world).lines.unwrap().hips;
+        let by = if between.is_none() { 20 } else { 0 };
+        let says = std::format!(
+            "the hips' edge  is at {:9.1}  mm?",
+            f64::from(moved(at, by) / 100) / 10.0
+        );
+        let squeezed = |line: &str| line.split_whitespace().collect::<Vec<_>>().join(" ");
+        assert_eq!(
+            squeezed(&row(&world, 3)),
+            squeezed(&says),
+            "{guess} {between:?}"
+        );
+    }
+}
+
+/// What an app asks past the table's own limits, or for other parts than it has, is refused like
+/// anything else that it may not have: the hands rest lightly, the app is told, and it has five
+/// seconds. So has the app of the next run, however the last one went.
+#[test]
+fn an_ask_past_every_limit_is_refused_like_any_other() {
+    let bad = |world: &mut World, which: u32| {
+        if let Some((_, _, aims)) = &mut world.asked {
+            let mut wanted = Wanted::of(aims).unwrap();
+            match which {
+                0 => wanted.hands[0].press.to = 1_000_000,
+                // Past the brain's limits, and nothing that a rule of the guard's is about.
+                3 => wanted.hands[0].along.fastest = 1_000_000,
+                1 => wanted.hands[0].press.to = 80_000,
+                _ => {
+                    *aims = Aims::of(&aims.list()[1..]).unwrap();
+                    return;
+                }
+            }
+            *aims = wanted.aims();
+        }
+    };
+    for which in 0..4 {
+        let mut world = massaged(0);
+        // One refused, and then the run is over.
+        bad(&mut world, which);
+        world.round(&[]);
+        assert!(world.guard.care().unwrap().refused().is_some(), "{which}");
+        world.round(&[Ok(b' ')]);
+        go(&mut world, 6_000);
+        world.round(&[ENTER]);
+        let from = world.now;
+        while world.shown.place == Place::Live {
+            bad(&mut world, which);
+            world.round(&[]);
+            assert!(world.now - from < 8_000);
+        }
+        let took = world.now - from;
+        assert!((4_900..5_300).contains(&took), "{which}: {took}");
+        assert!(matches!(world.shown.why, Some(Why::Touch(End::Refused(_)))));
+        assert_eq!(harms(&world), vec![]);
+    }
+}
+
+/// A yes to cups is one yes, however long the key is held.
+#[test]
+fn a_yes_to_cups_is_one_yes() {
+    let mut world = lies(2);
+    go(&mut world, QUIET);
+    for hits in [2, 7, 40] {
+        let was = touch(&world).cups;
+        for _ in 0..hits {
+            world.round(&[Ok(CUPS)]);
+            go(&mut world, 5 * ROUND);
+        }
+        assert_eq!(touch(&world).cups, !was, "{hits}");
+        go(&mut world, QUIET);
+    }
+}
+
+/// While nothing answers there is nobody to say a word of, and a key that was meant for the menu
+/// before says nothing of the next machine.
+#[test]
+fn nothing_is_said_of_a_table_that_isn_t_there() {
+    let mut world = lies(2);
+    go(&mut world, QUIET);
+    world.plug(None);
+    go(&mut world, 1_000);
+    world.round(&[Ok(CLEAN)]);
+    go(&mut world, QUIET);
+    world.round(&[Ok(CUPS)]);
+    assert_eq!(row(&world, 7).trim_end(), "");
+    world.plug(Some(TABLE));
+    until(&mut world, 5_000, |world| world.shown.place == Place::Ready);
+    go(&mut world, 1_000);
+    assert!(!touch(&world).clean && !touch(&world).cups);
+    // In the round in which the table is first shown after another machine.
+    for key in [CLEAN, CUPS] {
+        world.plug(Some(0));
+        go(&mut world, 2_000);
+        world.plug(Some(TABLE));
+        until_shown(&mut world);
+        world.round(&[Ok(key)]);
+        go(&mut world, 1_000);
+        assert!(!touch(&world).clean && !touch(&world).cups);
+    }
+    // A panel that begins anew has said nothing.
+    world.round(&[Ok(CLEAN)]);
+    go(&mut world, 100);
+    assert!(touch(&world).clean);
+    world.guard = crate::guard::Guard::new(crate::kinds::KINDS, 99);
+    world.round(&[]);
+    until_shown(&mut world);
+    assert!(!touch(&world).clean);
+    world.panel = crate::panel::Panel::new();
+    go(&mut world, 1_000);
+    assert!(!touch(&world).clean);
+}
+
+fn until_shown(world: &mut World) {
+    for _ in 0..rounds(10_000) {
+        if world.shown.touch.is_some() && world.shown.place == Place::Ready {
+            return;
+        }
+        world.round(&[]);
+    }
+    panic!("the table is never shown");
+}
+
+/// Someone who sat up doesn't lie down again just as they did, so the hands look again first.
+#[test]
+fn who_got_up_is_looked_at_anew() {
+    let mut world = massaged(1);
+    body(&mut world).gets_up();
+    until(&mut world, 5_000, |world| world.shown.live.is_none());
+    assert_eq!(world.shown.why, Some(Why::Touch(End::Up)));
+    assert_eq!(touch(&world).stage, Stage::Looks);
+}
+
+/// A relay that was tripped is what the screen says when the table won't begin.
+#[test]
+fn a_table_that_won_t_begin_says_what_to_reset() {
+    let mut world = lies(1);
+    go(&mut world, QUIET);
+    world.round(&[Ok(CLEAN)]);
+    world.room.as_mut().unwrap().table.squeezed(30_000);
+    go(&mut world, 500);
+    world.room.as_mut().unwrap().table.squeezed(2_000);
+    until(&mut world, 5_000, |world| {
+        world.shown.place == Place::Ready && world.panel.listens()
+    });
+    world.round(&[ENTER]);
+    go(&mut world, 500);
+    assert_eq!(world.shown.why, Some(Why::Held));
+    assert!(row(&world, 5).contains("reset its stop button or relay"));
 }

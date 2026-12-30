@@ -14,7 +14,7 @@ use tentzhen_massage::body::{Make, Point};
 use tentzhen_massage::judge::Harm;
 use tentzhen_massage_parts::{Felt, Tool, Wanted};
 use tentzhen_touch::had::pressure;
-use tentzhen_touch::keeper::{End, Holds};
+use tentzhen_touch::keeper::{End, Holds, Rule};
 use tentzhen_touch::map::{Area, Lines};
 use tentzhen_touch::session::Stage;
 
@@ -102,6 +102,14 @@ impl Together {
 
     fn part(&self) -> &'static str {
         self.masseur.says().1
+    }
+
+    /// Where both hands are, along and across.
+    fn at(&self) -> [(i32, i32); 2] {
+        self.felt
+            .unwrap()
+            .hands
+            .map(|hand| (hand.along, hand.across))
     }
 
     fn presses(&self) -> [i32; 2] {
@@ -209,15 +217,15 @@ impl Landing {
     }
 }
 
-/// Who a massage is tried on: as many as `PEOPLE` says, or a few, with those among them that a
-/// try on 300 found something with.
+/// Who a massage is tried on when nobody says how many: a few, with those among them that a try on
+/// 300 found something with. Several claims in riscv-computer/dock.toml say how many they are.
+const PEOPLE: [u64; 20] = [
+    0, 1, 2, 3, 4, 5, 6, 7, 15, 21, 56, 59, 82, 94, 115, 116, 119, 209, 228, 240,
+];
+
+/// Those, or as many as `PEOPLE` says when it is set.
 fn people() -> Vec<u64> {
-    match std::env::var("PEOPLE") {
-        Ok(people) => (0..people.parse().unwrap()).collect(),
-        Err(_) => (0..8)
-            .chain([15, 21, 56, 59, 82, 94, 115, 116, 119, 209, 228, 240])
-            .collect(),
-    }
+    std::env::var("PEOPLE").map_or(PEOPLE.to_vec(), |n| (0..n.parse().unwrap()).collect())
 }
 
 /// From the first touch to the last, nothing it asks is refused, nothing hurts, nothing is cold,
@@ -327,13 +335,12 @@ fn after_a_rest_it_begins_again_with_light_strokes() {
     all.until("moderate", 20_000);
     all.session.keeper.rests(true);
     all.goes(3_000);
-    let at = |all: &Together| all.felt.unwrap().hands.map(|hand| hand.along);
-    let then = at(&all);
+    let then = all.at();
     for _ in 0..60_000 / TURN {
         all.turn();
         assert!(all.presses().iter().all(|p| (2_000..6_500).contains(p)));
+        assert_eq!((all.at(), all.part()), (then, "moderate"));
     }
-    assert_eq!((at(&all), all.part()), (then, "moderate"));
     all.session.keeper.rests(false);
     all.goes(100);
     assert_eq!(all.part(), "light");
@@ -537,6 +544,8 @@ fn more_here_has_an_end() {
     }
     let took = all.room.now - from;
     println!("more here for {took} ms, then {:?}", all.broken);
+    // The place has had as much as the guard lets it, and the app stops asking for more.
+    assert!(matches!(all.broken[..], [(Rule::Long, turns)] if turns < 200));
     assert!(took > 60_000, "{took}");
     all.runs_out(true, |_| {});
     assert_eq!((all.done, all.end, all.harms()), (true, None, vec![]));
@@ -839,4 +848,100 @@ fn the_view_shows_the_hands_and_what_was_touched() {
         assert!(later[row].matches([':', '+']).count() > 8, "{}", later[row]);
     }
     assert!(later[view::ROWS / 2].contains("xxxxxxxxxx"));
+}
+
+/// If the guard refuses all that an app asks, whichever it is, the next one has the hands before
+/// the guard would end the run. Each of the eight people here is refused in every part in turn.
+#[test]
+fn whichever_app_is_refused_the_next_one_goes_on() {
+    on_each(&(0..8).collect::<Vec<_>>(), |number| {
+        for part in 0..9 {
+            let mut all = person(number);
+            all.session.keeper.allows_cups(true);
+            all.until("slow and light", 6_000);
+            for _ in 0..part {
+                let app = all.masseur.place();
+                while all.masseur.place() == app {
+                    // The towels need some lotion to take off.
+                    if part < 8 || app != 2 {
+                        all.masseur.hears(Word::Next);
+                    }
+                    all.is_awake();
+                    all.goes(300);
+                }
+            }
+            all.goes(3_000);
+            let (app, from) = (all.masseur.place(), all.room.now);
+            assert_eq!(app, part);
+            all.twist = |wanted, _, _| wanted.table = 45_000;
+            while all.masseur.place() == app {
+                all.turn();
+                assert!(all.runs() && !all.done, "{number} {part}: {:?}", all.end);
+            }
+            let took = all.room.now - from;
+            assert!(took < 4_500, "{number} {part}: {took}");
+            // Let do again, it goes on, and nothing has hurt.
+            all.twist = |_, _, _| {};
+            all.goes(10_000);
+            let over = all.masseur.place() >= 9;
+            assert!(over || all.runs() && all.end.is_none(), "{number} {part}");
+            assert_eq!(all.harms(), [], "{number} {part}");
+        }
+    });
+}
+
+/// A person who coughs now and then, awake: nobody is harmed, and the massage goes on to its end.
+/// It is not smooth. The hands come off for a moment, cups snap, and presses jump, on most of them.
+#[test]
+fn a_cough_harms_nobody_and_it_goes_on() {
+    let all = on_each(&people(), |number| {
+        let mut all = person(number);
+        all.session.keeper.allows_cups(true);
+        all.session.keeper.wheel(45_000);
+        let mut coughs = 0;
+        for turn in 1..2_400_000 / TURN {
+            if all.done || !all.runs() {
+                break;
+            }
+            if turn % (97_000 / TURN) == 0 {
+                all.room.body.coughs();
+                coughs += 1;
+            }
+            all.is_awake();
+            all.turn();
+        }
+        assert_eq!(
+            (all.done, all.end, all.harms()),
+            (true, None, vec![]),
+            "{number}"
+        );
+        assert!(coughs >= 10, "{number}: {coughs}");
+        let comfort = all.room.judge.comfort;
+        [comfort.left - 1, comfort.snaps, comfort.jerks]
+    });
+    let some = [0, 1, 2].map(|what| all.iter().filter(|rough| rough[what] > 0).count());
+    println!(
+        "of {}, contact lost, cups snapped and presses jumped on {some:?}",
+        all.len()
+    );
+}
+
+/// Hair that hangs loose down the back is caught by what turns, and nothing here knows of it: no
+/// rule of the guard's, and nothing the app is let see. So their hair is to be up.
+#[test]
+fn loose_hair_is_caught() {
+    let caught = on_each(&(0..8).collect::<Vec<_>>(), |number| {
+        let mut all = person(number);
+        all.room.body.make.hair = 150_000;
+        all.session.keeper.wheel(45_000);
+        all.runs_out(true, |_| {});
+        let harms = all.harms();
+        assert!(
+            harms.iter().all(|harm| *harm == Harm::Caught),
+            "{number}: {harms:?}"
+        );
+        !harms.is_empty()
+    });
+    println!("{caught:?}");
+    assert!(caught.contains(&true));
 }

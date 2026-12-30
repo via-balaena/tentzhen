@@ -74,6 +74,15 @@ pub struct Care {
     maps: u32,
 }
 
+/// What no table can do, for the rules to refuse in place of an ask that is past the limits or
+/// isn't for all of a table's parts.
+pub(crate) fn past_all() -> Wanted {
+    Wanted {
+        table: i32::MAX,
+        ..Wanted::away()
+    }
+}
+
 /// A line, moved by a helper.
 pub fn moved(at: i32, notches: i32) -> i32 {
     at.saturating_add(notches.clamp(-LINE_NOTCHES, LINE_NOTCHES) * LINE_NOTCH)
@@ -116,7 +125,8 @@ impl Care {
     pub(crate) fn told(&mut self, says: &Says) {
         let was = core::mem::replace(&mut self.heard, *says);
         let keeper = &mut self.session.keeper;
-        if says.clean != was.clean {
+        // A panel that has begun anew counts from none again, and has said nothing.
+        if says.clean.wrapping_sub(was.clean).cast_signed() > 0 {
             Tool::ALL.into_iter().for_each(|tool| keeper.is_clean(tool));
         }
         if says.cups != was.cups {
@@ -190,6 +200,7 @@ impl Care {
                 self.refused = asked.then_some(rule);
                 Ok(Some(wanted))
             }
+            Turn::Waits(wanted) => Ok(Some(wanted)),
             Turn::Nothing => Ok(None),
             Turn::End(end) => Err(end),
         }

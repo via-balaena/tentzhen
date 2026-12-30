@@ -17,6 +17,8 @@ pub const AHEAD: i32 = 150;
 pub const OVER: i32 = 40_000;
 /// How long the app may ask only for what is refused, in milliseconds.
 pub const PATIENCE: u64 = 5_000;
+/// How late an app may be with what it asks before the keeper asks for itself.
+const LATE: u64 = 50;
 /// How long a turn of the wheel or a key counts as a sign that the person is awake.
 pub const AWAKE: u64 = 300_000;
 /// How long a patch has to have a light touch before more, and more than light before deep.
@@ -159,6 +161,8 @@ pub enum End {
     Moved,
     /// The app asked for nothing that was allowed for [`PATIENCE`].
     Refused(Rule),
+    /// The same, and it says nothing now.
+    Silent,
     /// The hands looked, and nobody's back is there.
     Nobody,
 }
@@ -170,7 +174,10 @@ pub enum Turn {
     Ask(Wanted),
     /// The keeper's own: a light rest, or up and off.
     Own(Wanted, Rule),
-    /// Nothing: the app says nothing, and if it goes on so the run runs out.
+    /// The keeper's own light rest, while the app says nothing.
+    Waits(Wanted),
+    /// Nothing: the app is late, or says nothing with no hand on them. If it goes on so the run
+    /// runs out.
     Nothing,
     End(End),
 }
@@ -418,23 +425,31 @@ impl Keeper {
             self.refused = None;
             return Turn::Own(self.own(felt, false), Rule::Wheel);
         }
-        let Some(ask) = ask else {
-            return Turn::Nothing;
-        };
-        match self.allow(ask) {
-            Ok(()) => {
+        let broken = match ask.map(|ask| (ask, self.allow(ask))) {
+            Some((ask, Ok(()))) => {
                 self.refused = None;
-                Turn::Ask(*ask)
+                return Turn::Ask(*ask);
             }
-            Err(rule) => {
-                let since = *self.refused.get_or_insert(now);
-                if now.checked_sub(since).is_none_or(|long| long >= PATIENCE) {
-                    self.refused = None;
-                    return Turn::End(End::Refused(rule));
-                }
-                Turn::Own(self.own(felt, false), rule)
+            Some((_, Err(rule))) => Some(rule),
+            None => None,
+        };
+        let since = *self.refused.get_or_insert(now);
+        let long = now.checked_sub(since).unwrap_or(PATIENCE);
+        match broken {
+            // What it asked last goes on for longer than it is late.
+            None if long < LATE || !felt.hands.iter().any(touches) => Turn::Nothing,
+            _ if long >= PATIENCE => {
+                self.refused = None;
+                Turn::End(broken.map_or(End::Silent, End::Refused))
             }
+            Some(rule) => Turn::Own(self.own(felt, false), rule),
+            None => Turn::Waits(self.own(felt, false)),
         }
+    }
+
+    /// A run begins, and its app has all of its time.
+    pub fn begins(&mut self) {
+        self.refused = None;
     }
 
     /// Takes in what the table reads, in a run or not. `now` is in milliseconds. After [`UNREAD`]
@@ -450,6 +465,10 @@ impl Keeper {
         if ms == UNREAD {
             (self.old, self.checked, self.shift) = (true, false, None);
             (self.from_empty, self.cups, self.sign) = (false, false, None);
+            // It may be someone else. What it had for the one before, and "rest", hold for this one
+            // too: they only ever let less be done.
+            self.most = self.most.min(USUAL);
+            self.uses();
         }
         let ms = u32::try_from(ms).unwrap_or(u32::MAX);
         (self.now, self.felt) = (now, Some(*felt));
@@ -462,9 +481,7 @@ impl Keeper {
             (self.from_empty, self.checked, self.old) = (true, false, false);
             (self.cups, self.sign, self.rest) = (false, None, false);
             self.most = USUAL;
-            for (clean, used) in self.clean.iter_mut().zip(&mut self.used) {
-                *clean &= !core::mem::take(used);
-            }
+            self.uses();
         }
         if felt.bulb >= SQUEEZED {
             // Less, until they say "go on", however soon they let go of it.
@@ -482,7 +499,12 @@ impl Keeper {
         });
         let lighter = self.map_to_check().is_some() && all < self.weight.0 / 5 * 4;
         if risen || lighter {
+            // They won't lie down again just as they did.
+            (self.old, self.checked, self.shift) = (true, false, None);
             return Err(End::Up);
+        }
+        if felt.hands.iter().any(|hand| self.is_blind(hand)) {
+            return Err(End::Broken);
         }
         let Some(map) = self.map.as_mut().filter(|_| !self.old) else {
             return Ok(());
@@ -511,6 +533,23 @@ impl Keeper {
             Some(_) => {}
         }
         Ok(())
+    }
+
+    /// Whether a hand's eye says that the skin is further off than it can be: the hand presses on
+    /// it, or the map has it nearer everywhere round there. While they shift the map says nothing.
+    fn is_blind(&self, hand: &HandFelt) -> bool {
+        let lies = !self.old && self.shift.is_none();
+        let map = self.map_to_check().filter(|_| lies);
+        let lowest = map.and_then(|map| map.lowest(&at(hand).wider(20_000)));
+        let deeper = lowest.is_some_and(|lowest| hand.height - hand.distance < lowest - RISEN);
+        presses(hand) && hand.distance > RISEN || !presses(hand) && deeper
+    }
+
+    /// What touched the one before isn't clean for the next.
+    fn uses(&mut self) {
+        for (clean, used) in self.clean.iter_mut().zip(&mut self.used) {
+            *clean &= !core::mem::take(used);
+        }
     }
 
     fn books(&mut self, felt: &Felt, ms: u32) {

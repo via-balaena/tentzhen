@@ -714,7 +714,7 @@ fn a_hand_over_the_person_goes_up_when_a_target_runs_out() {
 #[test]
 fn at_any_moment_of_anything_the_hands_let_go() {
     let mut dice = Dice(21);
-    let mut held = [0; 5];
+    let (mut held, mut cups) = ([0; 5], 0);
     for round in 0..150 {
         let make = Make::thrown(|n| dice.below(n));
         let mut bench = Bench::with(make);
@@ -756,6 +756,13 @@ fn at_any_moment_of_anything_the_hands_let_go() {
         }
         let touched = bench.room.table.hands.iter().any(|hand| hand.touches());
         held[what] += u32::from(touched);
+        let holds = bench
+            .room
+            .table
+            .hands
+            .iter()
+            .any(|hand| hand.suction() > 1_100);
+        cups += u32::from(holds);
         if what == 0 {
             bench.go(3_000);
         } else {
@@ -773,6 +780,7 @@ fn at_any_moment_of_anything_the_hands_let_go() {
         assert!(!bench.harms().contains(&Harm::HeldDown));
     }
     assert!(held.iter().all(|times| *times > 10), "{held:?}");
+    assert!(cups >= 20, "a cup held in {cups} of them");
 }
 
 /// Two hands that were left on the same side of the table don't meet on their way to their places.

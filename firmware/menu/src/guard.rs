@@ -6,7 +6,8 @@
 //!   while that is a stop, nothing runs. Each start has a number, and one that is over is not
 //!   begun again.
 //! - **The panel has to be alive.** It raises a count each turn. When that stands still for
-//!   [`PANEL_STILL`] the machine is stopped.
+//!   [`PANEL_STILL`] the machine is stopped. After as long without a turn of its own the guard begins
+//!   nothing that was asked for in that time.
 //! - **Only the live app is heard,** and only for the run it was started for. What it asks is
 //!   allowed or refused whole ([`Kind::allows`]), and never trimmed to fit.
 //! - **The checkup moves nothing:** no run is begun for it, and what it asks is refused.
@@ -14,12 +15,12 @@
 //!   is held to them in the turn it would be sent in.
 
 use tentzhen_dock::brain::{End, State};
-use tentzhen_dock::{Aims, Ended, Message, Readings, Things};
+use tentzhen_dock::{Aims, Answer, Ended, Message, Readings, Things};
 use tentzhen_massage_parts::Wanted;
 use tentzhen_touch::keeper;
 
 use crate::apps::App;
-use crate::care::{Care, Says, Touch};
+use crate::care::{Care, Says, Touch, past_all};
 use crate::kinds::Kind;
 
 /// How long the panel's count may stand still, in milliseconds.
@@ -56,6 +57,8 @@ pub enum Why {
     Panel,
     /// The machine ended it, and says why.
     Machine(Ended),
+    /// The machine wouldn't begin: its stop button is in, or something is wrong with it.
+    Held,
     /// The machine stopped answering, or its answers didn't fit.
     Silent,
     /// It was asked for when it couldn't begin.
@@ -125,8 +128,12 @@ pub struct Guard {
     heard_at: u64,
     now: u64,
     live: Option<(App, u32)>,
+    /// Whether the machine has begun the live app's run.
+    began: bool,
     done: u32,
     why: Option<Why>,
+    /// The last machine that was there, by its kind and serial number.
+    last: Option<(u16, u32)>,
     care: Option<Care>,
     /// What the live app asks of a machine that touches people, until the rules have judged it.
     asked: Option<Wanted>,
@@ -143,8 +150,10 @@ impl Guard {
             heard_at: 0,
             now: 0,
             live: None,
+            began: false,
             done: 0,
             why: None,
+            last: None,
             care: None,
             asked: None,
         }
@@ -178,8 +187,17 @@ impl Guard {
         let alive = now
             .checked_sub(self.beat_at)
             .is_some_and(|still| still < PANEL_STILL);
+        let slept = now
+            .checked_sub(self.now)
+            .is_none_or(|slept| slept >= PANEL_STILL);
         self.now = now;
         self.cares(heard, &order.says);
+        let here = self.end.here().map(|here| (here.kind, here.serial));
+        if here.is_some() && here != self.last {
+            // Why the last run ended is nothing to this one.
+            (self.last, self.why) = (here, None);
+        }
+        self.began |= self.end.state() == State::Running;
 
         if let Some((app, press)) = self.live {
             let on = matches!(self.end.state(), State::Starting | State::Running);
@@ -189,7 +207,9 @@ impl Guard {
                 Some(Why::Key)
             } else if app.moves() && !on || self.end.here().is_none() {
                 Some(match (heard, self.end.last()) {
-                    (Some(_), Some((said, _))) => Why::Machine(said.ended),
+                    (Some(_), Some((said, _))) if self.began => Why::Machine(said.ended),
+                    // What it says ended a run is of one before.
+                    (Some(_), Some((said, _))) if said.answer == Answer::Held => Why::Held,
                     _ => Why::Silent,
                 })
             } else {
@@ -205,8 +225,15 @@ impl Guard {
             && self.live.is_none()
             && press != self.done
         {
-            match self.begin(app) {
-                Ok(()) => (self.live, self.why) = (Some((app, press)), None),
+            let begun = if slept {
+                Err(Why::NotNow)
+            } else {
+                self.begin(app)
+            };
+            match begun {
+                Ok(()) => {
+                    (self.live, self.why, self.began) = (Some((app, press)), None, false);
+                }
                 Err(why) => (self.done, self.why) = (press, Some(why)),
             }
         }
@@ -274,12 +301,14 @@ impl Guard {
         let (Some(kind), Some(here)) = (self.kind(), self.end.here()) else {
             return Err(Refused::NotNow);
         };
-        if !kind.allows(&here.things, aims) {
-            return Err(Refused::Limits);
-        }
+        let allowed = kind.allows(&here.things, aims);
         if self.care.is_some() {
-            self.asked = Some(Wanted::of(aims).ok_or(Refused::Limits)?);
-            return Ok(());
+            let wanted = Wanted::of(aims).filter(|_| allowed);
+            self.asked = Some(wanted.unwrap_or_else(past_all));
+            return wanted.map(|_| ()).ok_or(Refused::Limits);
+        }
+        if !allowed {
+            return Err(Refused::Limits);
         }
         self.end
             .target(kind.hold, *aims)

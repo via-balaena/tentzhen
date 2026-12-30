@@ -166,6 +166,9 @@ impl Together {
                 }
                 let _ = self.brain.target(HOLD, wanted.aims());
             }
+            Turn::Waits(wanted) => {
+                let _ = self.brain.target(HOLD, wanted.aims());
+            }
             // The app is done, and the run is left to run out.
             Turn::Nothing => {}
             Turn::End(end) => {

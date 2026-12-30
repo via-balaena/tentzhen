@@ -172,8 +172,9 @@ fn the_pads_lie_warm_on_one_place_after_another() {
 #[test]
 fn the_hands_go_from_app_to_app_at_rest() {
     let mut all = person(0);
+    all.session.keeper.allows_cups(true);
     let (mut apps, mut rests) = (vec![], vec![]);
-    let (mut rested, mut at) = (0, all.along());
+    let (mut rested, mut at) = (0, all.at());
     all.runs_out(true, |all| {
         if apps.last() != Some(&all.app()) {
             apps.push(all.app());
@@ -182,8 +183,12 @@ fn the_hands_go_from_app_to_app_at_rest() {
             .presses()
             .iter()
             .all(|press| (2_000..4_600).contains(press));
-        let still = all.along().abs_diff(at) < 50;
-        at = all.along();
+        let near = |hand: usize| {
+            let ((a, b), (c, d)) = (all.at()[hand], at[hand]);
+            a.abs_diff(c).max(b.abs_diff(d)) < 50
+        };
+        let still = near(0) && near(1);
+        at = all.at();
         if all.part() == "both hands rest" {
             rested = if light && still { rested + TURN } else { 0 };
         } else if rested > 0 {
@@ -193,12 +198,13 @@ fn the_hands_go_from_app_to_app_at_rest() {
     });
     let strokes = "long strokes";
     let order = [
-        strokes, "warmth", "lotion", strokes, "kneading", "knots", strokes, "lotion", strokes, "",
+        strokes, "warmth", "lotion", strokes, "kneading", "knots", "cups", strokes, "lotion",
+        strokes, "",
     ];
     assert_eq!(apps, order);
     assert_eq!(all.room.judge.comfort.trembles, 0);
     assert!(
-        rests.len() == 8 && rests.iter().all(|ms| *ms >= 500),
+        rests.len() == 9 && rests.iter().all(|ms| *ms >= 500),
         "{rests:?}"
     );
 }

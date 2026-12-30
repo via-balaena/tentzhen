@@ -39,6 +39,9 @@ const APPS: usize = 10;
 const CUPS: usize = 6;
 /// How long the hands rest from one app to the next, in milliseconds.
 const HANDS_OVER: u32 = 600;
+/// How long an app may be refused without a break before the next one has the hands, in
+/// milliseconds. The guard ends the run at five seconds.
+const STUCK: u32 = 3_000;
 
 /// The one that comes in this place.
 const fn app(place: usize) -> Option<App> {
@@ -107,6 +110,8 @@ pub struct Masseur {
     app: Option<App>,
     /// How long the hands still rest before the app gets them, in milliseconds.
     rests: u32,
+    /// How long all that was asked has been refused, in milliseconds.
+    refused: u32,
     /// The person has said "rest", and not yet "go on".
     rested: bool,
 }
@@ -123,6 +128,7 @@ impl Masseur {
             place: 0,
             app: app(0),
             rests: 0,
+            refused: 0,
             rested: false,
         }
     }
@@ -131,6 +137,12 @@ impl Masseur {
         if let Some(app) = &mut self.app {
             app.hears(word);
         }
+    }
+
+    /// Which of them has the hands, counted from the first.
+    #[cfg(test)]
+    pub(crate) const fn place(&self) -> usize {
+        self.place
     }
 
     /// What it is doing, for the person to read.
@@ -170,12 +182,19 @@ impl Masseur {
         {
             app.again();
         }
+        self.refused = if sees.refused.is_some() {
+            self.refused + TURN
+        } else {
+            0
+        };
         // The time counts only once they are light.
         if both::are_light(sees) {
             self.rests = self.rests.saturating_sub(TURN);
         }
         if self.rests == 0 {
-            if let Some((hands, pump)) = self.app.as_mut()?.turn(sees) {
+            if self.refused < STUCK
+                && let Some((hands, pump)) = self.app.as_mut()?.turn(sees)
+            {
                 (wanted.hands, wanted.pump) = (hands, pump);
                 return Some(wanted);
             }
@@ -185,7 +204,7 @@ impl Masseur {
             }
             self.app = app(self.place);
             self.app.as_ref()?;
-            self.rests = HANDS_OVER;
+            (self.rests, self.refused) = (HANDS_OVER, 0);
         }
         wanted.hands = both::rest(sees);
         Some(wanted)

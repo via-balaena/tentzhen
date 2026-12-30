@@ -367,14 +367,13 @@ fn a_rest_stops_the_pump() {
     }
     all.session.keeper.rests(true);
     all.goes(1_000);
-    let (at, pumped) = (all.along(), all.pumped());
-    all.goes(20_000);
-    assert_eq!((all.along(), all.pumped()), (at, pumped));
-    assert!(
-        all.presses()
-            .iter()
-            .all(|press| (2_000..6_500).contains(press))
-    );
+    let (at, pumped) = (all.at(), all.pumped());
+    for _ in 0..20_000 / TURN {
+        all.turn();
+        assert_eq!((all.at(), all.pumped()), (at, pumped));
+        let light = |press: &i32| (2_000..6_500).contains(press);
+        assert!(all.presses().iter().all(light));
+    }
     all.session.keeper.rests(false);
     while all.part() == "warm, along the one side" {
         all.turn();

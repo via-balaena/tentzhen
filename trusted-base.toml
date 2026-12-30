@@ -288,7 +288,7 @@ code = [
     "firmware/menu/src/panel.rs",
     "firmware/menu/src/screen.rs",
 ]
-lines = 1104
+lines = 1152
 
 [[entry]]
 id = "touch-rules"
@@ -309,7 +309,7 @@ code = [
     "firmware/touch/src/session.rs",
     "firmware/massage-parts/src/lib.rs",
 ]
-lines = 1756
+lines = 1787
 
 [[entry]]
 id = "verus"
@@ -498,6 +498,6 @@ proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
 proof_lines = 1149
 
 [count]
-unproved = 16449
+unproved = 16528
 proved = 457
 proof = 2445
