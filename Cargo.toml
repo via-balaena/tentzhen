@@ -12,6 +12,11 @@ repository = "https://github.com/via-balaena/tentzhen"
 [profile.dev.package.tentzhen-littlebit]
 opt-level = 3
 
+# DuckDB's C++ without debug information: on an arm64 Mac its library is 239 MB so, not 1465, and
+# crates/site and all it needs took 47 s to build, not 66 (2026-12-30, one run each).
+[profile.dev.package.libduckdb-sys]
+debug = false
+
 # The pretend massage table's tests go through hours of a table that steps every 2 ms.
 [profile.dev.package.tentzhen-massage]
 opt-level = 3
