@@ -1,17 +1,20 @@
 [package]
 name = "tentzhen-menu"
 version = "0.0.0"
-description = "The brain that docks to machines, before seL4 keeps its parts apart: the panel's menu and keys, the guard's limits, a checkup and three apps, and pretend machines to plug in"
+description = "The brain that docks to machines: the panel's menu and keys, the guard's limits, a checkup and three apps, pretend machines to plug in, and each part with the pages it shares, as it runs in a partition of its own on seL4"
 publish = false
 edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
 # The dock's words, and what the massage table needs: its parts by name, the guard's rules for it,
-# its app, and the pretend table with a person on it, which stands in for a machine.
+# its app, and the pretend table with a person on it, which stands in for a machine. And the pages
+# its parts leave things in for each other: what is in one, and the page itself.
 [dependencies]
 tentzhen-dock = { path = "../dock" }
 tentzhen-massage = { path = "../massage" }
 tentzhen-massage-parts = { path = "../massage-parts" }
 tentzhen-masseur = { path = "../masseur" }
+tentzhen-ninep = { path = "../ninep" }
+tentzhen-pages = { path = "../pages" }
 tentzhen-touch = { path = "../touch" }

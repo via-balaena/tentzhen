@@ -174,3 +174,67 @@ pub const fn channel_pages(first: u64, channel: u64) -> [u64; 2] {
     let own = first.wrapping_add(channel.wrapping_mul(2).wrapping_mul(CHANNEL_STRIDE));
     [own, own.wrapping_add(CHANNEL_STRIDE)]
 }
+
+/// The brain's panel (`docs/machine-dock.md`, stage 2; `tentzhen-brain`): its partition's one
+/// thread, which holds the serial port ([`ARG_UART`]) and a clock ([`ARG_CLOCK`]). As for each of
+/// the brain's parts, the first of its pages is at [`ARG_PAGE`], and each next one
+/// [`CHANNEL_STRIDE`] on, in the order its module here has them ([`panel`]).
+pub const ROLE_PANEL: u64 = 18;
+/// Its guard ([`guard`]), which holds a clock and no other device.
+pub const ROLE_GUARD: u64 = 19;
+/// Its app ([`app`]), which holds no device and no clock.
+pub const ROLE_APP: u64 = 20;
+/// The pretend massage table in the machine's place ([`table`]), which holds a clock.
+pub const ROLE_TABLE: u64 = 21;
+/// The app that is taken over, in the brain's Takeover: the app, until its hands are on someone. In
+/// the Takeover's control it is told besides where its partition maps the guard's page for the
+/// machine ([`ARG_REACHED`]).
+pub const ROLE_APP_TAKEN: u64 = 22;
+/// What that one is told besides, or 0: in the register a clock's address is in, for the roles that
+/// have one.
+pub const ARG_REACHED: usize = 4;
+/// How many pages the stack of each of the brain's parts has. By the sizes the compiler gives of
+/// each function's part of the stack, added along the longest chain of calls, the table's needs
+/// 72,384 bytes, and no other as much (2026-12-30).
+pub const BRAIN_STACK_PAGES: u64 = 32;
+/// How many pages the guard leaves the app what it may read of a person in.
+pub const PERSON_PAGES: u64 = 11;
+
+/// The panel's pages, by their places. What each holds is `firmware/menu`'s to say (`parts`). A
+/// diary is a page of the part's own.
+pub mod panel {
+    pub const ORDER: u64 = 0;
+    pub const WHEEL: u64 = 1;
+    pub const SHOWN: u64 = 2;
+    pub const CANVAS: u64 = 3;
+    pub const DIARY: u64 = 4;
+}
+
+/// The guard's. The person's pages are the last.
+pub mod guard {
+    pub const ORDER: u64 = 0;
+    pub const ASK: u64 = 1;
+    pub const ANSWER: u64 = 2;
+    pub const SHOWN: u64 = 3;
+    pub const LOOK: u64 = 4;
+    pub const SAID: u64 = 5;
+    pub const DIARY: u64 = 6;
+    pub const PERSON: u64 = 7;
+}
+
+/// The app's. The person's pages are the last.
+pub mod app {
+    pub const LOOK: u64 = 0;
+    pub const WHEEL: u64 = 1;
+    pub const ASK: u64 = 2;
+    pub const CANVAS: u64 = 3;
+    pub const DIARY: u64 = 4;
+    pub const PERSON: u64 = 5;
+}
+
+/// The table's.
+pub mod table {
+    pub const SAID: u64 = 0;
+    pub const ANSWER: u64 = 1;
+    pub const DIARY: u64 = 2;
+}

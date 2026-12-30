@@ -47,6 +47,7 @@ use serde_json::Value;
 use tentzhen_system::platform::{Platform, Ranges};
 use tentzhen_system::{Counter, Image, InputSpec, Places, Probe, Sizes, policy};
 
+pub mod brain;
 pub mod exchange;
 pub mod firmware;
 pub mod guard;
@@ -250,6 +251,15 @@ pub enum System {
     /// The Takeover's control: its threads, in an outside partition that holds the controller's
     /// port too, under a policy that allows it that. It is built to be seen failing the check.
     Guard1Breached,
+    /// The brain that docks to machines (`docs/machine-dock.md`, stage 2): its panel, its guard and
+    /// its app, and a pretend massage table, each in a partition of its own ([`brain`]).
+    Brain,
+    /// The same with the app swapped for one that is taken over, and for threads that each try one
+    /// thing it is not allowed, under the same policy: stage 2's Takeover.
+    BrainTaken,
+    /// The Takeover's control: the app that is taken over, in a partition that can write the
+    /// guard's page for the machine too, under a policy that allows it that.
+    BrainReached,
 }
 
 impl System {
@@ -263,6 +273,9 @@ impl System {
             System::Guard1 => "guard1",
             System::Guard1Takeover => "guard1-takeover",
             System::Guard1Breached => "guard1-breached",
+            System::Brain => "brain",
+            System::BrainTaken => "brain-taken",
+            System::BrainReached => "brain-reached",
         }
     }
 
@@ -273,6 +286,7 @@ impl System {
             System::Step3 => "tentzhen-step3",
             System::Step4 | System::Step4Turned => "tentzhen-step4",
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => "tentzhen-guard1",
+            System::Brain | System::BrainTaken | System::BrainReached => "tentzhen-brain",
         }
     }
 
@@ -290,6 +304,9 @@ impl System {
             (System::Guard1 | System::Guard1Takeover, Machine::Star64) => policy::GUARD1_STAR64,
             (System::Guard1Breached, Machine::Virt) => policy::GUARD1_BREACHED,
             (System::Guard1Breached, Machine::Star64) => policy::GUARD1_BREACHED_STAR64,
+            // Built for QEMU alone ([`System::for_the_board`]).
+            (System::Brain | System::BrainTaken, _) => policy::BRAIN,
+            (System::BrainReached, _) => policy::BRAIN_REACHED,
         }
     }
 
@@ -326,6 +343,14 @@ impl System {
                 self == System::Guard1Breached,
             )
             .map(|(spec, _)| (spec, vec![], vec![])),
+            System::Brain | System::BrainTaken | System::BrainReached => {
+                let app = match self {
+                    System::Brain => tentzhen_system::BrainApp::Honest,
+                    System::BrainTaken => tentzhen_system::BrainApp::Taken,
+                    _ => tentzhen_system::BrainApp::Reaches,
+                };
+                tentzhen_system::brain(image, sizes, app).map(|(spec, _)| (spec, vec![], vec![]))
+            }
         }
     }
 
@@ -347,21 +372,45 @@ impl System {
     pub fn runs_on(self, kernel: Kernel) -> bool {
         match self {
             System::Step0 => true,
-            System::Guard1Breached | System::Step4Turned => kernel == Kernel::Verified,
+            System::Guard1Breached | System::Step4Turned | System::BrainReached => {
+                kernel == Kernel::Verified
+            }
             System::Step1
             | System::Step3
             | System::Step4
             | System::Guard1
-            | System::Guard1Takeover => kernel != Kernel::WithFpu,
+            | System::Guard1Takeover
+            | System::Brain
+            | System::BrainTaken => kernel != Kernel::WithFpu,
         }
+    }
+
+    /// Whether it is built for the board. Step 4's control is run on QEMU alone. So is the brain:
+    /// its machine is a pretend one in a partition, and on the board it is to be at the end of a
+    /// wire (`docs/machine-dock.md`, stage 3).
+    pub fn for_the_board(self) -> bool {
+        self != System::Step4Turned && !self.is_the_brain_s()
+    }
+
+    /// Whether it is one of the brain's, whose runs are [`brain`]'s.
+    pub fn is_the_brain_s(self) -> bool {
+        matches!(
+            self,
+            System::Brain | System::BrainTaken | System::BrainReached
+        )
     }
 
     /// Whether it is one of the pump guard's, whose runs are [`guard`]'s.
     pub fn is_the_guard_s(self) -> bool {
         match self {
-            System::Step0 | System::Step1 | System::Step3 | System::Step4 | System::Step4Turned => {
-                false
-            }
+            System::Step0
+            | System::Step1
+            | System::Step3
+            | System::Step4
+            | System::Step4Turned
+            | System::Brain
+            | System::BrainTaken
+            | System::BrainReached => false,
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => true,
         }
     }
@@ -439,7 +488,10 @@ impl System {
             | System::Step4Turned
             | System::Guard1
             | System::Guard1Takeover
-            | System::Guard1Breached => None,
+            | System::Guard1Breached
+            | System::Brain
+            | System::BrainTaken
+            | System::BrainReached => None,
         }
     }
 
@@ -1438,7 +1490,7 @@ pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
 /// refused before anything is built ([`System::runs_on`]), and so is step 4's control, which
 /// is run on QEMU alone. It loads nothing.
 pub fn build_board(env: &Env, kernel: Kernel, system: System) -> Result<PathBuf> {
-    if system == System::Step4Turned {
+    if !system.for_the_board() {
         return Err(format!("{} is built for QEMU alone", system.name()));
     }
     if !system.runs_on(kernel) {
@@ -1796,6 +1848,12 @@ pub fn build_and_boot(kernel: Kernel, system: System) -> Result<Vec<String>> {
     if system.is_the_guard_s() {
         return Err(format!(
             "{}'s run is a conversation with its controller: guard::check",
+            system.name()
+        ));
+    }
+    if system.is_the_brain_s() {
+        return Err(format!(
+            "{}'s run is worked by keys: brain::check",
             system.name()
         ));
     }

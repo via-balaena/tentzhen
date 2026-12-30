@@ -171,7 +171,7 @@ board's own ("Stage 1 for the board").
 | what | grade | shown by |
 |---|---|---|
 | The serial driver (`ns16550`) now reads as well as writes, by polling. It takes a byte only when the chip says one waits, in the order they came. When the chip reports a byte lost or come in wrong, it gives the report, once, and no byte beside it | `tested` | `received_bytes_come_in_their_order_each_after_one_look_at_the_status`, `a_byte_lost_with_no_queue_is_reported_once_and_no_byte_beside_it`, `a_byte_lost_past_a_full_queue_is_reported_once_and_costs_the_one_waiting`, `each_status_gives_its_byte_or_its_report` |
-| The clock's driver (`goldfish-rtc`) gives the time in nanoseconds, its two halves of one moment, and touches no register but the time's two | `tested` | `the_two_halves_are_of_one_moment`, `the_time_is_its_two_halves_low_read_first`, `the_mapped_registers_refuse_every_offset_but_the_two` |
+| The clock's driver (`goldfish-rtc`) gives the time in nanoseconds, its two halves of one moment, and touches no register but the time's two. That is so while nothing else reads that clock, which here the policy keeps | `tested` | `the_two_halves_are_of_one_moment`, `the_time_is_its_two_halves_low_read_first`, `the_mapped_registers_refuse_every_offset_but_the_two` |
 
 Each rule in their code was broken on purpose, 37 ways, and a test failed for each (2026-12-25).
 

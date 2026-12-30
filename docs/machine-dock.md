@@ -187,7 +187,7 @@ hears makes sense (stage 2).
 **Stage 2's parts** (2026-12-29), in `firmware/menu`: the panel, the guard, the checkup, the apps
 and the pretend machines, with the dock's words between the guard and the machine. They take turns
 in one program on a computer, so that the menu and the keys can be tried. **Nothing keeps them apart
-there but the program's own manners.** That is seL4's to do, and no partition runs them yet.
+there but the program's own manners.** That is seL4's to do, and below it does, on QEMU.
 
 There are three pretend machines, each with an app:
 
@@ -222,6 +222,52 @@ and stop at once and miss nothing, so how well a real machine follows a path is 
 **The times it uses,** each a first guess to be tried: a target holds for 100 ms, the panel's count
 may stand still for 100 ms, and the keys have to be quiet for half a second. **The wheel is not the
 arrow keys:** one of those sends several bytes, and the first would be a Stop.
+
+**Stage 2 on QEMU, begun** (2026-12-30), in `riscv-computer/brain`: the panel, the guard, the apps
+and the pretend massage table, each in a partition of its own on seL4's verified kernel. A round of
+the schedule is 12 ms, of which the panel and the guard get 2 each and the app and the table 4. The
+panel has the serial port. The app has no device and no clock, and its only way to the table is to
+ask the guard, in a page.
+
+| what, on QEMU | grade | shown by |
+|---|---|---|
+| Someone lies down, the hands look them over and press on them, and a key stops it: the table's run is off within a round of when the panel took the key, and both hands go to their places | `tested` | `a_key_stops_the_brain_s_table_in_the_same_round_and_nobody_is_harmed` |
+| **Takeover:** the same with the app hostile from the moment its hands are on someone. It holds up no stop, and none of the judge's lines is crossed | `tested` | `an_app_of_the_brain_s_that_is_taken_over_harms_nobody_and_can_t_hold_up_a_stop` |
+| **Its control:** when that app can also write the page the guard speaks to the machine by, the table goes on after a stop and lines are crossed | `tested` | `an_app_that_can_write_the_guard_s_page_keeps_the_table_going` |
+| Writing a page it may only read, and reading the serial port, the clock and the processor's counter: the kernel stops each, and the debug kernel, on which this is run, reports it | `tested` | `what_the_brain_s_taken_over_app_is_not_allowed_is_reported_stopped` |
+| The description gives each page one part that writes it and one that reads it | `tested` | `the_brain_is_four_partitions_and_each_page_has_one_that_writes_it` |
+
+What one run of each gave (2026-12-30; the tests hold bounds and not these figures):
+
+| run | after a key | hardest press | judge's lines crossed |
+|---|---|---|---|
+| the brain | off in 8 ms | 8.7 N | 0 |
+| taken over, 429,627 hostile turns | off in 8 ms | 8.8 N | 0 |
+| the control | still on 5 s later | 22 N | 3 |
+
+**To run it,** from `riscv-computer/`: `cargo xtask test brain`, then `brain-taken` and
+`brain-reached`. Each builds the system, types the keys itself and says what it saw.
+
+**What it doesn't show.** The apps share one partition, so nothing keeps one app from another, and
+no app that was not started has been tried. No part was hung there. The slider and the plotter were
+not run there. The times are the schedule's, by QEMU's count of instructions at 2 ns each, and no
+real computer's; and how long a key takes to reach the panel is not in them. Each result is of one
+run with one person on the table, and one hostile app.
+
+**What running it apart found,** which one program on the Mac had not:
+
+- **The pages were too slow.** Written out a byte at a time and then copied, what the guard lets the
+  app read of the person took so long that one of the guard's turns was cut in five by the schedule.
+  Each field is now a word of its own, written in place (`firmware/pages`). postcard and zerocopy
+  are made for such things (their lines on crates.io, 2026-12-30; neither was read). Ours is one
+  more thing the guard trusts, and so would theirs be.
+- **A clock that several read can jump.** QEMU's clock keeps the high half of its time from the last
+  read of the low half, by whoever it was. A partition stopped between the two got a time 4.3
+  seconds ahead, and the guard ended the run. The three that share it now read both halves until the
+  high one is the same twice (`a_time_is_right_wherever_another_reads_the_clock_meanwhile`).
+- **The app's stack overflowed,** by reading the person's map as a value. It is read in place now,
+  and each stack has as many pages with nothing in them below it, so that an overflow is a fault.
+- **The app thinks too long at once** ("Open", "The app's long turns"). This one is not fixed.
 
 ## Is the dock's language just Rust?
 
@@ -313,6 +359,15 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   whether it carries the brain's power.
 - **Starting by itself (later).** Today the Mac loads the board's RAM each time. A brain that is
   carried has to start from its own storage.
+- **The app's long turns (before stage 3).** To find where its hands may go, the massage tries every
+  way along the back in one turn. The first such turn took four or five rounds on QEMU, 48 to 60 ms
+  of the 100 that a target holds. With QEMU's processor at half the speed it took more than the 100,
+  and the machine stopped by itself, as it should when an app is silent. Timed on a Mac, a whole
+  massage had more of them, the longest 50 times a usual turn. (All seen 2026-12-30 by hand; no test
+  holds it.) How fast the board is at this is `unknown`. The search is to be spread over many turns.
+- **The guard's time (stage 3).** Its longest turn on QEMU was 0.9 ms of its 2, and 1.7 at half the
+  speed (the same day, by hand). In every round it writes all that the app may read of the person
+  again, over 10,000 words.
 - **The next machine (stage 2).** A massage table, as a pretend one, since this brain is for
   machines a person is with (`massage-table.md`, a draft). It asks more of the dock than the slider
   and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine

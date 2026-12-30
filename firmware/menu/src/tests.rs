@@ -3,6 +3,7 @@
 
 extern crate std;
 
+mod parts;
 mod table;
 
 use std::vec::Vec;
@@ -1001,6 +1002,18 @@ struct Terminal {
     bytes: usize,
 }
 
+impl Terminal {
+    fn new() -> Self {
+        Self {
+            cells: [[b'~'; WIDTH]; HEIGHT],
+            row: 0,
+            column: 0,
+            escape: None,
+            bytes: 0,
+        }
+    }
+}
+
 impl Out for Terminal {
     fn put(&mut self, byte: u8) {
         self.bytes += 1;
@@ -1025,13 +1038,7 @@ impl Out for Terminal {
 
 #[test]
 fn the_terminal_comes_to_show_the_page_and_no_turn_sends_more_than_it_may() {
-    let mut terminal = Terminal {
-        cells: [[b'~'; WIDTH]; HEIGHT],
-        row: 0,
-        column: 0,
-        escape: None,
-        bytes: 0,
-    };
+    let mut terminal = Terminal::new();
     let mut screen = Screen::new();
     for most in [CELL, 23, 138] {
         let mut world = moving(1);

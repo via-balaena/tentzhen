@@ -20,7 +20,12 @@
 # (`proof`, which only the prover reads). `lines` is the code without its lines for Verus alone,
 # which are its contracts, the marks beside them and what it uses of the proof, and `proof_lines`
 # is the proof's files and those lines (`lines_for_verus`, in crates/records). A file is listed
-# once in this file. `[count]`, last, is the three sums: our code that nothing
+# once in this file.
+#
+# Code of ours that is built into a system and that nothing rests on is no entry either: it is
+# listed under `[[untrusted]]`, with why nothing rests on it (`because`), and is in no count.
+#
+# `[count]`, last, is the three sums: our code that nothing
 # proves, our code that is proved, and proof. crates/records refuses the file unless each is the
 # sum of what is listed, and CI recounts what is listed from the files
 # (`our_proved_code_and_its_proof_have_the_lines_given`).
@@ -171,7 +176,8 @@ timekeeper takes of its own turns in the schedule (turns), by QEMU's clock or th
 timer, \
 the pump guard's stage 1 partitions, for QEMU and for the board \
 (riscv-computer/guard1), with the threads its Takeover swaps in, \
-the reader of QEMU's clock that its pump side uses there (goldfish-rtc), the clock its pump side \
+the reader of QEMU's clock that its pump side uses there (goldfish-rtc), and three of the \
+brain's parts at once, the clock its pump side \
 makes of the board's timer, which has counted there (jh7110-timer), the pump side's \
 own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
@@ -184,13 +190,16 @@ client's side to a bound, docs/riscv-computer.md, "Step 4 has begun"; the lines 
 include the Kani harnesses, which are in those files, and the attributes that mark its types \
 and constants for Verus), and the console that marks each line with its channel \
 and shows each channel the files a word says, \
-with the script its clients run (firmware/console), and what \
+with the script its clients run (firmware/console), the partitions of the brain that docks to \
+machines (riscv-computer/brain), with the threads its Takeover and its control swap in, whose \
+parts are `dock-parts`, and what \
 their threads find in their registers at their first instruction (partition-abi)."""
 code = [
     "riscv-computer/step0/src/main.rs",
     "riscv-computer/step1/src/main.rs",
     "riscv-computer/step3/src/main.rs",
     "riscv-computer/step4/src/main.rs",
+    "riscv-computer/brain/src/main.rs",
     "riscv-computer/turns/src/lib.rs",
     "riscv-computer/guard1/src/main.rs",
     "riscv-computer/goldfish-rtc/src/lib.rs",
@@ -204,7 +213,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 4491
+lines = 4864
 
 [[entry]]
 id = "nine-p-layout"
@@ -273,22 +282,48 @@ assumes = """
 The brain's own trusted parts, ours, which nothing proves (firmware/menu; docs/machine-dock.md, \
 "What is built"): the guard, with the check of one place against both sides' limits and the brain's \
 files for the three kinds of machine it can move, and what it keeps for one that touches people; \
-the panel, with what each key does; and the screen. Tests hold their rules, with all the parts in one program on a computer, where nothing \
-keeps the parts apart: that is seL4's to do, and no partition runs them yet. The limits in the \
-files are for pretend machines and are made up. The apps are not in this entry, since what they \
-ask is checked and not trusted, and nor are the pretend machines, the massage table with its \
-person and its judge among them (firmware/massage), and the program that gives each part its turn, \
-which only the tests and a person at a terminal use. What the judge finds no harm in is what its \
-own lines call none, and most of those are made up."""
+the panel, with what each key does; the screen; the panel and the guard with the pages each \
+shares, as each runs in a partition of its own; and how a thing is written in a page and read \
+from one that another part, which may be hostile, wrote (firmware/pages). Tests hold their rules, \
+with all the parts in one program on a computer, where nothing keeps the parts apart. That is \
+seL4's to do, and the brain's partitions run them on QEMU (riscv-computer/brain). The limits in \
+the files are for pretend machines and are made up. The apps are not in this entry, since what \
+they ask is checked and not trusted (`brain-apps`)."""
 code = [
     "firmware/menu/src/lib.rs",
     "firmware/menu/src/care.rs",
     "firmware/menu/src/guard.rs",
     "firmware/menu/src/kinds.rs",
     "firmware/menu/src/panel.rs",
+    "firmware/menu/src/parts.rs",
     "firmware/menu/src/screen.rs",
+    "firmware/pages/src/lib.rs",
 ]
-lines = 1152
+lines = 1775
+
+[[entry]]
+id = "pretend-machines"
+assumes = """
+What the tests of the brain's parts take for a machine and for harm, ours, which nothing proves: \
+the pretend massage table with its person and its judge (firmware/massage), the table with its \
+pages and its diary, and the app with its own, as each runs in a partition (outside.rs), the other \
+two pretend machines, the program that gives each part its turn on a computer (world.rs), and what \
+an app that was taken over does (wild.rs). The brain doesn't rest on them. What is said of it \
+does: that nobody is harmed is that the judge's lines were not crossed, and most of those are \
+made up; that a run is off is the table's own word; and an app that was taken over is as bad as wild.rs \
+makes it, and no worse."""
+code = [
+    "firmware/massage/src/lib.rs",
+    "firmware/massage/src/body.rs",
+    "firmware/massage/src/judge.rs",
+    "firmware/massage/src/room.rs",
+    "firmware/massage/src/table.rs",
+    "firmware/menu/src/outside.rs",
+    "firmware/menu/src/pretend.rs",
+    "firmware/menu/src/wild.rs",
+    "firmware/menu/src/world.rs",
+]
+lines = 1949
 
 [[entry]]
 id = "touch-rules"
@@ -309,7 +344,7 @@ code = [
     "firmware/touch/src/session.rs",
     "firmware/massage-parts/src/lib.rs",
 ]
-lines = 1937
+lines = 1955
 
 [[entry]]
 id = "verus"
@@ -347,7 +382,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2471
+lines = 2713
 
 [[entry]]
 id = "riscv-computer-build"
@@ -379,6 +414,9 @@ schedule and the kernel's tick, on QEMU, whose time it sets to the count of inst
 and over the board's serial port, where it starts the image as it starts the guard's (tested \
 against the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 3 has begun") \
 (turns.rs), \
+and for the brain that docks to machines types the keys of the person at its terminal, reads the \
+panel's screen, and takes from QEMU's memory what each part wrote of itself in its diary, by which \
+it says how long a stop took and whether anyone was harmed (brain.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
 line's mark, and holds each client's lines to its name and what the description's view of the \
 console is to give it, on QEMU and, for step 4, over the board's \
@@ -399,6 +437,7 @@ options it changes and the second stage to holding the OpenSBI built, and holds 
 the bytes recorded in it (no test sees that it calls any of these five; the test that builds \
 compares the two files with the recorded bytes itself, and reads the script it changed)."""
 code = [
+    "riscv-computer/xtask/src/brain.rs",
     "crates/well/src/controller.rs",
     "crates/well/src/levels.rs",
     "crates/well/src/lib.rs",
@@ -411,7 +450,7 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 4691
+lines = 5182
 
 [[entry]]
 id = "board-firmware"
@@ -497,7 +536,32 @@ lines = 271
 proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
 proof_lines = 1149
 
+[[untrusted]]
+id = "brain-apps"
+because = """
+The apps of the brain that docks to machines, the massage among them. The guard checks each thing \
+an app asks, and an app that was taken over crossed none of the judge's lines and held up no stop \
+(`brain-takeover` and `brain-wild` in riscv-computer/dock.toml). A bad one can still move a \
+machine badly in any way the limits allow, and it can stop asking, and then the machine stops. The \
+last file is for playing with at a terminal, and no system has it."""
+code = [
+    "firmware/masseur/src/lib.rs",
+    "firmware/masseur/src/both.rs",
+    "firmware/masseur/src/conductor.rs",
+    "firmware/masseur/src/cups.rs",
+    "firmware/masseur/src/hand.rs",
+    "firmware/masseur/src/kneading.rs",
+    "firmware/masseur/src/knots.rs",
+    "firmware/masseur/src/lotion.rs",
+    "firmware/masseur/src/strokes.rs",
+    "firmware/masseur/src/view.rs",
+    "firmware/masseur/src/warmth.rs",
+    "firmware/menu/src/apps.rs",
+    "firmware/menu/src/path.rs",
+    "firmware/menu/examples/play.rs",
+]
+
 [count]
-unproved = 16678
+unproved = 20374
 proved = 457
 proof = 2445

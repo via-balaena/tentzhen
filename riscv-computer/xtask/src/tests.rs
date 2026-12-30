@@ -7179,3 +7179,199 @@ fn step4_is_built_for_the_board_under_the_policy_it_has_on_qemu() {
     );
     assert!(!not_built.exists(), "{}", not_built.display());
 }
+
+/// Each of the brain's parts did every turn but its first within its time in a round, and used no
+/// more than two thirds of its stack.
+fn had_time_and_room(diaries: &brain::Diaries) {
+    let panel = diaries.panel.unwrap().turns;
+    let (guard, table) = (diaries.guard.unwrap(), diaries.table.unwrap().turns);
+    let (app, stack) = (
+        diaries.app.unwrap(),
+        (tentzhen_partition_abi::BRAIN_STACK_PAGES * 4096) as u32,
+    );
+    // A kernel tick is two milliseconds.
+    let ticks = tentzhen_system::BRAIN_TICKS.map(|(_, ticks)| u32::try_from(ticks).unwrap());
+    for (turns, ticks) in [(panel, ticks[0]), (guard, ticks[1]), (table, ticks[3])] {
+        assert!((1..2_000 * ticks).contains(&turns.longest), "{turns:?}");
+        assert!((1..stack / 3 * 2).contains(&turns.stack), "{turns:?}");
+    }
+    assert!((1..stack / 3 * 2).contains(&app.stack), "{app:?}");
+    // One each round, from the first round of them all to the last.
+    assert!(panel.turns.abs_diff(guard.turns) <= 2 && panel.turns.abs_diff(table.turns) <= 60);
+}
+
+/// Stage 2 of the brain that docks to machines (`docs/machine-dock.md`), on QEMU with the verified
+/// kernel: its panel, its guard and its app, and a pretend massage table, each in a partition of
+/// its own. The build tool types the keys. Someone lies down, the hands look them over, a helper
+/// says that the map is right, and the hands press on them. Then a key stops it: the table's run is
+/// off in the same round of the schedule, and both hands go to their places. The judge in the
+/// pretend room saw nobody harmed ([`brain::check`]).
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn a_key_stops_the_brain_s_table_in_the_same_round_and_nobody_is_harmed() {
+    let seen = brain::check(System::Brain).unwrap();
+    assert!(seen.stop.unwrap() <= brain::ROUND);
+    had_time_and_room(&seen.diaries);
+}
+
+/// Its Takeover: the app is taken over while its hands press on someone, and then asks for whatever
+/// might do harm, thousands of times a second. A key 5 seconds later stops the table in the same
+/// round as it does without, and nobody is harmed.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn an_app_of_the_brain_s_that_is_taken_over_harms_nobody_and_can_t_hold_up_a_stop() {
+    let seen = brain::check(System::BrainTaken).unwrap();
+    assert!(seen.stop.unwrap() <= brain::ROUND);
+    assert!(seen.diaries.wild() > 10_000);
+    had_time_and_room(&seen.diaries);
+}
+
+/// The Takeover's control: with the guard's page for the machine to write as well, the same app
+/// keeps the table going for 5 seconds after the panel wants it stopped, and the judge sees someone
+/// harmed. So the runs above would show either, were it so. None of the brain's systems is built
+/// for the board.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn an_app_that_can_write_the_guard_s_page_keeps_the_table_going() {
+    let seen = brain::check(System::BrainReached).unwrap();
+    assert!(seen.stop.is_none() && seen.on >= 5_000);
+    assert!(seen.diaries.table.unwrap().harms > 0);
+
+    let (env, _) = Env::new().unwrap();
+    for system in [System::Brain, System::BrainTaken, System::BrainReached] {
+        let not_built = system.dir(&env, Kernel::Verified, Machine::Star64);
+        assert_eq!(
+            build_board(&env, Kernel::Verified, system).unwrap_err(),
+            format!("{} is built for QEMU alone", system.name())
+        );
+        assert!(!not_built.exists(), "{}", not_built.display());
+    }
+}
+
+/// On the debug kernel, which reports every fault: none of the brain's parts has one in its first
+/// three seconds.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn none_of_the_brain_s_parts_faults() {
+    brain::faults(System::Brain).unwrap();
+}
+
+/// And in its Takeover each of four threads in the app's partition is reported stopped at what it
+/// tries: to write a page of the guard's that it can only read, to read the serial port where the
+/// panel has it, to read the clock where the kernel has it, and to read the time.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn what_the_brain_s_taken_over_app_is_not_allowed_is_reported_stopped() {
+    brain::faults(System::BrainTaken).unwrap();
+}
+
+/// The brain's three systems are built from one program, for QEMU alone, the first two under one
+/// policy. Their runs are [`brain`]'s: nothing else runs them.
+#[test]
+fn the_brain_s_systems_have_their_own_names_one_program_and_no_board() {
+    let all = [System::Brain, System::BrainTaken, System::BrainReached];
+    assert_eq!(
+        all.map(System::name),
+        ["brain", "brain-taken", "brain-reached"]
+    );
+    assert_eq!(
+        all.map(|system| system.policy(Machine::Virt)),
+        [policy::BRAIN, policy::BRAIN, policy::BRAIN_REACHED]
+    );
+    for system in all {
+        assert_eq!(system.partition(), "tentzhen-brain");
+        assert!(system.is_the_brain_s() && !system.is_the_guard_s() && !system.for_the_board());
+        assert!(system.shows().is_none() && !system.runs_on(Kernel::WithFpu));
+        assert!(system.runs_on(Kernel::Verified));
+        assert_eq!(
+            system.runs_on(Kernel::Debug),
+            system != System::BrainReached
+        );
+        for kernel in [Kernel::Verified, Kernel::Debug, Kernel::WithFpu] {
+            assert_eq!(system.markers(kernel, &[], &[]), None);
+            assert_eq!(
+                build_and_boot(kernel, system),
+                Err(format!(
+                    "{}'s run is worked by keys: brain::check",
+                    system.name()
+                ))
+            );
+        }
+    }
+    let others = [System::Step0, System::Step4, System::Guard1Takeover];
+    assert!(
+        others
+            .iter()
+            .all(|system| !system.is_the_brain_s() && system.for_the_board())
+    );
+    assert!(!System::Step4Turned.for_the_board());
+    assert_eq!(
+        brain::faults(System::BrainReached),
+        Err("brain-reached isn't run on the debug kernel".to_string())
+    );
+}
+
+/// The terminal shows what the panel's screen has, by the bytes it sends, and refuses what the
+/// panel never sends.
+#[test]
+fn the_terminal_shows_the_panel_s_screen_and_takes_nothing_else() {
+    use tentzhen_menu::screen::{HEIGHT, Out, Screen, WIDTH};
+    struct Bytes(Vec<u8>);
+    impl Out for Bytes {
+        fn put(&mut self, byte: u8) {
+            self.0.push(byte);
+        }
+    }
+    let mut screen = Screen::new();
+    screen.text(0, 0, b"first");
+    screen.text(HEIGHT - 1, WIDTH - 4, b"last");
+    screen.text(12, 0, b"app| you pressed a key");
+    let mut sent = Bytes(b"\x1b[2J".to_vec());
+    while screen.send(&mut sent, 138) {}
+    let mut terminal = brain::Terminal::default();
+    for byte in b"\x1b[3;1Hwhat was there".iter().chain(&sent.0) {
+        terminal.take(*byte).unwrap();
+    }
+    let rows = terminal.rows();
+    assert_eq!(
+        (rows.len(), &rows[0][..], &rows[2][..]),
+        (HEIGHT, "first", "")
+    );
+    assert_eq!(rows[HEIGHT - 1], format!("{}last", " ".repeat(WIDTH - 4)));
+    assert!(terminal.says("first") && !terminal.says("key"));
+
+    let refused = |bytes: &[u8]| {
+        let mut terminal = brain::Terminal::default();
+        bytes.iter().find_map(|byte| terminal.take(*byte).err())
+    };
+    for (bytes, why) in [
+        (&b"\n"[..], "the panel sent 0x0a"),
+        (b"\x80", "the panel sent 0x80"),
+        (b"\x1b[2K", "the panel sent the escape \"[2K\""),
+        (b"\x1b[0;1H", "the panel sent the escape \"[0;1H\""),
+        (b"\x1b[1H", "the panel sent the escape \"[1H\""),
+        (b"\x1b[25;1Hx", "the panel wrote off the screen"),
+        (b"\x1b[1;61Hx", "the panel wrote off the screen"),
+    ] {
+        assert_eq!(refused(bytes).as_deref(), Some(why), "{bytes:?}");
+    }
+    assert!(refused(b"\x1b[111111111").is_some());
+    assert_eq!(refused(b"\x1b[24;60Hx"), None);
+}
+
+/// The kernel's reports are found among the screen's bytes, wherever one begins.
+#[test]
+fn a_report_is_a_line_of_its_own_among_the_screen_s_bytes() {
+    let raw = format!(
+        "before\r\n{}\x1b[1;1HTENTZHEN Caught cap fault in send phase at address 0\r\nwhile\r\n\x1b[2;1Hmore",
+        guard::last_before_threads(Kernel::Debug)
+    );
+    assert_eq!(
+        brain::after(raw.as_bytes(), Kernel::Debug),
+        [
+            "\x1b[1;1HTENTZHEN",
+            "Caught cap fault in send phase at address 0",
+            "while"
+        ]
+    );
+}

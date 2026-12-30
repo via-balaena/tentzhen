@@ -10,6 +10,7 @@
 
 use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{FEET, Felt, HANDS, Tool, Wanted};
+use tentzhen_pages::shared;
 
 pub const PATCH: i32 = 20_000;
 pub const ROWS: usize = 40;
@@ -110,6 +111,10 @@ pub struct Map {
     /// How far the person has moved since, along and across.
     moved: (i32, i32),
 }
+
+// The guard leaves it in a page for the app.
+shared!(struct Lines { hips, neck, middle });
+shared!(struct Map { high, kept_off, sides, lines, moved });
 
 /// The middle of a patch.
 pub fn middle(row: usize, column: usize) -> (i32, i32) {

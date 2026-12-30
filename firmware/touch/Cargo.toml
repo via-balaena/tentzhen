@@ -11,6 +11,7 @@ repository.workspace = true
 [dependencies]
 tentzhen-dock = { path = "../dock" }
 tentzhen-massage-parts = { path = "../massage-parts" }
+tentzhen-pages = { path = "../pages" }
 
 # The pretend table, the person on it and the judge, which know nothing of this crate.
 [dev-dependencies]

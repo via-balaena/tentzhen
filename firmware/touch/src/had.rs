@@ -2,6 +2,7 @@
 //! lie there, whatever runs or stops.
 
 use tentzhen_massage_parts::{HandFelt, Tool};
+use tentzhen_pages::shared;
 
 use crate::map::{Area, COLUMNS, ROWS, before, covered, touching, whole};
 
@@ -72,6 +73,10 @@ pub struct Account {
     waited: u32,
 }
 
+// The guard leaves it in a page for the app.
+shared!(struct Had { touched, moderate, load, cup, cupped, vibrated, lotion });
+shared!(struct Account { had, pumped, on_pad, waited });
+
 impl Default for Account {
     fn default() -> Self {
         Self::new()
@@ -79,7 +84,7 @@ impl Default for Account {
 }
 
 impl Account {
-    pub fn new() -> Self {
+    pub const fn new() -> Self {
         let none = Had {
             touched: 0,
             moderate: 0,

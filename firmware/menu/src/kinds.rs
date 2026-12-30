@@ -6,6 +6,7 @@
 
 use tentzhen_dock::{Aim, Aims, Does, Thing, Things, Unit};
 use tentzhen_massage_parts::{HAND, PARTS, SHARED};
+use tentzhen_pages::{Eye, Pen, Put, Take, Words};
 
 use crate::apps::App;
 
@@ -37,6 +38,20 @@ pub struct Kind {
     pub shows: &'static [usize],
     /// Whether it touches people, and is held to the rules for that ([`crate::care`]) besides.
     pub touches: bool,
+}
+
+/// In a page a kind is its number, since both ends have the same files.
+impl Put for Kind {
+    fn put<W: Words>(&self, pen: &mut Pen<W>) {
+        self.number.put(pen);
+    }
+}
+
+impl Take for &'static Kind {
+    fn take<W: Words>(eye: &mut Eye<W>) -> Option<Self> {
+        let number = u16::take(eye)?;
+        KINDS.iter().find(|kind| kind.number == number)
+    }
 }
 
 /// A carriage on a rail with a pump on it.

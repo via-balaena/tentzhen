@@ -72,14 +72,18 @@ jobs:
               # Project #7's QEMU tests build riscv-computer/, what its build tool fetches, the
               # pump guard's pump side (firmware/pump-guard), which the guard's partition runs,
               # 9P's messages and the console (firmware/ninep, firmware/console), which step 4's
-              # partitions run, and the simulated well (crates/well), which the build tool plays
-              # as the guard's controller; their manifests take their edition from the root
+              # partitions run, the simulated well (crates/well), which the build tool plays as the
+              # guard's controller, and the brain's parts with the pretend massage table
+              # (firmware/menu, dock, pages, touch, masseur, massage, massage-parts), which the
+              # brain's partitions run; their manifests take their edition from the root
               # Cargo.toml; Cargo reads a .cargo folder in each folder above it, and
               # .gitattributes changes the bytes git checks out. That they read nothing else in
               # the repo is `unknown`.
               case "$f" in
                 riscv-computer/* | firmware/pump-guard/* | firmware/ninep/* | \
-                  firmware/console/* | crates/well/* | Cargo.toml | \
+                  firmware/console/* | crates/well/* | firmware/menu/* | firmware/dock/* | \
+                  firmware/pages/* | firmware/touch/* | firmware/masseur/* | \
+                  firmware/massage/* | firmware/massage-parts/* | Cargo.toml | \
                   .github/* | .cargo/* | .gitattributes) qemu=true ;;
               esac
               # The repo root is on the tests' import path (gateware/conftest.py), so a module or

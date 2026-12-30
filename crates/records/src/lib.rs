@@ -331,6 +331,19 @@ pub struct Proved {
     pub record: String,
 }
 
+/// Code of ours that is built into a system and that nothing rests on: what it asks for is checked
+/// by code that is trusted. It is in the trusted base's file so that no file is in a system unseen,
+/// and it is in no count.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct Untrusted {
+    pub id: String,
+    /// Why nothing rests on it, and what shows that.
+    pub because: String,
+    /// Its Rust files, from the repo root. A file is listed once in the file.
+    pub code: Vec<String>,
+}
+
 /// The count: the lines of our code that nothing proves (every entry's `lines`), of our code
 /// that is proved (every [`Proved`]'s `lines`), and of proof (their `proof_lines`). Given in the
 /// file, and refused on load unless each is that sum.
@@ -429,6 +442,8 @@ struct TrustedBase {
     entry: Vec<Trusted>,
     #[serde(default)]
     proved: Vec<Proved>,
+    #[serde(default)]
+    untrusted: Vec<Untrusted>,
     count: Option<Count>,
 }
 
@@ -541,6 +556,8 @@ pub struct Catalogue {
     pub trusted_base: Vec<Trusted>,
     /// Our code that a proof holds, in the trusted base's file, in its order.
     pub proved: Vec<Proved>,
+    /// Our code that nothing rests on, in the trusted base's file, in its order.
+    pub untrusted: Vec<Untrusted>,
     /// The trusted base's count of lines, when the file gives one.
     pub count: Option<Count>,
     /// Every file exactly as read, the trusted base then records then drawings then site documents
@@ -795,6 +812,7 @@ impl Catalogue {
         let TrustedBase {
             entry: mut trusted_base,
             mut proved,
+            untrusted,
             count,
         } = toml::from_str(&base.text).map_err(|e| format!("{}: {e}", base.path))?;
         for e in &mut trusted_base {
@@ -886,6 +904,42 @@ impl Catalogue {
                 }
             }
         }
+        for (i, u) in untrusted.iter().enumerate() {
+            if !plain(&u.id) {
+                return Err(format!(
+                    "{}: id {:?} must be lowercase letters, digits and hyphens",
+                    base.path, u.id
+                ));
+            }
+            if untrusted[..i].iter().any(|d| d.id == u.id)
+                || proved.iter().any(|p| p.id == u.id)
+                || trusted_base.iter().any(|e| e.id == u.id)
+            {
+                return Err(format!("{}: id {} is used twice", base.path, u.id));
+            }
+            if u.because.is_empty() || u.code.is_empty() {
+                return Err(format!(
+                    "{}: {} lists its code and says why nothing rests on it",
+                    base.path, u.id
+                ));
+            }
+            for (j, file) in u.code.iter().enumerate() {
+                if !rust_file(file) {
+                    return Err(format!(
+                        "{}: {}'s file {file:?} must be a Rust file named from the repo root",
+                        base.path, u.id
+                    ));
+                }
+                let mut earlier = trusted_base
+                    .iter()
+                    .flat_map(|d| &d.code)
+                    .chain(proved.iter().flat_map(|d| d.code.iter().chain(&d.proof)))
+                    .chain(untrusted[..i].iter().flat_map(|d| &d.code));
+                if u.code[..j].contains(file) || earlier.any(|f| f == file) {
+                    return Err(format!("{}: file {file} is listed twice", base.path));
+                }
+            }
+        }
         if let Some(count) = count {
             let sums = Count {
                 unproved: trusted_base.iter().filter_map(|e| e.lines).sum(),
@@ -949,6 +1003,7 @@ impl Catalogue {
             builds,
             trusted_base,
             proved,
+            untrusted,
             count,
             sources: std::iter::once(base)
                 .chain(part_sources)
@@ -1765,6 +1820,47 @@ mod tests {
             &format!("{}{item}{again}", ours("layout", "\"l.rs\"")),
             "file p.rs is listed twice",
         );
+
+        // Code of ours that nothing rests on, which is in no count.
+        let app = "[[untrusted]]\nid = \"app\"\nbecause = \"y\"\ncode = [\"u.rs\"]\n";
+        let whole = format!("{}{item}{app}{count}", ours("layout", "\"l.rs\""));
+        let cat = Catalogue::from_sources(&src(TRUSTED_BASE, &whole), &[], &[]).unwrap();
+        assert_eq!(cat.untrusted.len(), 1);
+        assert_eq!(cat.untrusted[0].code, ["u.rs"]);
+        let app_too = app.replace("\"app\"", "\"other\"");
+        for (new, because) in [
+            (app.replace("\"app\"", "\"App\""), "lowercase letters"),
+            (
+                app.replace("\"app\"", "\"layout\""),
+                "id layout is used twice",
+            ),
+            (
+                app.replace("\"app\"", "\"reader\""),
+                "id reader is used twice",
+            ),
+            (app.replace("\"y\"", "\"\""), "says why nothing rests on it"),
+            (app.replace("\"u.rs\"", ""), "says why nothing rests on it"),
+            (
+                app.replace("u.rs", "u"),
+                "must be a Rust file named from the repo root",
+            ),
+            (app.replace("u.rs", "l.rs"), "file l.rs is listed twice"),
+            (app.replace("u.rs", "r.rs"), "file r.rs is listed twice"),
+            (app.replace("u.rs", "p.rs"), "file p.rs is listed twice"),
+            (
+                app.replace("\"u.rs\"", "\"u.rs\", \"u.rs\""),
+                "file u.rs is listed twice",
+            ),
+            (format!("{app}{app}"), "id app is used twice"),
+            (format!("{app}{app_too}"), "file u.rs is listed twice"),
+            (format!("{app}lines = 1\n"), "unknown field `lines`"),
+            (
+                app.replace("because = \"y\"\n", ""),
+                "missing field `because`",
+            ),
+        ] {
+            refused(&whole.replace(app, &new), because);
+        }
     }
 
     #[test]
@@ -2097,6 +2193,10 @@ mod tests {
             .filter(|e| !e.code.is_empty())
             .collect();
         assert!(!ours.is_empty(), "no entry gives code of ours");
+        // What nothing rests on has no count to be held to, but its files are there.
+        for file in cat.untrusted.iter().flat_map(|u| &u.code) {
+            assert!(root.join(file).is_file(), "{TRUSTED_BASE}: no {file}");
+        }
         for e in ours {
             let lines: u32 = e
                 .code

@@ -8,9 +8,10 @@ use tentzhen_dock::{Aim, Aims, Readings, Things};
 use tentzhen_massage_parts::Felt;
 use tentzhen_masseur::conductor::{Masseur, Word};
 use tentzhen_masseur::{Sees, view};
+use tentzhen_pages::{Eye, Pen, Put, Take, Words, shared};
 
-use crate::care::Care;
-use crate::path::{AXES, Stop};
+use crate::care::Person;
+use crate::path::{AXES, HOUSE, Stop};
 
 /// Which app.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -24,6 +25,8 @@ pub enum App {
     /// The massage table's.
     Massage,
 }
+
+shared!(enum App { 0u8 Checkup, 1u8 BackAndForth, 2u8 Draw, 3u8 Massage });
 
 impl App {
     pub const ALL: [App; 4] = [App::Checkup, App::BackAndForth, App::Draw, App::Massage];
@@ -87,6 +90,69 @@ impl Canvas {
 
     fn set(&mut self, row: usize, column: usize, byte: u8) {
         self.text(row, column, &[byte]);
+    }
+}
+
+/// Four of its letters to a word.
+impl Put for Canvas {
+    fn put<W: Words>(&self, pen: &mut Pen<W>) {
+        for four in self.0.as_flattened().as_chunks().0 {
+            pen.word(u32::from_le_bytes(*four));
+        }
+    }
+}
+
+impl Take for Canvas {
+    fn take<W: Words>(eye: &mut Eye<W>) -> Option<Self> {
+        let mut canvas = Self::EMPTY;
+        for four in canvas.0.as_flattened_mut().as_chunks_mut().0 {
+            *four = eye.word()?.to_le_bytes();
+        }
+        Some(canvas)
+    }
+}
+
+const _: () = assert!((ROWS * COLUMNS).is_multiple_of(4));
+
+/// Every app there is, each with what it keeps from one turn to the next.
+pub struct Apps {
+    back_and_forth: BackAndForth,
+    draw: Draw,
+    massage: Massage,
+}
+
+impl Apps {
+    pub const fn new() -> Self {
+        Self {
+            back_and_forth: BackAndForth::new(),
+            draw: Draw::new(HOUSE),
+            massage: Massage::new(),
+        }
+    }
+
+    /// A turn for the one that is live: what it asks, if anything.
+    pub fn turn(
+        &mut self,
+        app: App,
+        look: &Look,
+        person: Option<Person>,
+        canvas: &mut Canvas,
+    ) -> Option<Aims> {
+        match app {
+            App::Checkup => {
+                Checkup.turn(look, canvas);
+                None
+            }
+            App::BackAndForth => self.back_and_forth.turn(look, canvas),
+            App::Draw => self.draw.turn(look, canvas),
+            App::Massage => self.massage.turn(look, person, canvas),
+        }
+    }
+}
+
+impl Default for Apps {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -363,8 +429,13 @@ impl Massage {
         }
     }
 
-    /// `care` is what the guard lets it read of the person.
-    pub fn turn(&mut self, look: &Look, care: Option<&Care>, canvas: &mut Canvas) -> Option<Aims> {
+    /// `person` is what the guard lets it read of them.
+    pub fn turn(
+        &mut self,
+        look: &Look,
+        person: Option<Person>,
+        canvas: &mut Canvas,
+    ) -> Option<Aims> {
         if look.press != self.press {
             *self = Self {
                 press: look.press,
@@ -381,18 +452,18 @@ impl Massage {
             }
         }
         *canvas = Canvas::EMPTY;
-        let (care, felt) = (care?, Felt::of(look.readings.as_ref()?)?);
-        let keeper = &care.session().keeper;
+        let (person, felt) = (person?, Felt::of(look.readings.as_ref()?)?);
+        let facts = person.facts;
         let sees = Sees {
             felt: &felt,
-            map: keeper.map()?,
-            had: keeper.account(),
-            most: keeper.most(),
-            set: keeper.set(),
-            awake_for: keeper.awake_for(),
-            cups: keeper.takes_cups(),
-            holds: keeper.holds(),
-            refused: care.refused(),
+            map: person.map?,
+            had: person.had,
+            most: facts.most,
+            set: facts.set,
+            awake_for: facts.awake_for,
+            cups: facts.cups,
+            holds: facts.holds,
+            refused: facts.refused,
         };
         let wanted = self.masseur.turn(&sees);
         for (row, cells) in view::draw(&sees).iter().enumerate() {

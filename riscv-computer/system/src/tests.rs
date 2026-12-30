@@ -2111,6 +2111,7 @@ fn a_thread_s_a3_and_a4_each_hold_one_thing() {
         stack_paddr: None,
         page: None,
         clock: None,
+        stack: STACK_PAGES,
     };
     let built = |thread: Thread, extras: usize| {
         let mut b = Builder {
@@ -5531,4 +5532,305 @@ fn a_policy_s_namespace_is_read_whole_or_refused() {
     // A field the check has no case for is refused, as in a label.
     let unknown = load("mark = \"c\"", "mark = \"c\"\nreads = true").unwrap_err();
     assert!(unknown.contains("unknown field `reads`"), "{unknown}");
+}
+
+fn brain_spec(app: BrainApp) -> (InputSpec, BrainLayout) {
+    brain(&image(), &Sizes::new(false), app).unwrap()
+}
+
+const BRAIN_PARTS: [&str; 4] = ["panel", "guard", "app", "table"];
+
+/// The pages the brain's parts share, each with the part that writes it and the one that reads it.
+const BRAIN_SHARED: [(&str, &str, &str); 9] = [
+    ("order", "panel", "guard"),
+    ("wheel", "panel", "app"),
+    ("shown", "guard", "panel"),
+    ("look", "guard", "app"),
+    ("person", "guard", "app"),
+    ("said", "guard", "table"),
+    ("answer", "table", "guard"),
+    ("ask", "app", "guard"),
+    ("canvas", "app", "panel"),
+];
+
+/// Who maps the frame `name` of `spec`'s, and whether to write it.
+fn mapped_by(spec: &InputSpec, name: &str) -> Vec<(&'static str, bool)> {
+    let frame = id_of(spec, name);
+    let mut found = Vec::new();
+    for part in BRAIN_PARTS {
+        let maps = mappings_of(spec, &format!("{part}_vspace"));
+        for cap in maps.values().filter(|cap| cap.object == frame) {
+            assert!(cap.rights.read && !cap.executable, "{name} by {part}");
+            found.push((part, cap.rights.write));
+        }
+    }
+    found
+}
+
+/// The brain that docks to machines is four address spaces, each alone in a domain of its own, the
+/// panel's first and the table's last in a round of six kernel ticks. The panel alone maps the
+/// serial port. The panel, the guard and the table can read the clock, and none can write it. Every
+/// page they share is one part's to write and one other's to read, and each part's diary is a page
+/// no other maps, at an address of its own that is fixed. Each part finds its pages where the
+/// program looks for them. No thread has a capability, and there is no endpoint and no
+/// notification.
+#[test]
+fn the_brain_is_four_partitions_and_each_page_has_one_that_writes_it() {
+    let (spec, layout) = brain_spec(BrainApp::Honest);
+    assert!(
+        !spec
+            .objects
+            .iter()
+            .any(|o| matches!(o.object, Object::Endpoint | Object::Notification))
+    );
+    assert_eq!(mapped_by(&spec, "uart"), [("panel", true)]);
+    let readers = ["panel", "guard", "table"].map(|part| (part, false));
+    assert_eq!(mapped_by(&spec, "clock"), readers);
+    for (name, writes, reads) in BRAIN_SHARED {
+        let frames = match name {
+            "person" => (0..11).map(|i| format!("person_{i}")).collect(),
+            _ => vec![name.to_string()],
+        };
+        for frame in frames {
+            let mut by = mapped_by(&spec, &frame);
+            by.sort_by_key(|(_, write)| !write);
+            assert_eq!(by, [(writes, true), (reads, false)], "{frame}");
+            assert_eq!(named(&spec, &frame).paddr(), None, "{frame}");
+        }
+    }
+    for (at, part) in (0..).zip(BRAIN_PARTS) {
+        let diary = format!("{part}_diary");
+        assert_eq!(mapped_by(&spec, &diary), [(part, true)]);
+        assert_eq!(
+            named(&spec, &diary).paddr().map(|at| at.0),
+            Some(0xa000_0000 + at * PAGE)
+        );
+    }
+
+    use abi::{app, guard, panel, table};
+    let places: [&[(u64, &str)]; 4] = [
+        &[
+            (panel::ORDER, "order"),
+            (panel::WHEEL, "wheel"),
+            (panel::SHOWN, "shown"),
+            (panel::CANVAS, "canvas"),
+            (panel::DIARY, "panel_diary"),
+        ],
+        &[
+            (guard::ORDER, "order"),
+            (guard::ASK, "ask"),
+            (guard::ANSWER, "answer"),
+            (guard::SHOWN, "shown"),
+            (guard::LOOK, "look"),
+            (guard::SAID, "said"),
+            (guard::DIARY, "guard_diary"),
+            (guard::PERSON, "person_0"),
+            (guard::PERSON + 10, "person_10"),
+        ],
+        &[
+            (app::LOOK, "look"),
+            (app::WHEEL, "wheel"),
+            (app::ASK, "ask"),
+            (app::CANVAS, "canvas"),
+            (app::DIARY, "app_diary"),
+            (app::PERSON, "person_0"),
+            (app::PERSON + 10, "person_10"),
+        ],
+        &[
+            (table::SAID, "said"),
+            (table::ANSWER, "answer"),
+            (table::DIARY, "table_diary"),
+        ],
+    ];
+    let roles = [18, 19, 20, 21];
+    for (n, part) in BRAIN_PARTS.into_iter().enumerate() {
+        let maps = mappings_of(&spec, &format!("{part}_vspace"));
+        for (place, frame) in places[n] {
+            let at = layout.pages[n] + place * abi::CHANNEL_STRIDE;
+            assert_eq!(maps[&at].object, id_of(&spec, frame), "{part}'s {frame}");
+        }
+        let Object::Tcb(tcb) = named(&spec, &format!("{part}_tcb_main")) else {
+            panic!()
+        };
+        let x = &tcb.extra;
+        let told = |arg: usize| x.gprs[arg].0;
+        let uart = if part == "panel" { layout.uart } else { 0 };
+        assert_eq!(
+            [
+                told(abi::ARG_ROLE),
+                told(abi::ARG_UART),
+                told(abi::ARG_PAGE),
+                told(abi::ARG_CLOCK)
+            ],
+            [roles[n], uart, layout.pages[n], layout.clocks[n]],
+            "{part}"
+        );
+        match part {
+            "app" => assert_eq!(layout.clocks[n], 0),
+            _ => assert_eq!(maps[&layout.clocks[n]].object, id_of(&spec, "clock")),
+        }
+        assert_eq!(x.domain, Some(BRAIN_TICKS[n].0));
+        assert_eq!(x.master_fault_ep, Some(Word(0)));
+        let cnode = id_of(&spec, &format!("{part}_cnode_main"));
+        assert_eq!(slots(&object(&spec, cnode).object), [], "{part}'s CNode");
+        // Its stack, and as much again below it where nothing is.
+        let stack = abi::BRAIN_STACK_PAGES * PAGE;
+        assert!((1..=stack / PAGE).all(|page| maps.contains_key(&(x.sp.0 - page * PAGE))));
+        let below = x.sp.0 - 2 * stack..x.sp.0 - stack;
+        assert_eq!(maps.range(below).count(), 0, "{part}");
+    }
+    assert_eq!(
+        spec.domain_schedule,
+        Some(vec![
+            turn_of(1, 1),
+            turn_of(2, 1),
+            turn_of(3, 2),
+            turn_of(4, 2)
+        ])
+    );
+}
+
+/// The app that is taken over, and the threads that try what it is not allowed, are given what the
+/// app is and no more: the policy is the same one. In the control its partition can write the page
+/// the guard speaks to the machine by, and the policy refuses it that by name.
+#[test]
+fn the_brain_s_takeover_keeps_to_its_policy_and_the_control_does_not() {
+    let (honest, layout) = brain_spec(BrainApp::Honest);
+    let (taken, taken_layout) = brain_spec(BrainApp::Taken);
+    let (reached, reached_layout) = brain_spec(BrainApp::Reaches);
+    let (policy, control) = (
+        policy::load(policy::BRAIN).unwrap(),
+        policy::load(policy::BRAIN_REACHED).unwrap(),
+    );
+    assert_eq!(policy::check(&honest, &policy, &qemu()), Ok(()));
+    assert_eq!(policy::check(&taken, &policy, &qemu()), Ok(()));
+    assert_eq!(policy::check(&reached, &control, &qemu()), Ok(()));
+    let edges = "[(\"app\", Write, \"said\"), (\"app\", Read, \"said\")]";
+    assert_eq!(
+        policy::check(&reached, &policy, &qemu()),
+        Err(format!("{{\"not in the policy\": {edges}}}"))
+    );
+    assert_eq!(
+        policy::check(&taken, &control, &qemu()),
+        Err(format!("{{\"in the policy, used by nothing\": {edges}}}"))
+    );
+
+    // Each other part is as it was, and so is all that the app's partition shares.
+    for spec in [&taken, &reached] {
+        for part in ["panel", "guard", "table"] {
+            let maps = |spec: &InputSpec| -> Vec<(u64, Option<String>, bool)> {
+                mappings_of(spec, &format!("{part}_vspace"))
+                    .into_iter()
+                    .map(|(at, cap)| {
+                        let name = object(spec, cap.object).name.clone();
+                        (at, name, cap.rights.write)
+                    })
+                    .collect()
+            };
+            assert_eq!(maps(spec), maps(&honest), "{part}");
+        }
+        for (name, ..) in BRAIN_SHARED {
+            let name = if name == "person" { "person_10" } else { name };
+            let mut by = mapped_by(spec, name);
+            if name == "said" && std::ptr::eq(spec, &reached) {
+                assert!(by.contains(&("app", true)));
+                by.retain(|(part, _)| *part != "app");
+            }
+            assert_eq!(by, mapped_by(&honest, name), "{name}");
+        }
+    }
+    assert!(layout.attempts.is_empty() && reached_layout.attempts.is_empty());
+
+    // Where each of the four tries, and that nothing is there but the page it can only read.
+    let app = mappings_of(&taken, "app_vspace");
+    let look = &app[&taken_layout.pages[2]];
+    assert_eq!(
+        (look.object, look.rights.write),
+        (id_of(&taken, "look"), false)
+    );
+    let tries = [
+        (
+            "write_look",
+            abi::ROLE_TAKEOVER_STORE,
+            taken_layout.pages[2],
+        ),
+        ("read_port", abi::ROLE_TAKEOVER_LOAD, taken_layout.uart),
+        (
+            "read_clock_window",
+            abi::ROLE_TAKEOVER_LOAD,
+            0xffff_ffc0_0010_1000,
+        ),
+        ("time", abi::ROLE_TAKEOVER_TIME, 0),
+    ];
+    assert!(tries[1..].iter().all(|(_, _, at)| !app.contains_key(at)));
+    let mut last = 101;
+    for ((name, role, at), attempt) in tries.into_iter().zip(&taken_layout.attempts) {
+        let tcb = format!("app_tcb_{name}");
+        let Object::Tcb(thread) = named(&taken, &tcb) else {
+            panic!()
+        };
+        assert_eq!(attempt, &Attempt { tcb, role, at });
+        let x = &thread.extra;
+        assert_eq!(
+            (x.gprs[abi::ARG_ROLE].0, x.gprs[abi::ARG_PAGE].0),
+            (role, at)
+        );
+        assert_eq!((x.domain, x.max_prio), (Some(3), 0));
+        assert!(x.prio < last, "{name}");
+        last = x.prio;
+    }
+    assert_eq!(taken_layout.attempts.len(), 4);
+    for (spec, layout) in [(&taken, &taken_layout), (&reached, &reached_layout)] {
+        let Object::Tcb(thread) = named(spec, "app_tcb_main") else {
+            panic!()
+        };
+        let gprs = &thread.extra.gprs;
+        assert_eq!(gprs[abi::ARG_ROLE].0, abi::ROLE_APP_TAKEN);
+        assert_eq!(gprs[abi::ARG_PAGE].0, layout.pages[2]);
+        let said = gprs[abi::ARG_REACHED].0;
+        if std::ptr::eq(spec, &reached) {
+            let app = mappings_of(spec, "app_vspace");
+            assert_eq!(app[&said].object, id_of(spec, "said"));
+            assert!(app[&said].rights.write);
+        } else {
+            assert_eq!((said, thread.extra.prio < last), (0, true));
+        }
+    }
+}
+
+/// The control's policy is the brain's and one allowance more. What the policy can't say is there
+/// to be seen: by it, what the app does may change the table, through the guard, which reads what
+/// the app asks.
+#[test]
+fn the_control_s_policy_is_the_brain_s_and_the_guard_s_page_for_the_app() {
+    let (policy, control) = (
+        policy::load(policy::BRAIN).unwrap(),
+        policy::load(policy::BRAIN_REACHED).unwrap(),
+    );
+    let labels = |policy: &policy::Policy| format!("{:?}", policy.label);
+    assert_eq!(labels(&policy), labels(&control));
+    let allows = |policy: &policy::Policy| -> Vec<String> {
+        policy.allow.iter().map(|a| format!("{a:?}")).collect()
+    };
+    let (mut ours, theirs) = (allows(&policy), allows(&control));
+    ours.push("Allow { from: \"app\", to: \"said\", auth: [Read, Write] }".into());
+    assert_eq!(ours, theirs);
+
+    let changed = policy::changes(&policy, "app").unwrap();
+    assert!(changed.contains("table") && changed.contains("serial"));
+    // Only by way of the guard, and of the panel.
+    let to = |from: &str| -> BTreeSet<&str> {
+        let writes = policy.allow.iter().filter(|a| a.from == from);
+        let writes = writes.filter(|a| a.auth.contains(&policy::Auth::Write));
+        writes.map(|a| a.to.as_str()).collect()
+    };
+    assert_eq!(to("app"), BTreeSet::from(["ask", "canvas"]));
+    for page in ["ask", "canvas"] {
+        let readers = policy
+            .allow
+            .iter()
+            .filter(|a| a.to == page && a.from != "app");
+        let readers: Vec<_> = readers.map(|a| a.from.as_str()).collect();
+        assert_eq!(readers, [if page == "ask" { "guard" } else { "panel" }]);
+    }
 }

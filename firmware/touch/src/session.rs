@@ -2,6 +2,7 @@
 //! whether the map's lines are right, and only then is an app heard.
 
 use tentzhen_massage_parts::{Felt, Wanted};
+use tentzhen_pages::shared;
 
 use crate::keeper::{End, Keeper, Turn};
 use crate::map::Scan;
@@ -16,6 +17,8 @@ pub enum Stage {
     /// An app is heard.
     Open,
 }
+
+shared!(enum Stage { 0u8 Looks, 1u8 Checks, 2u8 Open });
 
 pub struct Session {
     /// What the person and the helper do goes to it as it is.

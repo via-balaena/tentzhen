@@ -17,6 +17,7 @@
 use tentzhen_dock::brain::{End, State};
 use tentzhen_dock::{Aims, Answer, Ended, Message, Readings, Things};
 use tentzhen_massage_parts::Wanted;
+use tentzhen_pages::shared;
 use tentzhen_touch::keeper;
 
 use crate::apps::App;
@@ -118,6 +119,34 @@ pub struct Shown {
     pub fault: bool,
     /// How it is with the person, when the machine is one that touches them.
     pub touch: Option<Touch>,
+}
+
+shared!(enum Want { 0u8 Stop, 1u8 Run { app, press } });
+shared!(struct Order { beat, want, says });
+shared!(enum Why {
+    0u8 Key, 1u8 Panel, 2u8 Machine(ended), 3u8 Held, 4u8 Silent, 5u8 NotNow, 6u8 NotClean,
+    7u8 Touch(end),
+});
+shared!(enum Place { 0u8 Nobody, 1u8 Settling, 2u8 Ready, 3u8 Live });
+shared!(struct Shown {
+    place, machine, kind, things, readings, live, open, done, why, fault, touch,
+});
+
+impl Shown {
+    /// Before the guard has said anything.
+    pub const NOTHING: Self = Self {
+        place: Place::Nobody,
+        machine: None,
+        kind: None,
+        things: None,
+        readings: None,
+        live: None,
+        open: false,
+        done: 0,
+        why: None,
+        fault: false,
+        touch: None,
+    };
 }
 
 pub struct Guard {

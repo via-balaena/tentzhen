@@ -3,7 +3,8 @@
 # unknown, and a stage is closed only when none of its claims is unknown. The schema, and what holds
 # it, is in crates/records/src/steps.rs. A stage that is not begun is not here. The crate is
 # firmware/dock, and stage 2's parts are in firmware/menu, firmware/massage, firmware/massage-parts,
-# firmware/touch and firmware/masseur.
+# firmware/touch and firmware/masseur, with the pages they share in firmware/pages. On seL4 they are
+# riscv-computer/brain's.
 
 [[stage]]
 stage = 1
@@ -1180,9 +1181,74 @@ id = "menu-limits-proved"
 says = "Whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still."
 
 [[stage.claim]]
-id = "menu-partitions"
-says = "On QEMU, on the verified kernel, the panel, the guard, each app and the pretend machine run in partitions of their own, the description gives each app its files and nothing else, and all that is claimed above of one program is so of them."
+id = "brain-run"
+says = "On QEMU, on the verified kernel, the panel, the guard, the apps together and a pretend massage table each run in a partition of its own. In one run, with keys typed at the serial port, someone lies down, the hands look them over, a helper says the map is right, and the hands press on them. Five seconds on, a key stops it: the table's run is off within 12 ms of when the panel took the key, one round of the schedule. Ten seconds later both hands are in their places, and none of the judge's lines was crossed. The time is QEMU's, 2 ns for each instruction, so it is the schedule's and not a real computer's. From the key to the panel is not in it."
+test = "xtask a_key_stops_the_brain_s_table_in_the_same_round_and_nobody_is_harmed"
 
 [[stage.claim]]
-id = "menu-takeover"
-says = "With the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds."
+id = "brain-takeover"
+says = "The same with the app taken over while its hands press on someone. From then on, five seconds before a key and ten after it, it writes in its two pages whatever might do harm, in more than 10,000 turns: asks at every limit and past it, another app's asks, words at random, asks that are never finished and pictures of any bytes. The key stops the table within one round of the schedule, as without it, and none of the judge's lines was crossed. One run, of one hostile app. That nobody can be harmed is not shown: an app may do what the guard's rules allow, and the rules and the judge's lines are made up."
+test = "xtask an_app_of_the_brain_s_that_is_taken_over_harms_nobody_and_can_t_hold_up_a_stop"
+
+[[stage.claim]]
+id = "brain-control"
+says = "The Takeover's control: when the description also gives the app's partition the guard's page for the machine to write, the same app keeps the table's run on for five seconds after the panel wants none, and at least one of the judge's lines is crossed. So the runs above can fail."
+test = "xtask an_app_that_can_write_the_guard_s_page_keeps_the_table_going"
+
+[[stage.claim]]
+id = "brain-no-fault"
+says = "On the debug kernel, which reports every fault no handler takes, none is reported in three seconds of QEMU's time in which all four parts take turns, before any run begins. Faults later on are looked for by nothing but that the parts go on taking turns."
+test = "xtask none_of_the_brain_s_parts_faults"
+
+[[stage.claim]]
+id = "brain-refused"
+says = "On the debug kernel four threads in the app's partition each try one thing it is not allowed, and each is reported stopped at the instruction that tries: to write a page of the guard's that it may only read, to read the serial port where the panel has it, to read the clock where the kernel has it, and to read the time from the processor's counter."
+test = "xtask what_the_brain_s_taken_over_app_is_not_allowed_is_reported_stopped"
+
+[[stage.claim]]
+id = "brain-description"
+says = "By the description, each part is in an address space and a domain of its own. The panel alone has the serial port. The panel, the guard and the table may read the clock, and the app may not. Each page that is shared has one part that may write it and one other that may read it, and each part's diary is its own alone. No thread holds a capability."
+test = "tentzhen-system the_brain_is_four_partitions_and_each_page_has_one_that_writes_it"
+
+[[stage.claim]]
+id = "brain-takeover-description"
+says = "The description of the Takeover keeps to the same policy as the brain's own, and the control's is refused by it, for the page of the guard's that its app can write."
+test = "tentzhen-system the_brain_s_takeover_keeps_to_its_policy_and_the_control_does_not"
+
+[[stage.claim]]
+id = "brain-by-policy"
+says = "The policy alone does not keep what the app does from the table: the guard reads what the app asks and writes what the table hears. That only what the rules allow goes through is the guard's to keep."
+test = "tentzhen-system the_control_s_policy_is_the_brain_s_and_the_guard_s_page_for_the_app"
+
+[[stage.claim]]
+id = "brain-same"
+says = "On the Mac: each part with its pages does as all of them do in one program. Given the same keys in the same rounds, for four minutes of six people's massages, the guard says the same to the table, the panel shows the same and the app draws the same in every round. So what is claimed above of one program is so of the parts while each takes its turn in every round, on the runs tried."
+test = "tentzhen-menu each_part_with_its_pages_does_as_it_does_in_one_program"
+
+[[stage.claim]]
+id = "brain-wild"
+says = "On the Mac, for twelve people: the hostile app takes over with its hands on them. A key at once, or after 20 seconds of it if the guard has not ended the run before, stops the table in the round it comes in. The hands go to their places, and none of the judge's lines is crossed."
+test = "tentzhen-menu an_app_that_is_taken_over_harms_nobody_and_the_table_stops_at_a_key"
+
+[[stage.claim]]
+id = "brain-wild-control"
+says = "On the Mac: when the hostile app can write the guard's page for the machine it keeps the table on for a minute after a stop, for each of twelve people, and lines of the judge's are crossed for at least eight of them."
+test = "tentzhen-menu one_that_could_write_the_guard_s_page_goes_on_after_a_stop"
+
+[[stage.claim]]
+id = "brain-pages"
+says = "Whatever words an app leaves in a page, the guard and the panel read a thing that is written with those same words, or nothing. Tried 200,000 times with words at random, for four kinds of thing."
+test = "tentzhen-pages any_words_are_read_or_not_and_what_is_read_has_one_writing"
+
+[[stage.claim]]
+id = "brain-pages-whole"
+says = "A thing that is written over while it is read is not found until it is there whole."
+test = "tentzhen-pages a_thing_that_is_written_over_while_it_is_read_is_not_found_until_it_is_whole"
+
+[[stage.claim]]
+id = "menu-partitions"
+says = "On seL4, each app has a partition of its own with its own pages and nothing else, an app that was not started asks, before and after, and nothing reaches the machine, and each part stopped alone stops the machine."
+
+[[stage.claim]]
+id = "brain-short-turns"
+says = "Every turn of an app's is short enough that the machine doesn't stop for want of an ask, on a processor half as fast as the runs' too."
