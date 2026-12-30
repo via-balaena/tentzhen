@@ -34,6 +34,9 @@ pub struct Says {
     pub wheel: i32,
     /// How often a helper has said that every tool is clean.
     pub clean: u32,
+    /// How often a helper has said yes or no to cups, and whether the last was yes.
+    pub cups: u32,
+    pub may_cup: bool,
     /// The map whose lines a helper has said are right, by its number, once they have moved each
     /// by this many notches: the hips' edge, the neck's, and the spine.
     pub agrees: Option<(u32, [i32; 3])>,
@@ -53,6 +56,8 @@ pub struct Touch {
     pub holds: Option<Holds>,
     /// Whether every tool is marked clean.
     pub clean: bool,
+    /// Whether there may be cups: a helper has said yes to them for whoever lies there.
+    pub cups: bool,
     /// Whether the rules let nothing do more than touch lightly, since they never saw the table
     /// empty.
     pub light_only: bool,
@@ -113,6 +118,9 @@ impl Care {
         let keeper = &mut self.session.keeper;
         if says.clean != was.clean {
             Tool::ALL.into_iter().for_each(|tool| keeper.is_clean(tool));
+        }
+        if says.cups != was.cups {
+            keeper.allows_cups(says.may_cup);
         }
         if says.not_here != was.not_here {
             keeper.not_here();
@@ -197,6 +205,7 @@ impl Care {
             awake_for: keeper.awake_for(),
             holds: keeper.holds(),
             clean: keeper.all_clean(),
+            cups: keeper.takes_cups(),
             light_only: keeper.is_light_only(),
         }
     }

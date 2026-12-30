@@ -39,8 +39,9 @@ pub const AT_ONCE: i32 = 80_000 / 1_000 * AHEAD;
 /// How far apart the places are that a way is judged at.
 pub const STEP: i32 = 10_000;
 
-/// Whether a tool may press this hard all along a way, which is as the map was made. The guard
-/// judges the short way ahead of a hand, so this goes by short steps too, and so far beyond each.
+/// Whether a tool may press this hard all along a way, which is as the map was made, and hold there
+/// if it is a cup. The guard judges the short way ahead of a hand, so this goes by short steps too,
+/// and so far beyond each.
 pub fn bears(map: &Map, tool: Tool, press: i32, way: &Area, beyond: i32) -> bool {
     let moved = map.moved();
     let (from, to) = way.along;
@@ -52,7 +53,9 @@ pub fn bears(map: &Map, tool: Tool, press: i32, way: &Area, beyond: i32) -> bool
         };
         let most = map.most(&now, tool.reach());
         most.is_some_and(|most| {
-            most.force >= press && most.pressure >= pressure(press, tool.area())
+            most.force >= press
+                && most.pressure >= pressure(press, tool.area())
+                && (most.cups || tool != Tool::Cup)
         })
     })
 }

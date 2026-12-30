@@ -18,6 +18,7 @@ use tentzhen_touch::keeper::{End, Holds};
 use tentzhen_touch::map::{Area, Lines};
 use tentzhen_touch::session::Stage;
 
+mod cups;
 mod kneading;
 mod knots;
 mod lotion;
@@ -162,6 +163,7 @@ impl Together {
             had: keeper.account(),
             most: keeper.most(),
             awake_for: keeper.awake_for(),
+            cups: keeper.takes_cups(),
             holds: keeper.holds(),
             refused: self.refused,
         }
@@ -213,7 +215,7 @@ fn people() -> Vec<u64> {
     match std::env::var("PEOPLE") {
         Ok(people) => (0..people.parse().unwrap()).collect(),
         Err(_) => (0..8)
-            .chain([15, 21, 56, 59, 82, 94, 116, 119, 209, 240])
+            .chain([15, 21, 56, 59, 82, 94, 115, 116, 119, 209, 228, 240])
             .collect(),
     }
 }
@@ -225,6 +227,7 @@ fn people() -> Vec<u64> {
 fn a_whole_massage_breaks_no_rule_and_is_smooth() {
     let all = on_each(&people(), |number| {
         let mut all = person(number);
+        all.session.keeper.allows_cups(true);
         all.session.keeper.wheel(45_000);
         let mut parts = Vec::new();
         let mut hardest = 0;
@@ -252,7 +255,8 @@ fn a_whole_massage_breaks_no_rule_and_is_smooth() {
         let comfort = all.room.judge.comfort;
         let rough = [comfort.cold, comfort.jerks, comfort.abrupt, comfort.hurried];
         assert_eq!((rough, comfort.left), ([0; 4], 1), "{who}");
-        assert_eq!(comfort.trembles, 0, "{who}");
+        assert_eq!((comfort.trembles, comfort.snaps), (0, 0), "{who}");
+        assert!(all.room.judge.marks() > 0, "{who}");
         let [one, other] = comfort.sides;
         // A hand that waits for the other rests on its side, and one waits longer than the other.
         assert!(one.abs_diff(other) < one / 20, "{who} {:?}", comfort.sides);
@@ -348,6 +352,27 @@ fn after_a_late_rest_it_goes_on_with_the_light_strokes_left() {
     all.session.keeper.rests(false);
     all.goes(100);
     assert_eq!(all.part(), "light again");
+}
+
+/// Someone who goes on from the light strokes at once gets no moderate ones later either: their
+/// skin isn't ready for them, and the guard would have to refuse them.
+#[test]
+fn strokes_that_were_cut_short_do_not_come_back_harder() {
+    let mut all = person(0);
+    all.until("slow and light", 6_000);
+    while all.app() != "knots" {
+        all.masseur.hears(Word::Next);
+        all.goes(300);
+    }
+    let mut parts = BTreeSet::new();
+    all.runs_out(true, |all| {
+        parts.insert(all.part());
+    });
+    assert!(
+        !parts.contains("moderate again") && parts.contains("light again"),
+        "{parts:?}"
+    );
+    assert_eq!((all.done, all.broken), (true, vec![]));
 }
 
 /// After "not here" nothing touches the place again, and the massage goes on beside it.

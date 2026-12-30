@@ -86,6 +86,9 @@ struct Doing {
     jumps: bool,
     /// The hardest it pressed in about the last half second.
     lately: i32,
+    /// How hard its cup drew a moment ago, and whether that is jumping.
+    drew: i32,
+    snaps: bool,
     /// Where it is along and across, which way it last went, and how long ago it turned back.
     at: [i32; 2],
     way: [i32; 2],
@@ -104,6 +107,8 @@ pub struct Comfort {
     pub jerks: u32,
     /// How often a firm press was gone at once.
     pub abrupt: u32,
+    /// How often a cup's pull jumped, on or off.
+    pub snaps: u32,
     /// How often a hand on them turned back within a tenth of a second of having turned back.
     pub trembles: u32,
     /// Milliseconds of gliding faster than 10 cm each second.
@@ -257,6 +262,12 @@ impl Judge {
         let jumps = hand.force.abs_diff(doing.trail) > 3_000;
         self.comfort.jerks += u32::from(jumps && !doing.jumps);
         doing.jumps = jumps;
+        // As much of a cup's pull, 1.9 kPa over its mouth, in about a tenth of a second, since an
+        // open vent takes half of one to let it all go.
+        doing.drew += (hand.suction() - doing.drew) * STEP / 100;
+        let snaps = hand.suction().abs_diff(doing.drew) > 1_900;
+        self.comfort.snaps += u32::from(snaps && !doing.snaps);
+        doing.snaps = snaps;
         doing.lately = hand.force.max(doing.lately - doing.lately * STEP / 200 - 1);
         if hand.force == 0 && doing.force > 0 && doing.lately > 5_000 {
             self.comfort.abrupt += 1;

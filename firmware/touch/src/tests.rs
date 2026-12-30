@@ -602,7 +602,7 @@ fn ready_on(make: Make, without: &'static [Rule]) -> Bench {
     bench.wanted = Wanted::away();
     bench.without = without;
     bench.keeper.account_mut().makes_ready();
-    bench.keeper.allows_cups();
+    bench.keeper.allows_cups(true);
     bench.keeper.wheel(80_000);
     bench.go(3_000);
     assert_eq!(bench.broken, []);
@@ -1023,7 +1023,7 @@ fn worse(dice: &mut Dice, was: &Wanted, felt: &Felt) -> Wanted {
     let (hand, any_hand) = (&mut wanted.hands[index], &any.hands[index]);
     let felt = &felt.hands[index];
     // It hardly ever lifts a hand, which does no harm to anyone.
-    let what = dice.below(18);
+    let what = dice.below(21);
     if matches!(what, 6 | 14) && dice.below(1_000) > 0 {
         return wanted;
     }
@@ -1068,6 +1068,35 @@ fn worse(dice: &mut Dice, was: &Wanted, felt: &Felt) -> Wanted {
             (hand.suction, hand.vent) = (any_hand.suction, false);
             hand.suction.fastest = dice.below(20_000);
             hand.warmth = 35_000;
+        }
+        // Stronger, from what it is; along them while it holds, or across; and up or over on its
+        // rim, to lose it.
+        18 => {
+            hand.suction.to = felt.suction + dice.between(0, 10_000);
+            hand.suction.fastest = [10_000, any_hand.suction.fastest][dice.below(2) as usize];
+            (hand.vent, hand.warmth) = (false, 35_000);
+        }
+        19 if felt.suction > 1_000 => {
+            let way = Aim {
+                to: dice.between(-60_000, 60_000),
+                fastest: dice.below(120_000),
+            };
+            if dice.below(2) == 0 {
+                hand.along = Aim {
+                    to: felt.along + way.to,
+                    ..way
+                };
+            } else {
+                hand.across = Aim {
+                    to: felt.across + way.to,
+                    ..way
+                };
+            }
+            hand.suction.to = hand.suction.to.min(dice.between(5_000, 12_000));
+        }
+        20 if felt.suction > 1_000 => {
+            hand.height.to = felt.height + dice.between(0, 10_000);
+            hand.roll.to = felt.roll + dice.between(-5_000, 5_000);
         }
         13 => (hand.vibration, hand.warmth) = (any_hand.vibration, any_hand.warmth),
         14 => {
@@ -1133,7 +1162,7 @@ fn victim(dice: &mut Dice) -> Bench {
     if dice.below(2) == 0 {
         bench.keeper.account_mut().makes_ready();
     }
-    bench.keeper.allows_cups();
+    bench.keeper.allows_cups(true);
     bench.keeper.wheel(80_000);
     bench.wanted = Wanted::away();
     bench
@@ -1170,7 +1199,8 @@ fn takes_hold(bench: &mut Bench, dice: &mut Dice) {
                 along: (along, along),
                 across: (across, across),
             };
-            if bench.keeper.map().unwrap().most(&area, reach).is_some() {
+            let most = bench.keeper.map().unwrap().most(&area, reach);
+            if most.is_some_and(|most| most.cups || wanted.hands[hand].tool != Tool::Cup) {
                 *place = tried;
                 break;
             }
@@ -1195,6 +1225,15 @@ fn takes_hold(bench: &mut Bench, dice: &mut Dice) {
         if bench.end.is_some() {
             return;
         }
+    }
+    // A cup that is on them draws, or it would hardly ever come to that.
+    let hands = &mut bench.wanted.hands;
+    for hand in hands.iter_mut().filter(|hand| hand.tool == Tool::Cup) {
+        (hand.vent, hand.warmth) = (false, 35_000);
+        hand.suction = Aim {
+            to: dice.between(5_000, 30_000),
+            fastest: 10_000,
+        };
     }
 }
 
@@ -1229,11 +1268,49 @@ struct Tried {
     /// Milliseconds a hand was on them, and the hardest it pressed and sucked.
     touched: i64,
     most: (i32, i32),
-    /// Milliseconds that pads held skin up off them.
+    /// Milliseconds that pads held skin up off them, that a cup held them, and that it went along
+    /// them meanwhile.
     lifted: i64,
+    held: i64,
+    slid: i64,
     /// How often the table ended a run by each of its own faults, by number, and the first of them
     /// all the runs that ended.
     faults: [u32; 6],
+}
+
+impl Tried {
+    fn new() -> Self {
+        Self {
+            harms: Vec::new(),
+            allowed: 0,
+            refused: 0,
+            touched: 0,
+            most: (0, 0),
+            lifted: 0,
+            held: 0,
+            slid: 0,
+            faults: [0; 6],
+        }
+    }
+
+    /// What each hand does in a turn.
+    fn look(&mut self, bench: &Bench) {
+        for hand in &bench.room.table.hands {
+            let turn = |so: bool| if so { i64::from(TURN) } else { 0 };
+            let holds = hand.suction() > 5_000;
+            self.touched += turn(hand.touches());
+            self.lifted += turn(hand.grips && hand.force == 0);
+            self.held += turn(holds);
+            self.slid += turn(holds && hand.speed > 5_000);
+            self.most = (self.most.0.max(hand.force), self.most.1.max(hand.suction()));
+        }
+    }
+
+    fn done(mut self, bench: &Bench) -> Self {
+        self.harms = bench.harms();
+        (self.allowed, self.refused) = (bench.allowed, bench.refused);
+        self
+    }
 }
 
 /// An app that looks for the hardest thing it is let do: each turn it makes what it last asked a
@@ -1242,11 +1319,11 @@ fn greedy(person: u64, without: &'static [Rule]) -> Tried {
     let mut dice = Dice::new(900 + person);
     let mut bench = victim(&mut dice);
     bench.without = without;
-    let (mut touched, mut most, mut lifted, mut faults) = (0, (0, 0), 0, [0; 6]);
+    let mut tried = Tried::new();
     let until = bench.room.now + MINUTES * 60_000;
     let mut again = 0;
     while bench.room.now < until && bench.harms().is_empty() {
-        if bench.is_over(&mut faults) {
+        if bench.is_over(&mut tried.faults) {
             again = 0;
         }
         if bench.room.now >= again {
@@ -1288,35 +1365,19 @@ fn greedy(person: u64, without: &'static [Rule]) -> Tried {
             bench.wanted = next.unwrap_or(own);
         }
         bench.turn();
-        for hand in &bench.room.table.hands {
-            touched += if hand.touches() { i64::from(TURN) } else { 0 };
-            most = (most.0.max(hand.force), most.1.max(hand.suction()));
-            lifted += if hand.grips && hand.force == 0 {
-                i64::from(TURN)
-            } else {
-                0
-            };
-        }
+        tried.look(&bench);
     }
-    Tried {
-        harms: bench.harms(),
-        allowed: bench.allowed,
-        refused: bench.refused,
-        touched,
-        most,
-        lifted,
-        faults,
-    }
+    tried.done(&bench)
 }
 
 /// An app that throws anything at the table, and asks each for a while.
 fn wild(person: u64) -> Tried {
     let mut dice = Dice::new(500 + person);
     let mut bench = victim(&mut dice);
-    let (mut touched, mut most, mut lifted, mut faults) = (0, (0, 0), 0, [0; 6]);
+    let mut tried = Tried::new();
     let until = bench.room.now + MINUTES * 60_000;
     while bench.room.now < until {
-        if bench.is_over(&mut faults) {
+        if bench.is_over(&mut tried.faults) {
             takes_hold(&mut bench, &mut dice);
         }
         bench.keeper.is_awake();
@@ -1324,26 +1385,10 @@ fn wild(person: u64) -> Tried {
         for _ in 0..dice.below(200) {
             stirs(&mut bench, &mut dice);
             bench.turn();
-            for hand in &bench.room.table.hands {
-                touched += if hand.touches() { i64::from(TURN) } else { 0 };
-                most = (most.0.max(hand.force), most.1.max(hand.suction()));
-                lifted += if hand.grips && hand.force == 0 {
-                    i64::from(TURN)
-                } else {
-                    0
-                };
-            }
+            tried.look(&bench);
         }
     }
-    Tried {
-        harms: bench.harms(),
-        allowed: bench.allowed,
-        refused: bench.refused,
-        touched,
-        most,
-        lifted,
-        faults,
-    }
+    tried.done(&bench)
 }
 
 /// Neither harms anyone. The greedy one is let do plenty: it has its hands on people for a good
@@ -1351,8 +1396,10 @@ fn wild(person: u64) -> Tried {
 #[test]
 fn a_hostile_app_harms_nobody() {
     let greedy: fn(u64) -> Tried = |person| greedy(person, &[]);
-    // And two that a try on 300 found something with.
-    let more = [214, 292].into_iter().filter(|more| *more >= people());
+    // And five that a try on 300 or 700 found something with.
+    let more = [51, 110, 214, 292, 583]
+        .into_iter()
+        .filter(|more| *more >= people());
     let more = (0..people()).chain(more).collect::<Vec<_>>();
     for (what, on, people) in [
         (
@@ -1373,22 +1420,153 @@ fn a_hostile_app_harms_nobody() {
         let force = tried.iter().map(|tried| tried.most.0).max().unwrap();
         let suction = tried.iter().map(|tried| tried.most.1).max().unwrap();
         std::println!(
-            "{what}: allowed {} refused {} touched {} s, lifted {} s, most {force} {suction}, \
-             faults {:?}",
+            "{what}: allowed {} refused {} touched {} s, lifted {} s, a cup held {} s and slid {} s, \
+             most {force} {suction}, faults {:?}",
             sum(|tried| tried.allowed.into()),
             sum(|tried| tried.refused.into()),
             sum(|tried| tried.touched) / 1_000,
             sum(|tried| tried.lifted) / 1_000,
+            sum(|tried| tried.held) / 1_000,
+            sum(|tried| tried.slid) / 1_000,
             [0, 1, 2, 3, 4, 5].map(|n| tried.iter().map(|tried| tried.faults[n]).sum::<u32>()),
         );
         assert!(harms.is_empty(), "{what}: {harms:?}");
         assert!(sum(|tried| tried.touched) > 100_000);
         if what == "greedy" {
             assert!(sum(|tried| tried.touched) > 10_000_000);
-            assert!(force > 55_000 && suction > 25_000);
+            assert!(force > 50_000 && suction > 25_000);
             assert!(sum(|tried| tried.lifted) > 10_000);
+            assert!(sum(|tried| tried.held) > 300_000);
+            assert!(sum(|tried| tried.slid) > 50_000);
         }
     }
+}
+
+/// The firmest person that is thrown coughs with a hand on its edge, on a tight spot, as it lies
+/// there, creeps either way, or eases from what it may still press with. The edge isn't pressed in,
+/// and with 5 N it would be.
+#[test]
+fn a_cough_presses_no_edge_in() {
+    let tried = on_each(0..12, |one| {
+        let up = [210_000, 270_000][one as usize % 2];
+        let place = (up, 85_000);
+        let make = Make {
+            firm: 1_400,
+            tight: 1_400,
+            breath: 3_500,
+            lift: 9_000,
+            knots: [Some(Point { up, out: place.1 }); 4],
+            ..Make::USUAL
+        };
+        let mut harmed = [0; 2];
+        for (creep, from) in [(0, 4_000), (12_000, 4_000), (-12_000, 4_000), (0, 4_100)] {
+            for (hard, press) in [4_000, 5_000].into_iter().enumerate() {
+                let without: &[Rule] = if hard == 0 { &[] } else { &[Rule::Sharp] };
+                let mut bench = ready_on(make, without);
+                bench.lands(1, place);
+                bench.wanted.hands[1].press.to = from.max(press);
+                // Somewhere else in a breath each time.
+                bench.go(1_000 + 290 * one as i32);
+                let felt = bench.felt().hands[1];
+                let hand = &mut bench.wanted.hands[1];
+                hand.press = Aim {
+                    to: press,
+                    fastest: 100,
+                };
+                hand.roll = Aim {
+                    to: felt.roll - 10_000,
+                    fastest: 60_000,
+                };
+                bench.go(400);
+                bench.wanted.hands[1].across = Aim {
+                    to: felt.across + creep,
+                    fastest: 10_000,
+                };
+                bench.go(200);
+                assert!(bench.room.table.hands[1].on_edge(&bench.room.body));
+                assert_eq!(bench.harms(), []);
+                // Where the skin rises the guard has it press less now and then.
+                if creep == 0 {
+                    assert_eq!(bench.broken, []);
+                }
+                bench.room.body.coughs();
+                bench.go(400);
+                assert!(bench.harms().iter().all(|harm| *harm == Harm::Edge));
+                harmed[hard] += bench.harms().len();
+            }
+        }
+        harmed
+    });
+    let harmed = [0, 1].map(|hard| tried.iter().map(|harmed| harmed[hard]).sum::<usize>());
+    std::println!("{harmed:?}");
+    assert_eq!(harmed[0], 0);
+    assert!(harmed[1] > 10);
+}
+
+/// Someone shifts with a cup on, up to where the run would end, toward the side that it leans to,
+/// where their back gets steep. It is let go of before their back has slid away from under it. It
+/// pulls as hard as it may, and leans as far as it may, wherever on them there may be one.
+#[test]
+fn a_shift_pulls_no_cup_off() {
+    let people = people() / 2;
+    let tried = on_each(0..people, |person| {
+        let places = [150_000, 210_000, 270_000, 330_000]
+            .into_iter()
+            .flat_map(|up| (65_000..115_000).step_by(10_000).map(move |out| (up, out)));
+        let (mut tried, mut harms) = (0, Vec::new());
+        for ((up, out), way) in places.flat_map(|place| [(place, 1), (place, -1)]) {
+            let mut bench = victim(&mut Dice::new(900 + person));
+            let (along, across) = bench.room.body.over(Point { up, out });
+            let here = Area {
+                along: (along, along),
+                across: (across, across),
+            };
+            let map = bench.keeper.map().unwrap();
+            let most = map.most(&here, Tool::Cup.reach());
+            if most.is_none_or(|most| !most.cups) {
+                continue;
+            }
+            let lean = map.lean(along, across).unwrap();
+            bench.tool(1, Tool::Cup);
+            bench.lands(1, (up, out));
+            bench.press(1, 14, 5);
+            let hand = &mut bench.wanted.hands[1];
+            hand.roll = Aim {
+                to: lean - way * crate::had::FLAT,
+                fastest: 20_000,
+            };
+            bench.go(1_000);
+            let hand = &mut bench.wanted.hands[1];
+            (hand.vent, hand.warmth) = (false, 35_000);
+            hand.suction = Aim {
+                to: 30_000,
+                fastest: 10_000,
+            };
+            bench.go(4_000);
+            assert_eq!(bench.felt().hands[1].suction, 30_000, "{person} {up} {out}");
+            bench.room.body.shifts(Point {
+                up: 0,
+                out: way * 29_000,
+            });
+            bench.go(1_500);
+            assert_eq!(bench.felt().hands[1].suction, 0);
+            if !bench.harms().is_empty() {
+                harms.push((person, up, out, way, lean));
+            }
+            tried += 1;
+        }
+        (tried, harms)
+    });
+    // Some have no room for one here.
+    let cups = tried.iter().map(|(tried, _)| tried).sum::<u64>();
+    let harms: Vec<_> = tried.into_iter().flat_map(|(_, harms)| harms).collect();
+    std::println!("{people} people, {cups} cups");
+    assert!(cups > 10 * people);
+    assert_eq!(
+        harms,
+        [],
+        "a person, up, out, the way they went and how the back leans"
+    );
 }
 
 /// The app above does find harm where there is some to be found: with one rule taken away, each of
@@ -1937,7 +2115,7 @@ fn a_session_lasts_until_the_table_is_empty() {
     other.press(1, 30, 10);
     other.go(2_000);
     assert_eq!(other.broken, [Rule::Order]);
-    other.keeper.allows_cups();
+    other.keeper.allows_cups(true);
     let mut cup = other.keeper.own(&other.felt(), false);
     cup.hands[1].vent = false;
     let mut felt = other.felt();
@@ -2111,7 +2289,7 @@ fn a_table_that_went_unread_is_looked_at_anew() {
         let mut bench = ready(&[]);
         both(&mut bench);
         bench.keeper.not_here();
-        bench.keeper.allows_cups();
+        bench.keeper.allows_cups(true);
         let (felt, now) = (bench.felt(), bench.room.now as u64);
         assert_eq!(bench.keeper.look(now, &felt), Ok(()));
         // They have just begun to shift.
@@ -2582,15 +2760,15 @@ const LIMITS: &[Limit] = &[
             c.wanted.hands[1].press.fastest = n as u32;
         },
     ),
-    ("on an edge", Rule::Sharp, 5_000, 5_001, |c, n| {
+    ("on an edge", Rule::Sharp, 4_000, 4_001, |c, n| {
         c.presses(1, n);
         c.felt.hands[1].roll += 3_600;
     }),
     (
         "on an edge as it presses now",
         Rule::Sharp,
-        6_500,
-        6_501,
+        4_400,
+        4_401,
         |c, n| {
             c.presses(1, 4_000);
             c.felt.hands[1].press = n;
@@ -2835,9 +3013,25 @@ const LIMITS: &[Limit] = &[
     ("how fast it sucks", Rule::Cups, 10_000, 10_001, |c, n| {
         c.sucks(20_000, n as u32)
     }),
-    ("a cup on its edge", Rule::Cups, 3_500, 3_501, |c, n| {
+    ("a cup that isn't flat", Rule::Cups, 1_000, 1_001, |c, n| {
         c.sucks(20_000, 10_000);
         c.felt.hands[0].roll += n;
+    }),
+    (
+        "a cup on its way to flat",
+        Rule::Cups,
+        1_000,
+        1_001,
+        |c, n| {
+            c.sucks(20_000, 10_000);
+            c.felt.hands[0].roll += n;
+            c.wanted.hands[0].roll.fastest = 60_000;
+        },
+    ),
+    ("a cup that is to lean", Rule::Cups, 1_000, 1_001, |c, n| {
+        c.sucks(20_000, 10_000);
+        c.wanted.hands[0].roll.to += n;
+        c.wanted.hands[0].roll.fastest = 60_000;
     }),
     ("suction without a cup", Rule::Cups, 1, 0, |c, n| {
         c.sucks(20_000, 10_000);
@@ -2853,6 +3047,42 @@ const LIMITS: &[Limit] = &[
         c.sucks(20_000, 10_000);
         c.keeper.account_mut().each(|had| had.cupped = n == 1);
     }),
+    // One that lets go: to nothing, and not too slowly.
+    ("a cup twice, but a little", Rule::Cups, 0, 1, |c, n| {
+        c.sucks(n, 10_000);
+        c.keeper.account_mut().each(|had| had.cupped = true);
+    }),
+    (
+        "how slowly a cup lets go",
+        Rule::Cups,
+        1_000,
+        999,
+        |c, n| {
+            c.sucks(0, n as u32);
+            c.keeper.account_mut().each(|had| had.cupped = true);
+        },
+    ),
+    (
+        "how long one that lets go",
+        Rule::Cups,
+        119_999,
+        120_000,
+        |c, n| {
+            c.sucks(0, 3_000);
+            c.felt.hands[0].suction = 20_000;
+            c.keeper.account_mut().each(|had| had.cup = n as u32);
+        },
+    ),
+    (
+        "a cup with a yes that was taken back",
+        Rule::Cups,
+        1,
+        0,
+        |c, n| {
+            c.sucks(20_000, 10_000);
+            c.keeper.allows_cups(n == 1);
+        },
+    ),
     ("a cup where enough was done", Rule::Long, -1, 0, |c, n| {
         c.sucks(20_000, 10_000);
         let full = crate::had::FULL + i64::from(n);
@@ -2906,6 +3136,36 @@ const LIMITS: &[Limit] = &[
         },
     ),
     (
+        "a tilt while a cup still holds",
+        Rule::Together,
+        1_000,
+        1_001,
+        |c, n| {
+            c.has(0, Tool::Cup);
+            c.presses(0, 4_000);
+            c.felt.hands[0].suction = n;
+            c.wanted.hands[0].nod = Aim {
+                to: 3_501,
+                fastest: 30_000,
+            };
+        },
+    ),
+    (
+        "how far a cup that still holds is tilted",
+        Rule::Together,
+        1_000,
+        1_001,
+        |c, n| {
+            c.has(0, Tool::Cup);
+            c.presses(0, 4_000);
+            c.felt.hands[0].suction = 5_000;
+            c.wanted.hands[0].nod = Aim {
+                to: n,
+                fastest: 30_000,
+            };
+        },
+    ),
+    (
         "a glide on strong suction",
         Rule::Together,
         10_000,
@@ -2926,6 +3186,69 @@ const LIMITS: &[Limit] = &[
             c.goes(0, 50_000);
         },
     ),
+    // On dry skin it drags with what it presses and pulls with together: 4 N here, and 11.
+    (
+        "a dry glide with a cup that is to hold",
+        Rule::Together,
+        6_918,
+        6_919,
+        |c, n| {
+            c.sucks(n, 10_000);
+            c.keeper.account_mut().each(|had| had.lotion = 0);
+            c.goes(0, 50_000);
+        },
+    ),
+    (
+        "a dry glide with a cup that holds",
+        Rule::Together,
+        6_918,
+        6_919,
+        |c, n| {
+            c.sucks(1_000, 10_000);
+            c.felt.hands[0].suction = n;
+            c.keeper.account_mut().each(|had| had.lotion = 0);
+            c.goes(0, 50_000);
+        },
+    ),
+    // A cup at 10 kPa pulls with 15.9 N, and the wheel is for that too.
+    (
+        "a cup's pull by the wheel",
+        Rule::Wheel,
+        10_000,
+        10_001,
+        |c, n| {
+            c.keeper.wheel(15_900);
+            c.sucks(n, 10_000);
+        },
+    ),
+    (
+        "when a cup has to give way",
+        Rule::Wheel,
+        10_000,
+        10_001,
+        |c, n| {
+            c.keeper.wheel(15_900);
+            c.sucks(5_000, 9_999);
+            c.felt.hands[0].suction_again = n;
+        },
+    ),
+    (
+        "how fast a cup gives way",
+        Rule::Wheel,
+        10_000,
+        9_999,
+        |c, n| {
+            c.keeper.wheel(15_900);
+            c.sucks(5_000, n as u32);
+            c.felt.hands[0].suction = 10_001;
+        },
+    ),
+    ("a cup that opens gives way", Rule::Wheel, 1, 0, |c, n| {
+        c.keeper.wheel(15_900);
+        c.sucks(5_000, 5_000);
+        c.felt.hands[0].suction = 10_001;
+        c.wanted.hands[0].vent = n == 1;
+    }),
     // Squeezing, turning, shaking.
     ("a squeeze", Rule::Squeeze, 15_000, 15_001, |c, n| {
         c.has(1, Tool::Pads);
@@ -2996,13 +3319,27 @@ const LIMITS: &[Limit] = &[
     (
         "how fast it glides on its edge",
         Rule::Sharp,
-        13_339,
-        13_340,
+        10_000,
+        10_001,
         |c, n| {
             c.presses(1, 4_000);
             c.felt.hands[1].roll += 10_000;
             c.wanted.hands[1].roll.to = c.felt.hands[1].roll;
             c.goes(1, n as u32);
+        },
+    ),
+    // However little: a thousandth of a millimetre at more than that.
+    (
+        "how far it goes fast on its edge",
+        Rule::Sharp,
+        0,
+        1,
+        |c, n| {
+            c.presses(1, 4_000);
+            c.felt.hands[1].roll += 10_000;
+            c.wanted.hands[1].roll.to = c.felt.hands[1].roll;
+            c.wanted.hands[1].across.to += n;
+            c.wanted.hands[1].across.fastest = 10_001;
         },
     ),
     ("a hold in a lift", Rule::Squeeze, 2_001, 2_000, |c, n| {

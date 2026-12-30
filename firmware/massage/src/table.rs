@@ -63,6 +63,8 @@ const GIVES: i32 = 5_000;
 const HELD: i32 = 2_000;
 /// The least suction that holds the lift's latch, in pascals, and the least the gauges call some.
 const HOLDS: i32 = 1_000;
+/// What a cup has whose rim lets air in, in pascals.
+const LEAKS: i32 = 800;
 /// The hardest a hand can press, whatever it is told: its motor is no stronger.
 const STALLS: i32 = 120_000;
 /// A vacuum past this is let out by a valve, and a heater past this cut off by a switch, both with
@@ -93,6 +95,8 @@ pub struct Wrong {
     pub reading: Option<(usize, i32)>,
     /// A vent that lotion has clogged: it opens and nothing gets in.
     pub vent: bool,
+    /// Which hand's cup has a rim that lets air in, as over hair, so that it hardly holds.
+    pub rims: [bool; 2],
     /// Heaters that stay on, and the switch that would cut them off, stuck.
     pub heaters: bool,
     pub cut_off: bool,
@@ -553,7 +557,10 @@ impl Table {
         let shared = wanted.map_or([0; 3], |w| [w.table, w.lotion, w.pump]);
         self.shared(body, shared);
         let warm = [0, 1].map(|hand| self.touch_warmth(&self.hands[hand]));
-        for (hand, warm) in self.hands.iter_mut().zip(warm) {
+        for ((hand, warm), leaks) in self.hands.iter_mut().zip(warm).zip(self.wrong.rims) {
+            if leaks {
+                hand.at[SUCTION] = hand.at[SUCTION].min(LEAKS);
+            }
             hand.touch(body, warm, still == 0);
         }
     }

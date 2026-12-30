@@ -389,6 +389,7 @@ impl Massage {
             had: keeper.account(),
             most: keeper.most(),
             awake_for: keeper.awake_for(),
+            cups: keeper.takes_cups(),
             holds: keeper.holds(),
             refused: care.refused(),
         };

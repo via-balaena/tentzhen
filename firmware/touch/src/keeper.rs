@@ -7,7 +7,7 @@
 use tentzhen_dock::{Aim, Does, Thing};
 use tentzhen_massage_parts::{Felt, HAND, HANDS, HandFelt, HandWanted, SHARED, Tool, Wanted};
 
-use crate::had::{Account, Depth, EDGE, FULL, LEANS, WET, pressure};
+use crate::had::{Account, Depth, EDGE, FLAT, FULL, LEANS, WET, pressure};
 use crate::map::{Area, Lines, Map, Most, UNSEEN, covered, weight};
 
 /// How far ahead a hand's way is looked at, in milliseconds: longer than a target holds and the
@@ -318,8 +318,9 @@ impl Keeper {
         }
     }
 
-    pub fn allows_cups(&mut self) {
-        self.cups = true;
+    /// The helper's yes to cups for whoever lies there, or that it holds no more.
+    pub fn allows_cups(&mut self, may: bool) {
+        self.cups = may;
     }
 
     pub fn is_clean(&mut self, tool: Tool) {
@@ -373,6 +374,11 @@ impl Keeper {
     /// person lay on it.
     pub fn is_light_only(&self) -> bool {
         !self.from_empty
+    }
+
+    /// Whether a cup may hold on this person, as far as what a helper said goes.
+    pub fn takes_cups(&self) -> bool {
+        self.cups && self.from_empty
     }
 
     /// Why it moves the hands itself, if it does.
@@ -527,7 +533,7 @@ impl Keeper {
         }
         if let Some(map) = &self.map {
             for (index, hand) in felt.hands.iter().enumerate().filter(|(_, h)| touches(h)) {
-                let on_edge = leans(map, hand, (hand.along, hand.across), hand.roll);
+                let on_edge = leans(map, hand, (hand.along, hand.across), hand.roll, LEANS);
                 let under = map.here(&at(hand));
                 self.account.touches(index, hand, on_edge, &under, ms);
             }
@@ -647,9 +653,14 @@ impl Keeper {
         let quick = felt.press <= self.most + BREATH || wanted.press.fastest >= 20_000;
         broken.hold(Rule::Wheel, wanted.press.to <= self.most && quick);
         if hand.on_edge() {
-            // As it presses now, too: what is to fall may fall as slowly as the app likes. And it
-            // stays in one place, since it presses much harder for a moment where the skin rises.
-            broken.hold(Rule::Sharp, force <= 5_000 && !way.goes);
+            // They may cough, and then it presses with up to 6 N more for a moment
+            // (`a_cough_presses_no_edge_in`). As it presses now, too: what is to fall may fall as
+            // slowly as the app likes. And it hardly moves, since it presses much harder where the
+            // skin rises.
+            let light = wanted.press.to <= 4_000 && felt.press <= 4_400;
+            let creeps = |aim: Aim, at| aim.fastest <= 10_000 || aim.to == at;
+            let still = creeps(wanted.along, felt.along) && creeps(wanted.across, felt.across);
+            broken.hold(Rule::Sharp, light && still);
         }
         broken.hold(Rule::Sharp, hand.pressure() <= hand.most.pressure);
         // A breath takes some of a steady press away and gives it back.
@@ -685,7 +696,9 @@ impl Keeper {
             let warms = wanted.warmth > 38_000;
             broken.hold(Rule::Together, !(warms && had.cup > 0));
             if hand.sucks() {
-                let once = !had.cupped && had.cup < 120_000;
+                // One that lets go slowly has been here once by now, and isn't a second.
+                let lets_go = wanted.suction.to == 0 && wanted.suction.fastest >= 1_000;
+                let once = (!had.cupped || lets_go) && had.cup < 120_000;
                 broken.hold(Rule::Cups, once);
                 broken.hold(Rule::Long, had.load < FULL);
             }
@@ -712,27 +725,34 @@ impl Keeper {
             _ => 15_000,
         };
         let slides = way.goes || way.turns;
-        broken.hold(Rule::Together, !slides || hand.force() <= dry);
+        // A cup holds on to the skin with what it pulls, too.
+        let pulls = pull(hand.felt.suction.max(wanted.suction.to));
+        broken.hold(Rule::Together, !slides || hand.force() + pulls <= dry);
     }
 
     /// A cup, and what holds while one does.
     fn cup(&self, broken: &mut Broken, hand: &Near) {
         let (felt, wanted, way) = (hand.felt, hand.wanted, hand.way);
         if hand.sucks() {
-            let may = self.cups && self.from_empty && hand.most.cups && hand.on == Tool::Cup;
+            let may = self.takes_cups() && hand.most.cups && hand.on == Tool::Cup;
             broken.hold(Rule::Cups, may && wanted.suction.to <= 30_000);
             broken.hold(
                 Rule::Cups,
-                wanted.suction.fastest <= 10_000 && !hand.on_edge(),
+                wanted.suction.fastest <= 10_000 && hand.lies_flat(),
             );
             broken.hold(Rule::Awake, self.awake());
             let warm = wanted.warmth.max(felt.warmth).max(felt.face);
             broken.hold(Rule::Together, warm <= 38_000);
         }
-        if felt.suction.max(felt.suction_again) > 1_000 {
+        // What it pulls with is a force like any other, and the wheel is obeyed at once.
+        let holds = felt.suction.max(felt.suction_again);
+        let quick = pull(holds) <= self.most || wanted.vent || wanted.suction.fastest >= 10_000;
+        broken.hold(Rule::Wheel, pull(wanted.suction.to) <= self.most && quick);
+        if holds > 1_000 {
+            // As long as it does, and not only while it is to: on its edge it would be torn off.
             broken.hold(
                 Rule::Together,
-                wanted.height.to <= felt.height && !way.turns,
+                wanted.height.to <= felt.height && !way.turns && hand.lies_flat(),
             );
         }
         let strong = felt.suction.max(wanted.suction.to) > 10_000;
@@ -851,6 +871,11 @@ fn presses(hand: &HandFelt) -> bool {
     hand.press > 300 || hand.suction.max(hand.suction_again) > 500
 }
 
+/// What a cup pulls the skin with at a suction in pascals, in thousandths of a newton.
+pub fn pull(suction: i32) -> i32 {
+    suction * Tool::Cup.area().cast_signed() / 1_000
+}
+
 /// The hands stay 12 cm from each other, and each on its own side of the other.
 fn apart([one, other]: &[Way; HANDS]) -> bool {
     let gap = |a: (i32, i32), b: (i32, i32)| (a.0 - b.1).max(b.0 - a.1).max(0) / 1_000;
@@ -869,10 +894,10 @@ fn at(hand: &HandFelt) -> Area {
 }
 
 /// Whether a hand at a place, rolled so far, lies on its tool's edge.
-fn leans(map: &Map, hand: &HandFelt, (along, across): (i32, i32), roll: i32) -> bool {
+fn leans(map: &Map, hand: &HandFelt, (along, across): (i32, i32), roll: i32, most: i32) -> bool {
     let skin = map.lean(along, across).unwrap_or(0);
     hand.tool != Tool::Tip.number()
-        && roll.abs_diff(skin).max(hand.nod.unsigned_abs()) > LEANS.unsigned_abs()
+        && roll.abs_diff(skin).max(hand.nod.unsigned_abs()) > most.unsigned_abs()
 }
 
 /// A hand on or near the person, and what is asked of it.
@@ -894,11 +919,20 @@ impl Near<'_> {
 
     /// Whether it lies on its edge now, or would.
     fn on_edge(&self) -> bool {
+        self.leans(LEANS)
+    }
+
+    /// Whether it lies as flat as a cup has to.
+    fn lies_flat(&self) -> bool {
+        !self.leans(FLAT)
+    }
+
+    fn leans(&self, most: i32) -> bool {
         let now = (self.felt.along, self.felt.across);
         let roll = ahead(self.felt.roll, self.wanted.roll).2;
-        let nod = self.on != Tool::Tip && self.wanted.nod.to.abs() > LEANS;
-        nod || leans(self.map, self.felt, now, self.felt.roll)
-            || leans(self.map, self.felt, self.way.then, roll)
+        let nod = self.on != Tool::Tip && self.wanted.nod.to.abs() > most;
+        nod || leans(self.map, self.felt, now, self.felt.roll, most)
+            || leans(self.map, self.felt, self.way.then, roll, most)
     }
 
     fn pressure(&self) -> i32 {
@@ -930,11 +964,6 @@ mod tests {
         /// Whether this tool is marked clean.
         pub(crate) fn takes(&self, tool: super::Tool) -> bool {
             self.clean[tool as usize]
-        }
-
-        /// Whether a helper has said yes to cups.
-        pub(crate) fn takes_cups(&self) -> bool {
-            self.cups
         }
 
         /// As if it had started with the person there already.

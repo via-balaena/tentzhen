@@ -6,6 +6,7 @@
 //!   first touch and the last;
 //! - [`kneading`]: two pads that squeeze, lift a little, turn and let go, place by place;
 //! - [`knots`]: a small tip that feels for the places that give least, and presses them slowly;
+//! - [`cups`]: a cup on each side of the spine, that draws slowly, holds, and lets go slowly;
 //! - [`lotion`]: warm lotion, spread along one side and then the other;
 //! - [`warmth`]: warm pads that lie on one place after another, and how warm all is kept;
 //! - [`both`]: how both hands come to where they are to be, one always on them;
@@ -21,6 +22,7 @@
 
 pub mod both;
 pub mod conductor;
+pub mod cups;
 pub mod hand;
 pub mod kneading;
 pub mod knots;
@@ -51,6 +53,8 @@ pub struct Sees<'a> {
     pub most: i32,
     /// How long the last sign that they are awake still counts, in milliseconds.
     pub awake_for: u64,
+    /// Whether a helper has said yes to cups.
+    pub cups: bool,
     /// Why the guard moves the hands itself, if it does.
     pub holds: Option<Holds>,
     /// The rule that what it asked last broke, if one was.

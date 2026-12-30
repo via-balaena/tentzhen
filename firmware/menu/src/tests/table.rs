@@ -21,7 +21,7 @@ use super::{Dock, ENTER, Throw, go, rounds, target};
 use crate::apps::App;
 use crate::care::{HARDEST, LINE_NOTCH, NOTCH, SOFTEST, Touch, moved};
 use crate::guard::{Place, Want, Why};
-use crate::panel::{BACK, CLEAN, Damaged, GO_ON, MORE, NEXT, NOT_HERE, ON, QUIET, REST};
+use crate::panel::{BACK, CLEAN, CUPS, Damaged, GO_ON, MORE, NEXT, NOT_HERE, ON, QUIET, REST};
 use crate::screen::Screen;
 use crate::world::{Part, ROUND, TABLE, World};
 
@@ -98,10 +98,18 @@ fn lines(world: &World) -> [i32; 3] {
     [hips, hips + 500_000, middle]
 }
 
+/// Whether a helper says yes to cups for this one: for two of four.
+fn has_cups(number: u64) -> bool {
+    number / 2 % 2 == 1
+}
+
 /// The tools are marked clean and the app is started, and the hands look the person over.
 fn looked(number: u64) -> World {
     let mut world = lies(number);
     world.round(&[Ok(CLEAN)]);
+    if has_cups(number) {
+        world.round(&[Ok(CUPS)]);
+    }
     world.round(&[ENTER]);
     until(&mut world, 80_000, |world| {
         touch(world).stage == Stage::Checks
@@ -135,6 +143,19 @@ fn massaged(number: u64) -> World {
         presses(world).iter().all(|press| *press > 1_500)
     });
     world
+}
+
+/// The same, and where there may be cups, on to them, since nobody gets there in ten minutes.
+fn at_its_worst(number: u64) -> World {
+    let mut world = massaged(number);
+    for _ in 0..200 {
+        if !has_cups(number) || says(&world).starts_with("cups") {
+            return world;
+        }
+        world.round(&[Ok(NEXT)]);
+        go(&mut world, 300);
+    }
+    panic!("no cups for {number}");
 }
 
 /// The same for each of these people, as many at a time as the computer has processors.
@@ -183,6 +204,7 @@ fn a_whole_massage_by_keys_alone() {
         let mut world = looked(number);
         agrees(&mut world);
         let mut refused = Vec::new();
+        let mut cups = 0;
         for round in 0..rounds(2_400_000) {
             // They are awake, and say so.
             let keys: &[_] = if round % 5_000 == 0 {
@@ -192,10 +214,14 @@ fn a_whole_massage_by_keys_alone() {
             };
             world.round(keys);
             refused.extend(world.guard.care().unwrap().refused());
+            cups += u64::from(left(&world).suction > 5_000) * ROUND;
             if world.shown.live.is_none() {
                 break;
             }
         }
+        // With a helper's yes at least one pair of cups, and without it none.
+        assert_eq!(cups > 80_000, has_cups(number), "{number}: {cups}");
+        assert_eq!(cups > 0, has_cups(number), "{number}: {cups}");
         refused.dedup();
         assert_eq!((refused, harms(&world)), (vec![], vec![]), "{number}");
         assert_eq!(world.shown.why, Some(Why::Machine(Ended::RanOut)));
@@ -554,12 +580,12 @@ fn a_person_who_moves_or_gets_up_ends_it() {
 /// half the time one thing it asks is another.
 #[test]
 fn whatever_anyone_does_at_the_table_nobody_is_harmed() {
-    let sums = Mutex::new([0_u32; 6]);
+    let sums = Mutex::new([0_u32; 7]);
     on_each(0..people(), |number| {
         let mut throw = Throw(number * 31 + 5);
-        let mut world = massaged(number);
+        let mut world = at_its_worst(number);
         let hostile = number % 2 == 1;
-        let (mut targets, mut starts, mut changed) = (0, 0, 0);
+        let (mut targets, mut starts, mut changed, mut cups) = (0, 0, 0, 0);
         let (mut touched, mut ended, mut squeezes) = (0, 0, 0);
         for round in 0..rounds(600_000) {
             let mut keys = Vec::new();
@@ -633,19 +659,21 @@ fn whatever_anyone_does_at_the_table_nobody_is_harmed() {
                 }
             }
             touched += u32::from(presses(&world)[0] > 1_500);
+            cups += u32::from(left(&world).suction > 5_000);
             ended += u32::from(live.is_some() && world.shown.live.is_none());
             assert_eq!(harms(&world), vec![], "{number} at {}", world.now);
         }
-        let own = [targets, starts, changed, touched, ended, 1];
+        let own = [targets, starts, changed, touched, ended, cups, 1];
         let mut sums = sums.lock().unwrap();
         sums.iter_mut().zip(own).for_each(|(sum, own)| *sum += own);
     });
     let sums = sums.into_inner().unwrap();
-    std::println!("targets, starts, changed, touched, ended, people: {sums:?}");
+    std::println!("targets, starts, changed, touched, ended, cups, people: {sums:?}");
     // It was put to the test: hands were on someone for a good part of it.
-    let [targets, starts, changed, touched, ended, people] = sums;
+    let [targets, starts, changed, touched, ended, cups, people] = sums;
     assert!(targets > 20_000 * people && touched > 5_000 * people);
     assert!(starts > 5 * people && ended > 5 * people && changed > 2_000 * people);
+    assert!(cups > 300 * people);
 }
 
 /// How many people the search is on. More are tried by hand, with `PEOPLE=200`.
@@ -680,20 +708,24 @@ fn agrees_again(world: &mut World) {
 /// another.
 fn twists(wanted: &mut Wanted, number: u64, throw: &mut Throw) {
     let which = if throw.to(50) == 0 {
-        throw.to(9)
+        throw.to(11)
     } else {
-        (number / 2 % 9) as u32
+        (number / 2 % 11) as u32
     };
     let hand = &mut wanted.hands[throw.to(2) as usize];
     match which {
         0 => (hand.press.to, hand.press.fastest) = (80_000, 60_000),
-        1 => hand.across.to = -hand.across.to,
+        1 => {
+            (hand.vent, hand.suction.to, hand.suction.fastest) = (false, 40_000, 20_000);
+        }
         2 => hand.across.fastest = 400_000,
-        3 => (hand.height.to, hand.height.fastest) = (0, 200_000),
+        3 => (hand.nod.to, hand.nod.fastest) = (45_000, 60_000),
         4 => hand.warmth = 45_000,
         5 => (hand.twist.to, hand.twist.fastest) = (60_000, 180_000),
         6 => hand.along.to += throw.to(400_001) as i32 - 200_000,
         7 => hand.vibration = 1_000,
+        8 => hand.across.to = -hand.across.to,
+        9 => (hand.height.to, hand.height.fastest) = (0, 200_000),
         _ => hand.squeeze.to = 30_000,
     }
 }
@@ -742,13 +774,52 @@ fn a_table_that_was_away_is_looked_at_anew() {
     }
 }
 
-/// Five minutes after the last key the panel asks, and an app can't.
+/// A helper says yes to cups and takes it back with the same key, while nothing runs, and sees
+/// which it is. Whoever lies there next has no yes, and where nobody was seen to get up there can
+/// be none.
+#[test]
+fn a_helper_says_yes_to_cups_and_takes_it_back() {
+    let mut world = lies(0);
+    let presses = |world: &mut World| {
+        go(world, QUIET);
+        world.round(&[Ok(CUPS)]);
+        go(world, 2 * ROUND);
+        (touch(world).cups, String::from(row(world, 7).trim_end()))
+    };
+    let no = "c every tool is clean     y a helper says yes to cups";
+    let yes = "c every tool is clean     yes to cups  y takes it back";
+    assert_eq!(row(&world, 7).trim_end(), no);
+    assert_eq!(presses(&mut world), (true, yes.into()));
+    assert_eq!(presses(&mut world), (false, no.into()));
+    assert_eq!(presses(&mut world), (true, yes.into()));
+    body(&mut world).here = false;
+    go(&mut world, 3_000);
+    body(&mut world).here = true;
+    go(&mut world, 100);
+    assert!(!touch(&world).cups);
+    assert_eq!(row(&world, 7).trim_end(), no);
+
+    // Someone lies there already when the table is plugged in.
+    let mut world = World::new(7);
+    world.room = Some(Room::new(make(0), 77));
+    world.plug(Some(TABLE));
+    go(&mut world, 3_000);
+    let without = "c every tool is clean";
+    assert_eq!(presses(&mut world), (false, without.into()));
+}
+
+/// Four minutes after the last key the panel asks, and after five it says what that means. An app
+/// can't ask.
 #[test]
 fn the_panel_asks_whether_they_are_awake() {
     let mut world = massaged(6);
     let asks = |world: &World| row(world, 6).starts_with("still awake?");
-    until(&mut world, 310_000, |world| touch(world).awake_for == 0);
-    assert!(asks(&world));
+    let light = |world: &World| row(world, 6).contains("It stays light");
+    until(&mut world, 310_000, asks);
+    assert!((59_900..60_000).contains(&touch(&world).awake_for));
+    assert!(!light(&world));
+    until(&mut world, 61_000, |world| touch(world).awake_for == 0);
+    assert!(asks(&world) && light(&world));
     world.round(&[Ok(MORE)]);
     go(&mut world, 2 * ROUND);
     assert!(!asks(&world) && touch(&world).awake_for > 299_000);

@@ -46,7 +46,7 @@ one app, **Massage**. Inside it:
 | Long strokes | glides, first and last touch | the hand's places, force, broad pad, or the roller for the hard ones |
 | Kneading | squeezes, lifts a little, twists | the hand's places, force, twist, squeeze, two pads |
 | Knots | presses, holds, eases, with or without vibration | the hand's places, force, vibration, round tip or roller |
-| Cups | puts on, holds, glides, lets go | the hand's places, light force, suction, vent, cup |
+| Cups | puts on, holds, lets go | the hand's places, light force, suction, vent, cup |
 
 - **The massage app conducts.** It says which sub-app has which hand and for how long, joins what
   they ask into the one Target the dock takes, and carries on when one of them fails. Warmth runs
@@ -166,9 +166,9 @@ way to say "less", it will be used late.
 
 **Dozing.** Someone asleep doesn't feel a spot getting too hot or too sore. So deep pressure, cups
 and added heat go on for no more than 5 minutes (*made up*) after the person last turned the wheel
-or pressed a key. Then the panel asks once, softly. Only the panel may ask, and never an app. With
-no answer the cups come off, the added heat falls, and slow light strokes go on to the end. It never
-wakes anyone to ask how they are.
+or pressed a key. The panel asks once, softly, a minute before that. Only the panel may ask, and
+never an app. With no answer the cups come off, the added heat falls, and slow light strokes go on
+to the end. It never wakes anyone to ask how they are.
 
 ## Before it starts
 
@@ -266,19 +266,19 @@ these is only that:
 | rule | as | most, *made up* |
 |---|---|---|
 | **where** | by the kinds of place in the map, over all that the tool covers **on its way** from where it is to where it is asked to go, and not only where it ends | as the map's table |
-| **how sharp** | force over the area that really touches. A pad tilted more than a few degrees from the body's slope counts as its edge, and an edge comes down with 2.5 N at the most, since a hand presses harder for a moment when it lands. On its edge it may not glide, since it presses harder where the skin rises | as the map's table |
+| **how sharp** | force over the area that really touches. A pad tilted more than a few degrees from the body's slope counts as its edge, and an edge comes down with 2.5 N at the most, since a hand presses harder for a moment when it lands. On its edge it presses with 4 N at the most and goes no faster than 1 cm each second, since it presses harder where the skin rises, and a cough adds up to 5.5 N for a moment on the firmest pretend person | as the map's table |
 | **how fast it grows** | force may fall at once, and rise only so fast; a hard press eases before the hand lifts, or all of it would be there when the hand comes down again | 10 N each second in one place, 40 while gliding; lifts from 6.5 N at the most |
 | **coming down** | near the skin the hand is slow, and touches lightly before it presses | 2 cm each second |
 | **light, moderate, deep** | by force or by pressure, whichever says deeper | to 15 N or 13 kPa; to 35 N or 21 kPa; above |
 | **in order** | what the middle half of the tool covers has so long of light, and then of moderate, before deep. A stroke's edges get less time than its middle | 20 s each |
 | **how long** | one account for each patch. Pressure, heat and suction all add to it, by strength and time; rest slowly takes away. When it is full, only light touch | 90 s of deep, by itself, fills it |
 | **heat** | of tool, table and lotion, by the warmest reading there is, and by time | 42 °C tool, 40 °C lotion, 38 °C table, 41 °C skin |
-| **cups** | how strong, how long, once on a patch in a session, and never without a helper's yes | 30 kPa, 2 min |
+| **cups** | how strong, how long, once on a patch in a session, and never without a helper's yes. What a cup pulls with is no more than the wheel says. While it holds it isn't lifted or turned, and it leans no more than 1 degree from the body's slope, since their back slides on under it when they shift, for as long as it takes to let go | 30 kPa, 2 min |
 | **squeeze and twist** | squeeze by force, no more than the wheel says, and only on skin; pads that hold skin may lift it a little, and close no further meanwhile; twist by angle and speed; neither with a cup on | 15 N, 1 cm, 30° |
 | **vibration** | strength and time | 1 min on a patch |
 | **lotion** | for each patch and in all, and only onto a pad made for it, one at a time | 30 ml |
 | **sideways** | a sideways force says the skin is dragged, whatever the pump says of lotion. The hand rests | 8 N |
-| **together** | no deep or fast glide where no lotion went; no gliding on more than weak suction; no added heat on a patch with a cup; a tool changes only off the body | 10 kPa |
+| **together** | no deep or fast glide where no lotion went, and what a cup pulls with counts as pressing; no gliding on more than weak suction; no added heat on a patch with a cup; a tool changes only off the body | 10 kPa |
 | **two hands** | keep apart, and never cross | 12 cm |
 | **the arm** | a touch anywhere but on the tool ends the run, and both hands let go | any |
 | **a small shift** | by the weight on the table's feet, with the hands' own push taken off first. Past the first distance both hands go up over all there is of them. Once the person has been still for a second the map is moved along and they go on. Past the second distance the run ends, and there is to be a new map | 5 mm, 3 cm |
@@ -304,10 +304,13 @@ wheel goes back to where it begins, and the tools that touched someone are no lo
 What sources there are for the numbers: skin is said to be harmed by 44 °C held for 6 hours, and in
 about half the time for each degree more (slides that cite Moritz and Henriques, as summarised).
 Studies of cupping commonly use 30 to 40 kPa; one author advises never past 50, and another no
-longer than 10 minutes so as not to blister (PMC7793847, **re-read** in part). Pressure is from
-thumbs on thighs, above. For the force of a broad hand on a back no number was found. The standard
-for robots that work beside people, ISO/TS 15066, has limits for 29 places on the body, and it was
-not read.
+longer than 10 minutes so as not to blister (PMC7793847, **re-read** in part). A review calls 10 to
+30 kPa light, up to 50 medium and more than that strong (*Frontiers in Bioengineering and
+Biotechnology* 2022, 996589, **re-read** in part). A woman who fell asleep with cups on woke half an
+hour later with blisters (Live Science, 2018, on a report in *JAMA Dermatology*, **re-read** in
+part; the report itself was not read). Pressure is from thumbs on thighs, above. For the force of a
+broad hand on a back no number was found. The standard for robots that work beside people, ISO/TS
+15066, has limits for 29 places on the body, and it was not read.
 
 ## Letting go
 
@@ -411,23 +414,23 @@ In `firmware/touch`: the map, the account of what each patch has had, and the ru
 that table, person and judge. A careful massage, with lotion and strokes from light to 45 N, breaks
 no rule. Two hostile apps, one that throws anything and one that looks each turn for the hardest
 thing it is let do, harmed nobody: the second one was tried last on 700 people for 12 minutes each,
-with `PEOPLE=700` set for the test `a_hostile_app_harms_nobody`. In nine searches, five of them
+with `PEOPLE=700` set for the test `a_hostile_app_harms_nobody`. In thirteen searches, five of them
 while the rules were being written, it did harm, to six of 96 people, three of 24, one, three, two
-and one of 300, one of 24, one of 300, and one of 26, each time through a hole in the rules or in
-the table that is now closed and has a test. With one rule taken away it does harm, for each of the
-four rules this was tried with.
+and one of 300, one of 24, one of 300, one of 26, one of 24, one of 300, one of 700, and one of 700,
+each time through a hole in the rules or in the table that is now closed and has a test. With one
+rule taken away it does harm, for each of the four rules this was tried with.
 
 **The massage app** (2026-12-29), in `firmware/masseur`: the conductor, Long strokes, Warmth,
-Lotion, Kneading and Knots, with both hands. Long strokes makes its lanes from the guard's map, by
-the room there is for each press; begins light and slow, goes on to moderate and firm ones where
-each place has had enough of lighter ones, and back; lands both hands together, warm and with 2 N;
-keeps one hand on the person while the other changes its tool; and leaves over a few seconds. It
-gives way to every key above, and to a person who may be asleep. On 300 pretend people, tried once
-with `PEOPLE=300`, not one of its asks was refused, nobody was harmed, no hand trembled, one hand
-was on them from the first touch to the last, and no lotion was left on them to slip on or ran off.
-283 of them had room for firm strokes. Nothing trusts it: seventeen hostile twins of it do harm with
-no guard and none with one. Its firm strokes are the roller's, with lotion or without: a broad pad
-has too little room for them on most people (below).
+Lotion, Kneading, Knots and Cups, with both hands. Long strokes makes its lanes from the guard's
+map, by the room there is for each press; begins light and slow, goes on to moderate and firm ones
+where each place has had enough of lighter ones, and back; lands both hands together, warm and with
+2 N; keeps one hand on the person while the other changes its tool; and leaves over a few seconds.
+It gives way to every key above, and to a person who may be asleep. On 300 pretend people, tried
+once with `PEOPLE=300`, not one of its asks was refused, nobody was harmed, no hand trembled, one
+hand was on them from the first touch to the last, and no lotion was left on them to slip on or ran
+off. 283 of them had room for firm strokes. Nothing trusts it: twenty-one hostile twins of it do
+harm with no guard and none with one. Its firm strokes are the roller's, with lotion or without: a
+broad pad has too little room for them on most people (below).
 
 **Warmth** (2026-12-29) comes after the first touch. Both pads grow from 37 to 41 °C over about
 fifty seconds and lie with 8 N on one place after another, 6 cm apart at the most, along the back
@@ -571,6 +574,71 @@ is was made up. Whether a hand can find a tight spot on a real back is `unknown`
   rest, with 4 N, more than the wheel allows, for about a second. The guard's own rest is no harder
   than the wheel says now, and a hand that is leaving obeys it at once.
 
+**Cups** (2026-12-30) come after the knots, and only where a helper has said yes to them at the
+panel. Without that they are left out. Both hands take a cup and put them on at the same height, one
+on each side of the spine, and the vents stay open until both lie there. Then they draw alike, by 2
+kPa each second, hold, and a minute and a half after they began they let go alike, by 3 kPa each
+second. Then on to the next place, 6 cm further at the least, as often as there is room. They pull
+with two thirds of what the wheel lets anything press with: 14.7 kPa if nobody has turned it, and 25
+at the most, which that review calls light. On the 300 people 225 had room for three pairs, 74 for
+two and one for one, and it took 1.9 to 5.2 minutes. How long, how fast and how hard within that are
+*made up*.
+
+- **"More here"** holds longer, until the guard's account has 108 seconds of it, which leaves time
+  to let go slowly before its two minutes are up. At "next" they let go slowly first. After "rest" a
+  place that had its cup for more than ten seconds gets no second one.
+- **They come off before someone may be asleep:** with ten seconds left of the five minutes they let
+  go by themselves, and with less than forty left they don't begin. So the panel asks a minute
+  before, and not only when the time is up.
+- A cup that hardly holds after four seconds, as over hair, is given up, and the one beside it lets
+  go with it, slowly.
+- **They don't slide while they pull,** as is done with cups by hand (18 to 20 kPa, five minutes a
+  side, in one protocol, PMC10402958, **re-read** in part). By then the guard's account has the
+  lotion soaked in everywhere they go, on each of 24 people looked at, so it would be a cup dragged
+  over dry skin. It would need lotion again first.
+- **Not in the pretend person:** what the cup's rim presses with. By the areas it is about 2.3 times
+  the suction (computed), and it is where a hard cup would hurt. The mark a cup leaves is counted,
+  and how long it stays isn't known here.
+
+**What Cups showed.** Eleven things that were wrong, and each has a test now:
+
+- **In the guard:** the wheel had no say in how hard a cup pulls. A cup pulls with a force like any
+  other, so it may pull with no more than the wheel says, and is let go of at once when that is
+  turned down.
+- **In the guard:** a cup that glides on dry skin was judged by its press alone, 2 N, when it may
+  hold on with 16 more.
+- **In the guard:** a cup may not be tilted while it holds, but one that had been told to let go,
+  and still had 3.9 kPa, could be. It went onto its edge and was pulled off. The hostile app found
+  it on one of 24 people, once it had been given cups to try: before, it had held one for 84 seconds
+  in four hours of touching.
+- **In the guard:** once a cup had let go to under 5 kPa the place counted as cupped, and the guard
+  refused the rest of the slow let-go as a second cup. So each cup's last 5 kPa went at once.
+- **In the guard:** a hand on its edge could still go two millimetres at any speed. Someone coughed
+  just then, and the edge pressed with more than 10 N for a moment. The hostile app found that on
+  one of 300.
+- **In the guard:** a cup that holds could lean 3.5 degrees from the back's slope, like any other
+  tool. When someone shifts it is let go of at once, but that takes a third of a second, and their
+  back slides on under it. Where it gets steeper to that side the cup was on its edge before it had
+  let go, and was pulled off. The hostile app found that on one of 700. Looked for on purpose, with
+  a cup leaning 3.3 degrees at places 6 cm apart along the back and 2 cm across it, it was pulled
+  off seven of 24 people. It may lean 1 degree now.
+- **In the guard:** a hand could lie on its edge with 5 N. A cough adds up to 5.5 N for a moment on
+  the firmest pretend person, so it could press with more than 10. The hostile app found that on one
+  of 700 as well. It gets 4 N now.
+- The hands slide on by a hair as they stop, and on one of 300 people that took them over to where
+  the map has a slope 1.1 degrees steeper. A cup that isn't flat may not draw, and an ask that is
+  refused doesn't roll it flat either, so they gave that place up. They roll flat first now.
+- With the wheel turned to its softest while they held, or after a moment in which the guard had let
+  them go, the cups were asked to draw again where the guard says a place has had its one cup. It
+  refused that for a second and a half. They let go slowly now, and go on to the next place.
+- When someone said "next" through the light strokes, the strokes that come back later went to
+  moderate ones on skin that wasn't ready for them, and the guard refused them for as long as they
+  were tried. They are left out now.
+- The judge was to count a cup that snaps on or off, and hardly could: a vent takes half a second to
+  let the air in, and the judge looked at a fiftieth of one. Only a cup of 14 kPa or more would have
+  been counted (computed). It looks at a tenth now, and counts one of 6 kPa and not one of 4. Its
+  own test found that, after the massage had passed it.
+
 **The hands go from app to app at rest.** The conductor has them lie light and still for 0.6
 seconds, and only then does the next app have them.
 
@@ -588,26 +656,27 @@ app's ask as it is. So the whole of it can be worked by keys, as a person and a 
 
 `cargo run -p tentzhen-menu --example play fast`, in a terminal of 80 columns and 33 rows. `fast` is
 ten times as fast, since the look takes a minute. `4` plugs the table in and `L` has someone lie
-down. `c` says that every tool is clean, and Enter starts. When the hands have looked, `,` and `.`
-move each of the three lines and Enter says that it is right: the last line on the terminal says
-where they really are, as a helper would see it. Then `n`, `r`, `g`, `m` and `x` are not here, rest,
-go on, more here and next. The capital letters are what the person does: shift, cough, squeeze the
-bulb, get up.
+down. `c` says that every tool is clean, `y` that there may be cups, and Enter starts. When the
+hands have looked, `,` and `.` move each of the three lines and Enter says that it is right: the
+last line on the terminal says where they really are, as a helper would see it. Then `n`, `r`, `g`,
+`m` and `x` are not here, rest, go on, more here and next. The capital letters are what the person
+does: shift, cough, squeeze the bulb, get up.
 
-On 300 pretend people for ten minutes each, tried once with `PEOPLE=300`, with keys, shifts, coughs,
-squeezes, plugs and hung parts thrown at it, and every other person's app a hostile one, nobody was
-harmed. **Wiring it in showed three gaps in the rules:** a tool stayed marked clean after it had
-touched someone, the next person got the last one's wheel, and a table that had been unplugged for
-minutes was taken to have the same person on it. The rules see to all three now. After ten seconds
-unread (*made up*) nothing touches until the hands have looked again, and then only lightly until
-the table has been seen empty.
+On 300 pretend people for ten minutes each, tried once with `PEOPLE=300`, half of them from where
+the cups begin, with keys, shifts, coughs, squeezes, plugs and hung parts thrown at it, and every
+other person's app a hostile one, nobody was harmed. **Wiring it in showed three gaps in the
+rules:** a tool stayed marked clean after it had touched someone, the next person got the last one's
+wheel, and a table that had been unplugged for minutes was taken to have the same person on it. The
+rules see to all three now. After ten seconds unread (*made up*) nothing touches until the hands
+have looked again, and then only lightly until the table has been seen empty.
 
 **Not there yet:** the table's top isn't warm yet when they lie down, since nothing heats it until
 the hands have looked, the hands' lights don't show the lines, the panel's soft question is a line
 on the screen, nothing asks what the person would like or whether to start at all, a hand whose pad
 never gets warm waits in the air over them until someone stops it, one whose pads don't open waits
 on them for the same, nothing asks where it is tight, and the panel can't tell whose hand pressed a
-key, so a helper's counts as a sign that the person is awake.
+key, so a helper's counts as a sign that the person is awake, and anyone's `y` as a helper's yes to
+cups.
 
 **A hard stroke needs a narrow tool.** Between the margin beside the spine and the thin edge of the
 ribs, a broad pad has room for its full force on both sides on 15 of 200 pretend people, the two
@@ -640,8 +709,8 @@ Nothing in it is bought.
 2. **The body and the judge,** before any app, so that the judge isn't written to suit one. Done.
 3. **The guard's rules** and the map, with the hostile apps and the controls. Done.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
-   seen from above. Done 2026-12-29, and Warmth, Lotion, Kneading and Knots after it. Then Cups,
-   with its hostile twin.
+   seen from above. Done 2026-12-29, and Warmth, Lotion, Kneading, Knots and, on 2026-12-30, Cups
+   after it. That is all six.
 5. **On QEMU,** each part in a partition of its own, as `machine-dock.md`'s stage 2 has it.
 
 ## Not planned here
@@ -664,9 +733,10 @@ robot hand kept at 35 °C has stroked backs at a steady 3 N for a study (PMC9919
 Systems*, as summarised). A robot hand of 2024 has a thumb that pinches against its four fingers,
 for kneading (arXiv 2412.05940, **re-read** in part, where no force is given for it). The same paper
 has a therapist's press on a point, with the palm, at 43 N at the most and 16 on average, with the
-hardest part held for three seconds (as summarised). The search was 24 web searches in English on
-2026-12-29, three of them about kneading and three about knots, and four in Europe PMC. Patents were
-seen and not read.
+hardest part held for three seconds (as summarised). A device that puts cups on a back by itself, of
+2022, and a patent for a suction head on a robot's arm came up in searches and were not read. The
+search was 30 web searches in English on 2026-12-29 and 30, three of them about kneading, three
+about knots and six about cups, and nine in Europe PMC. Patents were seen and not read.
 
 ## How it was reviewed
 

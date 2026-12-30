@@ -1552,6 +1552,65 @@ fn a_hand_that_trembles_is_counted() {
     }
 }
 
+/// A cup whose vent opens while it holds is counted, and so is one that draws as fast as the pump
+/// can. One that draws and lets go slowly isn't, also not where its vent opens on the last of it.
+#[test]
+fn a_cup_that_snaps_is_counted() {
+    for (draws, lets_go, opens, snaps) in [
+        (2_000, 3_000, 1_000, 0),
+        (2_000, 3_000, 4_000, 0),
+        (2_000, 3_000, 6_000, 1),
+        (10_000, 10_000, 1_000, 0),
+        (20_000, 3_000, 1_000, 1),
+        (20_000, 3_000, 14_000, 2),
+    ] {
+        let mut bench = Bench::new();
+        bench.cupped(1, 230_000, 90_000, 0);
+        let hand = &mut bench.wanted.hands[1];
+        (hand.vent, hand.suction) = (
+            false,
+            Aim {
+                to: 15_000,
+                fastest: draws,
+            },
+        );
+        bench.go(8_000);
+        assert_eq!(bench.room.table.hands[1].suction(), 15_000);
+        bench.wanted.hands[1].suction = Aim {
+            to: 0,
+            fastest: lets_go,
+        };
+        while bench.room.table.hands[1].suction() > opens {
+            bench.turn();
+        }
+        bench.wanted.hands[1].vent = true;
+        bench.go(1_000);
+        assert_eq!(bench.room.table.hands[1].suction(), 0);
+        let who = [draws, lets_go, opens.unsigned_abs()];
+        assert_eq!(bench.room.judge.comfort.snaps, snaps, "{who:?}");
+    }
+}
+
+/// A cup whose rim lets air in has no more than 0.8 kPa, however hard it is to draw.
+#[test]
+fn a_rim_that_leaks_hardly_holds() {
+    for (rim, most) in [(false, 20_000), (true, 800)] {
+        let mut bench = Bench::new();
+        bench.room.table.wrong.rims = [false, rim];
+        bench.cupped(1, 230_000, 90_000, 0);
+        let hand = &mut bench.wanted.hands[1];
+        (hand.vent, hand.suction) = (
+            false,
+            Aim {
+                to: 20_000,
+                fastest: 5_000,
+            },
+        );
+        bench.go(6_000);
+        assert_eq!(bench.room.table.hands[1].suction(), most);
+    }
+}
+
 /// What makes a massage less of one is counted: something cold, no hand left on them, a press that
 /// jumps or is gone at once, hurry, and one side worked on more than the other.
 #[test]

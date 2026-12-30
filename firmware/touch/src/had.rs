@@ -16,6 +16,10 @@ pub const WET: i32 = 30_000;
 /// (`the_map_is_of_the_person_who_lies_there`).
 pub const LEANS: i32 = 3_500;
 pub const EDGE: u32 = 500;
+/// How far a cup that holds may lean from how the map says the skin does. When they shift, their
+/// back slides on under it for as long as it takes to let go, and leans away from it where it is
+/// steep (`a_shift_pulls_no_cup_off`).
+pub const FLAT: i32 = 1_000;
 
 /// How deep a press is: by force or by pressure, whichever says deeper.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]

@@ -436,11 +436,15 @@ impl LongStrokes {
         }
     }
 
-    /// The lane for this part. A part there is no room for is left out.
+    /// The lane for this part. A part there is no room for is left out, and so are moderate strokes
+    /// where the light ones were cut short.
     fn finds(&mut self, sees: &Sees) {
-        let lanes = self.lanes.insert(Lanes::of(sees.map));
+        let lanes = Lanes::of(sees.map);
+        self.lanes = Some(lanes);
         while let Some(part) = self.piece.parts().get(self.part) {
-            if let Some(lane) = lanes.get(part.on) {
+            let ready =
+                |lane: &Lane| part.on != On::Moderate || every(sees, lane, |had| had.touched);
+            if let Some(lane) = lanes.get(part.on).filter(ready) {
                 (self.says, self.hardest) = (part.name, part.press);
                 if part.on == On::Firm {
                     self.hardest = lane.hardest(sees.map, part.tool, part.press);
@@ -528,17 +532,10 @@ impl LongStrokes {
     }
 
     fn enough(&self, sees: &Sees, part: &Part) -> bool {
-        // A little more than the guard asks for before more, or before deep.
-        const PLENTY: u32 = 21_000;
         let every = |on: On, has: fn(&Had) -> u32| {
             // Where nothing more is to come there is nothing to wait for but a few strokes.
-            let Some(lane) = self.lanes.and_then(|lanes| lanes.get(on)) else {
-                return self.strokes >= 8;
-            };
-            SIDES.iter().all(|side| {
-                covered(&lane.area(sees.map, *side), Tool::Roller.reach() / 2)
-                    .all(|(row, column)| has(sees.had.at(row, column)) >= PLENTY)
-            })
+            let lane = self.lanes.and_then(|lanes| lanes.get(on));
+            lane.map_or(self.strokes >= 8, |lane| every(sees, &lane, has))
         };
         self.strokes >= MOST
             || match part.until {
@@ -565,4 +562,14 @@ impl LongStrokes {
             }
         }))
     }
+}
+
+/// Whether every patch the roller's middle goes over on a lane has had a little more than the guard
+/// asks for before more, or before deep.
+fn every(sees: &Sees, lane: &Lane, has: fn(&Had) -> u32) -> bool {
+    const PLENTY: u32 = 21_000;
+    SIDES.iter().all(|side| {
+        covered(&lane.area(sees.map, *side), Tool::Roller.reach() / 2)
+            .all(|(row, column)| has(sees.had.at(row, column)) >= PLENTY)
+    })
 }

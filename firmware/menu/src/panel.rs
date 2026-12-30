@@ -35,6 +35,11 @@ pub const MORE: u8 = b'm';
 pub const NEXT: u8 = b'x';
 /// A helper says that every tool is clean, while nothing runs.
 pub const CLEAN: u8 = b'c';
+/// A helper says yes to cups for whoever lies there, or takes that back, while nothing runs.
+pub const CUPS: u8 = b'y';
+/// The panel asks whether they are awake with this much left of the last sign, in milliseconds.
+/// Cups don't begin with less than 40 seconds left, so it asks before that.
+pub const ASKS: u64 = 60_000;
 /// How long the keys have to be quiet, in milliseconds.
 pub const QUIET: u64 = 500;
 
@@ -79,6 +84,8 @@ impl Panel {
                 rest: false,
                 wheel: 0,
                 clean: 0,
+                cups: 0,
+                may_cup: false,
                 agrees: None,
             },
             more: 0,
@@ -119,6 +126,10 @@ impl Panel {
             Ok(ON) if self.pick + 1 < Self::menu(shown).count() => self.pick += 1,
             Ok(CLEAN) if shown.touch.is_some() => {
                 self.says.clean = self.says.clean.wrapping_add(1);
+            }
+            Ok(CUPS) if let Some(touch) = &shown.touch => {
+                self.says.cups = self.says.cups.wrapping_add(1);
+                self.says.may_cup = !touch.cups;
             }
             Ok(key) if PICK.contains(&key) && shown.place == Place::Ready => {
                 // If this machine is new to the panel, `turn` stops this again before it is wanted.
@@ -266,6 +277,11 @@ impl Panel {
                     (true, true) => screen.text(7, 0, light),
                     (true, false) => screen.text(7, 0, b"every tool is clean"),
                 }
+                match (touch.cups, touch.light_only) {
+                    (_, true) => {}
+                    (false, false) => screen.text(7, 26, b"y a helper says yes to cups"),
+                    (true, false) => screen.text(7, 26, b"yes to cups  y takes it back"),
+                }
             }
         }
 
@@ -338,6 +354,7 @@ impl Panel {
             (None, Stage::Open) if touch.awake_for == 0 => {
                 b"still awake? any key above says so. It stays light"
             }
+            (None, Stage::Open) if touch.awake_for < ASKS => b"still awake? any key above says so",
             _ => b"",
         };
         screen.text(6, 0, now);
