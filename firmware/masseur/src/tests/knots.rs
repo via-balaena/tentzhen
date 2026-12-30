@@ -318,7 +318,7 @@ fn the_wheel_says_how_hard_it_presses() {
     let mut all = person(3);
     all.soon_at_knots();
     all.session.keeper.wheel(2_500);
-    let (mut ms, mut lightest) = (0, i32::MAX);
+    let (mut ms, mut on, mut lightest) = (0, 0, i32::MAX);
     while all.app() == "knots" {
         all.is_awake();
         all.turn();
@@ -326,7 +326,9 @@ fn the_wheel_says_how_hard_it_presses() {
         // In a press, once it has settled there.
         let felt = all.felt.unwrap().hands;
         let tip = felt.iter().find(|hand| hand.tool == Tool::Tip.number());
-        if let Some(tip) = tip.filter(|tip| tip.press > 0 && !all.part().starts_with("feels")) {
+        let tip = tip.filter(|tip| tip.press > 0 && !all.part().starts_with("feels"));
+        on = if tip.is_some() { on + TURN } else { 0 };
+        if let Some(tip) = tip.filter(|_| on > 300) {
             lightest = lightest.min(tip.press);
         }
     }
@@ -465,7 +467,7 @@ fn more_and_more_has_an_end() {
     });
     println!("{all:?}");
     assert!((85_000..96_000).contains(&all[0]), "{all:?}");
-    assert!((60_000..80_000).contains(&all[1]), "{all:?}");
+    assert!((45_000..60_000).contains(&all[1]), "{all:?}");
 }
 
 /// After "rest" and "go on" a press begins anew. Asked for more and more each time, it no longer
@@ -477,8 +479,9 @@ fn one_place_gets_so_much_and_no_more() {
         let mut all = person(3);
         all.session.keeper.wheel(wheel as i32);
         all.until_the_first_press();
+        let long = if wheel == 60_000 { 40_000 } else { 60_000 };
         let thrice = [(); 3].map(|()| {
-            let (ms, shaken) = all.more_and_more(60_000);
+            let (ms, shaken) = all.more_and_more(long);
             all.session.keeper.rests(true);
             all.goes(3_000);
             all.session.keeper.rests(false);
@@ -489,8 +492,11 @@ fn one_place_gets_so_much_and_no_more() {
     });
     println!("{all:?}");
     let [light, deep] = [&all[0], &all[1]];
-    assert!(light[0].1 > 50_000 && light[2] == (60_000, 0), "{light:?}");
-    assert!(deep[0].0 == 60_000 && deep[1].0 < 50_000, "{deep:?}");
+    assert!(
+        light[0].1 > 50_000 && light[2].0 >= 60_000 && light[2].1 == 0,
+        "{light:?}"
+    );
+    assert!(deep[0].0 >= 40_000 && deep[1].0 < 20_000, "{deep:?}");
 }
 
 /// With "more here" said in every press, none is refused. The top of the shoulder isn't shaken: the

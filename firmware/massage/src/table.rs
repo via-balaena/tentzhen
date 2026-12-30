@@ -575,11 +575,11 @@ impl Table {
         let any = |apart: fn(&HandFelt) -> bool| felt.hands.iter().any(apart);
         let suction = any(|hand| hand.suction.abs_diff(hand.suction_again) > 5_000);
         let warmth = any(|hand| hand.warmth.abs_diff(hand.face) > 8_000);
-        let weight = (feet - self.bare).abs_diff(press) > 25_000;
+        let weight = (feet - self.bare).abs_diff(press) > 12_000;
         let long = [
             (suction, 100, fault::SUCTION),
             (warmth, 1_000, fault::WARMTH),
-            (weight, 60, fault::WEIGHT),
+            (weight, 24, fault::WEIGHT),
         ];
         let mut found = 0;
         for ((apart, most, number), since) in long.into_iter().zip(&mut self.apart) {

@@ -3,7 +3,7 @@
 //! the strokes again, and the last touch.
 
 use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
-use tentzhen_touch::had::Had;
+use tentzhen_touch::had::{FULL, Had};
 use tentzhen_touch::map::{Area, Map, covered};
 
 use crate::both::{self, Refusal, Refused, SIDES};
@@ -135,6 +135,8 @@ const FIRM: i32 = 40_000;
 const HARDEST: i32 = 60_000;
 /// A lane shorter than this has no strokes, in micrometres.
 const LEAST: i32 = 40_000;
+/// Where a patch has had so much, the guard lets only light strokes go over it before long.
+const ENOUGH: i64 = FULL / 20 * 19;
 /// How many short strokes "more here" is.
 const MORE: u32 = 6;
 /// More strokes than this in one part, and it goes on to the next whatever else.
@@ -437,13 +439,15 @@ impl LongStrokes {
     }
 
     /// The lane for this part. A part there is no room for is left out, and so are moderate strokes
-    /// where the light ones were cut short.
+    /// where the light ones were cut short, and all but light ones where so much was done before.
     fn finds(&mut self, sees: &Sees) {
         let lanes = Lanes::of(sees.map);
         self.lanes = Some(lanes);
         while let Some(part) = self.piece.parts().get(self.part) {
-            let ready =
-                |lane: &Lane| part.on != On::Moderate || every(sees, lane, |had| had.touched);
+            let ready = |lane: &Lane| {
+                let light = part.press <= LIGHT || !worn(sees, lane);
+                light && (part.on != On::Moderate || every(sees, lane, |had| had.touched))
+            };
             if let Some(lane) = lanes.get(part.on).filter(ready) {
                 (self.says, self.hardest) = (part.name, part.press);
                 if part.on == On::Firm {
@@ -562,6 +566,15 @@ impl LongStrokes {
             }
         }))
     }
+}
+
+/// Whether any patch that the roller goes over on a lane has had so much that it is to have only
+/// light strokes.
+fn worn(sees: &Sees, lane: &Lane) -> bool {
+    SIDES.iter().any(|side| {
+        covered(&lane.area(sees.map, *side), Tool::Roller.reach())
+            .any(|(row, column)| sees.had.at(row, column).load > ENOUGH)
+    })
 }
 
 /// Whether every patch the roller's middle goes over on a lane has had a little more than the guard

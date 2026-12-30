@@ -128,6 +128,7 @@ impl Together {
                     map,
                     had: keeper.account(),
                     most: keeper.most(),
+                    set: keeper.set(),
                     awake_for: keeper.awake_for(),
                     cups: keeper.takes_cups(),
                     holds: keeper.holds(),

@@ -8,12 +8,12 @@ use std::vec::Vec;
 use std::{format, println, vec};
 
 use crate::conductor::Word;
-use crate::strokes::Lanes;
+use crate::strokes::{Lanes, LongStrokes, Piece};
 use crate::{Sees, TURN, hand, view};
 use tentzhen_massage::body::{Make, Point};
 use tentzhen_massage::judge::Harm;
 use tentzhen_massage_parts::{Felt, Tool, Wanted};
-use tentzhen_touch::had::pressure;
+use tentzhen_touch::had::{Account, pressure};
 use tentzhen_touch::keeper::{End, Holds, Rule};
 use tentzhen_touch::map::{Area, Lines};
 use tentzhen_touch::session::Stage;
@@ -170,6 +170,7 @@ impl Together {
             map: keeper.map().unwrap(),
             had: keeper.account(),
             most: keeper.most(),
+            set: keeper.set(),
             awake_for: keeper.awake_for(),
             cups: keeper.takes_cups(),
             holds: keeper.holds(),
@@ -226,6 +227,44 @@ const PEOPLE: [u64; 20] = [
 /// Those, or as many as `PEOPLE` says when it is set.
 fn people() -> Vec<u64> {
     std::env::var("PEOPLE").map_or(PEOPLE.to_vec(), |n| (0..n.parse().unwrap()).collect())
+}
+
+/// What the guard has written down when all of them, between these two places across, has had as
+/// much as a place may.
+fn worn(low: i32, high: i32) -> Account {
+    let mut had = Account::new();
+    let mut hand = Felt::of_all(&[0; tentzhen_massage_parts::PARTS]).hands[0];
+    (hand.press, hand.tool) = (60_000, Tool::Roller.number());
+    for along in (100_000..1_100_000).step_by(20_000) {
+        for across in (low..high).step_by(20_000) {
+            let under = Area {
+                along: (along, along),
+                across: (across, across),
+            };
+            had.touches(0, &hand, false, &under, 60_000);
+        }
+    }
+    had
+}
+
+/// Where a place has had nearly all that the guard lets it have, the strokes that come back are
+/// light from the start.
+#[test]
+fn strokes_over_a_worn_place_are_light() {
+    let mut all = person(0);
+    all.session.keeper.allows_cups(true);
+    while all.app() != "cups" {
+        assert!(!all.done);
+        all.is_awake();
+        all.turn();
+    }
+    let says = |had: &Account| {
+        let mut strokes = LongStrokes::new(Piece::Again);
+        strokes.turn(&Sees { had, ..all.sees() });
+        strokes.says()
+    };
+    assert_eq!(says(all.session.keeper.account()), "moderate again");
+    assert_eq!(says(&worn(-240_000, 240_000)), "light again");
 }
 
 /// From the first touch to the last, nothing it asks is refused, nothing hurts, nothing is cold,
@@ -464,6 +503,49 @@ fn the_wheel_says_how_hard_the_strokes_are() {
     assert!((33_000..38_000).contains(&usual), "{usual}");
     // The guard lets a roller press with 30 kPa at the most, which is 45 N.
     assert!((43_000..47_000).contains(&harder), "{harder}");
+}
+
+/// Turned from the top to its softest in the middle of a firm stroke, the wheel is obeyed within a
+/// second, and nothing the app asks is too slow for the guard.
+#[test]
+fn the_wheel_right_down_is_felt_in_a_firm_stroke() {
+    let mut all = person(0);
+    all.session.keeper.wheel(60_000);
+    all.until("firm", 40_000);
+    all.session.keeper.wheel(2_500);
+    all.goes(1_000);
+    let most = all.presses().into_iter().max().unwrap();
+    assert!(most < 6_500, "{most}");
+    assert_eq!((&all.broken, all.harms()), (&vec![], vec![]));
+}
+
+/// A hand eases as fast as the wheel has it by what it is set to. By what is felt it goes a little
+/// faster than it likes, and no more, since that may be a cough while its press still grows.
+#[test]
+fn a_hand_eases_as_fast_as_it_has_to() {
+    let all = person(0);
+    for (set, press, fastest) in [
+        (20_000, 30_000, 8_000),
+        (20_000, 30_001, 20_000),
+        (20_000, 60_000, 20_000),
+        (30_001, 20_000, 20_000),
+        (35_001, 20_000, 60_000),
+    ] {
+        let mut felt = all.felt.unwrap();
+        felt.hands[0].press = press;
+        let mut sees = all.sees();
+        (sees.felt, sees.most, sees.set) = (&felt, 30_000, [set; 2]);
+        let goal = crate::hand::Goal {
+            tool: Tool::Roller,
+            along: felt.hands[0].along,
+            across: felt.hands[0].across,
+            press: 25_000,
+            speed: 0,
+            slow: 0,
+        };
+        let asked = crate::hand::glides(&sees, 0, &goal).press.fastest;
+        assert_eq!(asked, fastest, "{set} {press}");
+    }
 }
 
 /// Nothing says that they are awake: the firm strokes are left out, and the light ones go on to the

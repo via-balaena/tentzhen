@@ -24,6 +24,9 @@ pub const LOOSE: i32 = 20_000;
 const LOOSE_CUP: i32 = 35_000;
 /// What is lower than this over the table is the table, or a cloth on it.
 pub const LYING: i32 = 60_000;
+/// How much higher than what lies nearer the middle an arm beside the body is, in micrometres. The
+/// two sides of a back are higher than the spine between them by less.
+const BESIDE: i32 = 25_000;
 /// As high as anyone is, for where nothing was seen.
 pub const UNSEEN: i32 = 340_000;
 /// How high the hands are while they look.
@@ -164,6 +167,22 @@ pub(crate) fn touching(area: &Area) -> impl Iterator<Item = (usize, usize)> + us
     some(area.along, FIRST, ROWS).flat_map(move |row| columns.clone().map(move |c| (row, c)))
 }
 
+/// Where a back ends to one side of its highest patch: before the bare table, or before it goes up
+/// again, which is an arm that lies beside it. A patch that was not seen says neither.
+fn ends(high: &[Option<i32>; COLUMNS], out: impl Iterator<Item = usize>) -> Option<usize> {
+    let (mut last, mut low) = (None, i32::MAX);
+    for column in out {
+        let Some(high) = high[column] else { continue };
+        if high <= LYING || high > low.saturating_add(BESIDE) {
+            break;
+        }
+        if high <= low {
+            (last, low) = (Some(column), high);
+        }
+    }
+    last
+}
+
 /// The patch a place is on.
 fn patch(along: i32, across: i32) -> Option<(usize, usize)> {
     let row = usize::try_from((along - FIRST).div_euclid(PATCH)).ok()?;
@@ -177,9 +196,11 @@ impl Map {
     fn of(high: [[Option<i32>; COLUMNS]; ROWS]) -> Option<Self> {
         let mut sides = [(0, 0); ROWS];
         for ((row, sides), high) in sides.iter_mut().enumerate().zip(&high) {
-            let mut lies = (0..COLUMNS).filter(|c| high[*c].is_some_and(|high| high > LYING));
-            if let Some(first) = lies.next() {
-                let last = lies.next_back().unwrap_or(first);
+            let top = (0..COLUMNS).max_by_key(|column| high[*column]);
+            let top = top.filter(|top| high[*top].is_some_and(|high| high > LYING));
+            if let Some(top) = top {
+                let first = ends(high, (0..top).rev()).unwrap_or(top);
+                let last = ends(high, top + 1..COLUMNS).unwrap_or(top);
                 // The edge is somewhere on the outermost patch, so it may be half of one in.
                 *sides = (
                     middle(row, first).1 + PATCH / 2,
@@ -243,9 +264,9 @@ impl Map {
         }
     }
 
-    /// Keeps everything off an area from now on.
-    pub fn keep_off(&mut self, area: &Area) {
-        for (row, column) in touching(&self.here(area)) {
+    /// Keeps everything off an area from now on. It is one on the map as it was made ([`Self::here`]).
+    pub fn keep_off(&mut self, here: &Area) {
+        for (row, column) in touching(here) {
             self.kept_off[row][column] = true;
         }
     }
@@ -542,6 +563,57 @@ mod tests {
             }
         }
         Map::of(high)
+    }
+
+    /// Arms that lie at someone's sides are no part of the back, a patch away from it, or right
+    /// beside it and higher than it is there: it ends where it does without them.
+    #[test]
+    fn arms_at_the_sides_are_no_ribs() {
+        let shape = |arms: Option<(usize, [i32; 2])>| {
+            let mut high = [[Some(0); COLUMNS]; ROWS];
+            for (row, high) in high.iter_mut().enumerate().skip(5).take(30) {
+                // The hips, the waist, the ribs, the shoulders and the neck: so many patches to
+                // each side.
+                let half = match row {
+                    5..=9 => 7,
+                    10..=16 => 6,
+                    17..=26 => 8,
+                    27..=30 => 9,
+                    _ => 3,
+                };
+                for (column, high) in high.iter_mut().enumerate() {
+                    let out = if column < 12 {
+                        11 - column
+                    } else {
+                        column - 12
+                    };
+                    if out < half {
+                        // Lower and lower from beside the spine.
+                        *high = Some(200_000 - out as i32 * 7_000);
+                    }
+                    let arm = arms.filter(|_| row <= 26);
+                    let arm =
+                        arm.and_then(|(gap, arm)| arm.get(out.checked_sub(half + gap)?).copied());
+                    *high = arm.or(*high);
+                }
+            }
+            Map::of(high).unwrap()
+        };
+        let without = shape(None);
+        for arms in [
+            (0, [195_000, 195_000]),
+            // Lower than the ribs' edge on its far side.
+            (0, [195_000, 130_000]),
+            (1, [195_000, 195_000]),
+            (1, [90_000, 90_000]),
+        ] {
+            let with = shape(Some(arms));
+            assert_eq!(
+                (with.sides, with.lines),
+                (without.sides, without.lines),
+                "{arms:?}"
+            );
+        }
     }
 
     /// Something too short or too narrow to be a back gets no map. A box that is as long and as

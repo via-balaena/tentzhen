@@ -5,6 +5,8 @@
 
 use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{HANDS, HandFelt, HandWanted, Tool};
+use tentzhen_touch::had::FULL;
+use tentzhen_touch::map::{Area, covered};
 
 use crate::both::{self, Refusal, Refused, SIDES};
 use crate::hand::{self, Goal, LANDS, REST};
@@ -47,6 +49,8 @@ const APART: i32 = 40_000;
 const LINES: usize = 2;
 const WAYS: usize = 2;
 const EACH: usize = LINES * WAYS;
+/// Where so much was done before, the guard lets nothing squeeze any more, or would before long.
+const ENOUGH: i64 = FULL / 20 * 19;
 /// How many squeezes "more here" is.
 const MORE: u32 = 2;
 
@@ -131,6 +135,12 @@ impl Kneading {
         }
         if self.over && self.ms == 0 {
             return None;
+        }
+        while self.ms == 0 && self.has_enough(sees) {
+            self.goes_on(sees);
+            if self.over {
+                return None;
+            }
         }
         let on = self.way / EACH;
         let lane = self.lane()?;
@@ -221,6 +231,20 @@ impl Kneading {
             wanted.squeeze.to = wanted.squeeze.to.min(felt.squeeze);
         }
         wanted
+    }
+
+    /// Whether the place that is next has had so much that it isn't to be squeezed.
+    fn has_enough(&self, sees: &Sees) -> bool {
+        self.lane().is_some_and(|lane| {
+            let along = lane.place(APART, self.place, self.up);
+            let across = sees.map.lines().middle + SIDES[self.way / EACH] * lane.out;
+            let place = Area {
+                along: (along, along),
+                across: (across, across),
+            };
+            covered(&place, Tool::Pads.reach())
+                .any(|(row, column)| sees.had.at(row, column).load > ENOUGH)
+        })
     }
 
     fn lane(&self) -> Option<Lane> {

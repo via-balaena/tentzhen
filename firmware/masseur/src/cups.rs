@@ -8,7 +8,7 @@
 use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
 use tentzhen_touch::had::{FLAT, FULL, Had};
-use tentzhen_touch::keeper::pull;
+use tentzhen_touch::keeper::{DRAWN, pull};
 use tentzhen_touch::map::{Area, covered};
 
 use crate::both::{self, Refusal, Refused, SIDES};
@@ -16,16 +16,13 @@ use crate::hand::{self, Goal, REST};
 use crate::strokes::Lane;
 use crate::{DOZES, Sees, TURN};
 
-/// The hardest a cup pulls, in thousandths of a newton: 25 kPa over its mouth. The wheel says how
-/// hard, and it is two thirds of what anything may press with.
-const HARDEST: i32 = 40_000;
 /// How fast it draws and lets go, in pascals each second.
 const DRAWS: u32 = 2_000;
 const LETS_GO: u32 = 3_000;
-/// With no more suction than the first it is off, and with no more than the second it counts for
-/// nothing by the guard's account, in pascals.
+/// With no more suction than the first it is off, and with no more than the second it hardly holds,
+/// in pascals.
 const OFF: i32 = 200;
-const HARDLY: i32 = 5_000;
+const HARDLY: i32 = 2_000;
 /// How long from when they begin to draw until they let go, in milliseconds. "More here" is until a
 /// place has had this much by the guard's account, which has to last until they are off.
 const HOLDS: u32 = 90_000;
@@ -180,9 +177,10 @@ impl Cups {
         lean.abs_diff(felt.roll) <= FLAT.unsigned_abs()
     }
 
-    /// The suction the wheel lets it hold with, in pascals.
+    /// The suction it holds with, in pascals. The wheel says how hard: a cup pulls with two thirds
+    /// of what anything may press with.
     fn hard(sees: &Sees) -> i32 {
-        (sees.most / 3 * 2).min(HARDEST) * 1_000 / pull(1_000)
+        (sees.most / 3 * 2 * 1_000 / pull(1_000)).min(DRAWN)
     }
 
     /// Both at the place that is next, of those that may still have a cup.

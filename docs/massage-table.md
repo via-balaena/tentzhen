@@ -153,9 +153,9 @@ the app alone:
 
 | control | does | who sees to it |
 |---|---|---|
-| wheel, softer | lowers the most force that may be asked for, at once | guard |
+| wheel, softer | lowers the most force that may be asked for, at once. A hand that presses harder eases by 60 N each second at the least, and by 20 for the last 5 N | guard |
 | wheel, harder | raises it, never past the limits, and the force itself then grows only as fast as the rule on that allows | guard |
-| not here | both hands leave where they are, and that is kept off for the session, with 3 cm round it | guard |
+| not here | both hands leave where they are, and that is kept off for the session, with 3 cm round it. Where a hand lay up to 5 seconds before counts too: it may have lifted, or they may have jerked away | guard |
 | rest | light and still | guard |
 | go on | from rest, or a yes to a question. The app begins again with light strokes | guard |
 | more here, or next | stays on this spot within its limits, or goes on to the next part | app |
@@ -268,19 +268,19 @@ these is only that:
 | rule | as | most, *made up* |
 |---|---|---|
 | **where** | by the kinds of place in the map, over all that the tool covers **on its way** from where it is to where it is asked to go, and not only where it ends | as the map's table |
-| **how sharp** | force over the area that really touches. A pad tilted more than a few degrees from the body's slope counts as its edge, and an edge comes down with 2.5 N at the most, since a hand presses harder for a moment when it lands. On its edge it presses with 4 N at the most and goes no faster than 1 cm each second, since it presses harder where the skin rises, and a cough adds up to 5.5 N for a moment on the firmest pretend person | as the map's table |
-| **how fast it grows** | force may fall at once, and rise only so fast; a hard press eases before the hand lifts, or all of it would be there when the hand comes down again | 10 N each second in one place, 40 while gliding; lifts from 6.5 N at the most |
+| **how sharp** | force over the area that really touches. A pad tilted more than a few degrees from the body's slope counts as its edge, and an edge comes down with 2.5 N at the most, since a hand presses harder for a moment when it lands. On its edge it presses with 2.5 N at the most and goes no faster than 1 cm each second, since it presses harder where the skin rises, and a cough adds up to 7 N for a moment on the firmest pretend person | as the map's table |
+| **how fast it grows** | force may fall at once, and rise only so fast; a hard press eases before the hand lifts, or all of it would be there when the hand comes down again. This goes by what the hand is *set* to, as the guard reckons it from what it was sent: what is felt says nothing of that while the hand is in the air | 10 N each second in one place, 40 while gliding; lifts and comes down with 5 N at the most |
 | **coming down** | near the skin the hand is slow, and touches lightly before it presses | 2 cm each second |
 | **light, moderate, deep** | by force or by pressure, whichever says deeper | to 15 N or 13 kPa; to 35 N or 21 kPa; above |
 | **in order** | what the middle half of the tool covers has so long of light, and then of moderate, before deep. A stroke's edges get less time than its middle | 20 s each |
-| **how long** | one account for each patch. Pressure, heat and suction all add to it, by strength and time; rest slowly takes away. When it is full, only light touch | 90 s of deep, by itself, fills it |
+| **how long** | one account for each patch that any of the tool is on. Pressure, squeezing, heat and suction all add to it, by strength and time; rest slowly takes away. When it is full, only light touch | 90 s of deep, by itself, fills it |
 | **heat** | of tool, table and lotion, by the warmest reading there is, and by time | 42 °C tool, 40 °C lotion, 38 °C table, 41 °C skin |
-| **cups** | how strong, how long, once on a patch in a session, and never without a helper's yes. What a cup pulls with is no more than the wheel says. While it holds it isn't lifted or turned, and it leans no more than 1 degree from the body's slope, since their back slides on under it when they shift, for as long as it takes to let go | 30 kPa, 2 min |
-| **squeeze and twist** | squeeze by force, no more than the wheel says, and only on skin; pads that hold skin may lift it a little, and close no further meanwhile; twist by angle and speed; neither with a cup on | 15 N, 1 cm, 30° |
+| **cups** | how strong, how long, once on a patch in a session, and never without a helper's yes. What a cup pulls with is no more than the wheel says. While it holds it isn't lifted or turned, and it leans no more than 1 degree from the body's slope, since their back slides on under it when they shift, for as long as it takes to let go. It presses with little, since it may lie on its rim by then | 25 kPa, 2 min, a press of 10 N |
+| **squeeze and twist** | squeeze by force, no more than the wheel says, and only on skin; pads that hold skin may lift it a little, and close no further meanwhile; twist by angle and speed; neither with a cup on | 15 N, or 10 for someone who may be asleep; 1 cm; 30° |
 | **vibration** | strength and time | 1 min on a patch |
-| **lotion** | for each patch and in all, and only onto a pad made for it, one at a time | 30 ml |
+| **lotion** | for each patch and in all, and only onto a pad made for it, one at a time. The pad comes down only where what is on it won't run off | 30 ml |
 | **sideways** | a sideways force says the skin is dragged, whatever the pump says of lotion. The hand rests | 8 N |
-| **together** | no deep or fast glide where no lotion went, and what a cup pulls with counts as pressing; no gliding on more than weak suction; no added heat on a patch with a cup; a tool changes only off the body | 10 kPa |
+| **together** | no deep or fast glide where no lotion went, and what a cup pulls with counts as pressing; no gliding on more than weak suction; however slow a glide is, and pads drag with what they squeeze as well; no added heat on a patch with a cup; a tool changes only off the body | 10 kPa |
 | **two hands** | keep apart, and never cross | 12 cm |
 | **the arm** | a touch anywhere but on the tool ends the run, and both hands let go | any |
 | **a small shift** | by the weight on the table's feet, with the hands' own push taken off first. Past the first distance both hands go up over all there is of them. Once the person has been still for a second the map is moved along and they go on. Past the second distance the run ends, and there is to be a new map | 5 mm, 3 cm |
@@ -355,10 +355,11 @@ frees the cup from the hand. A trap keeps lotion out of the vent's line.
 
 | reading | second one |
 |---|---|
-| force | the change of weight on the table's feet |
+| force | the change of weight on the table's feet. More than 12 N apart for a fortieth of a second is a fault (*made up*). A real cough would shake those readings, and the pretend table's don't shake, so what is right for a real one isn't known |
 | suction | the second gauge |
 | the tool's heater | the pad's face |
 | distance to the body | the map, with the hand's own place |
+| where the hand is, along and across | where it was sent, and how long ago. More than 1 cm off, and what it goes in 60 ms, ends the run (*made up*) |
 
 **Heaters, the pump and the vacuum have cut-offs of their own,** with no software: a heater stuck on
 is stopped by a thermal switch in it, and the vacuum by a relief valve.
@@ -417,9 +418,9 @@ In `firmware/touch`: the map, the account of what each patch has had, and the ru
 that table, person and judge. A careful massage, with lotion and strokes from light to 45 N, breaks
 no rule. Two hostile apps, one that throws anything and one that looks each turn for the hardest
 thing it is let do, harmed nobody: the second one was tried last on 700 people for 12 minutes each,
-with `PEOPLE=700` set for the test `a_hostile_app_harms_nobody`. In thirteen searches, five of them
+with `PEOPLE=700` set for the test `a_hostile_app_harms_nobody`. In fourteen searches, five of them
 while the rules were being written, it did harm, to six of 96 people, three of 24, one, three, two
-and one of 300, one of 24, one of 300, one of 26, one of 24, one of 300, one of 700, and one of 700,
+and one of 300, one of 24, one of 300, one of 26, one of 24, one of 300, and one of 700 three times,
 each time through a hole in the rules or in the table that is now closed and has a test. With one
 rule taken away it does harm, for each of the four rules this was tried with.
 
@@ -629,7 +630,7 @@ two and one for one, and it took 1.9 to 5.2 minutes. How long, how fast and how 
   off seven of 24 people. It may lean 1 degree now.
 - **In the guard:** a hand could lie on its edge with 5 N. A cough adds up to 5.5 N for a moment on
   the firmest pretend person, so it could press with more than 10. The hostile app found that on one
-  of 700 as well. It gets 4 N now.
+  of 700 as well. It got 4 N then, and since the second look below 2.5.
 - The hands slide on by a hair as they stop, and on one of 300 people that took them over to where
   the map has a slope 1.1 degrees steeper. A cup that isn't flat may not draw, and an ask that is
   refused doesn't roll it flat either, so they gave that place up. They roll flat first now.
@@ -675,15 +676,17 @@ wheel, and a table that had been unplugged for minutes was taken to have the sam
 rules see to all three now. After ten seconds unread (*made up*) nothing touches until the hands
 have looked again, and then only lightly until the table has been seen empty.
 
-**Not there yet:** nothing asks for the hard squeeze before a session; after a cut the hands park on
-the reset alone, without waiting for a word at the panel; the table's top isn't warm yet when they
-lie down, since nothing heats it until the hands have looked; the hands' lights don't show the
-lines; the panel's soft question is a line on the screen; nothing asks what the person would like or
-whether to start at all; a hand whose pad never gets warm waits in the air over them until someone
-stops it, and one whose pads don't open waits on them for the same; nothing asks where it is tight;
-no tone calls the helper when a cup stays on, and the panel says nothing of it; and the panel can't
-tell whose hand pressed a key, so a helper's counts as a sign that the person is awake, and anyone's
-`y` as a helper's yes to cups.
+**Not there yet:** the two hands aren't added up, so where the map lets each press with 60 N,
+someone light may have 120 on them; an arm that lies right against the ribs and is lower than they
+are there still looks like more of the back; nothing asks for the hard squeeze before a session;
+after a cut the hands park on the reset alone, without waiting for a word at the panel; the table's
+top isn't warm yet when they lie down, since nothing heats it until the hands have looked; the
+hands' lights don't show the lines; the panel's soft question is a line on the screen; nothing asks
+what the person would like or whether to start at all; a hand whose pad never gets warm waits in the
+air over them until someone stops it, and one whose pads don't open waits on them for the same;
+nothing asks where it is tight; no tone calls the helper when a cup stays on, and the panel says
+nothing of it; and the panel can't tell whose hand pressed a key, so a helper's counts as a sign
+that the person is awake, and anyone's `y` as a helper's yes to cups.
 
 **A cough isn't smooth yet.** With one every 97 seconds a whole massage harmed none of 20 people and
 went on to its end. But the back drops from under the hands faster than they follow, so on most of
@@ -702,6 +705,29 @@ the look before had passed over:
   in which others said more than was tried. The tests are tighter now or the claims narrower. Two of
   them hid something: an app that was refused all it asked didn't give the hands on in time, and a
   hand's eye that read too far was believed.
+- **In the guard,** sixteen ways round its rules, each tried on the pretend table. The worst came of
+  one thing: the guard judged a hand by what was read and what was asked, and not by what the hand
+  was *set* to. One that pressed with 40 N, went up on "not here" and was never eased came down
+  somewhere else with 40 N. One that was to ease at no speed never did. One whose place across the
+  table was stuck went on over the spine. The guard now reckons for itself what each hand is set to
+  and where it should be, from what it was sent.
+- **The others in the guard:** a small tip where four of the map's patches meet had four times as
+  long as one patch may. "Not here", said just after they had jerked away or a hand had lifted, was
+  lost. Dry skin was dragged by whatever went slowly enough, or by pads. A squeeze had no end. A
+  weak cup and a weak shake weren't counted. Arms at someone's sides were taken for ribs. A cough
+  with a hand on its edge on a shoulder's top, or with a tip gliding onto the ribs, hurt the
+  firmest. A shift at a slant pulled a cup off, and with a cough pinched skin in the pads. A gauge
+  of the press that was stuck at a likely number let a tip bruise. Lotion ran off one place. Most of
+  the tests for them are in `firmware/touch/src/tests/aimed.rs`.
+- **After those were closed,** the hostile app was given more to try, such as to ease as slowly as
+  it is let, and was run on 700 people. It found two more. A cup may not lift before it has let go,
+  and one that pressed with 43 N at someone's side lay on its rim before that when they slid. And a
+  wheel turned far down took more than two seconds to be obeyed, where we had said one. A cup
+  presses with 10 N at the most now, and a hand eases three times as fast until it is within 5 N of
+  what the wheel says.
+- **What it cost the massage:** cups pull with 25 kPa at the most where the guard let 30, which they
+  did already. After them the moderate strokes are left out where a patch has had nearly all that it
+  may, and so is a squeeze.
 
 **A hard stroke needs a narrow tool.** Between the margin beside the spine and the thin edge of the
 ribs, a broad pad has room for its full force on both sides on 15 of 200 pretend people, the two

@@ -293,14 +293,14 @@ fn more_here_holds_longer_and_has_an_end() {
         }
     });
     let held: Vec<_> = pairs.iter().map(|pair| pair.held / 1_000).collect();
-    assert_eq!(held[..2], [109, 89], "{pairs:?}");
+    assert_eq!(held[..2], [107, 89], "{pairs:?}");
     assert_eq!((&all.broken, all.harms()), (&vec![], vec![]));
 
     let mut all = person(0);
     all.until_cups();
     let pairs = all.pairs(400_000, |all| all.masseur.hears(Word::More));
     let held: Vec<_> = pairs.iter().map(|pair| pair.held / 1_000).collect();
-    assert_eq!(held, [109; 3], "{pairs:?}");
+    assert_eq!(held, [107; 3], "{pairs:?}");
     assert_eq!((&all.broken, all.harms()), (&vec![], vec![]));
     assert_eq!(all.app(), "long strokes");
 }

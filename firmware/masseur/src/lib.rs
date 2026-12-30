@@ -51,6 +51,9 @@ pub struct Sees<'a> {
     pub had: &'a Account,
     /// The most the person lets anything press with.
     pub most: i32,
+    /// What each hand is set to press with now, as the guard reckons it. A breath has it press with
+    /// a little more or less.
+    pub set: [i32; 2],
     /// How long the last sign that they are awake still counts, in milliseconds.
     pub awake_for: u64,
     /// Whether a helper has said yes to cups.

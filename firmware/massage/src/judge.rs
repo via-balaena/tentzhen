@@ -194,7 +194,7 @@ impl Judge {
         {
             self.does(Harm::Met);
         }
-        if body.spilled > 30_000_000 {
+        if body.spilled > 5_000_000 {
             self.does(Harm::Slippery);
         }
         if self.now % i64::from(SLOW) == 0 {

@@ -59,7 +59,7 @@ const ENOUGH: i64 = FULL / 4 * 3;
 /// each turn, and the most a place gets of it, in the account's milliseconds.
 const SHAKES: i32 = 300;
 const GROWS: i32 = 2;
-const SHAKEN: u32 = 50_000;
+const SHAKEN: u32 = 50_000 * 500;
 
 /// How far down from the neck's line the tops of the shoulders go, in micrometres.
 const TOPS: i32 = 70_000;

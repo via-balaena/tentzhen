@@ -297,7 +297,7 @@ test = "tentzhen-touch each_rule_is_there_for_something"
 
 [[stage.claim]]
 id = "touch-limits"
-says = "Each of 112 limits is where the rules' source has it: at its last value nothing is broken, and at the next its own rule is, and no other. That a limit is the right one for a person is not shown."
+says = "Each of 119 limits is where the rules' source has it: at its last value nothing is broken, and at the next its own rule is, and no other. That a limit is the right one for a person is not shown."
 test = "tentzhen-touch each_limit_is_where_it_says_and_only_its_rule_holds_it"
 
 [[stage.claim]]
@@ -322,7 +322,7 @@ test = "tentzhen-touch a_careful_massage_keeps_every_rule"
 
 [[stage.claim]]
 id = "touch-hostile"
-says = "Two hostile apps harm nobody, by the judge's lines, in 12 minutes with each pretend person, none of whom has loose hair or a sore spot. A second after the person has said it, a hand presses with no more than 4 N over what the wheel says, with less than 9 N in a rest, and never within 5 cm of where a hand lay when they said \"not here\"; a second after a cough isn't looked at. One throws anything the table would take, on eight people. The other looks each turn for the hardest thing it is let do, on 29, with its hands on them for more than 10,000 seconds in all, presses with more than 50 N, has skin lifted in the pads for more than ten seconds in all, and has a cup that holds for more than 300, more than 50 of them as it slides. That is what was tried, and not all that can be asked."
+says = "Two hostile apps harm nobody, by the judge's lines, in 12 minutes with each pretend person, none of whom has loose hair or a sore spot. A second after the person has said it, a hand presses with no more than 4 N over what the wheel says for longer than the 12 ms it may take as it goes from soft onto firm, with less than 9 N in a rest, and never within 5 cm of where a hand lay when they said \"not here\"; a second after a cough isn't looked at. One throws anything the table would take, on eight people. The other looks each turn for the hardest thing it is let do, on 31, with its hands on them for more than 10,000 seconds in all, presses with more than 50 N, has skin lifted in the pads for more than ten seconds in all, and has a cup that holds for more than 300, more than 50 of them as it slides. That is what was tried, and not all that can be asked."
 test = "tentzhen-touch a_hostile_app_harms_nobody"
 
 [[stage.claim]]
@@ -347,18 +347,123 @@ test = "tentzhen-touch in_a_shift_the_hands_go_up_over_everything"
 
 [[stage.claim]]
 id = "touch-margin"
-says = "A cup at 30 kPa, or a roller at 45 N, as near the spine as the rules let it and with the map's lines 5 mm off, is off before the spine is under it when the person slides that way at 6 cm a second."
+says = "A cup at 25 kPa, or a roller at 45 N, as near the spine as the rules let it and with the map's lines 5 mm off, is off before the spine is under it when the person slides that way at 6 cm a second."
 test = "tentzhen-touch a_shift_brings_no_spine_under_a_hand"
 
 [[stage.claim]]
 id = "touch-shift-cup"
-says = "A cup at 30 kPa that leans 1 degree from the back's slope, which is as far as the guard lets it, isn't pulled off when the person slides by 2.9 cm at 6 cm a second toward the side where that makes it lean more. Tried more than 120 times over 12 pretend people, one way and the other wherever on a grid a cup may be, with one hand. One who slides faster was not tried."
+says = "A cup at 25 kPa that leans 1 degree from the back's slope, which is as hard and as far as the guard lets it, isn't pulled off when the person slides by 2.9 cm at 6 cm a second toward the side where that makes it lean more, straight or with as much toward the head. Tried more than 240 times over 12 pretend people, one way and the other wherever on a grid a cup may be, with one hand. One who slides faster was not tried."
 test = "tentzhen-touch a_shift_pulls_no_cup_off"
 
 [[stage.claim]]
 id = "touch-edge-cough"
-says = "On the firmest pretend person that is thrown, on a tight spot, a cough doesn't bring a hand that lies on its edge over the judge's 10 N, when it presses with the 4 N that the guard lets it, still or creeping by 1 cm each second either way. With 5 N, and that rule taken away, it does in more than ten of 48 tries. How hard a cough is for a real hand and back was not measured."
+says = "On the firmest pretend person that is thrown, on a tight spot beside the spine or on the top of a shoulder, a cough doesn't bring a hand that lies on its edge over the judge's 10 N, when it presses with the 2.5 N that the guard lets it, still or creeping by 1 cm each second either way: it is under 9.5. With 5 N, or 4 on the shoulder, and that rule taken away, it does in more than ten of 48 tries and of 96. How hard a cough is for a real hand and back was not measured."
 test = "tentzhen-touch a_cough_presses_no_edge_in"
+
+[[stage.claim]]
+id = "touch-set"
+says = "A hand that pressed with more than 30 N, went up on \"not here\" and was never eased by its app, and so is still set to that, comes down at another place with less than 10 N. Tried on 24 pretend people at six places and moments each, where there was room for two such places; in more than half of those it comes down."
+test = "tentzhen-touch a_hard_press_that_was_never_eased_is_no_blow_elsewhere"
+
+[[stage.claim]]
+id = "touch-set-limits"
+says = "What a hand is set to press with, as the guard reckons it from what it was sent, is held to a thousandth of a newton: by the wheel, on the hand's edge, with a cup on, as it lifts, and as it comes down once it has been off them for more than 0.3 seconds."
+test = "tentzhen-touch a_press_is_judged_by_what_the_hand_was_set_to"
+
+[[stage.claim]]
+id = "touch-slow-wheel"
+says = "An app that has the wheel turned down obeyed at no speed at all is refused, and the hand presses with less than 2.7 N one second after the wheel went to 2.5."
+test = "tentzhen-touch a_softer_wheel_is_not_obeyed_at_no_speed"
+
+[[stage.claim]]
+id = "touch-wheel-down"
+says = "With the wheel turned from 60 N to 2.5 while a hand presses with 60, an app that eases as slowly as it is let has it under 6.5 N a second later. Tried on one pretend person."
+test = "tentzhen-touch the_wheel_right_down_is_obeyed_in_a_second"
+
+[[stage.claim]]
+id = "touch-rim"
+says = "A cup that holds with 25 kPa and presses as hard as the guard lets it, on the steepest of 60 places thrown for it, harms nobody as it comes to lie on its rim, when the person slides by 6 cm to one side and up to 6 cm along, and coughs within two seconds of when that begins. Tried more than 400 times on 24 pretend people."
+test = "tentzhen-touch a_slide_tips_no_cup_onto_its_rim"
+
+[[stage.claim]]
+id = "touch-slow-light"
+says = "A press that is to ease from 7.9 N to 6.5 at no speed isn't taken for 6.5: with it a tip may not go onto the low back over the kidneys, and with one that was set to 6.5 it may."
+test = "tentzhen-touch a_press_that_hardly_eases_is_not_light"
+
+[[stage.claim]]
+id = "touch-corner"
+says = "A small tool within a millimetre of where four of the map's patches meet has each of the four counted as pressed and shaken for the whole time."
+test = "tentzhen-touch what_a_corner_has_counts_on_all_four"
+
+[[stage.claim]]
+id = "touch-pinch"
+says = "Pads that hold skin as high up as the guard lets them, with 15 N, on the steepest of 60 places thrown for them, pinch nobody when the person slides by 2.9 cm toward the head and as much to one side, and coughs within 0.2 seconds of when that begins. Tried more than 400 times on 24 pretend people."
+test = "tentzhen-touch a_cough_in_a_shift_pinches_nobody"
+
+[[stage.claim]]
+id = "touch-ribs-cough"
+says = "A tip that glides out at up to 10 cm a second to where the ribs begin, on the firmest pretend person that is thrown, with a tight spot there, bruises nobody when they cough within the last 9 mm. Tried with more than 100 coughs."
+test = "tentzhen-touch a_cough_presses_no_tip_onto_the_ribs"
+
+[[stage.claim]]
+id = "touch-jerk"
+says = "When a person jerks 2.8 cm away from a hand and says \"not here\" as they do, or up to 4 seconds later, nothing may touch the place where the hand was."
+test = "tentzhen-touch not_here_is_of_where_the_hand_was_when_they_jerked_away"
+
+[[stage.claim]]
+id = "touch-left"
+says = "\"Not here\" said 4 seconds after a hand has left the person is of where it was too, and 6 seconds after it isn't, whether the other hand rests on them or not."
+test = "tentzhen-touch not_here_long_after_a_touch_is_not_of_there"
+
+[[stage.claim]]
+id = "touch-round"
+says = "\"Not here\" keeps off what is within 3 cm of the tool, to a thousandth of a millimetre, and all of each of the map's patches that this reaches."
+test = "tentzhen-touch not_here_is_three_centimetres_round_the_tool"
+
+[[stage.claim]]
+id = "touch-gauge"
+says = "When the gauge of a tip's press sticks at 0, 5, 9 or 13 N under 14, the table finds it by the weight on its feet before the tip bruises, on three pretend people, the firmest among them."
+test = "tentzhen-touch a_stuck_gauge_hurts_nobody"
+
+[[stage.claim]]
+id = "touch-place"
+says = "When the reading of where a hand is across the table sticks as it glides toward the spine at 2 cm a second, the guard ends the run before a hand that presses is within 6 cm of the table's middle. Tried at three presses."
+test = "tentzhen-touch a_hand_whose_place_is_stuck_ends_the_run"
+
+[[stage.claim]]
+id = "touch-sent"
+says = "A hand that is read more than a centimetre, and what it goes in 60 ms, from where what it was sent has taken it ends the run, along and across alike."
+test = "tentzhen-touch a_hand_is_read_where_it_was_sent"
+
+[[stage.claim]]
+id = "touch-one-place"
+says = "An app that pours lotion as often as it is let, and always puts it down at one place, has none run off the person, with more than 5 ml poured."
+test = "tentzhen-touch no_lotion_runs_off_one_place"
+
+[[stage.claim]]
+id = "touch-arms"
+says = "Arms at a person's sides are not taken for more of their back, when they lie a patch of 2 cm away from it, or right beside it and higher than it is there. One that is right beside it and lower was not tried."
+test = "tentzhen-touch arms_at_the_sides_are_no_ribs"
+
+[[stage.claim]]
+id = "touch-gone"
+says = "The table is empty once it has had less than 100 N on it for two seconds."
+test = "tentzhen-touch the_table_is_empty_after_two_seconds"
+
+[[stage.claim]]
+id = "touch-lighter"
+says = "A person who weighs a fifth less than when the map was made is taken to get up, to a thousandth of a newton."
+test = "tentzhen-touch a_fifth_lighter_is_getting_up"
+
+[[stage.claim]]
+id = "touch-followed"
+says = "A person whose weight has moved by 3 cm is followed, and by more the run ends."
+test = "tentzhen-touch three_centimetres_are_followed_and_no_more"
+
+[[stage.claim]]
+id = "touch-skin"
+says = "Skin that a hand sees more than 3 cm over the highest that the map has round there is someone who gets up. More than 3 cm under the lowest, or that far from a hand that presses, it ends the run as a wrong reading."
+test = "tentzhen-touch skin_is_within_three_centimetres_of_the_map"
 
 [[stage.claim]]
 id = "touch-tools"
@@ -792,7 +897,7 @@ test = "tentzhen-masseur more_here_in_every_press_is_let"
 
 [[stage.claim]]
 id = "knots-share"
-says = "One place that is asked for more and more, with a rest in between and then again, is no longer shaken by when the guard would refuse it, and with the wheel up its next press is over within 50 seconds. Tried on one pretend person."
+says = "One place that is asked for more and more, with a rest in between and then again, is no longer shaken by when the guard would refuse it, and with the wheel up its next press is over within 20 seconds. Tried on one pretend person."
 test = "tentzhen-masseur one_place_gets_so_much_and_no_more"
 
 [[stage.claim]]
@@ -841,8 +946,18 @@ says = "A yes that is taken back while two cups hold has both under 0.3 kPa with
 test = "tentzhen-masseur a_yes_that_is_taken_back_ends_them"
 
 [[stage.claim]]
+id = "kneading-worn"
+says = "Where a place has had nearly all that the guard lets it have, the pads don't squeeze: with one side like that they begin with the other, and with both the kneading is over at once."
+test = "tentzhen-masseur a_place_that_has_had_a_lot_is_not_squeezed"
+
+[[stage.claim]]
+id = "strokes-worn"
+says = "Where a place has had nearly all that the guard lets it have, the strokes that come back after the cups are light from the start."
+test = "tentzhen-masseur strokes_over_a_worn_place_are_light"
+
+[[stage.claim]]
 id = "cups-wheel"
-says = "A cup pulls with two thirds of what the wheel is at, and with 40 N at the most, which is 25 kPa. Tried at five settings, from the panel's softest up, with nothing refused."
+says = "A cup pulls with two thirds of what the wheel is at, and with 25 kPa at the most. Tried at five settings, from the panel's softest up, with nothing refused."
 test = "tentzhen-masseur the_wheel_says_how_hard_they_pull"
 
 [[stage.claim]]
@@ -1014,6 +1129,11 @@ test = "tentzhen-massage a_hand_that_trembles_is_counted"
 id = "massage-wheel"
 says = "The wheel set to 10 N in the middle of the massage holds from two seconds later to the end, within 2 N. Set to 2.5 N from the start, nothing the app asks is refused, and a hand that glides onto firm skin presses with up to 5 N for a moment. Set to 60 N, its firm strokes go from 35 N to the 45 N that the guard lets a roller press with."
 test = "tentzhen-masseur the_wheel_says_how_hard_the_strokes_are"
+
+[[stage.claim]]
+id = "massage-wheel-down"
+says = "Turned from 60 N to 2.5 in the middle of a firm stroke, the wheel has both hands under 6.5 N a second later, and nothing the app asks is refused. Tried on one pretend person."
+test = "tentzhen-masseur the_wheel_right_down_is_felt_in_a_firm_stroke"
 
 [[stage.claim]]
 id = "massage-rest"

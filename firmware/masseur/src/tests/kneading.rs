@@ -595,6 +595,30 @@ fn after_a_small_shift_the_kneading_goes_on() {
     assert_eq!((some[0].hard, all.harms()), (35_000 / 4, vec![]));
 }
 
+/// Where nearly all was done before that the guard lets a place have, nothing is squeezed. With one
+/// side like that it begins with the other, and with both it is over at once.
+#[test]
+fn a_place_that_has_had_a_lot_is_not_squeezed() {
+    let mut all = person(0);
+    all.until_kneading();
+    let middle = all.sees().map.lines().middle;
+    let (low, high) = (middle - 220_000, middle + 220_000);
+    let says = |had: Account| {
+        let mut kneading = Kneading::new();
+        let sees = Sees {
+            had: &had,
+            ..all.sees()
+        };
+        kneading.turn(&sees).map(|_| kneading.says())
+    };
+    let [one, other] =
+        ["one side", "other side"].map(|side| format!("squeeze, lift, let go: {side}"));
+    assert_eq!(says(Account::new()), Some(one.as_str()));
+    // The first hand has the side that is lower across.
+    assert_eq!(says(worn(low, middle - 20_000)), Some(other.as_str()));
+    assert_eq!(says(worn(low, high)), None);
+}
+
 /// Whatever is refused, it doesn't go on asking for ever: it tries the other side, and then it is
 /// over.
 #[test]

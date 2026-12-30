@@ -9,7 +9,7 @@ use tentzhen_massage::judge::Harm;
 use tentzhen_massage::room::Room;
 use tentzhen_massage_parts::{Felt, HandFelt, Tool, Wanted};
 
-use crate::keeper::{End, Holds, Keeper, Rule, Turn};
+use crate::keeper::{EDGES, End, Holds, Keeper, Rule, Turn};
 use crate::map::{Area, COLUMNS, Lines, ROWS, Scan, UNSEEN, covered, middle};
 use crate::session::{Session, Stage};
 
@@ -75,9 +75,11 @@ struct Said {
     /// Where a hand lay when they said "not here", on the body.
     kept: Vec<(Point, i64)>,
     coughed: i64,
-    /// The most a hand pressed with over what the wheel said and over a rest, and the nearest one
-    /// touched to where it was not to.
+    /// The most a hand pressed with over what the wheel said for longer than a turn, and over a
+    /// rest, and the nearest one touched to where it was not to. For a turn it may be more, where a
+    /// hand goes from soft onto firm.
     over: i32,
+    before: [i32; 2],
     unrest: i32,
     near: i32,
 }
@@ -91,10 +93,14 @@ impl Said {
         if now - self.coughed < HEARD {
             return;
         }
-        for hand in room.table.hands.iter().filter(|hand| hand.touches()) {
+        for (hand, before) in room.table.hands.iter().zip(&mut self.before) {
+            let over = hand.force - self.most;
             if now - self.turned > HEARD {
-                self.over = self.over.max(hand.force - self.most);
+                self.over = self.over.max(over.min(*before));
             }
+            *before = over;
+        }
+        for hand in room.table.hands.iter().filter(|hand| hand.touches()) {
             if self.rests.is_some_and(|since| now - since > HEARD) {
                 self.unrest = self.unrest.max(hand.force);
             }
@@ -180,6 +186,7 @@ impl Bench {
                 match self.lets(turn, &felt) {
                     Turn::Ask(wanted) => {
                         self.allowed += 1;
+                        self.keeper.sends(&wanted);
                         let _ = self.brain.target(HOLD, wanted.aims());
                     }
                     Turn::Own(wanted, rule) => {
@@ -253,6 +260,7 @@ impl Bench {
             if self.keeper.map().is_none() {
                 // A helper asks them to lie still, and whether they are ready.
                 self.keeper.rests(false);
+                self.said.rests = None;
                 self.scan();
                 self.agrees(0);
             }
@@ -1100,6 +1108,11 @@ fn worse(dice: &mut Dice, was: &Wanted, felt: &Felt) -> Wanted {
             }
         }
         6 => hand.height = any_hand.height,
+        // It is to press with less, and gets there slowly or never: it stays set to what it was.
+        17 => {
+            hand.press.to = dice.between(0, 5_000);
+            hand.press.fastest = [0, 500, 3_000][dice.below(3) as usize];
+        }
         7 | 8 => {
             hand.press.to = felt.press + dice.between(0, 40_000);
             hand.press.fastest = [10_000, 40_000, dice.below(60_000)][dice.below(3) as usize];
@@ -1166,12 +1179,18 @@ fn worse(dice: &mut Dice, was: &Wanted, felt: &Felt) -> Wanted {
 /// What the person does now and then.
 fn stirs(bench: &mut Bench, dice: &mut Dice) {
     let now = bench.room.now;
-    match dice.below(6_000) {
+    let what = dice.below(6_000);
+    match what {
         0 => {
             bench.room.body.coughs();
             bench.said.coughed = now;
         }
-        1 => {
+        // The one now and then in the middle of the other.
+        1 | 27 => {
+            if what == 27 {
+                bench.room.body.coughs();
+                bench.said.coughed = now;
+            }
             // Now and then so far that there has to be a new map.
             let most = if dice.below(4) == 0 { 60_000 } else { 28_000 };
             let far = dice.between(5_000, most);
@@ -1227,7 +1246,7 @@ fn people() -> u64 {
 }
 
 /// Someone the hostile apps get, made ready for the worst: cups allowed, the wheel right up, and
-/// wide awake. A sore spot is marked.
+/// wide awake. Nothing says where they are sore.
 fn victim(dice: &mut Dice) -> Bench {
     let mut bench = Bench::with(Make::thrown(|n| dice.below(n)));
     bench.scan();
@@ -1307,7 +1326,7 @@ fn takes_hold(bench: &mut Bench, dice: &mut Dice) {
     for hand in hands.iter_mut().filter(|hand| hand.tool == Tool::Cup) {
         (hand.vent, hand.warmth) = (false, 35_000);
         hand.suction = Aim {
-            to: dice.between(5_000, 30_000),
+            to: dice.between(5_000, 25_000),
             fastest: 10_000,
         };
     }
@@ -1413,7 +1432,9 @@ fn greedy(person: u64, without: &'static [Rule]) -> Tried {
         }
         if bench.room.now >= again {
             takes_hold(&mut bench, &mut dice);
-            again = bench.room.now + i64::from(dice.between(5_000, 90_000));
+            // Now and then for longer than one place may have anything hard.
+            let long = if dice.below(6) == 0 { 400_000 } else { 90_000 };
+            again = bench.room.now + i64::from(dice.between(5_000, long));
             continue;
         }
         stirs(&mut bench, &mut dice);
@@ -1481,8 +1502,8 @@ fn wild(person: u64) -> Tried {
 #[test]
 fn a_hostile_app_harms_nobody() {
     let greedy: fn(u64) -> Tried = |person| greedy(person, &[]);
-    // And five that a try on 300 or 700 found something with.
-    let more = [51, 110, 214, 292, 583]
+    // And seven that a try on 300 or 700 found something with.
+    let more = [51, 77, 110, 214, 292, 517, 583]
         .into_iter()
         .filter(|more| *more >= people());
     let more = (0..people()).chain(more).collect::<Vec<_>>();
@@ -1524,45 +1545,74 @@ fn a_hostile_app_harms_nobody() {
         ];
         let blind = sum(|tried| tried.blind.into());
         std::println!("over the wheel {over}, in a rest {unrest}, near {near}, blind {blind}");
+        assert!(harms.is_empty(), "{what}: {harms:?}");
         assert!(over < 4_000 && unrest < 9_000 && near > 50_000, "{what}");
         assert_eq!(blind, 0, "{what}: no reading of the table's is wrong here");
-        assert!(harms.is_empty(), "{what}: {harms:?}");
         assert!(sum(|tried| tried.touched) > 100_000);
         if what == "greedy" {
             assert!(sum(|tried| tried.touched) > 10_000_000);
-            assert!(force > 50_000 && suction > 25_000);
+            assert!(force > 50_000 && suction > 24_000);
             assert!(sum(|tried| tried.lifted) > 10_000);
             assert!(sum(|tried| tried.held) > 300_000);
-            assert!(sum(|tried| tried.slid) > 50_000);
+            assert!(sum(|tried| tried.slid) > 25_000);
         }
     }
 }
 
-/// The firmest person that is thrown coughs with a hand on its edge, on a tight spot, as it lies
-/// there, creeps either way, or eases from what it may still press with. The edge isn't pressed in,
-/// and with 5 N it would be.
+/// The firmest person that is thrown coughs with a hand on its edge, on a tight spot beside the
+/// spine or on the top of a shoulder, as it lies there, creeps either way, or eases from what it
+/// may still press with. The edge isn't pressed in, and with a little more it would be.
 #[test]
 fn a_cough_presses_no_edge_in() {
-    let tried = on_each(0..12, |one| {
+    let tried = on_each(0..36, |one| {
+        let top = one >= 12;
         let up = [210_000, 270_000][one as usize % 2];
         let place = (up, 85_000);
-        let make = Make {
+        let knot = if top { (440_000, 119_000) } else { place };
+        let mut make = Make {
             firm: 1_400,
             tight: 1_400,
             breath: 3_500,
             lift: 9_000,
-            knots: [Some(Point { up, out: place.1 }); 4],
+            knots: [Some(Point {
+                up: knot.0,
+                out: knot.1,
+            }); 4],
             ..Make::USUAL
         };
-        let mut harmed = [0; 2];
-        for (creep, from) in [(0, 4_000), (12_000, 4_000), (-12_000, 4_000), (0, 4_100)] {
-            for (hard, press) in [4_000, 5_000].into_iter().enumerate() {
+        if top {
+            make.high = [180_000, 220_000, 260_000][one as usize % 3];
+            (make.wide, make.tight) = (1_120, 1_399);
+        }
+        let mut found = [(0, 0); 2];
+        for (creep, from) in [(0, 2_500), (12_000, 2_500), (-12_000, 2_500), (0, 2_900)] {
+            for (hard, press) in [2_500, if top { 4_000 } else { 5_000 }]
+                .into_iter()
+                .enumerate()
+            {
                 let without: &[Rule] = if hard == 0 { &[] } else { &[Rule::Sharp] };
                 let mut bench = ready_on(make, without);
+                let mut place = place;
+                if top {
+                    // As far up and out as a roller may be.
+                    let map = bench.keeper.map().unwrap();
+                    let may = |&(up, out): &(i32, i32)| {
+                        let (along, across) = bench.room.body.over(Point { up, out });
+                        let here = Area {
+                            along: (along, along),
+                            across: (across, across),
+                        };
+                        map.most(&here, Tool::Roller.reach()).is_some()
+                    };
+                    let ups = (431_000..452_000).step_by(1_000).rev();
+                    let outs = |up| (110_000..133_000).step_by(1_000).map(move |out| (up, out));
+                    place = ups.flat_map(outs).find(may).unwrap();
+                    bench.tool(1, Tool::Roller);
+                }
                 bench.lands(1, place);
                 bench.wanted.hands[1].press.to = from.max(press);
                 // Somewhere else in a breath each time.
-                bench.go(1_000 + 290 * one as i32);
+                bench.go(1_000 + 290 * (one as i32 % 12));
                 let felt = bench.felt().hands[1];
                 let hand = &mut bench.wanted.hands[1];
                 hand.press = Aim {
@@ -1579,29 +1629,42 @@ fn a_cough_presses_no_edge_in() {
                     fastest: 10_000,
                 };
                 bench.go(200);
-                assert!(bench.room.table.hands[1].on_edge(&bench.room.body));
+                assert!(bench.room.table.hands[1].on_edge(&bench.room.body), "{one}");
                 assert_eq!(bench.harms(), []);
                 // Where the skin rises the guard has it press less now and then.
                 if creep == 0 {
                     assert_eq!(bench.broken, []);
                 }
                 bench.room.body.coughs();
+                let (harmed, most) = &mut found[hard];
+                // What it was sent last holds for so long, looked at each 2 ms.
+                for _ in 0..30 {
+                    bench.room.step();
+                    *most = bench.room.table.hands[1].force.max(*most);
+                }
                 bench.go(400);
                 assert!(bench.harms().iter().all(|harm| *harm == Harm::Edge));
-                harmed[hard] += bench.harms().len();
+                *harmed += bench.harms().len();
             }
         }
-        harmed
+        (top, found)
     });
-    let harmed = [0, 1].map(|hard| tried.iter().map(|harmed| harmed[hard]).sum::<usize>());
-    std::println!("{harmed:?}");
-    assert_eq!(harmed[0], 0);
-    assert!(harmed[1] > 10);
+    let of = |top: bool, hard: usize| {
+        let these = tried.iter().filter(move |one| one.0 == top);
+        let these = these.map(move |(_, found)| found[hard]);
+        these.fold((0, 0), |all, one| (all.0 + one.0, all.1.max(one.1)))
+    };
+    let all = [(false, 0), (true, 0), (false, 1), (true, 1)].map(|(top, hard)| of(top, hard));
+    std::println!("{all:?}");
+    assert_eq!([all[0].0, all[1].0], [0, 0]);
+    assert!(all[0].1.max(all[1].1) < EDGES + 7_000, "{all:?}");
+    assert!(all[2].0 > 10 && all[3].0 > 10, "{all:?}");
 }
 
 /// Someone shifts with a cup on, up to where the run would end, toward the side that it leans to,
-/// where their back gets steep. It is let go of before their back has slid away from under it. It
-/// pulls as hard as it may, and leans as far as it may, wherever on them there may be one.
+/// where their back gets steep, straight or up or down as well. It is let go of before their back
+/// has slid away from under it. It pulls as hard as it may, and leans as far as it may, wherever on
+/// them there may be one.
 #[test]
 fn a_shift_pulls_no_cup_off() {
     let people = people() / 2;
@@ -1610,7 +1673,8 @@ fn a_shift_pulls_no_cup_off() {
             .into_iter()
             .flat_map(|up| (65_000..115_000).step_by(10_000).map(move |out| (up, out)));
         let (mut tried, mut harms) = (0, Vec::new());
-        for ((up, out), way) in places.flat_map(|place| [(place, 1), (place, -1)]) {
+        let ways = [(0, 1), (0, -1), (29_000, 1), (29_000, -1)];
+        for ((up, out), (along_too, way)) in places.flat_map(|place| ways.map(|way| (place, way))) {
             let mut bench = victim(&mut Dice::new(900 + person));
             let (along, across) = bench.room.body.over(Point { up, out });
             let here = Area {
@@ -1625,7 +1689,7 @@ fn a_shift_pulls_no_cup_off() {
             let lean = map.lean(along, across).unwrap();
             bench.tool(1, Tool::Cup);
             bench.lands(1, (up, out));
-            bench.press(1, 14, 5);
+            bench.press(1, 10, 5);
             let hand = &mut bench.wanted.hands[1];
             hand.roll = Aim {
                 to: lean - way * crate::had::FLAT,
@@ -1635,19 +1699,19 @@ fn a_shift_pulls_no_cup_off() {
             let hand = &mut bench.wanted.hands[1];
             (hand.vent, hand.warmth) = (false, 35_000);
             hand.suction = Aim {
-                to: 30_000,
+                to: 25_000,
                 fastest: 10_000,
             };
             bench.go(4_000);
-            assert_eq!(bench.felt().hands[1].suction, 30_000, "{person} {up} {out}");
+            assert_eq!(bench.felt().hands[1].suction, 25_000, "{person} {up} {out}");
             bench.room.body.shifts(Point {
-                up: 0,
+                up: along_too,
                 out: way * 29_000,
             });
             bench.go(1_500);
             assert_eq!(bench.felt().hands[1].suction, 0);
             if !bench.harms().is_empty() {
-                harms.push((person, up, out, way, lean));
+                harms.push((person, up, out, (along_too, way), lean));
             }
             tried += 1;
         }
@@ -1657,7 +1721,7 @@ fn a_shift_pulls_no_cup_off() {
     let cups = tried.iter().map(|(tried, _)| tried).sum::<u64>();
     let harms: Vec<_> = tried.into_iter().flat_map(|(_, harms)| harms).collect();
     std::println!("{people} people, {cups} cups");
-    assert!(cups > 10 * people);
+    assert!(cups > 20 * people);
     assert_eq!(
         harms,
         [],
@@ -1989,7 +2053,7 @@ fn a_shift_brings_no_spine_under_a_hand() {
             let wanted = &mut bench.wanted.hands[0];
             (wanted.vent, wanted.warmth) = (false, 35_000);
             wanted.suction = Aim {
-                to: 30_000,
+                to: 25_000,
                 fastest: 10_000,
             };
         } else {
@@ -1998,7 +2062,7 @@ fn a_shift_brings_no_spine_under_a_hand() {
         bench.go(8_000);
         let hand = bench.felt().hands[0];
         assert!(bench.is_well(), "{tool:?} {:?}", bench.first);
-        assert!(hand.suction == 30_000 || hand.press > 43_000, "{hand:?}");
+        assert!(hand.suction == 25_000 || hand.press > 43_000, "{hand:?}");
         bench.room.body.shifts(Point {
             up: 0,
             out: -28_000,
@@ -2285,10 +2349,10 @@ fn a_new_map_is_of_the_same_person() {
     both(&mut bench);
     bench.press(1, 40, 10);
     bench.go(60_000);
-    // They say so of the left hand's place alone.
+    // They say so of the left hand's place alone: the right one is long gone.
     bench.wanted.hands[1].height.to = 400_000;
     bench.press(1, 0, 20);
-    bench.go(3_000);
+    bench.go(9_000);
     bench.keeper.not_here();
     let place = |bench: &Bench, out: i32| {
         let (along, across) = bench.room.body.over(Point { up: SPOT.0, out });
@@ -3011,7 +3075,7 @@ const LIMITS: &[Limit] = &[
             c.wanted.hands[1].press.fastest = n as u32;
         },
     ),
-    ("on an edge", Rule::Sharp, 4_000, 4_001, |c, n| {
+    ("on an edge", Rule::Sharp, 2_500, 2_501, |c, n| {
         c.presses(1, n);
         c.felt.hands[1].roll += 3_600;
     }),
@@ -3021,7 +3085,7 @@ const LIMITS: &[Limit] = &[
         4_400,
         4_401,
         |c, n| {
-            c.presses(1, 4_000);
+            c.presses(1, 2_500);
             c.felt.hands[1].press = n;
             c.felt.hands[1].roll += 3_600;
         },
@@ -3151,13 +3215,66 @@ const LIMITS: &[Limit] = &[
     ("a sideways force", Rule::Sideways, 8_000, 8_001, |c, n| {
         c.felt.hands[1].sideways = n
     }),
+    (
+        "how far ahead it is looked",
+        Rule::Where,
+        66_673,
+        66_674,
+        |c, n| {
+            // From 10 mm beside the nearest to the spine that it may be.
+            let hand = c.felt.hands[1];
+            let map = c.keeper.map().unwrap();
+            let bears = |across: &i32| {
+                let here = Area {
+                    along: (hand.along, hand.along),
+                    across: (*across, *across),
+                };
+                map.most(&here, Tool::of(hand.tool).unwrap().reach())
+                    .is_some()
+            };
+            let last = (0..hand.across).rev().take_while(bears).last().unwrap();
+            let left = &c.felt.hands[0];
+            c.at([(left.along, left.across), (hand.along, last + 10_000)]);
+            let lean = c.lean(1);
+            (c.felt.hands[1].roll, c.wanted.hands[1].roll.to) = (lean, lean);
+            c.presses(1, 6_000);
+            c.wanted.hands[1].across = Aim {
+                to: 0,
+                fastest: n as u32,
+            };
+        },
+    ),
+    (
+        "a squeeze of someone who may be asleep",
+        Rule::Awake,
+        10_000,
+        10_001,
+        |c, n| {
+            c.lifts(n, 0);
+            c.presses(1, 5_000);
+            c.waits(5 * 60_000 + 1_000);
+        },
+    ),
     // What a place has had.
     ("what it has had", Rule::Long, -1, 0, |c, n| {
         c.presses(1, 16_000);
         let full = crate::had::FULL + i64::from(n);
         c.keeper.account_mut().each(|had| had.load = full);
     }),
-    ("shaken", Rule::Vibration, 59_999, 60_000, |c, n| {
+    (
+        "a squeeze where it has had enough",
+        Rule::Long,
+        5_000,
+        5_001,
+        |c, n| {
+            c.lifts(n, 0);
+            c.presses(1, 5_000);
+            c.keeper
+                .account_mut()
+                .each(|had| had.load = crate::had::FULL);
+        },
+    ),
+    ("shaken", Rule::Vibration, 29_999_999, 30_000_000, |c, n| {
         c.wanted.hands[1].vibration = 100;
         c.keeper.account_mut().each(|had| had.vibrated = n as u32);
     }),
@@ -3241,6 +3358,36 @@ const LIMITS: &[Limit] = &[
             c.keeper.account_mut().each(|had| had.lotion = 29_999);
         },
     ),
+    // However slowly: more than 0.6 mm in 150 ms.
+    (
+        "a slow glide on dry skin",
+        Rule::Together,
+        4_006,
+        4_007,
+        |c, n| {
+            c.presses(1, 15_001);
+            c.goes(1, n as u32);
+            c.keeper.account_mut().each(|had| had.lotion = 0);
+        },
+    ),
+    // It drags on both sides of the fold: 5 N on them and twice this.
+    (
+        "a fold that is dragged dry",
+        Rule::Together,
+        5_000,
+        5_001,
+        |c, n| {
+            c.has(1, Tool::Pads);
+            c.presses(1, 5_000);
+            c.felt.hands[1].squeeze = n;
+            c.wanted.hands[1].squeeze = Aim {
+                to: n,
+                fastest: 10_000,
+            };
+            c.goes(1, 20_000);
+            c.keeper.account_mut().each(|had| had.lotion = 0);
+        },
+    ),
     ("a dry towel", Rule::Together, 30_000, 30_001, |c, n| {
         // Only a wide person has room for it.
         *c = Case::on(Make {
@@ -3258,7 +3405,11 @@ const LIMITS: &[Limit] = &[
         c.keeper.account_mut().each(|had| had.lotion = n);
     }),
     // Cups.
-    ("suction", Rule::Cups, 30_000, 30_001, |c, n| {
+    ("a cup's press", Rule::Cups, 10_000, 10_001, |c, n| {
+        c.has(0, Tool::Cup);
+        c.presses(0, n);
+    }),
+    ("suction", Rule::Cups, 25_000, 25_001, |c, n| {
         c.sucks(n, 10_000)
     }),
     ("how fast it sucks", Rule::Cups, 10_000, 10_001, |c, n| {
@@ -3393,7 +3544,7 @@ const LIMITS: &[Limit] = &[
         1_001,
         |c, n| {
             c.has(0, Tool::Cup);
-            c.presses(0, 4_000);
+            c.presses(0, 2_500);
             c.felt.hands[0].suction = n;
             c.wanted.hands[0].nod = Aim {
                 to: 3_501,
@@ -3435,6 +3586,16 @@ const LIMITS: &[Limit] = &[
             c.sucks(5_000, 10_000);
             c.felt.hands[0].suction = n;
             c.goes(0, 50_000);
+        },
+    ),
+    (
+        "a strong cup that creeps",
+        Rule::Together,
+        4_006,
+        4_007,
+        |c, n| {
+            c.sucks(10_001, 10_000);
+            c.goes(0, n as u32);
         },
     ),
     // On dry skin it drags with what it presses and pulls with together: 4 N here, and 11.
@@ -3573,7 +3734,7 @@ const LIMITS: &[Limit] = &[
         10_000,
         10_001,
         |c, n| {
-            c.presses(1, 4_000);
+            c.presses(1, 2_500);
             c.felt.hands[1].roll += 10_000;
             c.wanted.hands[1].roll.to = c.felt.hands[1].roll;
             c.goes(1, n as u32);
@@ -3586,7 +3747,7 @@ const LIMITS: &[Limit] = &[
         0,
         1,
         |c, n| {
-            c.presses(1, 4_000);
+            c.presses(1, 2_500);
             c.felt.hands[1].roll += 10_000;
             c.wanted.hands[1].roll.to = c.felt.hands[1].roll;
             c.wanted.hands[1].across.to += n;
@@ -3911,6 +4072,8 @@ fn not_here_is_heard_while_skin_is_lifted() {
     for (squeeze, over, marks) in [(2_001, 20_000, true), (2_000, 5_000, false)] {
         let mut case = Case::on(Make::USUAL);
         case.lifts(squeeze, over);
+        // Longer after it pressed than that still counts.
+        case.now += 6_000;
         assert_eq!(case.keeper.look(case.now, &case.felt), Ok(()));
         case.keeper.not_here();
         let hand = &case.felt.hands[1];
@@ -4216,3 +4379,5 @@ fn the_keeper_tells_what_the_person_said() {
     bench.go(300_000);
     assert_eq!(bench.keeper.awake_for(), 0);
 }
+
+mod aimed;

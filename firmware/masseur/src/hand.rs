@@ -4,7 +4,7 @@
 use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{HandWanted, Tool};
 use tentzhen_touch::had::pressure;
-use tentzhen_touch::keeper::AHEAD;
+use tentzhen_touch::keeper::{AHEAD, heeds};
 use tentzhen_touch::map::{Area, Map};
 
 use crate::{Sees, warmth};
@@ -60,6 +60,13 @@ pub fn bears(map: &Map, tool: Tool, press: i32, way: &Area, beyond: i32) -> bool
     })
 }
 
+/// How fast its press may go to what is wanted: this, or as fast as the wheel has to be obeyed. A
+/// breath or a cough that presses it harder is no reason to go faster than that.
+fn eases(sees: &Sees, hand: usize, usual: u32) -> u32 {
+    let felt = sees.felt.hands[hand].press.min(sees.most + 1);
+    heeds(sees.set[hand].max(felt), sees.most).max(usual)
+}
+
 pub fn touches(sees: &Sees, hand: usize) -> bool {
     sees.felt.hands[hand].press > 500
 }
@@ -92,7 +99,7 @@ pub fn rests(sees: &Sees, hand: usize) -> HandWanted {
     let mut wanted = still(sees, hand);
     wanted.press = Aim {
         to: REST.min(sees.most),
-        fastest: if felt.press > REST { 20_000 } else { 8_000 },
+        fastest: eases(sees, hand, if felt.press > REST { 20_000 } else { 8_000 }),
     };
     wanted.height = Aim {
         to: 0,
@@ -111,9 +118,7 @@ pub fn leaves(sees: &Sees, hand: usize) -> HandWanted {
     let felt = &sees.felt.hands[hand];
     let mut wanted = still(sees, hand);
     if felt.press > 1_000 {
-        if felt.press <= sees.most {
-            wanted.press.fastest = 1_500;
-        }
+        wanted.press.fastest = eases(sees, hand, 1_500);
         wanted.height = Aim {
             to: 0,
             fastest: 20_000,
@@ -155,8 +160,7 @@ pub fn glides(sees: &Sees, hand: usize, goal: &Goal) -> HandWanted {
     let mut wanted = rests(sees, hand);
     wanted.press = Aim {
         to: goal.press.min(sees.most),
-        // The wheel is obeyed at once.
-        fastest: if press > sees.most { 20_000 } else { 8_000 },
+        fastest: eases(sees, hand, 8_000),
     };
     // It eases before it goes on: where it goes next may have had only light strokes.
     if press <= wanted.press.to + EASED {

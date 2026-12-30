@@ -8,6 +8,8 @@ use crate::map::{Area, COLUMNS, ROWS, before, covered, touching, whole};
 /// A patch that has had this much gets only a light touch, in pascals by milliseconds: 90 s of
 /// 20 kPa over what counts as nothing.
 pub const FULL: i64 = 90_000 * 20_000;
+/// And one that was shaken for a minute at half strength is shaken no more.
+pub const SHAKEN: u32 = 60_000 * 500;
 /// The least lotion on a patch that a hand glides on, in nanolitres.
 pub const WET: i32 = 30_000;
 /// A tool that leans further than this from how the map says the skin does counts as on its
@@ -55,6 +57,7 @@ pub struct Had {
     /// Milliseconds under a cup, and whether one has been here and gone.
     pub cup: u32,
     pub cupped: bool,
+    /// Milliseconds of shaking at half strength, in five hundredths.
     pub vibrated: u32,
     /// Nanolitres, as the guard reckons it: a sideways force says when it is wrong.
     pub lotion: i32,
@@ -106,8 +109,10 @@ impl Account {
         let presses = pressure(felt.press, if on_edge { EDGE } else { tool.area() });
         let deep = Depth::of(felt.press, presses);
         // By pressure, or by force where the tool is broad: 60 N counts as 20 kPa.
+        // A fold that is squeezed with 15 N counts the same.
         let strength = (presses - 10_000)
             .max((felt.press - 15_000) * 20 / 45)
+            .max((felt.squeeze - 5_000) * 2)
             .max(0);
         let warm = (felt.skin - 38_000).max(0) * 2;
         let load = i64::from(strength) + i64::from(felt.suction / 2) + i64::from(warm);
@@ -122,20 +127,25 @@ impl Account {
         let each = self.on_pad[hand] / 500 * time / count.max(1);
         self.on_pad[hand] -= each * count;
         let even = there / count.max(1);
+        // What they may have too much of counts for each patch that any of the tool is on: a small
+        // one on the corner of four would else have four times as long.
+        for (row, column) in touching(&under.wider(tool.reach())) {
+            let had = &mut self.had[row][column];
+            had.load = had.load.saturating_add(load * i64::from(ms));
+            let shakes = felt.vibration.unsigned_abs() * ms;
+            had.vibrated = had.vibrated.saturating_add(shakes);
+        }
         for (row, column) in covered(under, tool.reach()) {
             let had = &mut self.had[row][column];
             had.touched = had.touched.saturating_add(ms);
             if deep > Depth::Light {
                 had.moderate = had.moderate.saturating_add(ms);
             }
-            had.load = had.load.saturating_add(load * i64::from(ms));
-            if felt.suction > 5_000 {
+            if felt.suction > 1_000 {
                 had.cup = had.cup.saturating_add(ms);
             } else if had.cup > 10_000 {
                 had.cupped = true;
             }
-            let shakes = felt.vibration.unsigned_abs() * ms / 500;
-            had.vibrated = had.vibrated.saturating_add(shakes);
             had.lotion = even + each;
             if tool == Tool::Towel {
                 had.lotion = 0;
@@ -228,6 +238,26 @@ mod tests {
         *account.at(row, column)
     }
 
+    /// A small tool where four patches meet is on all of them, and each has the whole of it: going
+    /// round the corner gets nobody four times as much.
+    #[test]
+    fn what_a_corner_has_counts_on_all_four() {
+        let mut felt = Felt::of_all(&[0; PARTS]).hands[0];
+        (felt.press, felt.tool, felt.vibration) = (14_000, Tool::Tip.number(), 100);
+        for (along, across) in [(-1_000, -1_000), (1_000, -1_000), (1_000, 1_000)] {
+            let mut account = Account::new();
+            let under = Area {
+                along: (500_000 + along, 500_000 + along),
+                across: (across, across),
+            };
+            account.touches(0, &felt, false, &under, 10);
+            for (row, column) in [(19, 11), (19, 12), (20, 11), (20, 12)] {
+                let had = account.at(row, column);
+                assert_eq!((had.load, had.vibrated), (18_000 * 10, 100 * 10));
+            }
+        }
+    }
+
     #[test]
     fn each_thing_is_counted() {
         let mut account = Account::new();
@@ -245,9 +275,17 @@ mod tests {
             after(&mut account, &felt, 10).load,
             10_000 * 10 + 4_000 * 10
         );
+        // A fold that is squeezed counts for twice what that is over 5 N.
+        (felt.skin, felt.squeeze) = (0, 15_000);
+        assert_eq!(
+            after(&mut account, &felt, 10).load,
+            10_000 * 10 + 4_000 * 10 + 20_000 * 10
+        );
         // Shaking counts by how strong it is: half strength is as it is.
         felt.vibration = 250;
-        assert_eq!(after(&mut account, &felt, 10).vibrated, 5);
+        assert_eq!(after(&mut account, &felt, 10).vibrated, 2_500);
+        felt.vibration = 1;
+        assert_eq!(after(&mut account, &felt, 10).vibrated, 2_510);
     }
 
     /// A cup that has been there for more than ten seconds and is gone has been there once.
@@ -256,10 +294,10 @@ mod tests {
         for (ms, cupped) in [(10_000, false), (10_001, true)] {
             let mut account = Account::new();
             let mut felt = Felt::of_all(&[0; PARTS]).hands[0];
-            (felt.tool, felt.suction) = (Tool::Cup.number(), 5_001);
+            (felt.tool, felt.suction) = (Tool::Cup.number(), 1_001);
             let had = after(&mut account, &felt, ms);
             assert_eq!((had.cup, had.cupped), (ms, false));
-            felt.suction = 5_000;
+            felt.suction = 1_000;
             let had = after(&mut account, &felt, 10);
             assert_eq!((had.cup, had.cupped), (ms, cupped));
         }
