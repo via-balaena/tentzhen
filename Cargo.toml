@@ -23,3 +23,15 @@ opt-level = 3
 # And of its app.
 [profile.dev.package.tentzhen-masseur]
 opt-level = 3
+
+# And what those three call in every step: the table's parts, the guard and panel, the dock's two
+# ends. With these three unoptimized the five crates' tests took 1904 s of processor time on an
+# arm64 Mac, and 329 s with them optimized, the same 306 tests passing (2026-12-30, one run each).
+[profile.dev.package.tentzhen-massage-parts]
+opt-level = 3
+
+[profile.dev.package.tentzhen-menu]
+opt-level = 3
+
+[profile.dev.package.tentzhen-dock]
+opt-level = 3
