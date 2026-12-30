@@ -1,0 +1,18 @@
+[package]
+name = "tentzhen-masseur"
+version = "0.0.0"
+description = "The massage app for the pretend massage table: a conductor, and long strokes with both hands. Nothing it asks for is trusted"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The dock's words, the table's parts by name, and the guard's map and account, which it only reads.
+[dependencies]
+tentzhen-dock = { path = "../dock" }
+tentzhen-massage-parts = { path = "../massage-parts" }
+tentzhen-touch = { path = "../touch" }
+
+# The pretend table, the person on it and the judge.
+[dev-dependencies]
+tentzhen-massage = { path = "../massage" }

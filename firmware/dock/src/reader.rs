@@ -65,7 +65,7 @@ pub(crate) fn check(bytes: &[u8]) -> u32 {
 }
 
 /// The CRC's register after `bytes`, from what it was before them. It halves the bytes, so on the
-/// longest frame it is nine calls deep.
+/// longest frame it is eleven calls deep.
 #[cfg_attr(verus_keep_ghost, verus_verify)]
 #[cfg_attr(verus_keep_ghost, verus_spec(r =>
     ensures
@@ -412,6 +412,7 @@ impl<'a> Reader<'a> {
             5 => Ok(Unit::MilliCelsius),
             6 => Ok(Unit::Pascal),
             7 => Ok(Unit::Thousandth),
+            8 => Ok(Unit::Millinewton),
             _ => Err(Refused::Word),
         }
     }

@@ -1,0 +1,12 @@
+[package]
+name = "tentzhen-massage-parts"
+version = "0.0.0"
+description = "The parts of the pretend massage table by name: what each hand can be asked for and what it reads"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The dock's words alone.
+[dependencies]
+tentzhen-dock = { path = "../dock" }

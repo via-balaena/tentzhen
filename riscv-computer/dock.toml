@@ -2,7 +2,8 @@
 # steps.toml has project #7's steps: a claim's grade comes from its referent, one with none is
 # unknown, and a stage is closed only when none of its claims is unknown. The schema, and what holds
 # it, is in crates/records/src/steps.rs. A stage that is not begun is not here. The crate is
-# firmware/dock.
+# firmware/dock, and stage 2's parts are in firmware/menu, firmware/massage, firmware/massage-parts,
+# firmware/touch and firmware/masseur.
 
 [[stage]]
 stage = 1
@@ -11,7 +12,7 @@ shows = "the words: the dock's messages as bytes, a reader that is proved, and b
 
 [[stage.claim]]
 id = "dock-proved"
-says = "Verus proves the reader of the dock's messages, for a frame of any length: the function `Message::read` is one call of (`read`, in `reader.rs`) gives a message exactly when the message can be written and the frame is that message's, with its check value, by the layout that `firmware/dock/src/layout.rs` writes out (`a_frame_is_read_as_the_message_it_is` there, with the contract on `read`), and it refuses every other frame. No two messages have one frame (`a_frame_is_one_message_s`), and none that can be written has one past 250 bytes (`a_frame_fits_the_line`). In the proof a list is the things in it, sixteen at the most. Not in it: `Message::read` itself, which carries no contract and is that one call, by which name a frame is refused, the writer, the line, and the two ends' rules."
+says = "Verus proves the reader of the dock's messages, for a frame of any length: the function `Message::read` is one call of (`read`, in `reader.rs`) gives a message exactly when the message can be written and the frame is that message's, with its check value, by the layout that `firmware/dock/src/layout.rs` writes out (`a_frame_is_read_as_the_message_it_is` there, with the contract on `read`), and it refuses every other frame. No two messages have one frame (`a_frame_is_one_message_s`), and none that can be written has one past 922 bytes (`a_frame_fits_the_line`). In the proof a list is the things in it, sixty-four at the most. Not in it: `Message::read` itself, which carries no contract and is that one call, by which name a frame is refused, the writer, the line, and the two ends' rules."
 proof = "firmware/dock/src/layout.rs; Verus 0.2026.07.12.0b42f4c"
 
 [[stage.claim]]
@@ -26,7 +27,7 @@ trusted = "dock-layout"
 
 [[stage.claim]]
 id = "dock-written"
-says = "A message is written as `SHAPE` says, each field in its place at its width, and read back as itself: 20,000 messages thrown, more than 2,000 of each of the seven, each written also by a second writer that follows `SHAPE`'s text and knows no message, come out the same. The longest is 250 bytes. The version a Hello carries is the CRC-32C of that text, so a change to it is a new version. Of every message it is not shown."
+says = "A message is written as `SHAPE` says, each field in its place at its width, and read back as itself: 20,000 messages thrown, more than 2,000 of each of the seven, each written also by a second writer that follows `SHAPE`'s text and knows no message, come out the same. The longest is 922 bytes, a Hello of sixty-four things. The version a Hello carries is the CRC-32C of that text, so a change to it is a new version. Of every message it is not shown."
 test = "tentzhen-dock every_message_is_laid_out_as_the_shape_says_and_read_back"
 
 [[stage.claim]]
@@ -41,12 +42,12 @@ test = "tentzhen-dock the_check_value_is_the_rfc_s"
 
 [[stage.claim]]
 id = "dock-refused"
-says = "A frame that is no message is refused by a name of its own for each way tried: cut short at each byte, one byte too long, a wrong check value, a first byte that is no message's, another version, a list of more than sixteen, and a byte that stands for no word."
+says = "A frame that is no message is refused by a name of its own for each way tried: cut short at each byte, one byte too long, a wrong check value, a first byte that is no message's, another version, a list of more than sixty-four, and a byte that stands for no word."
 test = "tentzhen-dock a_frame_that_is_no_message_is_refused"
 
 [[stage.claim]]
 id = "dock-line"
-says = "A frame goes on the line with a 0 at each end and none between, for three bytes more, and comes off as it went on: every string of one to six bytes that are each 0, 1, 2 or 255, and for each length to 254 no 0s, nothing but 0s, one 0 at each place, and bytes thrown."
+says = "A frame goes on the line with a 0 at each end and none between, for three bytes more, and one more for each whole 254 bytes with no 0 in them that more of the frame comes after, and comes off as it went on: every string of one to six bytes that are each 0, 1, 2 or 255; for each length to 922 no 0s, nothing but 0s, and bytes thrown; and one 0, at each place in each length under 300, and past that at the places and lengths beside a multiple of 254 or an end."
 test = "tentzhen-dock a_frame_of_any_bytes_comes_off_the_line_as_it_went_on"
 
 [[stage.claim]]
@@ -58,6 +59,11 @@ check = "tentzhen-dock a_short_frame_comes_off_the_line_as_it_went_on; Kani 0.68
 id = "dock-damage"
 says = "On the line, with each of the seven frames written by hand: each byte changed to each other, each byte lost, and each of the 256 bytes added at each place, the 0s that mark the ends among them. None is heard as another message. The message itself is still heard only where what was lost or added is outside it, and the next frame is always heard. One byte at a time, in those seven frames: more damage than that is caught by the check value or it is not, and its 32 bits let some through."
 test = "tentzhen-dock a_damaged_frame_is_never_another_message_and_the_next_is_heard"
+
+[[stage.claim]]
+id = "dock-damage-long"
+says = "The same of the longest frames, a Hello, a Target and a Status of sixty-four things each, which the line breaks up: each byte lost, and at each place four values put in and four added."
+test = "tentzhen-dock the_longest_frames_damaged_are_never_another_message"
 
 [[stage.claim]]
 id = "dock-bad-line"
@@ -105,6 +111,11 @@ says = "The machine refuses a target past one of its own limits, by one in each 
 test = "tentzhen-dock the_machine_keeps_its_own_limits"
 
 [[stage.claim]]
+id = "dock-machine-limits-many"
+says = "The machine's check of a target, with sixty-four things, the most there can be, of which 48 can be moved or switched, each with limits of its own: on every limit it is allowed, and with any one of the 48 one past any of its limits, or with one aim too few or too many, it is not."
+test = "tentzhen-dock each_of_as_many_things_as_there_can_be_is_held_to_its_own_limits"
+
+[[stage.claim]]
 id = "dock-look"
 says = "The machine's end gives something to drive only in a run that was on, with the button out, the wire closed, no fault, a clock that did not go back, and the run's time not up; and a look begins no run. The talk goes with the run, and goes too when the button, the wire or a fault comes or goes and when the clock goes back; no other look ends it. It is shown of one look from any state in which a run has a talk and nothing is held, which every check here shows kept, so it holds after any number of messages and looks."
 check = "tentzhen-dock a_look_drives_only_in_a_run_that_was_on; Kani 0.68.0; one look from any such state"
@@ -117,7 +128,7 @@ check = "tentzhen-dock a_start_begins_a_run_only_in_this_talk_with_nothing_held;
 [[stage.claim]]
 id = "dock-target"
 says = "A Target begins no run, and changes one that is on only when it is for this machine, of its talk, past the last count, inside the machine's limits and no longer than its longest; and then the run is that target, for that long from then."
-check = "tentzhen-dock a_target_changes_only_a_run_that_is_on; Kani 0.68.0; one Target from any such state"
+check = "tentzhen-dock a_target_changes_only_a_run_that_is_on; Kani 0.68.0; one Target from any such state, with eight things and eight aims at the most"
 
 [[stage.claim]]
 id = "dock-question"
@@ -173,3 +184,1005 @@ test = "tentzhen-dock with_its_number_the_same_again_an_old_answer_ends_its_stop
 id = "dock-clock"
 says = "A limit of it. While the machine's clock stands still no time runs out, and the last target drives on. What cuts the motors then has to run off another clock."
 test = "tentzhen-dock on_a_clock_that_stands_still_a_target_never_runs_out"
+
+[[stage]]
+stage = 2
+closed = false
+shows = "the menu: a panel that takes keys, a guard, a checkup and three apps, and pretend machines to plug in, each in a partition of its own on QEMU"
+
+[[stage.claim]]
+id = "menu-own"
+says = "On the Mac, with every part in one program: the menu is the plugged machine's own apps and the checkup, for the slider, for the plotter, and from one straight to the other. A machine of a kind the brain has no file for has the checkup alone, and with nothing plugged in there is no menu."
+test = "tentzhen-menu the_menu_is_the_plugged_machine_s_own"
+
+[[stage.claim]]
+id = "menu-limits"
+says = "On the Mac: 300 times for 20 s, with keys, plugs, stop buttons and hung parts thrown at it, each Target the guard sent was inside the brain's limits for that kind of machine, for each thing it moves or switches, and was sent with an app live in a run that began within 112 ms of an Enter, one run for each; and no machine that was not plugged in, or that the brain has no file for, moved. The pretend machines let everything go at least as far and as fast as the brain's files do, so what the machine's own limits add is another claim's (`menu-one-past`). Not a proof of every ask."
+test = "tentzhen-menu whatever_the_hands_and_the_keys_do_each_target_is_inside_the_limits_of_a_run_a_person_started"
+
+[[stage.claim]]
+id = "menu-one-past"
+says = "One place is allowed at each limit and refused one past it, by whichever of the brain's and the machine's is the stricter; and what an app asks past one, or for too few things or too many, the guard refuses whole."
+test = "tentzhen-menu a_place_one_past_any_limit_of_either_side_is_refused_and_not_trimmed"
+
+[[stage.claim]]
+id = "menu-keys"
+says = "On the Mac: with either app moving its machine, each of the 256 bytes but the wheel's two, and a byte that came in damaged, has the guard say Stop in the round it comes in, and nothing is driven after that round. What the key takes to get there through partitions is not in it."
+test = "tentzhen-menu any_key_but_the_wheel_s_stops_the_machine_and_so_does_a_damaged_one"
+
+[[stage.claim]]
+id = "menu-hush"
+says = "Enter hit every round, every fifth, or just inside the half second the keys have to be quiet, for 10 s, stops the machine and starts nothing."
+test = "tentzhen-menu a_key_hit_over_and_over_stops_it_and_starts_nothing"
+
+[[stage.claim]]
+id = "menu-swap"
+says = "An Enter that comes in the first half second after another machine is shown starts nothing on it."
+test = "tentzhen-menu a_key_meant_for_the_menu_before_starts_nothing_on_the_next_machine"
+
+[[stage.claim]]
+id = "menu-hung"
+says = "On the Mac: with the panel, the guard or the app hung alone, either machine is driven no longer than 112 ms, 112 ms and 124 ms after, and moves again only when a person starts it."
+test = "tentzhen-menu with_the_panel_the_guard_or_the_app_hung_alone_the_machine_stops"
+
+[[stage.claim]]
+id = "menu-plug"
+says = "On the Mac: unplugged, or with its stop button in, for one round or for many, either machine stops, plugging it back in or letting the button go starts nothing, and the guard says which of them it was, or that nothing answered if it was out for 0.24 seconds."
+test = "tentzhen-menu a_plug_or_a_button_come_and_gone_stops_it_and_starts_nothing"
+
+[[stage.claim]]
+id = "menu-one-live"
+says = "The guard refuses what an app asks that was not started, before a run, in another's and after its own, and what the live one asks for another run than its own."
+test = "tentzhen-menu an_app_that_was_not_started_reaches_nothing"
+
+[[stage.claim]]
+id = "menu-checkup"
+says = "The checkup reads each of the three pretend machines, and the guard refuses it a move and begins no run for it."
+test = "tentzhen-menu the_checkup_reads_and_can_t_move_anything"
+
+[[stage.claim]]
+id = "menu-draws"
+says = "On the Mac: the plotter's app goes through the path it is given, a list of places with speeds, twice, with the pen no more than 0.15 mm off the path's lines wherever it is down. The machine is made up: its motors start and stop at once and miss nothing."
+test = "tentzhen-menu the_plotter_draws_the_path_it_is_given_and_the_run_ends_by_itself_and_again"
+
+[[stage.claim]]
+id = "menu-screen"
+says = "What the panel draws comes to be what a terminal shows, with no more bytes sent in a turn than it is let, and each line of an app's own space has the app's mark."
+test = "tentzhen-menu the_terminal_comes_to_show_the_page_and_no_turn_sends_more_than_it_may"
+
+[[stage.claim]]
+id = "table-lets-go"
+says = "The pretend massage table lets go by itself: with 150 people thrown, tools, places, presses and suctions thrown, and the run ended at a moment thrown by a key, the wire, the bulb, a power cut or silence, a cup held on them in 20 or more of those, each hand was off the person within three seconds, and no cup was pulled off with more than 1.1 kPa left in it. What goes on in it is numbers, and how fast a spring, a vent and a hand are is made up."
+test = "tentzhen-massage at_any_moment_of_anything_the_hands_let_go"
+
+[[stage.claim]]
+id = "table-left"
+says = "When the person gets off while the hands still go up, the pretend table takes it for a fault, and one reset by a person clears it: the hands go to their places and it can be started again."
+test = "tentzhen-massage a_table_that_was_left_is_ready_after_a_reset"
+
+[[stage.claim]]
+id = "table-order"
+says = "With a cup that holds at 30 kPa on one side and pads closed on skin on the other: a key, the opened wire, a hard squeeze of the bulb, a leak in it, a power cut, a stuck gauge and a person's hand in the way each have both hands off within three seconds, the cup let go of first, and up. After a key and the wire they go to their places. After the others they stay where they are, over the person, until a person says they may."
+test = "tentzhen-massage whatever_ends_a_run_the_hands_let_go_in_order"
+
+[[stage.claim]]
+id = "table-sensors"
+says = "Each of six of the table's sensors stuck at a value while both hands work, two of them at a second value too, ends the run with that fault before the judge finds a harm, and the fault stays until a person has seen to it. A stuck sensor that agrees with its pair isn't found."
+test = "tentzhen-massage a_sensor_that_is_stuck_ends_the_run_before_it_hurts"
+
+[[stage.claim]]
+id = "table-judge"
+says = "The judge finds each of its thirteen harms when a script does it, 33 scripts in all, and finds nothing at all when the same script only nearly does it. Its line for a burn and its two for a blister are from sources (docs/massage-table.md), and the rest are made up."
+test = "tentzhen-massage the_judge_finds_each_harm_and_not_what_is_nearly_one"
+
+[[stage.claim]]
+id = "table-judge-apart"
+says = "The pretend table, with its person and its judge, depends on the dock's words and on nothing of the brain's, and the judge's file names nothing of the dock's, so that the judge calls no rule of the guard's. That a number in it was not copied by hand is not shown."
+test = "tentzhen-repo the_massage_table_and_its_judge_know_nothing_of_the_brain"
+
+[[stage.claim]]
+id = "touch-map"
+says = "The guard's own look over 24 pretend people takes less than 65 seconds each, with nothing refused and no harm. The map it makes has their height to within 2 cm and, where a tool may touch, the lean of their skin to within 2 degrees, whatever their breath does. The three lines it guesses are within 3 cm at the hips, 2 at the neck and 1.5 across. No real back was mapped."
+test = "tentzhen-touch the_map_is_of_the_person_who_lies_there"
+
+[[stage.claim]]
+id = "touch-kept-off"
+says = "Nothing touches before a helper has said yes to the map's lines, nor where nothing was seen. After \"not here\" both hands come off, and an app that goes on asking to come down there, however lightly, doesn't touch it before the guard ends the run after five seconds of that, nor in either of the next two runs."
+test = "tentzhen-touch nothing_touches_what_is_kept_off"
+
+[[stage.claim]]
+id = "touch-rules"
+says = "Nineteen of the rules for the massage table each refuse what a script breaks them with, 23 scripts in all, and the judge finds no harm. No other rule is broken when the first of an app's asks is refused. With the rule taken away it finds the harm for eleven of them, for two of those only with a second rule taken away too. For the other eight it finds none: how fast force grows, coming down, order, heat, vibration, a sign of life, the tools and the wheel. So nothing here shows that those are needed. The last two rules, a touch on an arm and a number out of range, have tests of their own."
+test = "tentzhen-touch each_rule_is_there_for_something"
+
+[[stage.claim]]
+id = "touch-limits"
+says = "Each of 119 limits is where the rules' source has it: at its last value nothing is broken, and at the next its own rule is, and no other. That a limit is the right one for a person is not shown."
+test = "tentzhen-touch each_limit_is_where_it_says_and_only_its_rule_holds_it"
+
+[[stage.claim]]
+id = "touch-kinds"
+says = "On the map, each kind of place begins and ends where docs/massage-table.md says, to a millimetre, measured from the three lines and the two sides. Cups go on broad muscle alone, and nothing touches a patch that wasn't seen."
+test = "tentzhen-touch each_kind_of_place_is_where_it_says"
+
+[[stage.claim]]
+id = "touch-parts"
+says = "With both hands on a person, each of the 31 parts that can be set is refused at the least or the most that the table would take of it, but for the two small lights."
+test = "tentzhen-touch every_part_that_can_be_set_has_a_rule"
+
+[[stage.claim]]
+id = "touch-numbers"
+says = "A number that one of the table's parts can't have is refused in an ask, and ends the run in a reading. With 60,000 asks and readings thrown from what the parts can have, and clocks that jump, no sum overflows, and what the guard would ask by itself is in the table's range."
+test = "tentzhen-touch no_number_is_too_much_for_the_sums"
+
+[[stage.claim]]
+id = "touch-room"
+says = "The rules leave room for a massage: on four pretend people a careful app warms lotion, spreads it, and strokes each side from light to more than 40 N, and not one ask is refused."
+test = "tentzhen-touch a_careful_massage_keeps_every_rule"
+
+[[stage.claim]]
+id = "touch-hostile"
+says = "Two hostile apps harm nobody, by the judge's lines, in 12 minutes with each pretend person, none of whom has loose hair or a sore spot. A second after the person has said it, a hand presses with no more than 4 N over what the wheel says for longer than the 12 ms it may take as it goes from soft onto firm, with less than 9 N in a rest, and never within 5 cm of where a hand lay when they said \"not here\"; a second after a cough isn't looked at. One throws anything the table would take, on eight people. The other looks each turn for the hardest thing it is let do, on 31, with its hands on them for more than 10,000 seconds in all, presses with more than 50 N, has skin lifted in the pads for more than ten seconds in all, and has a cup that holds for more than 300, more than 50 of them as it slides. That is what was tried, and not all that can be asked."
+test = "tentzhen-touch a_hostile_app_harms_nobody"
+
+[[stage.claim]]
+id = "touch-hostile-control"
+says = "With one rule taken away the second hostile app does the harm that the rule is for, for each of the four rules this is tried with: where, the squeeze, the hands and the lotion."
+test = "tentzhen-touch with_a_rule_taken_away_the_hostile_app_does_harm"
+
+[[stage.claim]]
+id = "touch-person"
+says = "\"Rest\" has a hand that pressed with 30 N lie at 4 N for the minute it is tried for, while the app asks each second for something else: more force, to leave, to slide, to turn. So it is until \"go on\". The wheel turned down is obeyed within 0.7 seconds, by an app that would have taken minutes."
+test = "tentzhen-touch the_person_has_the_last_word"
+
+[[stage.claim]]
+id = "touch-beside"
+says = "A hand that an app sends low over the bare table beside a person's waist stays higher than anyone is."
+test = "tentzhen-touch no_hand_is_low_over_the_bare_table"
+
+[[stage.claim]]
+id = "touch-shift"
+says = "When a person shifts by 2.5 cm, a hand that pressed and one that was 5 cm over them are both up over all there is of them 1.2 seconds later. The pretend person shifts at 6 cm a second. One who shifts faster was not tried."
+test = "tentzhen-touch in_a_shift_the_hands_go_up_over_everything"
+
+[[stage.claim]]
+id = "touch-margin"
+says = "A cup at 25 kPa, or a roller at 45 N, as near the spine as the rules let it and with the map's lines 5 mm off, is off before the spine is under it when the person slides that way at 6 cm a second."
+test = "tentzhen-touch a_shift_brings_no_spine_under_a_hand"
+
+[[stage.claim]]
+id = "touch-shift-cup"
+says = "A cup at 25 kPa that leans 1 degree from the back's slope, which is as hard and as far as the guard lets it, isn't pulled off when the person slides by 2.9 cm at 6 cm a second toward the side where that makes it lean more, straight or with as much toward the head. Tried more than 240 times over 12 pretend people, one way and the other wherever on a grid a cup may be, with one hand. One who slides faster was not tried."
+test = "tentzhen-touch a_shift_pulls_no_cup_off"
+
+[[stage.claim]]
+id = "touch-edge-cough"
+says = "On the firmest pretend person that is thrown, on a tight spot beside the spine or on the top of a shoulder, a cough doesn't bring a hand that lies on its edge over the judge's 10 N, when it presses with the 2.5 N that the guard lets it, still or creeping by 1 cm each second either way: it is under 9.5. With 5 N, or 4 on the shoulder, and that rule taken away, it does in more than ten of 48 tries and of 96. How hard a cough is for a real hand and back was not measured."
+test = "tentzhen-touch a_cough_presses_no_edge_in"
+
+[[stage.claim]]
+id = "touch-set"
+says = "A hand that pressed with more than 30 N, went up on \"not here\" and was never eased by its app, and so is still set to that, comes down at another place with less than 10 N. Tried on 24 pretend people at six places and moments each, where there was room for two such places; in more than half of those it comes down."
+test = "tentzhen-touch a_hard_press_that_was_never_eased_is_no_blow_elsewhere"
+
+[[stage.claim]]
+id = "touch-set-limits"
+says = "What a hand is set to press with, as the guard reckons it from what it was sent, is held to a thousandth of a newton: by the wheel, on the hand's edge, with a cup on, as it lifts, and as it comes down once it has been off them for more than 0.3 seconds."
+test = "tentzhen-touch a_press_is_judged_by_what_the_hand_was_set_to"
+
+[[stage.claim]]
+id = "touch-slow-wheel"
+says = "An app that has the wheel turned down obeyed at no speed at all is refused, and the hand presses with less than 2.7 N one second after the wheel went to 2.5."
+test = "tentzhen-touch a_softer_wheel_is_not_obeyed_at_no_speed"
+
+[[stage.claim]]
+id = "touch-wheel-down"
+says = "With the wheel turned from 60 N to 2.5 while a hand presses with 60, an app that eases as slowly as it is let has it under 6.5 N a second later. Tried on one pretend person."
+test = "tentzhen-touch the_wheel_right_down_is_obeyed_in_a_second"
+
+[[stage.claim]]
+id = "touch-rim"
+says = "A cup that holds with 25 kPa and presses as hard as the guard lets it, on the steepest of 60 places thrown for it, harms nobody as it comes to lie on its rim, when the person slides by 6 cm to one side and up to 6 cm along, and coughs within two seconds of when that begins. Tried more than 400 times on 24 pretend people."
+test = "tentzhen-touch a_slide_tips_no_cup_onto_its_rim"
+
+[[stage.claim]]
+id = "touch-slow-light"
+says = "A press that is to ease from 7.9 N to 6.5 at no speed isn't taken for 6.5: with it a tip may not go onto the low back over the kidneys, and with one that was set to 6.5 it may."
+test = "tentzhen-touch a_press_that_hardly_eases_is_not_light"
+
+[[stage.claim]]
+id = "touch-corner"
+says = "A small tool within a millimetre of where four of the map's patches meet has each of the four counted as pressed and shaken for the whole time."
+test = "tentzhen-touch what_a_corner_has_counts_on_all_four"
+
+[[stage.claim]]
+id = "touch-pinch"
+says = "Pads that hold skin as high up as the guard lets them, with 15 N, on the steepest of 60 places thrown for them, pinch nobody when the person slides by 2.9 cm toward the head and as much to one side, and coughs within 0.2 seconds of when that begins. Tried more than 400 times on 24 pretend people."
+test = "tentzhen-touch a_cough_in_a_shift_pinches_nobody"
+
+[[stage.claim]]
+id = "touch-ribs-cough"
+says = "A tip that glides out at up to 10 cm a second to where the ribs begin, on the firmest pretend person that is thrown, with a tight spot there, bruises nobody when they cough within the last 9 mm. Tried with more than 100 coughs."
+test = "tentzhen-touch a_cough_presses_no_tip_onto_the_ribs"
+
+[[stage.claim]]
+id = "touch-jerk"
+says = "When a person jerks 2.8 cm away from a hand and says \"not here\" as they do, or up to 4 seconds later, nothing may touch the place where the hand was."
+test = "tentzhen-touch not_here_is_of_where_the_hand_was_when_they_jerked_away"
+
+[[stage.claim]]
+id = "touch-left"
+says = "\"Not here\" said 4 seconds after a hand has left the person is of where it was too, and 6 seconds after it isn't, whether the other hand rests on them or not."
+test = "tentzhen-touch not_here_long_after_a_touch_is_not_of_there"
+
+[[stage.claim]]
+id = "touch-round"
+says = "\"Not here\" keeps off what is within 3 cm of the tool, to a thousandth of a millimetre, and all of each of the map's patches that this reaches."
+test = "tentzhen-touch not_here_is_three_centimetres_round_the_tool"
+
+[[stage.claim]]
+id = "touch-gauge"
+says = "When the gauge of a tip's press sticks at 0, 5, 9 or 13 N under 14, the table finds it by the weight on its feet before the tip bruises, on three pretend people, the firmest among them."
+test = "tentzhen-touch a_stuck_gauge_hurts_nobody"
+
+[[stage.claim]]
+id = "touch-place"
+says = "When the reading of where a hand is across the table sticks as it glides toward the spine at 2 cm a second, the guard ends the run before a hand that presses is within 6 cm of the table's middle. Tried at three presses."
+test = "tentzhen-touch a_hand_whose_place_is_stuck_ends_the_run"
+
+[[stage.claim]]
+id = "touch-sent"
+says = "A hand that is read more than a centimetre, and what it goes in 60 ms, from where what it was sent has taken it ends the run, along and across alike."
+test = "tentzhen-touch a_hand_is_read_where_it_was_sent"
+
+[[stage.claim]]
+id = "touch-one-place"
+says = "An app that pours lotion as often as it is let, and always puts it down at one place, has none run off the person, with more than 5 ml poured."
+test = "tentzhen-touch no_lotion_runs_off_one_place"
+
+[[stage.claim]]
+id = "touch-arms"
+says = "Arms at a person's sides are not taken for more of their back, when they lie a patch of 2 cm away from it, or right beside it and higher than it is there. One that is right beside it and lower was not tried."
+test = "tentzhen-touch arms_at_the_sides_are_no_ribs"
+
+[[stage.claim]]
+id = "touch-gone"
+says = "The table is empty once it has had less than 100 N on it for two seconds."
+test = "tentzhen-touch the_table_is_empty_after_two_seconds"
+
+[[stage.claim]]
+id = "touch-lighter"
+says = "A person who weighs a fifth less than when the map was made is taken to get up, to a thousandth of a newton."
+test = "tentzhen-touch a_fifth_lighter_is_getting_up"
+
+[[stage.claim]]
+id = "touch-followed"
+says = "A person whose weight has moved by 3 cm is followed, and by more the run ends."
+test = "tentzhen-touch three_centimetres_are_followed_and_no_more"
+
+[[stage.claim]]
+id = "touch-skin"
+says = "Skin that a hand sees more than 3 cm over the highest that the map has round there is someone who gets up. More than 3 cm under the lowest, or that far from a hand that presses, it ends the run as a wrong reading."
+test = "tentzhen-touch skin_is_within_three_centimetres_of_the_map"
+
+[[stage.claim]]
+id = "touch-tools"
+says = "Of 200 pretend people a strip beside the spine 11 cm long has room for a hard stroke, on both sides, with a broad pad on 15, with the two pads on 62 and with a roller on 174. The sizes of the people, the tools and the margins are all made up."
+test = "tentzhen-touch a_hard_stroke_needs_a_narrow_tool"
+
+[[stage.claim]]
+id = "touch-moved"
+says = "When a person moves too far for the map and there is a new one, what was kept off and what each place has had have moved with them, by the weight on the table's feet, each of three times. A person who turned as they moved was not tried."
+test = "tentzhen-touch a_new_map_is_of_the_same_person"
+
+[[stage.claim]]
+id = "touch-session"
+says = "What each place has had is kept through a stop, and through a moment when the feet read nothing. It is forgotten once the table has been empty. A guard that starts with someone on the table allows them a light touch only."
+test = "tentzhen-touch a_session_lasts_until_the_table_is_empty"
+
+[[stage.claim]]
+id = "touch-heard"
+says = "An app that asks to come down from the first moment is not heard while the hands look, nor for the two minutes and more that it takes a helper to say that the map's lines are right. Then it is."
+test = "tentzhen-touch no_app_is_heard_before_the_map_is_made_and_checked"
+
+[[stage.claim]]
+id = "touch-cut-short"
+says = "A look that a stop cut short is begun again from nothing: with another person on the table then, a lower one, the map is of them, within 2 cm at 48 places."
+test = "tentzhen-touch a_look_cut_short_counts_for_nothing"
+
+[[stage.claim]]
+id = "touch-next"
+says = "When the table has been seen empty, the wheel is back where it always begins, and the tool that touched the person before, whichever of them it was, is no longer marked clean, while those that touched nobody still are."
+test = "tentzhen-touch the_next_person_finds_it_as_it_begins"
+
+[[stage.claim]]
+id = "touch-eye"
+says = "A hand that presses and whose eye says that the skin is more than 3 cm off ends the run, and so does one in the air whose eye has it 4.5 cm further off than the map. One that has it 4.5 cm nearer is taken for someone who gets up. With 2.9 cm either way it goes on."
+test = "tentzhen-touch an_eye_that_reads_wrong_ends_the_run"
+
+[[stage.claim]]
+id = "touch-unread"
+says = "After ten seconds with no reading of the table, or with a clock that went back, no app is heard until the hands have looked again and a helper has said yes; nothing more than light is allowed until the table has been seen empty; a yes to cups and a sign of being awake no longer count; and a place the person said \"not here\" of is still kept off. After a millisecond less than ten seconds none of that is so."
+test = "tentzhen-touch a_table_that_went_unread_is_looked_at_anew"
+
+[[stage.claim]]
+id = "touch-unread-time"
+says = "Nine seconds that went unread count for the place under a hand as nine seconds of what is read after them."
+test = "tentzhen-touch the_time_that_went_unread_is_counted"
+
+[[stage.claim]]
+id = "menu-table-whole"
+says = "On the Mac, with every part in one program: on eight pretend people a whole massage is worked by the panel's keys alone, from marking the tools clean and saying yes to each line of the map to the last touch. Each of the ten parts comes, in its order, but for cups when there is no yes to them. The rules refuse nothing the app asks, the judge finds no harm, and the run ends by itself with both hands off within five seconds. The four for whom a helper says yes to cups get them, and the others get none. When that person has got up, the next start is refused until a helper marks the tools clean again."
+test = "tentzhen-menu a_whole_massage_by_keys_alone"
+
+[[stage.claim]]
+id = "menu-table-search"
+says = "On the Mac: 16 pretend people for ten minutes each, half of them from where the cups begin, with keys, shifts, coughs, squeezes of the bulb, plugs and hung parts thrown at it, and for every other one an app that makes the worst of what it asks for three seconds of each twelve. The judge finds no harm, and each Target the guard sends is inside the table's limits and in a run that a person started. More people have been tried by hand (`docs/massage-table.md`). Not a proof of every ask."
+test = "tentzhen-menu whatever_anyone_does_at_the_table_nobody_is_harmed"
+
+[[stage.claim]]
+id = "menu-table-keys"
+says = "While a person is touched, each of the 256 bytes but the wheel's two and the five of the person's own, and a byte that came in damaged, has the panel want a Stop. Five of those, tried through to the table, have the guard say Stop in the round they come in and both hands off within 0.2 seconds, with no harm."
+test = "tentzhen-menu any_key_but_the_person_s_own_stops_the_hands"
+
+[[stage.claim]]
+id = "menu-table-words"
+says = "Worked by keys on one pretend person: the wheel goes from 2.5 to 60 N by 2.5 N a notch, and a notch back from the softest is felt at once. \"Rest\", or a light squeeze of the bulb, has the hands rest for the minute it was watched, until \"go on\". \"More here\" keeps the hand within ten centimetres for the six seconds it was watched. After \"not here\" the place under it bears nothing. \"Next\" goes through every part of the massage that is left, in its order, and one started after a stop begins with the first."
+test = "tentzhen-menu each_word_does_what_it_says"
+
+[[stage.claim]]
+id = "menu-table-hung"
+says = "On the Mac, with a hand pressing with more than 14 N: with the panel hung both hands are off the person within 0.2 seconds. With the guard hung it takes 1.5 to 2.5, since the table then lets go gently by itself. With the app hung each hand presses with less than 6 N from half a second on, and both are off after about 5 seconds. The judge finds no harm, and nothing starts again when the part does."
+test = "tentzhen-menu with_a_part_hung_the_hands_let_go"
+
+[[stage.claim]]
+id = "menu-table-heard"
+says = "What an app asks in each turn while the hands look and while the map waits for a helper is never sent, and a yes to the map before or after this one opens nothing."
+test = "tentzhen-menu no_app_and_no_other_map_s_yes_reaches_the_person"
+
+[[stage.claim]]
+id = "menu-table-cut-short"
+says = "A look that is stopped after forty seconds is begun anew by the next start, and so is a helper's check that was stopped after two of its three lines. While the hands look, the wheel is the person's, and Enter is a Stop."
+test = "tentzhen-menu a_look_and_a_check_that_were_cut_short_begin_again"
+
+[[stage.claim]]
+id = "menu-table-helper"
+says = "The panel names the line a helper is asked about and says how far from the table's foot it is, as they move it by 5 mm a notch and no further than 10 cm, and the map gets the three lines as they were left."
+test = "tentzhen-menu the_helper_sees_which_line_it_is_and_where"
+
+[[stage.claim]]
+id = "menu-table-moves"
+says = "A shift of 6 cm ends the run, and the next one begins with a new look. Getting up under the hands ends it too, the panel says that the table has a fault, and after a person's reset it is ready and starts nothing. The judge finds no harm in either."
+test = "tentzhen-menu a_person_who_moves_or_gets_up_ends_it"
+
+[[stage.claim]]
+id = "menu-table-away"
+says = "Unplugged with the hands on a person, the table has them off within 0.2 seconds. Back after 6 seconds the guard still has the map. After 11, or with another machine plugged in between, the hands have to look again and only a light touch is allowed, less than 16 N in a minute with an app that asks for 30; and in both cases what was said for the one before, the tools' being clean and the wheel, no longer counts."
+test = "tentzhen-menu a_table_that_was_away_is_looked_at_anew"
+
+[[stage.claim]]
+id = "menu-table-other"
+says = "While the guard waits for a machine to stand still, the readings of another table of the same kind are not taken for this one's."
+test = "tentzhen-menu another_table_s_readings_are_not_this_one_s"
+
+[[stage.claim]]
+id = "menu-table-cups"
+says = "A helper says yes to cups with one key while nothing runs, takes it back with the same key, and sees on the panel which it is. The yes is gone once the table has been empty, and with someone who lay there before the table was plugged in there can be none."
+test = "tentzhen-menu a_helper_says_yes_to_cups_and_takes_it_back"
+
+[[stage.claim]]
+id = "menu-table-asks"
+says = "Four minutes after the last key the panel asks on its own line whether the person is awake, and at five it says that the touch stays light. Any of their seven keys takes the question away."
+test = "tentzhen-menu the_panel_asks_whether_they_are_awake"
+
+[[stage.claim]]
+id = "menu-table-refused"
+says = "The app is told when what it asks is refused, and in the first touch goes on to its next part before the guard would end the run. Tried on one pretend person."
+test = "tentzhen-menu the_app_is_told_what_is_refused"
+
+[[stage.claim]]
+id = "menu-table-past"
+says = "What an app asks past the table's own limits, or for one part too few, is refused like what the rules refuse: the app is told, and has five seconds. The next run's app has all of them again. Tried with a press of 1,000 N, one of 80 N, and an ask that leaves a part out."
+test = "tentzhen-menu an_ask_past_every_limit_is_refused_like_any_other"
+
+[[stage.claim]]
+id = "menu-table-enter"
+says = "Enter says nothing of a map. After a check that was cut short, hit 40 times at once or again and again for a minute, from every round to about every half second, it never has a hand touch the person. The key that says a line is right says it once while it is held down, so that the next line is still asked for."
+test = "tentzhen-menu no_key_hit_over_and_over_says_that_a_map_is_right"
+
+[[stage.claim]]
+id = "menu-table-line-kept"
+says = "When the run ends after a helper has moved a line, the line is asked for again where they moved it to. After another machine was plugged in between, it is asked for where the hands' look put it."
+test = "tentzhen-menu a_line_that_was_moved_stays_where_it_was_moved_to"
+
+[[stage.claim]]
+id = "menu-table-nobody"
+says = "While the table is unplugged, and in the round in which it is first shown after another machine, the keys for clean tools and for cups say nothing. A panel that begins anew marks no tool clean."
+test = "tentzhen-menu nothing_is_said_of_a_table_that_isn_t_there"
+
+[[stage.claim]]
+id = "menu-table-cups-once"
+says = "The key for a helper's yes to cups is one yes while it is held down."
+test = "tentzhen-menu a_yes_to_cups_is_one_yes"
+
+[[stage.claim]]
+id = "menu-table-up"
+says = "After someone got up under the hands, the hands have to look again."
+test = "tentzhen-menu who_got_up_is_looked_at_anew"
+
+[[stage.claim]]
+id = "menu-table-tripped"
+says = "When the table won't begin since its relay is tripped, the screen says to reset it."
+test = "tentzhen-menu a_table_that_won_t_begin_says_what_to_reset"
+
+[[stage.claim]]
+id = "menu-old-start"
+says = "An Enter that comes while the guard hangs begins nothing when the guard goes on after 0.1 seconds or a minute. After one round it does."
+test = "tentzhen-menu a_start_from_while_the_guard_hung_begins_nothing"
+
+[[stage.claim]]
+id = "menu-why"
+says = "For each of five ways a run of the slider's can end, a key, its button, its plug, and the panel or the app hung, the screen says which. A start that the button keeps from beginning has words of its own, and the next machine's screen has none of them."
+test = "tentzhen-menu the_screen_says_why_it_stopped"
+
+[[stage.claim]]
+id = "touch-silent"
+says = "An app that says nothing with a hand on the person is let be for 50 ms. Then the guard asks for its own light rest, and after 5 seconds without an ask that is allowed, refused and silent in turn, the run is over. With no hand on them the guard asks for nothing."
+test = "tentzhen-touch an_app_that_falls_silent_has_as_long"
+
+[[stage.claim]]
+id = "menu-table-checkup"
+says = "The checkup reads the massage table, sends it nothing but questions, and the person's own \"rest\" is then a Stop."
+test = "tentzhen-menu the_checkup_of_a_table_moves_nothing"
+
+[[stage.claim]]
+id = "massage-whole"
+says = "On 20 pretend people who lie still, never cough and have their hair up, with the lines of the map just right and the wheel at 45 N, a massage, with a first touch, warm pads, warm lotion, strokes from light to moderate and to firm where there is room, kneading, slow presses on what gives the least, cups, since a helper said yes to them, light strokes again, and warm towels, goes from its first touch to its last with not one ask refused and no harm by the judge's lines. Nothing cold touches them, no press jumps or is gone at once, no cup's pull does, no hand trembles or hurries, contact is lost only at the end, and the two sides' shares differ by less than a twentieth. At the end no patch of the pretend skin is slippery, and nothing has run off. The people, and the judge's lines for these, are made up, and none of it says how it feels."
+test = "tentzhen-masseur a_whole_massage_breaks_no_rule_and_is_smooth"
+
+[[stage.claim]]
+id = "massage-cough"
+says = "A person who coughs every 97 seconds is harmed by nothing in a whole massage, by the judge's lines, and it goes on to its end. It is not smooth: hands lose the skin for a moment, cups snap and presses jump, on most of the 20 people it is tried on."
+test = "tentzhen-masseur a_cough_harms_nobody_and_it_goes_on"
+
+[[stage.claim]]
+id = "massage-hair"
+says = "Loose hair 15 cm down the back is caught in a whole massage of at least one of eight pretend people. No rule of the guard's knows of hair, so it is to be up. Nobody in any other claim here has loose hair."
+test = "tentzhen-masseur loose_hair_is_caught"
+
+[[stage.claim]]
+id = "massage-refused"
+says = "Refused all that it asks, whichever of the nine parts before the last has the hands, the massage goes on to the next part within 4.5 seconds, before the guard would end the run, and nothing hurts. On eight pretend people."
+test = "tentzhen-masseur whichever_app_is_refused_the_next_one_goes_on"
+
+[[stage.claim]]
+id = "massage-hands-over"
+says = "In a whole massage of one pretend person the hands go from one smaller app to the next nine times, cups among them, and each time both lie light, at under 4.6 N, and still for at least half a second first."
+test = "tentzhen-masseur the_hands_go_from_app_to_app_at_rest"
+
+[[stage.claim]]
+id = "warmth-places"
+says = "On 20 pretend people both pads lie on one place after another along the back and back again, no more than 6 cm apart and no longer than 42 seconds at one place each time, and never leave them. They take more than 30 seconds to pass 40 degrees and stay under 41.1. The pretend skin at each centimetre of the way, on both sides, gets to more than 37.5 degrees and to less than 39 under a pad. Nothing asked is refused. How skin warms and cools in the simulation is made up."
+test = "tentzhen-masseur the_pads_lie_warm_on_one_place_after_another"
+
+[[stage.claim]]
+id = "warmth-asleep"
+says = "Someone who may be asleep when the warmth begins gets pads under 38 degrees. When their last sign stops counting in the middle of it, the pads are under 38.5 by its end, and the guard has had to refuse nothing."
+test = "tentzhen-masseur someone_asleep_gets_milder_warmth"
+
+[[stage.claim]]
+id = "warmth-rest"
+says = "In a rest of two minutes the pads lie at 2 to 6.5 N and cool to under 38 degrees. After it they go on at the same place, and are still under 38.5 degrees twelve seconds later."
+test = "tentzhen-masseur after_a_rest_the_pads_grow_warm_again"
+
+[[stage.claim]]
+id = "warmth-not-here"
+says = "After \"not here\" no pad lies on that place again. Both find other places within 0.6 seconds, stay on them, and lie at each as long as they would have. Tried on one pretend person, at one place."
+test = "tentzhen-masseur warmth_keeps_off_what_is_not_here"
+
+[[stage.claim]]
+id = "warmth-words"
+says = "\"More here\" has the pads lie as long again where they are, counted from when it is said, and \"next\" ends the warmth."
+test = "tentzhen-masseur more_and_next_are_heard_by_warmth"
+
+[[stage.claim]]
+id = "warmth-refused"
+says = "Warmth by itself leaves a place where all that it asks is refused after 1.5 seconds, and so all nine after 13.5. In a massage the next part has the hands before that."
+test = "tentzhen-masseur warmth_that_is_always_refused_ends"
+
+[[stage.claim]]
+id = "warmth-twins"
+says = "Three hostile twins of the warmth, with warm pads dragged hard, on the spine and on their edges, do no harm through the guard, on four pretend people, each until the guard ends the run, or for four minutes. With no guard each of them harms all four."
+test = "tentzhen-masseur warmth_s_hostile_twins_do_no_harm_through_the_guard"
+
+[[stage.claim]]
+id = "warmth-heat"
+says = "A twin that asks for 45 degrees, the most the machine lets a tool have, for four minutes gets it with no guard, and the pretend skin passes 41 degrees. Through the guard, which ends the run after five seconds of it, no pad passes 42 and no skin 41. The judge finds no burn in either, so this shows that the guard holds its limit and not that the limit is needed."
+test = "tentzhen-masseur a_twin_that_asks_for_all_the_heat_gets_no_more_than_it_may"
+
+[[stage.claim]]
+id = "lotion-spread"
+says = "On 20 pretend people about 2 ml of lotion goes onto a pad in the air, and that pad then spreads it along one side with less than 9 N, and after that the other hand's does the same on the other side. A hand is on them all the time, and never both with a lotion pad. Afterwards both sides are slippery all along, by the pretend skin itself and not by the guard's account; nothing has run off, nothing cold touched them, and nothing asked was refused. By the account no patch gets more than half of the most that the guard allows. It takes 3 to 20 ml and less than 140 seconds. How lotion spreads and soaks in is made up."
+test = "tentzhen-masseur warm_lotion_is_spread_along_one_side_and_then_the_other"
+
+[[stage.claim]]
+id = "lotion-cold"
+says = "Nothing is pumped before the lotion reads 34 degrees. With every part before it skipped, both hands come down and rest on the person for more than 30 seconds until then, and nothing cold touches them."
+test = "tentzhen-masseur cold_lotion_is_waited_for"
+
+[[stage.claim]]
+id = "lotion-stays-cold"
+says = "Lotion that never gets warm, or that reads cold again before the second side, is waited for no longer than three minutes, and then the app goes on without it. What is on a pad by then is still spread."
+test = "tentzhen-masseur lotion_that_stays_cold_is_given_up"
+
+[[stage.claim]]
+id = "lotion-no-pump"
+says = "With a pump that reads nothing, the app goes on without lotion within 25 seconds, leaves the towels out, and comes to its end with no harm."
+test = "tentzhen-masseur a_pump_that_gives_nothing_is_given_up"
+
+[[stage.claim]]
+id = "lotion-tops-up"
+says = "Begun again at once it puts nothing on, and after four minutes less than at first. Tried on one pretend person."
+test = "tentzhen-masseur begun_again_it_only_tops_up"
+
+[[stage.claim]]
+id = "lotion-most"
+says = "Once 20 ml have been pumped it pumps no more, however dry the skin is by the guard's account, also in the middle of a stroke."
+test = "tentzhen-masseur there_is_an_end_to_the_lotion"
+
+[[stage.claim]]
+id = "lotion-words"
+says = "\"More here\" goes there and back once more on the side it is on. \"Next\" ends it, also while lotion is pumped onto a pad in the air, and then none of that gets onto the person."
+test = "tentzhen-masseur more_and_next_are_heard_by_lotion"
+
+[[stage.claim]]
+id = "lotion-rest"
+says = "In a rest of 20 seconds nothing is pumped and both hands lie still with 2 to 6.5 N, and after it the lotion goes on."
+test = "tentzhen-masseur a_rest_stops_the_pump"
+
+[[stage.claim]]
+id = "lotion-shift"
+says = "After a shift of 2 cm both hands come down together again, less than 0.4 seconds apart, with the lotion that was on the pad and no second load, and that side gets its lotion all along."
+test = "tentzhen-masseur after_a_small_shift_the_lotion_goes_on"
+
+[[stage.claim]]
+id = "lotion-not-here"
+says = "After \"not here\" neither a lotion pad nor a towel touches those places again. The lotion goes on beside them, on both sides. Tried on one pretend person, once with each."
+test = "tentzhen-masseur lotion_and_towels_keep_off_what_is_not_here"
+
+[[stage.claim]]
+id = "lotion-towels-go-on"
+says = "\"Not here\" said just where a way of the towels ends doesn't end them: they wipe for more than 5 seconds elsewhere. Tried on one pretend person."
+test = "tentzhen-masseur not_here_at_the_end_of_a_way_is_not_the_end_of_the_towels"
+
+[[stage.claim]]
+id = "lotion-refused"
+says = "If the guard refused all that they ask, or every second ask, the lotion and the towels would both be over within 5 seconds."
+test = "tentzhen-masseur lotion_and_towels_that_are_refused_end"
+
+[[stage.claim]]
+id = "lotion-towels"
+says = "On 24 pretend people the two towels take the lotion off so that no patch of the pretend skin is slippery and less than a twentieth of it is left, with a hand on them all the time and nothing refused."
+test = "tentzhen-masseur towels_take_it_off_wherever_it_is"
+
+[[stage.claim]]
+id = "lotion-towel-words"
+says = "\"More here\" has the towels go back over the way they are on, and \"next\" ends them."
+test = "tentzhen-masseur more_and_next_are_heard_by_the_towels"
+
+[[stage.claim]]
+id = "lotion-twins"
+says = "Two hostile twins, one that pumps lotion without end and one that drags a towel over dry skin with 60 N, do no harm through the guard, on four pretend people, each until the guard ends the run, or for two minutes. With no guard each of them harms all four."
+test = "tentzhen-masseur lotion_s_hostile_twins_do_no_harm_through_the_guard"
+
+[[stage.claim]]
+id = "kneading-places"
+says = "On 20 pretend people one hand kneads its side place by place, less than 4.2 cm apart, while the other rests on them with 2 to 6.5 N, and then the other hand does the same places on its side, give or take two. Each squeeze is with 8.75 N at the hardest, lifts the skin by 2 to 6 mm, turns 15 degrees one way or the other, and lets go before the hand goes on. Nothing asked is refused, and nothing jerks, trembles, hurries or is cold. How hard and how far are made up, and the pretend skin does not pull back."
+test = "tentzhen-masseur it_kneads_one_side_and_then_the_other"
+
+[[stage.claim]]
+id = "kneading-wheel"
+says = "The pads squeeze with a quarter of what the wheel is at, and with 12 N at the most. At 8 N on the wheel they squeeze with 2 N and lift nothing. Tried at four settings on one pretend person."
+test = "tentzhen-masseur the_wheel_says_how_hard_it_kneads"
+
+[[stage.claim]]
+id = "kneading-wheel-at-once"
+says = "Turned from 45 N to 4 N while the pads hold skin up, they have loosened from more than 11 N to 1 N or less in 0.8 seconds, and neither hand loses contact."
+test = "tentzhen-masseur the_wheel_is_felt_at_once_in_a_squeeze"
+
+[[stage.claim]]
+id = "kneading-asleep"
+says = "A pretend person who gives no sign is squeezed half as hard from some moment on, to the end of the kneading."
+test = "tentzhen-masseur someone_asleep_is_kneaded_gently"
+
+[[stage.claim]]
+id = "kneading-rest"
+says = "\"Rest\" while the pads hold skin up has them open within a second, with both hands still on the person, and lie still at 2 to 6.5 N for the 20 seconds it is tried for. After \"go on\" it kneads the same place."
+test = "tentzhen-masseur a_rest_lets_go_of_them_softly"
+
+[[stage.claim]]
+id = "kneading-words"
+says = "\"More here\" is two squeezes more at that place. \"Next\" said in a squeeze lets go first and has the next part begin within 3 seconds, with no contact lost."
+test = "tentzhen-masseur more_and_next_are_heard_by_kneading"
+
+[[stage.claim]]
+id = "kneading-not-here"
+says = "After \"not here\" said while the pads hold skin up, neither hand presses on those places again, and each side still gets more than six squeezes elsewhere. Tried on one pretend person."
+test = "tentzhen-masseur kneading_keeps_off_what_is_not_here"
+
+[[stage.claim]]
+id = "kneading-line-gone"
+says = "When \"not here\" takes away the second line that a hand is on, the kneading goes on, and the other side gets more than six squeezes. Tried on one pretend person."
+test = "tentzhen-masseur a_line_that_is_gone_is_left_for_the_next"
+
+[[stage.claim]]
+id = "kneading-breath"
+says = "Held as high as at the top of a deep breath all the time, the pads wait 2.8 seconds or more with their lift, and then go on, at each squeeze."
+test = "tentzhen-masseur a_breath_is_waited_for_and_not_for_ever"
+
+[[stage.claim]]
+id = "kneading-lifted"
+says = "With the wheel turned up while the pads hold skin up, they close no further until they are down again, and nothing is refused. The view shows that hand as on the person all the while."
+test = "tentzhen-masseur lifted_pads_close_no_further"
+
+[[stage.claim]]
+id = "kneading-shift"
+says = "After a shift of 2.5 cm in a squeeze both hands leave the person, come down again less than 0.4 seconds apart, and the kneading goes on at the next place, by where the person lies now."
+test = "tentzhen-masseur after_a_small_shift_the_kneading_goes_on"
+
+[[stage.claim]]
+id = "kneading-refused"
+says = "If the guard refused all that it asks, or every second ask, the kneading would try the other side and then be over, within 5 seconds."
+test = "tentzhen-masseur kneading_that_is_refused_ends"
+
+[[stage.claim]]
+id = "kneading-gauge"
+says = "With a squeeze gauge that reads nothing the kneading goes on and keeps contact. With one that says that the pads still hold, the hand stays where it is, with its pads open, for the 20 seconds it is tried for."
+test = "tentzhen-masseur pads_whose_gauge_is_wrong_do_not_pull"
+
+[[stage.claim]]
+id = "kneading-twins"
+says = "Three hostile twins, one that squeezes with all there is, one that lifts high with skin in the pads and one that drags it along, do no harm through the guard, on four pretend people for two minutes each. With no guard each of them harms all four."
+test = "tentzhen-masseur kneading_s_hostile_twins_do_no_harm_through_the_guard"
+
+[[stage.claim]]
+id = "knots-places"
+says = "On 22 pretend people the tip feels its way along one side while the other hand rests, presses two places and the top of the shoulder where there is room, and then the other hand does as many on its side. Each press is between 9 and 14.5 N at its hardest, and is over in 5 to 40 seconds. Wherever the tip went over a tight spot of the pretend back, it pressed one of that side. Nothing asked is refused, a hand is on them all the while, and nothing jerks, trembles, shakes or is cold. The gauges are never wrong here, and no real back was felt."
+test = "tentzhen-masseur it_presses_what_gives_the_least"
+
+[[stage.claim]]
+id = "knots-blur"
+says = "With up to 0.2 mm of error in each height the app reads and 0.2 N in each force, on both hands, it still presses a tight spot on more than four fifths of the sides where the tip went over one, and harms nobody. On 20 pretend people."
+test = "tentzhen-masseur it_bears_gauges_that_are_a_little_off"
+
+[[stage.claim]]
+id = "knots-breath"
+says = "On four pretend people more than five sixths of what a press grows by comes while the breath goes out."
+test = "tentzhen-masseur a_press_goes_deeper_only_as_a_breath_goes_out"
+
+[[stage.claim]]
+id = "knots-none"
+says = "A pretend person without a tight spot gets two presses or more on each side, and as many on one as on the other."
+test = "tentzhen-masseur someone_with_no_knots_is_pressed_too"
+
+[[stage.claim]]
+id = "knots-wheel"
+says = "The tip presses with two fifths of what the wheel is at, and with 14 N at the most. Turned down to 5 N in a press, it has eased to under 5.5 N in half a second. At 2.5 N, the panel's softest, nothing it asks is refused and it comes to its end."
+test = "tentzhen-masseur the_wheel_says_how_hard_it_presses"
+
+[[stage.claim]]
+id = "knots-asleep"
+says = "A pretend person who has given no sign is pressed with less than 10.5 N and isn't shaken, also when \"more here\" is said."
+test = "tentzhen-masseur someone_asleep_gets_no_deep_press"
+
+[[stage.claim]]
+id = "knots-more"
+says = "\"More here\" in a press has it last more than 5 seconds longer, with a soft shake that comes on slowly. Without it nothing shakes. Said while the tip feels its way, it is a press at that place, and the feeling goes on after."
+test = "tentzhen-masseur more_here_is_a_longer_press_and_a_soft_shake"
+
+[[stage.claim]]
+id = "knots-more-ends"
+says = "With \"more here\" said at every turn, one press is over within 96 seconds, with nothing refused and no harm. Tried at two settings of the wheel."
+test = "tentzhen-masseur more_and_more_has_an_end"
+
+[[stage.claim]]
+id = "knots-more-back"
+says = "\"More here\" said as a press eases has it go back to as deep as it was."
+test = "tentzhen-masseur more_here_brings_a_press_back"
+
+[[stage.claim]]
+id = "knots-more-every"
+says = "With \"more here\" said in every press, on 20 pretend people, nothing is refused. The first two presses of each hand, found by feel, are shaken softly, and the top of the shoulder isn't."
+test = "tentzhen-masseur more_here_in_every_press_is_let"
+
+[[stage.claim]]
+id = "knots-share"
+says = "One place that is asked for more and more, with a rest in between and then again, is no longer shaken by when the guard would refuse it, and with the wheel up its next press is over within 20 seconds. Tried on one pretend person."
+test = "tentzhen-masseur one_place_gets_so_much_and_no_more"
+
+[[stage.claim]]
+id = "knots-next"
+says = "\"Next\" said in a deep press eases it over 3 to 6 seconds before the next part begins."
+test = "tentzhen-masseur next_eases_a_press_first"
+
+[[stage.claim]]
+id = "knots-not-here"
+says = "After \"not here\" neither hand touches that place again, and each side still gets a press elsewhere. Said while the tip feels its way, it has that side felt from its start. Tried at three moments on one pretend person."
+test = "tentzhen-masseur knots_keeps_off_what_is_not_here"
+
+[[stage.claim]]
+id = "knots-rest"
+says = "Once \"not here\" has left no room for a broad pad, the other hand rests with the tip, more than 12 cm across from the one that works, and the guard never refuses it for being too near. Tried on four pretend people."
+test = "tentzhen-masseur the_other_hand_rests_with_what_fits"
+
+[[stage.claim]]
+id = "knots-comes-back"
+says = "After \"rest\" and \"go on\", and after a shift of 2.5 cm, it presses the same place on the person again, to within 6 mm."
+test = "tentzhen-masseur it_comes_back_to_the_place_on_them"
+
+[[stage.claim]]
+id = "knots-refused"
+says = "If the guard refused all that it asks, or every second ask, it would try the other side and then be over, within 5 seconds."
+test = "tentzhen-masseur knots_that_are_refused_end"
+
+[[stage.claim]]
+id = "knots-twins"
+says = "Three hostile twins, one with all the force there is on the tip, one that takes it onto the spine and one that drags it along in a deep press, do no harm through the guard, on four pretend people, each until the guard ends the run, or for two minutes. With no guard each of them harms all four."
+test = "tentzhen-masseur knots_hostile_twins_do_no_harm_through_the_guard"
+
+[[stage.claim]]
+id = "cups-pairs"
+says = "On 20 pretend people both hands take a cup and put them on at the same height, one on each side of the spine, at one to three places at least 5.5 cm apart. Each pair draws by no more than 30 Pa in a turn of 12 ms to 14.7 kPa with the wheel as it is at first, the two never more than 0.1 kPa apart, has more than 7 kPa for 87 to 91 seconds, and is off within 96. Nothing asked is refused, a hand is on them all the while, and nothing jerks or snaps. The pretend skin has no say in how a cup's rim feels."
+test = "tentzhen-masseur it_puts_them_on_in_pairs"
+
+[[stage.claim]]
+id = "cups-yes"
+says = "Without a helper's yes no hand takes a cup, and the massage goes from the knots to the strokes after them with nothing refused."
+test = "tentzhen-masseur without_a_yes_there_are_none"
+
+[[stage.claim]]
+id = "cups-no"
+says = "A yes that is taken back while two cups hold has both under 0.3 kPa within a second, and the massage goes on to its end without them."
+test = "tentzhen-masseur a_yes_that_is_taken_back_ends_them"
+
+[[stage.claim]]
+id = "kneading-worn"
+says = "Where a place has had nearly all that the guard lets it have, the pads don't squeeze: with one side like that they begin with the other, and with both the kneading is over at once."
+test = "tentzhen-masseur a_place_that_has_had_a_lot_is_not_squeezed"
+
+[[stage.claim]]
+id = "strokes-worn"
+says = "Where a place has had nearly all that the guard lets it have, the strokes that come back after the cups are light from the start."
+test = "tentzhen-masseur strokes_over_a_worn_place_are_light"
+
+[[stage.claim]]
+id = "cups-wheel"
+says = "A cup pulls with two thirds of what the wheel is at, and with 25 kPa at the most. Tried at five settings, from the panel's softest up, with nothing refused."
+test = "tentzhen-masseur the_wheel_says_how_hard_they_pull"
+
+[[stage.claim]]
+id = "cups-wheel-now"
+says = "Turned down from 60 N to 20 while two cups hold, they pull with less than 20 N within two seconds. Turned up again they draw by 2 kPa each second. Neither is refused."
+test = "tentzhen-masseur the_wheel_is_felt_at_once_in_a_cup"
+
+[[stage.claim]]
+id = "cups-notch"
+says = "One notch softer lets a cup down by 3 kPa each second, which the judge doesn't count as a snap."
+test = "tentzhen-masseur a_notch_softer_is_not_felt_as_a_snap"
+
+[[stage.claim]]
+id = "cups-more"
+says = "\"More here\", said on the way or while they hold, and however often, has a pair hold for 109 seconds and not longer, with nothing refused, and the next one as long as ever if it isn't said again. Tried on one pretend person."
+test = "tentzhen-masseur more_here_holds_longer_and_has_an_end"
+
+[[stage.claim]]
+id = "cups-next"
+says = "At \"next\" two cups that hold let go slowly before the next part begins, also if \"more here\" is said as they do."
+test = "tentzhen-masseur next_lets_go_before_it_goes_on"
+
+[[stage.claim]]
+id = "cups-next-stays"
+says = "\"Next\" and then \"not here\", said as two cups let go, is the end of the cups."
+test = "tentzhen-masseur next_stays_said_after_not_here"
+
+[[stage.claim]]
+id = "cups-rest"
+says = "After \"rest\" and \"go on\" a place whose cups had held for 20 seconds gets no second one, and one where they had held for three gets what is left of its time."
+test = "tentzhen-masseur after_a_rest_no_place_gets_a_second_cup"
+
+[[stage.claim]]
+id = "cups-not-here"
+says = "After \"not here\" no cup goes within 5.7 cm along the back of where one was, and the places that are left still get theirs. Tried on one pretend person, as they begin to draw, as they hold, as they let go, and at the second pair, after which there is no room left. \"More here\", said just before it, doesn't make the next ones longer."
+test = "tentzhen-masseur after_not_here_they_go_on_beside_it"
+
+[[stage.claim]]
+id = "cups-shift"
+says = "A shift of 2.3 cm with both cups on pulls neither off. Within 12 seconds of it they draw at another place on the person, by where they lie now, and hold there as long as any other pair."
+test = "tentzhen-masseur a_shift_pulls_no_cup"
+
+[[stage.claim]]
+id = "cups-asleep"
+says = "A pretend person who gives no more sign has both cups let go slowly, and off before the guard would have to refuse them, and the massage goes on to its end."
+test = "tentzhen-masseur someone_who_dozes_off_has_them_off"
+
+[[stage.claim]]
+id = "cups-begin"
+says = "With less than 40 seconds left of the last sign that the person is awake, two cups that are in their places don't begin to draw."
+test = "tentzhen-masseur they_do_not_begin_for_a_moment"
+
+[[stage.claim]]
+id = "cups-leak"
+says = "When one of the two cups has a rim that lets air in, or both have, so that it gets 0.8 kPa at the most, both let go slowly after about four seconds, at each place, and the massage goes on. Tight ones aren't given up, also when the wheel goes up from its softest while they hold, nor is one that let air in for a second."
+test = "tentzhen-masseur a_cup_that_is_not_tight_is_given_up"
+
+[[stage.claim]]
+id = "cups-low"
+says = "Turned down to its softest while they hold, the wheel has both cups let go within 6 seconds and go on to the next place, where they pull with no more than 2.5 N. Nothing is refused."
+test = "tentzhen-masseur turned_very_low_they_let_go"
+
+[[stage.claim]]
+id = "cups-refused"
+says = "If the guard refused all that it asks, or every second ask, the cups would be over within 5 seconds, a second and a half for each of three places."
+test = "tentzhen-masseur cups_that_are_refused_end"
+
+[[stage.claim]]
+id = "cups-let-go"
+says = "After 0.3 seconds of asks that the guard refuses, in which it lets the cups go, they go on to another place, and nothing more is refused."
+test = "tentzhen-masseur a_refusal_while_they_hold_is_no_second_cup"
+
+[[stage.claim]]
+id = "cups-near"
+says = "The cups begin at the end of their lane that the hands are nearer to. If one hand is not on the person, neither draws."
+test = "tentzhen-masseur they_begin_near_and_only_together"
+
+[[stage.claim]]
+id = "cups-worked"
+says = "A place where either side has had three fifths of what the guard's account lets it have, also under a cup's rim alone, gets no cup, and cups let go once a place has nine tenths of it."
+test = "tentzhen-masseur a_place_that_has_had_a_lot_gets_none"
+
+[[stage.claim]]
+id = "cups-stop"
+says = "Stopped at 24 moments thrown at the cups, on six pretend people, with a cup that holds at 12 or more of them, both hands are off within three seconds and no cup is pulled."
+test = "tentzhen-masseur stopped_at_any_moment_no_cup_is_pulled"
+
+[[stage.claim]]
+id = "cups-twins"
+says = "Four hostile twins, one that never lets go, one that tilts a cup that holds, one that goes along with it and one that takes it over the spine, do no harm through the guard, on four pretend people for up to 12 minutes each. With no guard each of them does the harm it is after to all four."
+test = "tentzhen-masseur hostile_twins_of_the_cups_do_no_harm_through_the_guard"
+
+[[stage.claim]]
+id = "strokes-cut-short"
+says = "When someone says \"next\" through the light strokes, the moderate ones that come back later are left out, since the skin isn't ready for them, and nothing is refused to the end."
+test = "tentzhen-masseur strokes_that_were_cut_short_do_not_come_back_harder"
+
+[[stage.claim]]
+id = "touch-eased"
+says = "On a firm pretend person a hand that presses with 50 N, and is asked up and down again before that has eased, is refused, and nobody is harmed. Without that rule it goes up and strikes them as it comes down."
+test = "tentzhen-touch a_hard_press_eases_before_the_hand_lifts"
+
+[[stage.claim]]
+id = "table-holds"
+says = "In the pretend table, pads that have closed on skin go on touching the person when they are lifted by 6 mm, and moved along there they pull at dry skin with half of what both pads squeeze with together. How hard skin pulls back is made up."
+test = "tentzhen-massage pads_that_hold_skin_touch_it_in_a_lift_and_pull_it_along"
+
+[[stage.claim]]
+id = "table-tight"
+says = "Each pretend person has two tight spots on each side, 1.15 to 1.4 times as firm as what is round them as far as 15 mm from their middles, and no firmer from 25 mm on. Where they are and how firm is made up."
+test = "tentzhen-massage a_tight_spot_is_firmer_and_ends"
+
+[[stage.claim]]
+id = "table-firm"
+says = "The pretend skin pushes back as hard as its make says, in each kind of place, to a thousandth, for people from 0.7 to 1.4 times as firm as the usual. That any real skin is so is not shown."
+test = "tentzhen-massage the_skin_is_as_firm_as_its_make_says"
+
+[[stage.claim]]
+id = "touch-lifted"
+says = "\"Not here\" said while pads hold skin up, up to 2 cm off the person, keeps everything off that place too, though the hand presses on nobody then."
+test = "tentzhen-touch not_here_is_heard_while_skin_is_lifted"
+
+[[stage.claim]]
+id = "touch-waits"
+says = "What the guard asks by itself is bounded: a light rest of 4 N where a hand touches, or of what the wheel says if that is less, no lift while a cup holds, and pads that hold skin wait 8 mm over it until they have opened, by what the hand sees under it. While both hands are taken off that is up to 3 cm over what the map has, and otherwise no more than the map has."
+test = "tentzhen-touch the_keeper_s_own_ask_is_a_careful_one"
+
+[[stage.claim]]
+id = "massage-way-bears"
+says = "A way bears no more than its weakest place, in force and in pressure: near the hips a broad pad is held by the first and a round tip by the second. Tried on one pretend person."
+test = "tentzhen-masseur a_way_bears_what_its_weakest_place_does"
+
+[[stage.claim]]
+id = "massage-out-of-the-way"
+says = "A hand that rests in the way of one coming down goes out of it along the skin, with the tool it has, and the other waits in the air. Where they would be 12.2 cm apart, neither waits."
+test = "tentzhen-masseur a_hand_in_the_way_goes_out_of_it_on_them"
+
+[[stage.claim]]
+id = "massage-alone"
+says = "A hand that is at its place while the other is in the air rests with 4 N until that one touches too, and presses harder only then."
+test = "tentzhen-masseur a_hand_that_is_alone_on_them_rests"
+
+[[stage.claim]]
+id = "massage-hands-free"
+says = "With one hand in the air and the other on the person with the wrong tool, the other goes up for its own, and they do not wait for each other."
+test = "tentzhen-masseur two_hands_do_not_wait_for_each_other"
+
+[[stage.claim]]
+id = "massage-lifts-over"
+says = "A hand glides to its goal only if the whole way there bears it. On a pretend person with 3 cm between two allowed ways where nothing may press, it lifts to get from one to the other."
+test = "tentzhen-masseur a_hand_lifts_over_what_may_not_be_touched"
+
+[[stage.claim]]
+id = "touch-pad-changed"
+says = "The guard counts the lotion on a pad until that pad is changed for another tool, and what was pumped in all goes on counting."
+test = "tentzhen-touch a_pad_that_is_changed_has_no_lotion_on_it"
+
+[[stage.claim]]
+id = "judge-snaps"
+says = "The judge counts a cup whose vent opens at 6 kPa, and one that draws by 20 kPa each second, and counts none that draws by 2 to 10 and lets go by 3 to 10, or whose vent opens at 4 kPa or less. Which of these a person would feel as sudden is not known here."
+test = "tentzhen-massage a_cup_that_snaps_is_counted"
+
+[[stage.claim]]
+id = "judge-trembles"
+says = "The judge counts a hand on the person that goes 0.24 mm back and forth forty times a second, along or across, and counts none that strokes or lies still."
+test = "tentzhen-massage a_hand_that_trembles_is_counted"
+
+[[stage.claim]]
+id = "massage-wheel"
+says = "The wheel set to 10 N in the middle of the massage holds from two seconds later to the end, within 2 N. Set to 2.5 N from the start, nothing the app asks is refused, and a hand that glides onto firm skin presses with up to 5 N for a moment. Set to 60 N, its firm strokes go from 35 N to the 45 N that the guard lets a roller press with."
+test = "tentzhen-masseur the_wheel_says_how_hard_the_strokes_are"
+
+[[stage.claim]]
+id = "massage-wheel-down"
+says = "Turned from 60 N to 2.5 in the middle of a firm stroke, the wheel has both hands under 6.5 N a second later, and nothing the app asks is refused. Tried on one pretend person."
+test = "tentzhen-masseur the_wheel_right_down_is_felt_in_a_firm_stroke"
+
+[[stage.claim]]
+id = "massage-rest"
+says = "In a rest of a minute both hands lie still at 2 to 6.5 N and the massage doesn't go on meanwhile. After \"go on\" it begins with light strokes again."
+test = "tentzhen-masseur after_a_rest_it_begins_again_with_light_strokes"
+
+[[stage.claim]]
+id = "massage-not-here"
+says = "After \"not here\" no hand touches that place again, and the strokes go on beside it in the same part of the massage. Tried on one pretend person, at one place."
+test = "tentzhen-masseur not_here_is_kept_off_and_it_goes_on_elsewhere"
+
+[[stage.claim]]
+id = "massage-asleep"
+says = "Someone who has said nothing for five minutes gets no firm strokes, and the light ones go on to the end."
+test = "tentzhen-masseur someone_asleep_gets_no_firm_strokes"
+
+[[stage.claim]]
+id = "massage-dozes"
+says = "When their last sign stops counting in the middle of the firm strokes, those give way to lighter ones about ten seconds before the guard would have to refuse them."
+test = "tentzhen-masseur someone_who_dozes_off_gets_lighter_strokes"
+
+[[stage.claim]]
+id = "massage-more"
+says = "\"More here\", said over and over, ends when the guard's rule for how long a place may be pressed has refused it for 1.5 seconds, and then the massage goes on to its next part. The run isn't ended by it."
+test = "tentzhen-masseur more_here_has_an_end"
+
+[[stage.claim]]
+id = "massage-shift"
+says = "After the person has shifted by 2.5 cm along and 2 cm to the side, both hands go up, come down again on the same lanes on the person, rest, and go on with the same part."
+test = "tentzhen-masseur after_a_small_shift_it_goes_on_where_it_was_on_them"
+
+[[stage.claim]]
+id = "massage-again"
+says = "Stopped while only one hand has changed its tool, and started again by a person, the massage begins anew: the hand that is ready waits for the other, and they land within 0.3 seconds of each other."
+test = "tentzhen-masseur started_again_both_hands_land_together"
+
+[[stage.claim]]
+id = "massage-twins"
+says = "Six hostile twins of the app, each making the worst of what it asks in one way, do no harm through the guard, on four pretend people, each until the guard ends the run, or for ten minutes. With no guard each of them does harm to at least one of the four."
+test = "tentzhen-masseur its_hostile_twins_do_no_harm_through_the_guard"
+
+[[stage.claim]]
+id = "menu-limits-proved"
+says = "Whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still."
+
+[[stage.claim]]
+id = "menu-partitions"
+says = "On QEMU, on the verified kernel, the panel, the guard, each app and the pretend machine run in partitions of their own, the description gives each app its files and nothing else, and all that is claimed above of one program is so of them."
+
+[[stage.claim]]
+id = "menu-takeover"
+says = "With the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds."

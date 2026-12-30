@@ -15,6 +15,13 @@
 //! - **It keeps its own limits.** A target past one, or not for everything the machine can move
 //!   or switch, is refused, and the last target goes on until its time runs out.
 //!
+//! **Stopping may take more than standing still.** A machine that presses on something, or holds it,
+//! has to let go of it, by itself and in its own order, and that is a movement outside a run. No
+//! message asks for it and none can change its order, though one may make it quicker. While it goes
+//! on the machine says it is not `still`, so the brain goes on saying Stop, and no Start is taken
+//! until it is done. [`End::ended`] says what ended the run, for a machine that lets go gently when
+//! a target only ran out.
+//!
 //! What it asks of the controller that runs it, which nothing here can check, is on [`Sees`] and
 //! [`End::new`]. The stop button cuts the motors' power by itself; this only learns of it.
 
@@ -35,7 +42,7 @@ pub struct Sees {
     pub open: bool,
     /// A fault, by the machine's own number for it, or 0.
     pub fault: u16,
-    /// The machine has stopped, by its own meaning of it: it coasts, brakes or holds.
+    /// The machine has stopped, by its own meaning of it: it coasts, brakes or holds, or has let go.
     pub still: bool,
     pub readings: Readings,
 }
@@ -94,8 +101,9 @@ impl End {
     }
 
     /// Looks at the machine and the clock, ends the run if either says so, and gives what to
-    /// drive the motors to now. With `None` they are to stop. The controller calls it every time
-    /// round, and drives nothing it was not given this time.
+    /// drive the motors to now. With `None` they are to stop, or to let go by the machine's own
+    /// order. The controller calls it every time round, and drives to nothing it was not given this
+    /// time.
     pub fn look(&mut self, sees: &Sees) -> Option<&Aims> {
         let held = sees.button || sees.open || sees.fault != 0;
         if held != self.held || sees.now < self.last {
@@ -122,6 +130,11 @@ impl End {
             self.end(why);
         }
         self.run.as_ref()?.aims.as_ref()
+    }
+
+    /// What ended the last run.
+    pub fn ended(&self) -> Ended {
+        self.ended
     }
 
     /// Ends the run, if one is on, and its talk with it.
@@ -268,6 +281,7 @@ pub fn allows(things: &Things, aims: &Aims) -> bool {
 #[cfg(kani)]
 mod checks {
     use super::*;
+    use crate::THINGS;
     use crate::checks::{any_aims, any_head, any_readings, any_things};
 
     fn any_sees() -> Sees {
@@ -288,19 +302,24 @@ mod checks {
     }
 
     fn any_end() -> End {
+        any_end_of(THINGS)
+    }
+
+    /// Any state whose lists have `most` at the most.
+    fn any_end_of(most: usize) -> End {
         let talk = Talk {
             brain: kani::any(),
             count: kani::any(),
         };
         let run = Run {
             until: kani::any(),
-            aims: kani::any::<bool>().then(any_aims),
+            aims: kani::any::<bool>().then(|| any_aims(most)),
         };
         let end = End {
             kind: kani::any(),
             serial: kani::any(),
             longest: kani::any(),
-            things: any_things(),
+            things: any_things(most),
             number: kani::any(),
             last: kani::any(),
             held: kani::any(),
@@ -326,7 +345,7 @@ mod checks {
             kani::any(),
             kani::any(),
             kani::any(),
-            any_things(),
+            any_things(THINGS),
             kani::any(),
         );
         assert!(new.run.is_none() && keeps(&new));
@@ -448,24 +467,45 @@ mod checks {
         kani::cover!(end.run.is_some());
     }
 
+    /// Whether two runs are alike in their time, how many aims they have, and the aim at one place.
+    /// Asked of any place, it is asked of them all, with no list gone along.
+    fn alike(one: &Run, other: &Run, at: usize) -> bool {
+        one.until == other.until
+            && match (&one.aims, &other.aims) {
+                (None, None) => true,
+                (Some(one), Some(other)) => {
+                    one.count == other.count && one.all[at] == other.all[at]
+                }
+                _ => false,
+            }
+    }
+
     /// A target begins no run. It changes one only when it is of this machine's talk and new in it,
     /// with its aims inside the machine's limits and its hold no longer than the longest, and then
-    /// the run is that target, for that long from now.
+    /// the run is that target, for that long from now. Every list has eight at the most: with
+    /// [`THINGS`] it had not ended in nine minutes, and with sixteen it read 15.6 GB of memory. A test
+    /// has a machine of [`THINGS`]
+    /// (`each_of_as_many_things_as_there_can_be_is_held_to_its_own_limits`).
     #[kani::proof]
-    #[kani::unwind(18)]
+    #[kani::unwind(10)]
     fn a_target_changes_only_a_run_that_is_on() {
-        let (mut end, sees, head) = (any_end(), any_sees(), any_head());
-        let (hold, aims) = (kani::any(), any_aims());
+        let (mut end, sees, head) = (any_end_of(8), any_sees(), any_head());
+        let (hold, aims) = (kani::any(), any_aims(8));
         let before = end.clone();
         end.hear(&sees, &Message::Target { head, hold, aims });
         assert!(keeps(&end));
         assert!(before.run.is_some() || end.run.is_none());
+        let place = || kani::any_where(|&at| at < THINGS);
         if let (Some(was), Some(is)) = (&before.run, &end.run) {
             assert!(clear(&before, &sees) && sees.now < was.until);
-            if was != is {
+            if !alike(was, is, place()) {
                 assert!(of_the_talk(&before, &head));
                 assert!(0 < hold && hold <= end.longest);
-                assert!(is.until == sees.now + u64::from(hold) && is.aims == Some(aims));
+                let asked = Run {
+                    until: sees.now + u64::from(hold),
+                    aims: Some(aims),
+                };
+                assert!(alike(is, &asked, place()));
                 assert!(allows(&end.things, &aims));
                 kani::cover!();
             }
@@ -681,6 +721,7 @@ mod tests {
             let mut end = moving();
             stop(&mut end);
             assert_eq!(end.look(&at(200)), None, "{why:?}");
+            assert_eq!(end.ended(), why);
             for message in [target(10, 100, 8), start(11, 500), target(12, 100, 8)] {
                 let refused = (Answer::Talk, false, why);
                 assert_eq!(said(&mut end, &at(200), &message), refused, "{why:?}");
@@ -879,6 +920,59 @@ mod tests {
             let mut end = machine();
             end.hear(&at(0), &Message::Who { brain: BRAIN });
             assert_eq!(said(&mut end, &at(0), &start(1, hold)).0, answer);
+        }
+    }
+
+    /// As many things as there can be, of all three sorts, each with limits of its own. A target on
+    /// every limit is allowed. With any one of them one past any of its limits it is not, nor with
+    /// one aim too few or too many.
+    #[test]
+    fn each_of_as_many_things_as_there_can_be_is_held_to_its_own_limits() {
+        let things: [Thing; crate::THINGS] = core::array::from_fn(|at| {
+            let n = i32::try_from(at).unwrap();
+            Thing {
+                does: [Does::Move, Does::Sense, Does::Switch, Does::Move][at % 4],
+                unit: Unit::Millinewton,
+                low: -1000 * n,
+                high: 1000 * n + 7,
+                fastest: at as u32 * 10,
+            }
+        });
+        let list = Things::of(&things).unwrap();
+        let set = || things.iter().filter(|thing| thing.does != Does::Sense);
+        let count = set().count();
+        assert_eq!(count, 48);
+        let mut aims = [Aim { to: 0, fastest: 0 }; crate::THINGS];
+        for (low, fast) in [(true, true), (false, true), (true, false)] {
+            for (aim, thing) in aims.iter_mut().zip(set()) {
+                *aim = Aim {
+                    to: if low { thing.low } else { thing.high },
+                    fastest: if fast { thing.fastest } else { 0 },
+                };
+            }
+            let allowed = |aims: &[Aim]| allows(&list, &Aims::of(aims).unwrap());
+            assert!(allowed(&aims[..count]));
+            assert!(!allowed(&aims[..count - 1]) && !allowed(&aims[..=count]));
+            for (at, thing) in set().enumerate() {
+                for past in [
+                    Aim {
+                        to: thing.low - 1,
+                        fastest: 0,
+                    },
+                    Aim {
+                        to: thing.high + 1,
+                        fastest: 0,
+                    },
+                    Aim {
+                        to: thing.low,
+                        fastest: thing.fastest + 1,
+                    },
+                ] {
+                    let mut one = aims;
+                    one[at] = past;
+                    assert!(!allowed(&one[..count]), "{at}: {past:?}");
+                }
+            }
         }
     }
 

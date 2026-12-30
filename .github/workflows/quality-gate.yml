@@ -191,6 +191,13 @@ jobs:
         run: |
           cargo build -p tentzhen-dock --target thumbv8m.main-none-eabi --locked
           cargo build -p tentzhen-dock --target riscv64imac-unknown-none-elf --locked
+      # The brain's panel, guard and apps are for partitions on seL4 (docs/machine-dock.md, stage
+      # 2), and so are the pretend massage table, the guard's rules for it and its app
+      # (docs/massage-table.md). Nothing runs them there yet.
+      - name: The brain's menu and the massage table build with no standard library
+        run: |
+          cargo build -p tentzhen-menu -p tentzhen-massage -p tentzhen-touch -p tentzhen-masseur \
+            --target riscv64imac-unknown-none-elf --locked
       # Verus proves the reader of 9P's frames (firmware/ninep; docs/riscv-computer.md, "Step 4
       # has begun"): each function of the reader that carries a contract returns what it says,
       # and what the contract on `read` says is the layout that layout.rs writes out from the
@@ -408,8 +415,8 @@ jobs:
                END { if (bad || n != 23) exit 1 }' "$RUNNER_TEMP/kani-ninep.txt"
       - name: Kani checks the rules of the dock's two ends
         # As the steps above: it fails on a cover that is never satisfied, and each of the
-        # twelve harnesses has some. The twelve took 98 s in one run on an arm64 Mac, which
-        # read 7.9 GB of memory at the most (2026-12-28).
+        # twelve harnesses has some. On an arm64 Mac the slowest took 52 s, and the one that
+        # reads the most memory read 7.4 GB (2026-12-29, one run of each).
         timeout-minutes: 30
         run: |
           set -o pipefail

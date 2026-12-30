@@ -61,6 +61,8 @@ pub struct NotNow;
 
 /// What is to be sent at the next turn, instead of a How.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+// A target is the largest by its list of aims, and there is no heap to put it on.
+#[allow(clippy::large_enum_variant)]
 enum Next {
     Nothing,
     Start { hold: u16 },
@@ -268,8 +270,8 @@ impl End {
 #[cfg(kani)]
 mod checks {
     use super::*;
-    use crate::Ended;
     use crate::checks::{any_aims, any_head, any_things};
+    use crate::{Ended, THINGS};
 
     /// A start waits to be sent only when no run is on, and a target only in a run whose last
     /// message has been answered; and a machine is there in both, and not while the brain stops
@@ -298,7 +300,7 @@ mod checks {
             kani::cover!(taken);
             taken
         } else {
-            let taken = end.target(hold, any_aims()).is_ok();
+            let taken = end.target(hold, any_aims(THINGS)).is_ok();
             assert!(!taken || state == State::Running && !waiting);
             kani::cover!(taken);
             taken
@@ -323,7 +325,7 @@ mod checks {
                 kind: kani::any(),
                 serial: kani::any(),
                 longest: kani::any(),
-                things: any_things(),
+                things: any_things(THINGS),
                 machine: kani::any(),
             }),
             next: match kani::any() {
@@ -331,7 +333,7 @@ mod checks {
                 1 => Next::Start { hold: kani::any() },
                 _ => Next::Target {
                     hold: kani::any(),
-                    aims: any_aims(),
+                    aims: any_aims(THINGS),
                 },
             },
             waiting: kani::any(),

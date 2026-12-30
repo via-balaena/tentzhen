@@ -1,10 +1,10 @@
 # A brain that docks to machines
 
-**Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed").
-Of the stages below, the first is written, and runs on the Mac ("What is built"). No brain and no
-machine is.** Every other claim here is `unknown` until a stage earns it a grade
-(`verification.md`). It rests on what project #7 has shown so far (`riscv-computer.md`, "Step 4 has
-begun"), and it is part of that project.
+**Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed"). Of
+the stages below, the first is written, and the second is begun: its parts run on the Mac, in one
+program with pretend machines ("What is built"). No brain and no machine is built.** Every other
+claim here is `unknown` until a stage earns it a grade (`verification.md`). It rests on what project
+#7 has shown so far (`riscv-computer.md`, "Step 4 has begun"), and it is part of that project.
 
 One small computer that plugs into a machine to run it, then unplugs and runs another. Jon,
 2026-12-28: "one machine at a time, like an ipod. Almost like an old school ipod plugged into a
@@ -110,7 +110,8 @@ Six messages. The machine speaks only when it is asked.
 
 **What is asked of the machine's end.** The brain can't make these true:
 
-- it powers up stopped, and moves only in a run, on a target of that run;
+- it powers up stopped, and moves only in a run, on a target of that run, or to let go when one
+  ends;
 - its own number in Hello is new each time it powers up;
 - its clock goes on. A target's time runs out by that clock alone, so what cuts the motors when the
   clock stands still has to run off another;
@@ -121,7 +122,10 @@ Six messages. The machine speaks only when it is asked.
 - its stop button cuts the motors' power with no software in the way, and its motors go off when its
   own program hangs;
 - it says what "stopped" is for it: to coast, to brake or to hold. A raised arm that lets go falls,
-  so this is each machine's own answer.
+  so this is each machine's own answer;
+- if it has to move to stop, as one that presses on something has to let go of it, it does that by
+  itself, outside a run, in an order no message can change, and says it has not stopped until it is
+  done. The guard says Stop until then, and no Start is taken.
 
 ## What is built
 
@@ -133,19 +137,24 @@ no standard library, and depends on nothing.
 | The reader takes a frame as its layout has it and no other way: exactly when the message can be written and the frame is that message's, check value and all | `proven` | Verus 0.2026.07.12, `firmware/dock/src/layout.rs` |
 | That layout is the one written in words beside it (`SHAPE`, `firmware/dock/src/lib.rs`) | `trusted` | `dock-layout` in `trusted-base.toml`; on 20,000 messages the two agree (`every_message_is_laid_out_as_the_shape_says_and_read_back`) |
 | Seven frames written out by hand are the messages | `tested` | `the_frames_written_by_hand_are_the_messages` |
-| Damage: any one byte of those frames changed, lost or added, the bytes that mark the ends too, never makes another message, and the next frame is heard | `tested` | `a_damaged_frame_is_never_another_message_and_the_next_is_heard` |
+| Damage: any one byte of those frames changed, lost or added, the bytes that mark the ends too, never makes another message, and the next frame is heard. So it is of the longest frames, on fewer values of each byte | `tested` | `a_damaged_frame_is_never_another_message_and_the_next_is_heard`, `the_longest_frames_damaged_are_never_another_message` |
 | A bad line: bytes lost, changed, added, held back and old frames said again, with the button, the wire, faults and restarts at any time. A judge that asks neither end finds the machine driven only in a run a person started after the last stop | `tested` | `on_a_bad_line_the_machine_never_moves_outside_a_run`, and its control, `on_a_good_line_a_start_begins_a_run` |
 | Swapped: another machine in its place, alike in all but its serial number or its kind, refuses | `tested` | `another_machine_in_its_place_refuses_what_was_for_the_first` |
 | After a person's stop, with every Stop lost and the line holding back what was sent before, the machine is driven for less than two holds | `tested` | `what_was_sent_before_a_stop_drives_for_two_holds_at_the_most` |
 | Button and plug: come and gone, and nothing moves until a person starts it | `tested` | `a_button_or_a_plug_let_go_starts_nothing`, `a_start_from_before_a_button_was_let_go_is_refused` |
-| From any state the machine's end can be in, no one message and no one look drives it outside a run, begins a run but for a right Start, or keeps one on after a Stop | `checked` | Kani 0.68.0: `a_look_drives_only_in_a_run_that_was_on`, `a_start_begins_a_run_only_in_this_talk_with_nothing_held`, `a_target_changes_only_a_run_that_is_on`, `a_question_begins_no_run`, `a_machine_s_own_words_are_only_a_look`, `a_stop_always_ends_the_run` |
+| From any state the machine's end can be in, no one message and no one look drives it outside a run, begins a run but for a right Start, or keeps one on after a Stop. Of a Target it is checked with eight things at the most, and its limits tested with sixty-four | `checked` | Kani 0.68.0: `a_look_drives_only_in_a_run_that_was_on`, `a_start_begins_a_run_only_in_this_talk_with_nothing_held`, `a_target_changes_only_a_run_that_is_on`, `a_question_begins_no_run`, `a_machine_s_own_words_are_only_a_look`, `a_stop_always_ends_the_run` |
 | The brain's end says a Start only when a person asked for one, and once, and a Target only in a run with its last message answered | `checked` | Kani 0.68.0: `a_start_is_said_only_when_a_person_asked`, `a_start_or_a_target_is_taken_only_when_it_may_be_sent` |
 
 Every claim of the stage, with what each does not show, is in `riscv-computer/dock.toml`.
 
 **A frame** is one byte that says which message, its fields, and a CRC-32C of all of that (RFC
 3720), four bytes. Ask is two of the seven: "who are you" and "how are you". On the line it is
-written with no 0 in it (COBS), so that a 0 can mark both ends, for three bytes more.
+written with no 0 in it (COBS), so that a 0 can mark both ends, for three bytes more, and up to one
+more for each 254 of a long frame's.
+
+**A machine has sixty-four things at the most.** It was sixteen until 2026-12-29, when a massage
+table was planned that has 51 (`massage-table.md`), and a unit was added then for force, a
+thousandth of a newton. A Hello of them all is still one frame.
 
 | message | bytes on the line | time at 115,200 baud |
 |---|---|---|
@@ -153,7 +162,8 @@ written with no 0 in it (COBS), so that a 0 can mark both ends, for three bytes 
 | "how are you", or Stop | 26 | 2.3 ms |
 | Target, for two things | 45 | 3.9 ms |
 | Status, with three readings | 45 | 3.9 ms |
-| Hello, with sixteen things, the most there can be | 253 | 22.0 ms |
+| Hello, with sixteen things | 253 | 22.0 ms |
+| Hello, with sixty-four, the most there can be | 928 | 80.6 ms |
 
 (Computed, not measured: ten bits to a byte.)
 
@@ -163,17 +173,55 @@ written with no 0 in it (COBS), so that a 0 can mark both ends, for three bytes 
 
 **What it doesn't show.** The rules rest on the controller saying what it sees: that the button was
 in, or the wire open, at any moment since it last looked. They rest on its clock and on its new
-number too, and each is shown to matter
-(`on_a_clock_that_stands_still_a_target_never_runs_out`,
+number too, and each is shown to matter (`on_a_clock_that_stands_still_a_target_never_runs_out`,
 `with_its_number_the_same_again_an_old_talk_moves_the_machine`). No controller is written. That is
-stage 4's to show, with lights for motors. The brain's own limits, its panel and its apps are
-stage 2's. And no message yet says what "stopped" is for a machine, to coast, to brake or to hold: a
-Status says only that it has stopped.
+stage 4's to show, with lights for motors. The brain's own limits, its panel and its apps are stage
+2's, below. And no message says what "stopped" is for a machine, to coast, to brake, to hold or to
+let go: a Status says only whether it has stopped.
 
 **Where it stays stopped and doesn't say why.** On a line that says every frame twice no run ever
 begins. With a machine whose Stop or Status is laid out another way, the brain says Stop for ever,
 and never gets to a Hello to see its version. So the guard has to tell the person when nothing it
 hears makes sense (stage 2).
+
+**Stage 2's parts** (2026-12-29), in `firmware/menu`: the panel, the guard, the checkup, the apps
+and the pretend machines, with the dock's words between the guard and the machine. They take turns
+in one program on a computer, so that the menu and the keys can be tried. **Nothing keeps them apart
+there but the program's own manners.** That is seL4's to do, and no partition runs them yet.
+
+There are three pretend machines, each with an app:
+
+- a **slider with a pump**: a carriage on a rail, a pump that is set to a level, and a gauge whose
+  pressure goes on for a while after the pump is off. Its app goes back and forth and lays a bead
+  one way, and the pump follows the speed;
+- a **pen plotter**: two axes and a pen that is lifted. Its app draws a path, which is a list of
+  places with speeds, and works out each axis's speed so that all arrive at once;
+- a **massage table** with two hands and a person on it, whose app is a massage. A machine that
+  touches people has five keys more that aren't Stop, and rules of its own in the guard
+  (`massage-table.md`, "The simulation").
+
+A fourth, of a kind the brain has no file for, is there to be looked at.
+
+**To try it:** `cargo run -p tentzhen-menu --example play`, in a terminal of 80 columns and 33 rows
+or more. `1` to `4` plug a machine in and `0` unplugs it, `b` is its stop button, and Ctrl-C ends
+the program: those are your hands, and the brain doesn't see them. `,` and `.` go along the menu and
+turn the wheel, Enter starts, and any other key stops. How to work the table is in
+`massage-table.md`.
+
+| what, on the Mac in one program | grade | shown by |
+|---|---|---|
+| Whatever the keys and the hands did, each Target was inside the brain's limits, in a run a person started | `tested` | `whatever_the_hands_and_the_keys_do_each_target_is_inside_the_limits_of_a_run_a_person_started` |
+| One past a limit, the brain's or the machine's, is refused whole | `tested` | `a_place_one_past_any_limit_of_either_side_is_refused_and_not_trimmed` |
+| Any key but the wheel's two stops the machine in the round it comes in, and so does a damaged one | `tested` | `any_key_but_the_wheel_s_stops_the_machine_and_so_does_a_damaged_one` |
+| The panel, the guard and the app hung, each alone: the machine is driven no longer than 124 ms after | `tested` | `with_the_panel_the_guard_or_the_app_hung_alone_the_machine_stops` |
+| What a person sees and does: the menu is the plugged machine's, a key hit over and over starts nothing, and a key meant for one machine starts nothing on the next | `tested` | `the_menu_is_the_plugged_machine_s_own`, `a_key_hit_over_and_over_stops_it_and_starts_nothing`, `a_key_meant_for_the_menu_before_starts_nothing_on_the_next_machine` |
+
+The rest, with what is still to be shown, is in `riscv-computer/dock.toml`. The pretend motors start
+and stop at once and miss nothing, so how well a real machine follows a path is `unknown`.
+
+**The times it uses,** each a first guess to be tried: a target holds for 100 ms, the panel's count
+may stand still for 100 ms, and the keys have to be quiet for half a second. **The wheel is not the
+arrow keys:** one of those sends several bytes, and the first would be a Stop.
 
 ## Is the dock's language just Rust?
 
@@ -201,10 +249,11 @@ Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the b
 | stage | what it does | what shows it works | needs |
 |---|---|---|---|
 | 1. The words | the six messages, in Rust, as fixed bytes ending in a check value, and the two ends' rules about runs, on the Mac | **One reading:** a Verus proof that the reader takes a frame as the layout has it and no other way. **By hand:** frames written out by hand, and the crate built for both chips. **Damage:** a frame with a byte changed, lost or added is refused, the bytes that mark a frame's ends among them. **A bad line:** the two ends talk over a stream that loses, cuts, repeats and delays bytes, and the machine never moves outside a run. **Swapped:** the other machine is there between one message and the next, with the same count, and refuses. **Button and plug:** pressed and let go, or open for less than one message, and nothing moves until a Start | nothing bought |
-| 2. The menu, on QEMU | a panel that takes keys, a guard, the checkup, two apps, and a pretend machine in a part of its own | **Limits:** a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. **By value:** the Targets that arrive are judged by what they say, not by how the machine moved. **Takeover,** on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. **One live:** an app that was not started asks, before and after, and nothing reaches the machine. **Policy:** the description gives each app its files and nothing else. **Hung:** the guard, the panel and the app, each stopped alone, and the machine stops. **Controls:** a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test | stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read |
+| 2. The menu, on QEMU | a panel that takes keys, a guard, the checkup, the apps, and a pretend machine in a part of its own | **Limits:** a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. **By value:** the Targets that arrive are judged by what they say, not by how the machine moved. **Takeover,** on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. **One live:** an app that was not started asks, before and after, and nothing reaches the machine. **Policy:** the description gives each app its files and nothing else. **Hung:** the guard, the panel and the app, each stopped alone, and the machine stops. **Controls:** a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test | stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read |
 | 3. The brain on the board | stage 2's brain on the VisionFive 2, with the Mac playing the machine down a second serial port | measurement records, with the time from the key to the Stop on the line | a second serial port ("Open"); Jon's approval for each run |
 | 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
 | 5. One small motor | one axis on the bench, on a low-voltage supply | the same, with the motor turning, and the button pressed and let go with the controller's program running and hung | its limits in `lab/limits.toml`; Jon's approval |
+| 6. A path | two axes and a pen on the bench. A new message gives a short piece of a line: a few points, each with its time. The controller goes through them by its own clock, so that the axes arrive together | **First on the Mac:** the reader's proof takes in the new message; on a bad line, after a person's stop, the machine is driven for less than two holds, as in stage 1; and a path that ends with none after it ends the run. **Limits:** the guard's proof takes in every point, and the speed from each to the next. **On the bench:** how far the drawn line is from the one asked for, measured at more than one speed | stage 5; a second motor; its limits in `lab/limits.toml`; Jon's approval |
 | later | starting by itself; a screen and a wheel; new apps with no rebuild; settings and patterns kept as data, played inside the guard's limits | — | a write to the board's storage, which is Jon's to approve; namespaces that change while running (`riscv-computer.md`, "The steps") |
 
 Stages 1 and 2 are the seL4 side, and need nothing bought. In stage 2 the pretend machine is a part
@@ -237,8 +286,8 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   whole. What is left is a port that holds more, a slower line, or wires that hold the sender back.
 - **The brain's turn is to be longer than a message and its answer take (stage 3).** In a talk it
   hears only the answer to the last message it sent. With shorter turns every answer is late, and it
-  stops the machine: a test with too short a turn did just that. Hello is the longest, 22 ms, and if
-  only that comes late the brain asks who is there for ever.
+  stops the machine: a test with too short a turn did just that. Hello is the longest, up to 81 ms,
+  and if only that comes late the brain asks who is there for ever.
 - **The second serial port (stage 3).** seL4's device tree for the Star64 lists six and marks five
   `disabled`; the pump's guard needs one too (`pump-guard.md`, "Open", "The ports").
 - **Where the two numbers in Hello begin (stages 3 and 4).** Each has to begin anew at each start,
@@ -249,12 +298,25 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **The times (stage 2):** how long a target holds, how long the panel's count may stand still, and
   how long the keys must be quiet. Shorter stops sooner; too short, and one lost message ends the
   run. The first is to be chosen for each kind, in its file.
+- **How a path is said (stage 6).** A target is one place, so a machine that draws needs many of
+  them. At 10 mm/s, 83 a second are 0.12 mm apart (computed), and how a corner comes out is
+  `unknown`. Klipper and maxon's drives are sent their moves ahead of time and keep them in a queue
+  (`prior-art.md`, "One brain, many machines"). Here a queue is what a stop must never leave behind,
+  so a path is to last no longer than a hold, and any stop drops all of it. Eight points for four
+  things would be 173 bytes on the line, 15.0 ms at 115,200 baud (computed, with two bytes for each
+  point's time). Not settled: whether the next path begins where the last one ends or takes over at
+  once. Either way it has to be there in time, or the machine stops in the middle of a line. In
+  stage 2 the guard's check of one place is to stand by itself, so that a path's points can use it.
 - **The plug (stage 4).** One wire is a loop through the brain's side, which opens when the plug
   leaves. An electric car's plug has its signal pin shorter than the others, so that it lets go
   first (Wikipedia, "SAE J1772"; the standard was not read). Which connector is not chosen, nor
   whether it carries the brain's power.
 - **Starting by itself (later).** Today the Mac loads the board's RAM each time. A brain that is
   carried has to start from its own storage.
+- **The next machine (stage 2).** A massage table, as a pretend one, since this brain is for
+  machines a person is with (`massage-table.md`, a draft). It asks more of the dock than the slider
+  and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine
+  that lets go when a run ends. A pretend one is built (above), and no real one.
 - **Order.** The pump's guard and this share the serial line, the way it is watched, and the second
   port. Which goes on the board first is Jon's to say.
 

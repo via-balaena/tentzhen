@@ -391,7 +391,7 @@ proof fn laid_each_reading(n: nat, s: Seq<u8>)
 
 proof fn read_p_things(l: Seq<Thing>, rest: Seq<u8>)
     requires
-        l.len() <= 16,
+        l.len() <= 64,
     ensures
         s_things(p_things(l, rest)) == Ok::<(Seq<Thing>, Seq<u8>), Refused>((l, rest)),
 {
@@ -402,7 +402,7 @@ proof fn read_p_things(l: Seq<Thing>, rest: Seq<u8>)
 
 proof fn laid_things(s: Seq<u8>)
     ensures
-        s_things(s) is Ok ==> s_things(s)->Ok_0.0.len() <= 16 && s == p_things(
+        s_things(s) is Ok ==> s_things(s)->Ok_0.0.len() <= 64 && s == p_things(
             s_things(s)->Ok_0.0,
             s_things(s)->Ok_0.1,
         ),
@@ -416,7 +416,7 @@ proof fn laid_things(s: Seq<u8>)
 
 proof fn read_p_aims(l: Seq<Aim>, rest: Seq<u8>)
     requires
-        l.len() <= 16,
+        l.len() <= 64,
     ensures
         s_aims(p_aims(l, rest)) == Ok::<(Seq<Aim>, Seq<u8>), Refused>((l, rest)),
 {
@@ -427,7 +427,7 @@ proof fn read_p_aims(l: Seq<Aim>, rest: Seq<u8>)
 
 proof fn laid_aims(s: Seq<u8>)
     ensures
-        s_aims(s) is Ok ==> s_aims(s)->Ok_0.0.len() <= 16 && s == p_aims(
+        s_aims(s) is Ok ==> s_aims(s)->Ok_0.0.len() <= 64 && s == p_aims(
             s_aims(s)->Ok_0.0,
             s_aims(s)->Ok_0.1,
         ),
@@ -441,7 +441,7 @@ proof fn laid_aims(s: Seq<u8>)
 
 proof fn read_p_readings(l: Seq<i32>, rest: Seq<u8>)
     requires
-        l.len() <= 16,
+        l.len() <= 64,
     ensures
         s_readings(p_readings(l, rest)) == Ok::<(Seq<i32>, Seq<u8>), Refused>((l, rest)),
 {
@@ -452,7 +452,7 @@ proof fn read_p_readings(l: Seq<i32>, rest: Seq<u8>)
 
 proof fn laid_readings(s: Seq<u8>)
     ensures
-        s_readings(s) is Ok ==> s_readings(s)->Ok_0.0.len() <= 16 && s == p_readings(
+        s_readings(s) is Ok ==> s_readings(s)->Ok_0.0.len() <= 64 && s == p_readings(
             s_readings(s)->Ok_0.0,
             s_readings(s)->Ok_0.1,
         ),
@@ -692,7 +692,7 @@ pub proof fn how_long_a_body_is(m: MessageV)
     requires
         wf(m),
     ensures
-        body(m).len() <= 246,
+        body(m).len() <= 918,
 {
     reveal(p8);
     reveal(p16);

@@ -921,9 +921,10 @@ limits on the pump proved, and its claims graded.
 ## One brain, many machines
 
 Searched 2026-12-28, for the brain that docks to machines (`machine-dock.md`): 19 web searches, in
-English. A source marked **re-read** had the parts used here read in its own text; the others are as
-a search summarised them. Not looked at: sources not in English, shops, and toy and game makers'
-products beyond the two below. What it can show is what these found, not that nothing closer exists.
+English, and one more on 2026-12-29, for how a path is sent. A source marked **re-read** had the
+parts used here read in its own text; the others are as a search summarised them. Not looked at:
+sources not in English, shops, and toy and game makers' products beyond the two below. What it can
+show is what these found, not that nothing closer exists.
 
 | work | closest part | different | source |
 |---|---|---|---|
@@ -939,6 +940,8 @@ What a machine says when it is plugged in, and what it does when the brain goes 
 |---|---|---|
 | IO-Link, for factory sensors and actuators | a device has a vendor's and a device's number, and the master can ask for the same kind or the very same unit. When the link stops an actuator goes to a state of its own, "for example keep last value, stop, or de-energize", and waits to be told before it runs again. The description is a file beside the device | the specification, version 1.1.2, 9.2, 10.2 and 10.7.3, **re-read** |
 | Klipper, for 3D printers (GPL-3.0) | the microcontroller holds the list of its own commands, and the host reads it "when it first connects". A pin can be given a longest time it may stay on without a new order | Klipper3d/klipper at 57330fa0, `docs/Protocol.md`, `docs/MCU_Commands.md`, **re-read** |
+| Klipper again, for how it is sent a path | the host works out every step's time and appends the steps to a queue in the microcontroller for each motor: "There may be hundreds of these sequences queued during normal operation" | the same, `docs/MCU_Commands.md`, `queue_step` and "Move queue", **re-read** 2026-12-29 |
+| maxon's EPOS2 motor drives, for the same | the path is sent ahead as points, each a place, a speed and a time, 64 at most. If the next point isn't there in time the drive gives an "Underflow" error; what the motor does then was not in the parts read | maxon, "Interpolated Position Mode (IPM)", version 1.10, 2018-09-06, **re-read** in part 2026-12-29 |
 | Cyphal, for vehicles | every node says how it is once a second at least, and is taken as gone after 3 s | OpenCyphal/public_regulated_data_types at 86e2f332, `7509.Heartbeat.1.0.dsdl`, **re-read** |
 | MAVLink, for drones | the vehicle's type is in its heartbeat, and a ground station can lay out its screen by it. A part in a faulted state is not to send one | mavlink/mavlink-devguide at 38cef474, `en/services/heartbeat.md`, **re-read** |
 | CANopen's drive profile, CiA 402 | one profile of how a motor drive behaves: its states, its modes and its values | can-cia.org's page on it, **re-read**; the standard was not |

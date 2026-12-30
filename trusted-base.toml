@@ -241,7 +241,7 @@ the RFC's five examples the check value is the RFC's (`dock-check-value`). The l
 are the file's, which only Verus reads. The lemmas are in another file, and are counted as proof \
 (`dock-reader`)."""
 code = ["firmware/dock/src/layout.rs"]
-lines = 275
+lines = 276
 
 [[entry]]
 id = "dock-rules"
@@ -265,7 +265,51 @@ code = [
     "firmware/dock/src/machine.rs",
     "firmware/dock/src/brain.rs",
 ]
-lines = 1257
+lines = 1308
+
+[[entry]]
+id = "dock-parts"
+assumes = """
+The brain's own trusted parts, ours, which nothing proves (firmware/menu; docs/machine-dock.md, \
+"What is built"): the guard, with the check of one place against both sides' limits and the brain's \
+files for the three kinds of machine it can move, and what it keeps for one that touches people; \
+the panel, with what each key does; and the screen. Tests hold their rules, with all the parts in one program on a computer, where nothing \
+keeps the parts apart: that is seL4's to do, and no partition runs them yet. The limits in the \
+files are for pretend machines and are made up. The apps are not in this entry, since what they \
+ask is checked and not trusted, and nor are the pretend machines, the massage table with its \
+person and its judge among them (firmware/massage), and the program that gives each part its turn, \
+which only the tests and a person at a terminal use. What the judge finds no harm in is what its \
+own lines call none, and most of those are made up."""
+code = [
+    "firmware/menu/src/lib.rs",
+    "firmware/menu/src/care.rs",
+    "firmware/menu/src/guard.rs",
+    "firmware/menu/src/kinds.rs",
+    "firmware/menu/src/panel.rs",
+    "firmware/menu/src/screen.rs",
+]
+lines = 1152
+
+[[entry]]
+id = "touch-rules"
+assumes = """
+The guard's rules for a machine that touches people, ours, which nothing proves (firmware/touch; \
+docs/massage-table.md, "What the guard has to learn"): the map of the person, the account of what \
+each part of them has had, the rules that allow an ask or refuse it, and that no app is heard before \
+the guard has looked and a helper has said yes. And the table's parts by name, which the rules and the pretend table share (firmware/massage-parts): a part that is misnamed \
+there is misread by both alike. Tests hold them against a pretend table, a pretend person and a \
+judge that knows none of the rules, on a computer, by themselves and as the brain's guard calls them. The \
+limits are made up, and none is a safe value for a person. A rule that the judge has no line for is \
+held only to refusing what it says it refuses."""
+code = [
+    "firmware/touch/src/lib.rs",
+    "firmware/touch/src/map.rs",
+    "firmware/touch/src/had.rs",
+    "firmware/touch/src/keeper.rs",
+    "firmware/touch/src/session.rs",
+    "firmware/massage-parts/src/lib.rs",
+]
+lines = 1937
 
 [[entry]]
 id = "verus"
@@ -449,11 +493,11 @@ the theorem (lemmas.rs)."""
 claim = "dock-proved"
 rests_on = ["dock-layout", "verus"]
 code = ["firmware/dock/src/reader.rs"]
-lines = 270
+lines = 271
 proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
-proof_lines = 1148
+proof_lines = 1149
 
 [count]
-unproved = 13537
-proved = 456
-proof = 2444
+unproved = 16678
+proved = 457
+proof = 2445

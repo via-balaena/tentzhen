@@ -1,0 +1,223 @@
+//! What the guard keeps while the machine is one that touches people: the rules' own session
+//! ([`Session`]), and what the panel says that the person and the helper have said ([`Says`]).
+//!
+//! Every reading of the table's goes to the rules, in a run or not, and only the table's own. In a
+//! run what is sent is what they let through or their own, and never what an app asks as it is.
+
+use tentzhen_dock::Message;
+use tentzhen_massage_parts::{Felt, Tool, Wanted};
+use tentzhen_touch::keeper::{End, Holds, Rule, Turn};
+use tentzhen_touch::map::Lines;
+use tentzhen_touch::session::{Session, Stage};
+
+/// How much a notch of the wheel is, in thousandths of a newton, and between what it goes.
+pub const NOTCH: i32 = 2_500;
+pub const SOFTEST: i32 = 2_500;
+pub const HARDEST: i32 = 60_000;
+/// How far a notch moves a line of the map, in micrometres, and how many of them it goes at the
+/// most.
+pub const LINE_NOTCH: i32 = 5_000;
+pub const LINE_NOTCHES: i32 = 20;
+
+/// What has been said at the panel since it started. They are counts, so that one that comes while
+/// the guard isn't looking is still found.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
+pub struct Says {
+    /// Every key but a stop, each a sign that the person is awake. The panel can't tell whose hand
+    /// pressed it.
+    pub keys: u32,
+    pub not_here: u32,
+    /// How often "rest" or "go on" was said, and whether the last was "rest".
+    pub rests: u32,
+    pub rest: bool,
+    /// The notches the wheel has turned, harder less softer.
+    pub wheel: i32,
+    /// How often a helper has said that every tool is clean.
+    pub clean: u32,
+    /// How often a helper has said yes or no to cups, and whether the last was yes.
+    pub cups: u32,
+    pub may_cup: bool,
+    /// The map whose lines a helper has said are right, by its number, once they have moved each
+    /// by this many notches: the hips' edge, the neck's, and the spine.
+    pub agrees: Option<(u32, [i32; 3])>,
+}
+
+/// How it is, for the panel to show.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Touch {
+    pub stage: Stage,
+    /// The number of the map there is or was last, and its lines.
+    pub map: u32,
+    pub lines: Option<Lines>,
+    /// The most the person lets anything press with, in thousandths of a newton.
+    pub most: i32,
+    /// How long the last sign that they are awake still counts, in milliseconds.
+    pub awake_for: u64,
+    pub holds: Option<Holds>,
+    /// Whether every tool is marked clean.
+    pub clean: bool,
+    /// Whether there may be cups: a helper has said yes to them for whoever lies there.
+    pub cups: bool,
+    /// Whether the rules let nothing do more than touch lightly, since they never saw the table
+    /// empty.
+    pub light_only: bool,
+}
+
+pub struct Care {
+    /// The table's kind and serial number.
+    pub(crate) of: (u16, u32),
+    session: Session,
+    heard: Says,
+    /// What the table read, if it was heard since the last turn.
+    felt: Option<Felt>,
+    refused: Option<Rule>,
+    maps: u32,
+}
+
+/// What no table can do, for the rules to refuse in place of an ask that is past the limits or
+/// isn't for all of a table's parts.
+pub(crate) fn past_all() -> Wanted {
+    Wanted {
+        table: i32::MAX,
+        ..Wanted::away()
+    }
+}
+
+/// A line, moved by a helper.
+pub fn moved(at: i32, notches: i32) -> i32 {
+    at.saturating_add(notches.clamp(-LINE_NOTCHES, LINE_NOTCHES) * LINE_NOTCH)
+}
+
+impl Care {
+    /// For this table. What was said before it was there is not for it, and its maps have other
+    /// numbers than the last that a helper said yes to.
+    pub(crate) fn new(of: (u16, u32), says: &Says) -> Self {
+        Self {
+            of,
+            session: Session::new(),
+            heard: *says,
+            felt: None,
+            refused: None,
+            maps: says.agrees.map_or(0, |(map, _)| map),
+        }
+    }
+
+    pub fn session(&self) -> &Session {
+        &self.session
+    }
+
+    /// The rule that what the app asked last broke, if it did.
+    pub fn refused(&self) -> Option<Rule> {
+        self.refused
+    }
+
+    /// Takes in what the machine answered. A Status says whose it is, and another machine's is not
+    /// this table's.
+    pub(crate) fn hears(&mut self, message: &Message) {
+        if let Message::Status { head, readings, .. } = message
+            && (head.kind, head.serial) == self.of
+        {
+            self.felt = Felt::of(readings);
+        }
+    }
+
+    /// Takes in what has been said since the last time.
+    pub(crate) fn told(&mut self, says: &Says) {
+        let was = core::mem::replace(&mut self.heard, *says);
+        let keeper = &mut self.session.keeper;
+        // A panel that has begun anew counts from none again, and has said nothing.
+        if says.clean.wrapping_sub(was.clean).cast_signed() > 0 {
+            Tool::ALL.into_iter().for_each(|tool| keeper.is_clean(tool));
+        }
+        if says.cups != was.cups {
+            keeper.allows_cups(says.may_cup);
+        }
+        if says.not_here != was.not_here {
+            keeper.not_here();
+        }
+        if says.rests != was.rests {
+            keeper.rests(says.rest);
+        }
+        if says.wheel != was.wheel {
+            let by = says.wheel.wrapping_sub(was.wheel).saturating_mul(NOTCH);
+            let most = keeper.most().saturating_add(by);
+            keeper.wheel(most.clamp(SOFTEST, HARDEST));
+        }
+        if says.keys != was.keys {
+            keeper.is_awake();
+        }
+        if let Some((map, [hips, neck, middle])) = says.agrees
+            && says.agrees != was.agrees
+            && map == self.maps
+            && self.session.stage() == Stage::Checks
+            && let Some(guess) = self.lines()
+        {
+            self.session.keeper.agrees(Lines {
+                hips: moved(guess.hips, hips),
+                neck: moved(guess.neck, neck),
+                middle: moved(guess.middle, middle),
+            });
+        }
+    }
+
+    fn lines(&self) -> Option<Lines> {
+        self.session.keeper.map_to_check().map(|map| map.lines())
+    }
+
+    /// Whether a run may begin.
+    pub(crate) fn ready(&self) -> bool {
+        self.session.keeper.all_clean()
+    }
+
+    pub(crate) fn begins(&mut self) {
+        self.session.begins();
+        self.refused = None;
+    }
+
+    /// Takes in a reading, if one was heard, when no run is on.
+    pub(crate) fn looks(&mut self, now: u64) {
+        if let Some(felt) = self.felt.take() {
+            // Whatever it finds, there is no run to end.
+            let _ = self.session.keeper.look(now, &felt);
+        }
+    }
+
+    /// A turn while a run is on: what to send, if anything, or why the run has to end.
+    pub(crate) fn turn(&mut self, now: u64, ask: Option<&Wanted>) -> Result<Option<Wanted>, End> {
+        let Some(felt) = self.felt.take() else {
+            return Ok(None);
+        };
+        let stage = self.session.stage();
+        let turn = self.session.turn(now, &felt, ask);
+        if stage == Stage::Looks && self.session.stage() != stage {
+            self.maps = self.maps.wrapping_add(1);
+        }
+        self.refused = None;
+        match turn {
+            Turn::Ask(wanted) => Ok(Some(wanted)),
+            Turn::Own(wanted, rule) => {
+                let asked = stage == Stage::Open && self.session.keeper.holds().is_none();
+                self.refused = asked.then_some(rule);
+                Ok(Some(wanted))
+            }
+            Turn::Waits(wanted) => Ok(Some(wanted)),
+            Turn::Nothing => Ok(None),
+            Turn::End(end) => Err(end),
+        }
+    }
+
+    pub(crate) fn shown(&self) -> Touch {
+        let keeper = &self.session.keeper;
+        Touch {
+            stage: self.session.stage(),
+            map: self.maps,
+            lines: self.lines(),
+            most: keeper.most(),
+            awake_for: keeper.awake_for(),
+            holds: keeper.holds(),
+            clean: keeper.all_clean(),
+            cups: keeper.takes_cups(),
+            light_only: keeper.is_light_only(),
+        }
+    }
+}

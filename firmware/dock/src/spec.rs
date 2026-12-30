@@ -107,6 +107,7 @@ pub open spec fn s_unit(s: Seq<u8>) -> Result<(Unit, Seq<u8>), Refused> {
             5 => Ok((Unit::MilliCelsius, s)),
             6 => Ok((Unit::Pascal, s)),
             7 => Ok((Unit::Thousandth, s)),
+            8 => Ok((Unit::Millinewton, s)),
             _ => Err(Refused::Word),
         })
 }
@@ -227,7 +228,7 @@ pub open spec fn s_each_reading(n: nat, s: Seq<u8>) -> Result<(Seq<i32>, Seq<u8>
 
 pub open spec fn s_things(s: Seq<u8>) -> Result<(Seq<Thing>, Seq<u8>), Refused> {
     then(s_u8(s), |n: u8, s: Seq<u8>|
-        if n > 16 {
+        if n > 64 {
             Err(Refused::Many)
         } else {
             s_each_thing(n as nat, s)
@@ -236,7 +237,7 @@ pub open spec fn s_things(s: Seq<u8>) -> Result<(Seq<Thing>, Seq<u8>), Refused> 
 
 pub open spec fn s_aims(s: Seq<u8>) -> Result<(Seq<Aim>, Seq<u8>), Refused> {
     then(s_u8(s), |n: u8, s: Seq<u8>|
-        if n > 16 {
+        if n > 64 {
             Err(Refused::Many)
         } else {
             s_each_aim(n as nat, s)
@@ -245,7 +246,7 @@ pub open spec fn s_aims(s: Seq<u8>) -> Result<(Seq<Aim>, Seq<u8>), Refused> {
 
 pub open spec fn s_readings(s: Seq<u8>) -> Result<(Seq<i32>, Seq<u8>), Refused> {
     then(s_u8(s), |n: u8, s: Seq<u8>|
-        if n > 16 {
+        if n > 64 {
             Err(Refused::Many)
         } else {
             s_each_reading(n as nat, s)

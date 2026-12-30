@@ -2902,6 +2902,77 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         }
     }
 
+    /// The brain's panel, guard and apps are for partitions on seL4, and speak to a machine in the
+    /// dock's words, so their crate depends on those and on the massage table's own crates: its
+    /// parts by name, the guard's rules, its app, and the pretend table that stands in for a
+    /// machine. The trusted parts name neither the app's crate nor the pretend table's.
+    #[test]
+    fn the_menu_depends_on_the_dock_s_words_and_the_table_s_crates_alone() {
+        assert_eq!(
+            dependencies_of("firmware/menu", "dependencies"),
+            [
+                "tentzhen-dock",
+                "tentzhen-massage",
+                "tentzhen-massage-parts",
+                "tentzhen-masseur",
+                "tentzhen-touch"
+            ]
+        );
+        for part in ["care", "guard", "kinds", "panel", "screen"] {
+            let path = format!("firmware/menu/src/{part}.rs");
+            let code = fs::read_to_string(root().join(&path)).unwrap();
+            for of in ["tentzhen_masseur", "tentzhen_massage::"] {
+                assert!(!code.contains(of), "{path} names {of}");
+            }
+        }
+        for kind in ["build-dependencies", "dev-dependencies"] {
+            assert_eq!(
+                dependencies_of("firmware/menu", kind),
+                Vec::<String>::new(),
+                "{kind}"
+            );
+        }
+    }
+
+    /// The pretend massage table takes the dock's words, and its parts by name, and nothing else.
+    /// Above all it takes nothing from the brain: its judge is what the brain's rules are held to,
+    /// so it can know none of them (docs/massage-table.md). The rules take nothing of the table's
+    /// but the parts by name, and meet the table and its judge only in their tests. So does the
+    /// massage app, which reads the rules' map and account besides.
+    #[test]
+    fn the_massage_table_and_its_judge_know_nothing_of_the_brain() {
+        assert_eq!(
+            dependencies_of("firmware/massage-parts", "dependencies"),
+            ["tentzhen-dock"]
+        );
+        for of in ["firmware/massage", "firmware/touch"] {
+            assert_eq!(
+                dependencies_of(of, "dependencies"),
+                ["tentzhen-dock", "tentzhen-massage-parts"],
+                "{of}"
+            );
+            assert!(dependencies_of(of, "build-dependencies").is_empty());
+        }
+        for kind in ["build-dependencies", "dev-dependencies"] {
+            for of in ["firmware/massage", "firmware/massage-parts"] {
+                assert!(dependencies_of(of, kind).is_empty(), "{of} {kind}");
+            }
+        }
+        for of in ["firmware/touch", "firmware/masseur"] {
+            assert_eq!(
+                dependencies_of(of, "dev-dependencies"),
+                ["tentzhen-massage"],
+                "{of}"
+            );
+        }
+        assert_eq!(
+            dependencies_of("firmware/masseur", "dependencies"),
+            ["tentzhen-dock", "tentzhen-massage-parts", "tentzhen-touch"]
+        );
+        let judge = fs::read_to_string(root().join("firmware/massage/src/judge.rs")).unwrap();
+        assert!(!judge.contains("tentzhen_dock"), "nor of the dock");
+    }
+
     /// The Quality Gate runs every check of the dock's crate: its build for both ends' chips,
     /// Verus over it, by the Verus the step before installs, and Kani, with a summary of satisfied
     /// covers for each harness. The crate has none of what [`unproved`] lists, and what the proof
@@ -2995,7 +3066,7 @@ pub(crate) fn read(frame: &[u8]) -> Result<Message, Refused> {
     requires
         wf(m),
     ensures
-        frame(m).len() <= 250 <= FRAME,
+        frame(m).len() <= 922 <= FRAME,
 {
 ",
             ),

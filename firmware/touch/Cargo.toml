@@ -1,0 +1,17 @@
+[package]
+name = "tentzhen-touch"
+version = "0.0.0"
+description = "What the brain's guard holds a machine that touches people to: a map of the person, what has been done to each part of them, and a rule for everything that is asked"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The dock's words and the table's parts by name.
+[dependencies]
+tentzhen-dock = { path = "../dock" }
+tentzhen-massage-parts = { path = "../massage-parts" }
+
+# The pretend table, the person on it and the judge, which know nothing of this crate.
+[dev-dependencies]
+tentzhen-massage = { path = "../massage" }
