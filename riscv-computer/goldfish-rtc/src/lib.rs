@@ -9,6 +9,13 @@
 //! high half as it was then, which register 0x04 read gives. So the low half is read first, and
 //! the two halves are of one moment. The time is the host's clock, which can be set back.
 //!
+//! **What is kept is the device's, and not a reader's.** Where more than one partition reads the
+//! clock, one that is stopped between its two reads finds the high half as another's read left it.
+//! Each time the low half comes round, every 4.3 seconds, that can be one more than its own low
+//! half had: a time 4.3 seconds from now. Such a reader is to use [`Clock::nanoseconds_shared`].
+//! The brain's parts, three of which read the one clock, were seen to be given such times before
+//! they did (2026-12-30).
+//!
 //! The driver reads those two registers and writes none: the device's alarm and its interrupt, at
 //! 0x08 to 0x1c, are left alone, and a mapping that can't be written is enough for it.
 //!
@@ -68,6 +75,21 @@ impl<R: Registers> Clock<R> {
         let low = self.regs.read(TIME_LOW);
         let high = self.regs.read(TIME_HIGH);
         u64::from(high) << 32 | u64::from(low)
+    }
+
+    /// The time now, in nanoseconds, where others read the same clock and may do so between any two
+    /// of this one's reads. It reads both halves until the high one is the same twice. The second
+    /// low half was read between those two, and the high half only ever rises, so it is that one's
+    /// too.
+    pub fn nanoseconds_shared(&mut self) -> u64 {
+        let mut before = None;
+        loop {
+            let now = self.nanoseconds();
+            if before == Some(now >> 32) {
+                return now;
+            }
+            before = Some(now >> 32);
+        }
     }
 }
 
@@ -138,6 +160,63 @@ mod tests {
         let mut clock = Clock::new(Model::at(0x0000_0007_ffff_ffff, 1));
         assert_eq!(clock.nanoseconds(), 0x0000_0007_ffff_ffff);
         assert_eq!(clock.nanoseconds(), 0x0000_0008_0000_0001);
+    }
+
+    /// A clock that others read too: after this one's `stopped`th read time goes on by `away`, and
+    /// another reads the low half.
+    struct Shared {
+        clock: Model,
+        stopped: usize,
+        away: u64,
+    }
+
+    impl Registers for Shared {
+        fn read(&mut self, offset: usize) -> u32 {
+            let half = self.clock.read(offset);
+            if self.clock.read.len() == self.stopped {
+                self.clock.now += self.away;
+                self.clock.read(TIME_LOW);
+            }
+            half
+        }
+    }
+
+    /// Wherever a reader is stopped, and for however long, the time it gives is one between when it
+    /// began and when it was done. With two reads alone it is not: that is what this is for.
+    #[test]
+    fn a_time_is_right_wherever_another_reads_the_clock_meanwhile() {
+        let shared = |now, stopped, away| Shared {
+            clock: Model::at(now, 1),
+            stopped,
+            away,
+        };
+        let mut wrong = 0;
+        for from in 0x7_ffff_fff0..=0x8_0000_0004_u64 {
+            for stopped in 1..=6 {
+                for away in [
+                    0,
+                    1,
+                    7,
+                    0x1000_0000,
+                    0xffff_ffff,
+                    0x1_0000_0000,
+                    0x3_0000_0005,
+                ] {
+                    let mut clock = Clock::new(shared(from, stopped, away));
+                    let given = clock.nanoseconds_shared();
+                    let done = clock.regs.clock.now;
+                    assert!(
+                        (from..=done).contains(&given),
+                        "{from:#x} {stopped} {away:#x}"
+                    );
+
+                    let mut clock = Clock::new(shared(from, stopped, away));
+                    let given = clock.nanoseconds();
+                    wrong += u32::from(given > clock.regs.clock.now);
+                }
+            }
+        }
+        assert!(wrong > 0);
     }
 
     #[test]

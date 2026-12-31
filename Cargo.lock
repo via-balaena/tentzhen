@@ -2846,12 +2846,22 @@ dependencies = [
  "tentzhen-massage",
  "tentzhen-massage-parts",
  "tentzhen-masseur",
+ "tentzhen-ninep",
+ "tentzhen-pages",
  "tentzhen-touch",
 ]
 
 [[package]]
 name = "tentzhen-ninep"
 version = "0.0.0"
+
+[[package]]
+name = "tentzhen-pages"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+ "tentzhen-ninep",
+]
 
 [[package]]
 name = "tentzhen-pump-guard"
@@ -2892,6 +2902,7 @@ dependencies = [
  "tentzhen-dock",
  "tentzhen-massage",
  "tentzhen-massage-parts",
+ "tentzhen-pages",
 ]
 
 [[package]]

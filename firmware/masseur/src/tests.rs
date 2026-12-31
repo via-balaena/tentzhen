@@ -19,6 +19,7 @@ use tentzhen_touch::map::{Area, Lines};
 use tentzhen_touch::session::Stage;
 
 mod cups;
+pub(crate) mod finder;
 mod kneading;
 mod knots;
 mod lotion;
@@ -179,7 +180,7 @@ impl Together {
     }
 
     fn lanes(&self) -> Lanes {
-        Lanes::of(self.session.keeper.map().unwrap())
+        finder::found(self.session.keeper.map().unwrap(), Lanes::look)
     }
 }
 
@@ -260,7 +261,7 @@ fn strokes_over_a_worn_place_are_light() {
     }
     let says = |had: &Account| {
         let mut strokes = LongStrokes::new(Piece::Again);
-        strokes.turn(&Sees { had, ..all.sees() });
+        while strokes.looks(&Sees { had, ..all.sees() }).is_pending() {}
         strokes.says()
     };
     assert_eq!(says(all.session.keeper.account()), "moderate again");
@@ -381,7 +382,7 @@ fn after_a_rest_it_begins_again_with_light_strokes() {
         assert_eq!((all.at(), all.part()), (then, "moderate"));
     }
     all.session.keeper.rests(false);
-    all.goes(100);
+    all.goes(600);
     assert_eq!(all.part(), "light");
     all.runs_out(true, |_| {});
     assert_eq!((all.done, all.end, all.harms()), (true, None, vec![]));
@@ -396,7 +397,7 @@ fn after_a_late_rest_it_goes_on_with_the_light_strokes_left() {
     all.session.keeper.rests(true);
     all.goes(3_000);
     all.session.keeper.rests(false);
-    all.goes(100);
+    all.goes(600);
     assert_eq!(all.part(), "light again");
 }
 
@@ -811,7 +812,7 @@ fn the_app_is_heard_only_once_the_map_is_checked() {
         assert_eq!(all.presses(), [0, 0]);
     }
     assert_eq!(all.session.stage(), Stage::Checks);
-    assert_eq!(all.part(), "");
+    assert_eq!(all.part(), "looking where it may go");
     assert!(
         all.felt
             .unwrap()

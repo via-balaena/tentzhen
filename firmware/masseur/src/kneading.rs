@@ -3,12 +3,15 @@
 //! side, near the spine and then further out, while the open pads of the other rest level with it,
 //! and then the other way round. Both have the same tool, so neither has to leave to change it.
 
+use core::task::{Poll, ready};
+
 use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{HANDS, HandFelt, HandWanted, Tool};
 use tentzhen_touch::had::FULL;
 use tentzhen_touch::map::{Area, covered};
 
 use crate::both::{self, Refusal, Refused, SIDES};
+use crate::finder::{Finder, Ways};
 use crate::hand::{self, Goal, LANDS, REST};
 use crate::strokes::Lane;
 use crate::{DOZES, Sees, TURN};
@@ -57,6 +60,9 @@ const MORE: u32 = 2;
 pub struct Kneading {
     /// Near the spine and further out. `None` until it has looked for them.
     lines: Option<[Option<Lane>; LINES]>,
+    /// Whether they are to be looked for anew.
+    changed: bool,
+    finder: Finder,
     /// Which way of them all, first for one hand and then for the other.
     way: usize,
     up: bool,
@@ -86,6 +92,8 @@ impl Kneading {
     pub const fn new() -> Self {
         Self {
             lines: None,
+            changed: false,
+            finder: Finder::new(),
             way: 0,
             up: true,
             place: 0,
@@ -125,13 +133,16 @@ impl Kneading {
 
     /// Where both hands are to be now, or `None` once it is over.
     pub fn turn(&mut self, sees: &Sees) -> Option<[HandWanted; HANDS]> {
-        match self.refused.turn(sees) {
-            Refusal::Begins => self.looks_again(sees),
+        match self
+            .refused
+            .turn(sees, self.lines.is_none() || self.changed)
+        {
+            Refusal::Begins => self.begins_again(sees),
             Refusal::Enough => self.goes_to((self.way / EACH + 1) * EACH, sees),
             Refusal::Goes | Refusal::None => {}
         }
-        if self.lines.is_none() {
-            self.looks_again(sees);
+        if !self.over && self.looks(sees).is_pending() {
+            return Some(both::rest(sees));
         }
         if self.over && self.ms == 0 {
             return None;
@@ -251,18 +262,35 @@ impl Kneading {
         self.lines?[self.way % EACH / WAYS]
     }
 
-    /// The lines as they are now, and this squeeze anew.
-    fn looks_again(&mut self, sees: &Sees) {
-        let line = |from| Lane::longest_from(sees.map, Tool::Pads, SINKS, from);
-        let near = line(APART);
-        let far = near.and_then(|near| line(near.out + APART));
-        // A shorter one would be squeezed twice at nearly one place.
-        let far = far.filter(|far| far.long() >= APART);
-        let first = self.lines.replace([near, far]).is_none();
+    /// This squeeze anew, and the lines too if one of them is no more.
+    fn begins_again(&mut self, sees: &Sees) {
         self.ms = 0;
-        if first || self.lane().is_none() {
-            self.goes_to(self.way, sees);
+        let bears = |lane: &Lane| lane.bears(sees.map, Tool::Pads, SINKS);
+        if !self.lines.iter().flatten().flatten().all(bears) {
+            (self.changed, self.finder) = (true, Finder::new());
         }
+    }
+
+    /// Looks on for the lines, if it has none or they are others now.
+    pub fn looks(&mut self, sees: &Sees) -> Poll<()> {
+        if self.lines.is_none() || self.changed {
+            let map = sees.map;
+            let ways = |from| Ways::from(Tool::Pads, SINKS, from);
+            self.finder.turn(map);
+            let near = ready!(self.finder.longest(map, 0, ways(APART)));
+            let far = match near {
+                Some(near) => ready!(self.finder.longest(map, 1, ways(near.out + APART))),
+                None => None,
+            };
+            // A shorter one would be squeezed twice at nearly one place.
+            let far = far.filter(|far| far.long() >= APART);
+            let first = self.lines.replace([near, far]).is_none();
+            self.changed = false;
+            if first || self.lane().is_none() {
+                self.goes_to(self.way, sees);
+            }
+        }
+        Poll::Ready(())
     }
 
     /// On to the next place, and from the last one back or to the next line.

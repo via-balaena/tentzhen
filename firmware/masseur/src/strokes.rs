@@ -2,11 +2,14 @@
 //! back to light. They come in four pieces, with other apps between: the first touch, the strokes,
 //! the strokes again, and the last touch.
 
+use core::task::{Poll, ready};
+
 use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
 use tentzhen_touch::had::{FULL, Had};
 use tentzhen_touch::map::{Area, Map, covered};
 
 use crate::both::{self, Refusal, Refused, SIDES};
+use crate::finder::{Finder, Ways};
 use crate::hand::{self, AT_ONCE, Goal, REST, STEP};
 use crate::{DOZES, Sees, TURN};
 
@@ -135,6 +138,10 @@ const FIRM: i32 = 40_000;
 const HARDEST: i32 = 60_000;
 /// A lane shorter than this has no strokes, in micrometres.
 const LEAST: i32 = 40_000;
+/// How far from a place the guard looks at once, and as far again as from one place to the next.
+const FAR: i32 = STEP + AT_ONCE;
+/// The nearest to the spine that any way goes, in micrometres.
+pub const NEAREST: i32 = 40_000;
 /// Where a patch has had so much, the guard lets only light strokes go over it before long.
 const ENOUGH: i64 = FULL / 20 * 19;
 /// How many short strokes "more here" is.
@@ -182,17 +189,25 @@ impl Lane {
     }
 
     /// Whether a tool may press this hard all along it, on both sides.
-    fn bears(&self, map: &Map, tool: Tool, press: i32) -> bool {
-        let far = STEP + AT_ONCE;
-        let bears = |side: &i32| hand::bears(map, tool, press, &self.area(map, *side), far);
+    pub fn bears(&self, map: &Map, tool: Tool, press: i32) -> bool {
+        let bears = |side: &i32| hand::bears(map, tool, press, &self.area(map, *side), FAR);
+        SIDES.iter().all(bears)
+    }
+
+    /// The same of one that is no longer than [`FAR`].
+    fn bears_at_once(&self, map: &Map, tool: Tool, press: i32) -> bool {
+        let bears = |side: &i32| hand::bears_at_once(map, tool, press, &self.area(map, *side));
         SIDES.iter().all(bears)
     }
 
     /// The hardest a tool may press all along it, from a press that it may.
     fn hardest(&self, map: &Map, tool: Tool, press: i32) -> i32 {
-        let harder = (press..=HARDEST).step_by(1_000);
-        let bears = harder.take_while(|press| self.bears(map, tool, *press));
-        bears.last().unwrap_or(press)
+        let steps = SIDES.map(|side| hand::steps(&self.area(map, side), FAR));
+        steps.into_iter().flatten().fold(HARDEST, |hardest, step| {
+            let mut softer = (press..=hardest).rev().step_by(1_000);
+            let bears = |press: &i32| hand::bears_at_once(map, tool, *press, &step);
+            softer.find(bears).unwrap_or(press)
+        })
     }
 
     /// The part of it within 5 cm of a place.
@@ -214,46 +229,26 @@ impl Lane {
                     along: (from, to),
                     out,
                 };
-                // The last few steps say it for a longer lane, since the others bore it before.
+                let bears = |from, to| lane(from, to).bears_at_once(map, tool, press);
+                if !bears(from, from) {
+                    from += STEP;
+                    continue;
+                }
+                // A place that bears as far as is looked at from it says so for the steps on the
+                // way there too. The first that doesn't may still bear one of those, or two.
                 let mut to = from;
-                while to < lines.neck && lane((to - 3 * STEP).max(from), to).bears(map, tool, press)
-                {
+                while to < lines.neck && bears(to, to + FAR) {
                     to += STEP;
                 }
-                let found = (to > from).then(|| lane(from, to - STEP));
-                from = to.max(from + STEP);
-                if found.is_some() {
-                    return found;
-                }
+                let on = |by: &i32| to + by < lines.neck && (*by == 0 || bears(to, to + by));
+                let last = [0, STEP, 2 * STEP].into_iter().take_while(on).last();
+                to += last.unwrap_or(-STEP);
+                let found = lane(from, to);
+                from = to + STEP;
+                return Some(found);
             }
             None
         })
-    }
-
-    /// The longest of those, and the lowest if some are as long.
-    fn longest_at(map: &Map, tool: Tool, press: i32, out: i32) -> Option<Self> {
-        let longer = |best: Self, lane: Self| {
-            if lane.long() > best.long() {
-                lane
-            } else {
-                best
-            }
-        };
-        Self::each_at(map, tool, press, out).reduce(longer)
-    }
-
-    /// The longest there is wherever it may be, the nearest to the spine of those as long.
-    pub fn longest(map: &Map, tool: Tool, press: i32) -> Option<Self> {
-        Self::longest_from(map, tool, press, 40_000)
-    }
-
-    /// The same of those that are at least so far out.
-    pub fn longest_from(map: &Map, tool: Tool, press: i32, from: i32) -> Option<Self> {
-        (from..130_000)
-            .step_by(1_000)
-            .filter_map(|out| Self::longest_at(map, tool, press, out))
-            .rev()
-            .max_by_key(Self::long)
     }
 
     /// The part of it that is well inside another: where that one only grazes, a patch gets too
@@ -279,23 +274,28 @@ pub struct Lanes {
 }
 
 impl Lanes {
-    pub fn of(map: &Map) -> Self {
+    /// Looks on for them.
+    pub fn look(finder: &mut Finder, map: &Map) -> Poll<Self> {
         let roller = Tool::Roller;
-        let out = Lane::longest(map, roller, FIRM).map(|lane| lane.out);
-        let at = |press| out.and_then(|out| Lane::longest_at(map, roller, press, out));
-        let light = at(8_000).or_else(|| Lane::longest(map, roller, 8_000));
-        let moderate = at(25_000)
-            .zip(light)
-            .and_then(|(own, light)| own.inside(&light));
-        let firm = at(FIRM)
-            .zip(moderate)
-            .and_then(|(own, less)| own.inside(&less));
-        Self {
-            broad: Lane::longest(map, Tool::Broad, 8_000),
+        finder.turn(map);
+        let broad = ready!(finder.longest(map, 0, Ways::from(Tool::Broad, LIGHT, NEAREST)));
+        let firm = ready!(finder.longest(map, 1, Ways::from(roller, FIRM, NEAREST)));
+        let (mut light, mut moderate) = (None, None);
+        if let Some(Lane { out, .. }) = firm {
+            light = ready!(finder.longest(map, 2, Ways::at(roller, 8_000, out)));
+            moderate = ready!(finder.longest(map, 3, Ways::at(roller, 25_000, out)));
+        }
+        if light.is_none() {
+            light = ready!(finder.longest(map, 4, Ways::from(roller, 8_000, NEAREST)));
+        }
+        let within = |own: Option<Lane>, less: Option<Lane>| own?.inside(&less?);
+        let moderate = within(moderate, light);
+        Poll::Ready(Self {
+            broad,
             light,
             moderate,
-            firm,
-        }
+            firm: within(firm, moderate),
+        })
     }
 
     fn get(&self, on: On) -> Option<Lane> {
@@ -311,7 +311,7 @@ impl Lanes {
 /// Where it is in its parts.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Doing {
-    /// The part begins: its lane is to be found.
+    /// The part begins: its lane is looked for, and the hands rest.
     Next,
     /// Both hands get there and rest. From one tool to another they go one at a time, so that a
     /// hand is always on them.
@@ -329,6 +329,7 @@ pub struct LongStrokes {
     /// The name of the last part there was room for.
     says: &'static str,
     lanes: Option<Lanes>,
+    finder: Finder,
     doing: Doing,
     /// Whether they go up, and how many strokes there have been in this part.
     up: bool,
@@ -350,6 +351,7 @@ impl LongStrokes {
             part: 0,
             says: "",
             lanes: None,
+            finder: Finder::new(),
             doing: Doing::Next,
             up: true,
             strokes: 0,
@@ -366,6 +368,7 @@ impl LongStrokes {
         match self.doing {
             Doing::Leaves => "resting, and then both hands leave",
             Doing::Over if self.piece == Piece::Last => "both hands have left",
+            Doing::Next if self.says.is_empty() => "looking where it may go",
             _ => self.says,
         }
     }
@@ -400,12 +403,12 @@ impl LongStrokes {
 
     /// Stays for a few short strokes where the hands are now.
     pub fn more(&mut self) {
-        self.more = matches!(self.doing, Doing::Comes(_) | Doing::Strokes(_));
+        self.more = !matches!(self.doing, Doing::Leaves | Doing::Over);
     }
 
     /// Begins again with the piece's light strokes, as after a rest.
     pub fn again(&mut self) {
-        if matches!(self.doing, Doing::Comes(_) | Doing::Strokes(_)) {
+        if !matches!(self.doing, Doing::Leaves | Doing::Over) {
             let parts = self.piece.parts();
             let light = parts.iter().position(|part| part.press <= LIGHT);
             *self = Self {
@@ -417,7 +420,7 @@ impl LongStrokes {
 
     /// Where both hands are to be now, or `None` once it is over.
     pub fn turn(&mut self, sees: &Sees) -> Option<[HandWanted; HANDS]> {
-        match self.refused.turn(sees) {
+        match self.refused.turn(sees, self.doing == Doing::Next) {
             Refusal::Begins => self.looks_again(sees),
             Refusal::Enough => self.next(),
             Refusal::Goes | Refusal::None => {}
@@ -427,8 +430,8 @@ impl LongStrokes {
         if firm && sees.awake_for <= DOZES {
             self.next();
         }
-        if self.doing == Doing::Next {
-            self.finds(sees);
+        if self.looks(sees).is_pending() {
+            return Some(both::rest(sees));
         }
         match (self.doing, self.part()) {
             (Doing::Comes(lane), Some(part)) => Some(self.comes(sees, &lane, part)),
@@ -438,10 +441,19 @@ impl LongStrokes {
         }
     }
 
+    /// Looks on for the next part's lane, if it is to be found.
+    pub fn looks(&mut self, sees: &Sees) -> Poll<()> {
+        if self.doing == Doing::Next {
+            let lanes = ready!(Lanes::look(&mut self.finder, sees.map));
+            self.finder = Finder::new();
+            self.finds(sees, lanes);
+        }
+        Poll::Ready(())
+    }
+
     /// The lane for this part. A part there is no room for is left out, and so are moderate strokes
     /// where the light ones were cut short, and all but light ones where so much was done before.
-    fn finds(&mut self, sees: &Sees) {
-        let lanes = Lanes::of(sees.map);
+    fn finds(&mut self, sees: &Sees, lanes: Lanes) {
         self.lanes = Some(lanes);
         while let Some(part) = self.piece.parts().get(self.part) {
             let ready = |lane: &Lane| {
@@ -466,12 +478,9 @@ impl LongStrokes {
         let (Doing::Comes(lane) | Doing::Strokes(lane)) = self.doing else {
             return;
         };
-        if self
-            .part()
-            .is_some_and(|part| Lanes::of(sees.map).get(part.on) != Some(lane))
-        {
-            self.here = None;
-            self.finds(sees);
+        let bears = |part: &Part| lane.bears(sees.map, part.tool, part.press);
+        if !self.part().is_some_and(bears) {
+            (self.doing, self.here) = (Doing::Next, None);
         }
     }
 

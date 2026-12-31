@@ -763,7 +763,11 @@ Nothing in it is bought.
 4. **The massage app:** the conductor with Long strokes first, playable in a terminal with the back
    seen from above. Done 2026-12-29, and Warmth, Lotion, Kneading, Knots and, on 2026-12-30, Cups
    after it. That is all six.
-5. **On QEMU,** each part in a partition of its own, as `machine-dock.md`'s stage 2 has it.
+5. **On QEMU,** each part in a partition of its own, as `machine-dock.md`'s stage 2 has it. Begun
+   2026-12-30: the panel, the guard, the massage app and the table each have one, a key stops the
+   table within a round of the schedule, and an app that was taken over does no harm the judge has a
+   line for (`machine-dock.md`, "Stage 2 on QEMU, begun"). Each sub-app in a partition of its own is
+   not built.
 
 ## Not planned here
 

@@ -6,6 +6,7 @@
 
 use tentzhen_dock::{Aim, Does, Thing};
 use tentzhen_massage_parts::{Felt, HAND, HANDS, HandFelt, HandWanted, SHARED, Tool, Wanted};
+use tentzhen_pages::shared;
 
 use crate::had::{Account, Depth, EDGE, FLAT, FULL, LEANS, SHAKEN, WET, pressure};
 use crate::map::{Area, Lines, Map, Most, UNSEEN, covered, weight};
@@ -153,6 +154,17 @@ pub enum Holds {
     /// "Rest", until they say "go on".
     Rest,
 }
+
+// What the guard says of them goes in pages, for the panel and the app.
+shared!(enum Holds { 0u8 Shift, 1u8 Rest });
+shared!(enum Rule {
+    0u8 Range, 1u8 Where, 2u8 Sharp, 3u8 Grows, 4u8 Down, 5u8 Order, 6u8 Long, 7u8 Heat,
+    8u8 Cups, 9u8 Squeeze, 10u8 Vibration, 11u8 Lotion, 12u8 Sideways, 13u8 Together,
+    14u8 Hands, 15u8 Arm, 16u8 Shift, 17u8 Up, 18u8 Awake, 19u8 Tool, 20u8 Wheel,
+});
+shared!(enum End {
+    0u8 Broken, 1u8 Arm, 2u8 Up, 3u8 Moved, 4u8 Refused(rule), 5u8 Silent, 6u8 Nobody,
+});
 
 /// Every rule that an ask breaks.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]

@@ -10,6 +10,7 @@
 
 use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{FEET, Felt, HANDS, Tool, Wanted};
+use tentzhen_pages::shared;
 
 pub const PATCH: i32 = 20_000;
 pub const ROWS: usize = 40;
@@ -100,6 +101,7 @@ pub struct Lines {
     pub middle: i32,
 }
 
+#[derive(Clone)]
 pub struct Map {
     /// How high each patch is, once it is seen.
     high: [[Option<i32>; COLUMNS]; ROWS],
@@ -110,6 +112,10 @@ pub struct Map {
     /// How far the person has moved since, along and across.
     moved: (i32, i32),
 }
+
+// The guard leaves it in a page for the app.
+shared!(struct Lines { hips, neck, middle });
+shared!(struct Map { high, kept_off, sides, lines, moved });
 
 /// The middle of a patch.
 pub fn middle(row: usize, column: usize) -> (i32, i32) {
@@ -269,6 +275,11 @@ impl Map {
         for (row, column) in touching(here) {
             self.kept_off[row][column] = true;
         }
+    }
+
+    /// How many patches are kept off. It never gets less, so it says whether any was added.
+    pub fn kept_off(&self) -> usize {
+        self.kept_off.iter().flatten().filter(|off| **off).count()
     }
 
     /// Takes over what was kept off on the map before, of the same person, who has moved this far

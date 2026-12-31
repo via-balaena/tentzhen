@@ -573,11 +573,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-brain"
+version = "0.0.0"
+dependencies = [
+ "sel4",
+ "tentzhen-goldfish-rtc",
+ "tentzhen-massage",
+ "tentzhen-menu",
+ "tentzhen-ninep",
+ "tentzhen-ns16550",
+ "tentzhen-pages",
+ "tentzhen-partition-abi",
+]
+
+[[package]]
 name = "tentzhen-console"
 version = "0.0.0"
 dependencies = [
  "tentzhen-ninep",
 ]
+
+[[package]]
+name = "tentzhen-dock"
+version = "0.0.0"
 
 [[package]]
 name = "tentzhen-goldfish-rtc"
@@ -600,12 +618,57 @@ name = "tentzhen-jh7110-timer"
 version = "0.0.0"
 
 [[package]]
+name = "tentzhen-massage"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+ "tentzhen-massage-parts",
+]
+
+[[package]]
+name = "tentzhen-massage-parts"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+]
+
+[[package]]
+name = "tentzhen-masseur"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+ "tentzhen-massage-parts",
+ "tentzhen-touch",
+]
+
+[[package]]
+name = "tentzhen-menu"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+ "tentzhen-massage",
+ "tentzhen-massage-parts",
+ "tentzhen-masseur",
+ "tentzhen-ninep",
+ "tentzhen-pages",
+ "tentzhen-touch",
+]
+
+[[package]]
 name = "tentzhen-ninep"
 version = "0.0.0"
 
 [[package]]
 name = "tentzhen-ns16550"
 version = "0.0.0"
+
+[[package]]
+name = "tentzhen-pages"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+ "tentzhen-ninep",
+]
 
 [[package]]
 name = "tentzhen-partition-abi"
@@ -669,6 +732,15 @@ dependencies = [
  "tentzhen-ns16550",
  "tentzhen-partition-abi",
  "toml",
+]
+
+[[package]]
+name = "tentzhen-touch"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+ "tentzhen-massage-parts",
+ "tentzhen-pages",
 ]
 
 [[package]]
@@ -756,6 +828,9 @@ dependencies = [
  "sha2",
  "tentzhen-console",
  "tentzhen-jh7110-timer",
+ "tentzhen-menu",
+ "tentzhen-ninep",
+ "tentzhen-pages",
  "tentzhen-partition-abi",
  "tentzhen-pump-guard",
  "tentzhen-system",

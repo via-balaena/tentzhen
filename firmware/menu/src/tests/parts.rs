@@ -1,0 +1,396 @@
+//! Each part with its pages, as in a partition of its own: that it does as it does in one program,
+//! and what an app that was taken over can do with its own.
+
+extern crate std;
+
+use core::cell::Cell;
+
+use std::vec;
+use std::vec::Vec;
+
+use tentzhen_dock::{Aim, Aims, Message, Readings, THINGS};
+use tentzhen_massage::body::{Body, Point};
+use tentzhen_massage::room::Room;
+use tentzhen_ninep::page;
+use tentzhen_pages::{Put, leave};
+use tentzhen_touch::map::{COLUMNS, ROWS, middle};
+use tentzhen_touch::session::Stage;
+
+use super::table::{make, on_each};
+use super::{ENTER, Terminal, rounds};
+use crate::apps::{App, Canvas};
+use crate::care::{LINE_NOTCH, Touch};
+use crate::outside::{AppPages, AppPart, TableDiary, TablePages, TablePart};
+use crate::panel::{
+    BACK, CLEAN, CUPS, Damaged, GO_ON, MORE, NEXT, NOT_HERE, ON, QUIET, REST, RIGHT,
+};
+use crate::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart, SENDS, Seen};
+use crate::wild::Wild;
+use crate::world::{ROUND, TABLE, World};
+
+/// A page, as each of the two that share it has it.
+type Page<'a> = &'a [Cell<u32>];
+
+/// Every page there is, one after another, all nothing.
+struct Memory([Vec<Cell<u32>>; 9]);
+
+impl Memory {
+    fn new() -> Self {
+        let page = |pages: usize| vec![Cell::new(0); pages * 1_024];
+        Self([1, 1, 1, 1, PERSON_PAGES, 1, 1, 1, 1].map(page))
+    }
+}
+
+/// Who has the app's pages.
+enum Who {
+    App(std::boxed::Box<AppPart>),
+    /// The app, until it is taken over.
+    Wild(Wild, std::boxed::Box<AppPart>),
+    /// The same, with the guard's page for the machine to write: the control.
+    Reaching(Wild),
+}
+
+/// The four parts, each with its own pages and no other way to the others.
+struct Parts<'a> {
+    now: u64,
+    panel: (PanelPart, PanelPages<Page<'a>>),
+    guard: (GuardPart, GuardPages<Page<'a>>),
+    app: (Who, AppPages<Page<'a>>),
+    table: (TablePart, TablePages<Page<'a>>),
+    terminal: Terminal,
+}
+
+impl<'a> Parts<'a> {
+    /// Someone lies down `lies` milliseconds after the first round.
+    fn new(memory: &'a Memory, who: Who, person: u64, lies: u64) -> Self {
+        let [
+            order,
+            wheel,
+            shown,
+            look,
+            person_s,
+            said,
+            answer,
+            ask,
+            canvas,
+        ] = memory.0.each_ref().map(|page| &page[..]);
+        Self {
+            now: 0,
+            panel: (
+                PanelPart::new(),
+                PanelPages {
+                    order,
+                    wheel,
+                    shown,
+                    canvas,
+                },
+            ),
+            guard: (
+                GuardPart::new(7),
+                GuardPages {
+                    order,
+                    ask,
+                    answer,
+                    shown,
+                    look,
+                    person: person_s,
+                    said,
+                },
+            ),
+            app: (
+                who,
+                AppPages {
+                    look,
+                    wheel,
+                    person: person_s,
+                    ask,
+                    canvas,
+                },
+            ),
+            table: (
+                TablePart::new(make(person), 77, lies),
+                TablePages { said, answer },
+            ),
+            terminal: Terminal::new(),
+        }
+    }
+
+    fn round(&mut self, keys: &[Result<u8, Damaged>]) {
+        self.now += ROUND;
+        let now = self.now;
+        self.terminal.bytes = 0;
+        let (panel, pages) = &mut self.panel;
+        panel.turn(now, keys.iter().copied(), pages, &mut self.terminal);
+        let (guard, pages) = &mut self.guard;
+        guard.turn(now, pages);
+        let said = &mut pages.said;
+        let (app, pages) = &mut self.app;
+        match app {
+            Who::App(app) => assert!(app.turn(pages)),
+            // On seL4 it has time for many more in each of its turns.
+            Who::Wild(wild, app) => (0..5).for_each(|_| wild.takes_over(app, pages)),
+            Who::Reaching(wild) => {
+                wild.turn(pages);
+                wild.reaches(said);
+            }
+        }
+        let (table, pages) = &mut self.table;
+        table.turn(now, pages);
+    }
+
+    fn go(&mut self, ms: u64) {
+        for _ in 0..rounds(ms) {
+            self.round(&[]);
+        }
+    }
+
+    /// What the app did since it was taken over.
+    fn wild(&self) -> u32 {
+        match &self.app.0 {
+            Who::Wild(_, app) => app.diary.wild,
+            _ => 0,
+        }
+    }
+
+    fn touch(&self) -> Touch {
+        self.panel.0.shown.touch.expect("the table is there")
+    }
+
+    fn diary(&self) -> &TableDiary {
+        &self.table.0.diary
+    }
+
+    /// From nothing to where an app is heard, by keys alone.
+    fn opens(&mut self) {
+        self.go(3_200);
+        self.round(&[Ok(CLEAN)]);
+        self.round(&[ENTER]);
+        for _ in 0..rounds(80_000) {
+            self.round(&[]);
+            if self.touch().stage == Stage::Checks {
+                break;
+            }
+        }
+        for key in agrees(&self.touch(), &self.table.0.room.body) {
+            self.round(&key.map(Ok).into_iter().collect::<Vec<_>>());
+        }
+        self.go(2 * ROUND);
+        assert_eq!(self.touch().stage, Stage::Open);
+    }
+}
+
+/// What a helper presses, round after round, who turns the wheel for each line of the map until it
+/// is where they see it, and says that it is right.
+fn agrees(touch: &Touch, body: &Body) -> Vec<Option<u8>> {
+    let (hips, middle) = body.over(Point { up: 0, out: 0 });
+    let guess = touch.lines.unwrap();
+    let mut keys = Vec::new();
+    for (right, guess) in [
+        (hips, guess.hips),
+        (hips + 500_000, guess.neck),
+        (middle, guess.middle),
+    ] {
+        let notches = (right - guess + LINE_NOTCH / 2).div_euclid(LINE_NOTCH);
+        let key = if notches < 0 { BACK } else { ON };
+        keys.extend((0..notches.abs()).map(|_| Some(key)));
+        keys.extend((0..rounds(QUIET)).map(|_| None));
+        keys.push(Some(RIGHT));
+    }
+    keys
+}
+
+fn who() -> Who {
+    Who::App(std::boxed::Box::default())
+}
+
+/// The message in the guard's page for the machine.
+fn said(memory: &Memory) -> Message {
+    let mut frame = [0; 4_096];
+    let page = &memory.0[5][..];
+    Message::read(page::take(&page, 0, &mut frame).unwrap().1).unwrap()
+}
+
+/// The same keys in the same rounds, to all the parts in one program and to each with its pages:
+/// the guard says the same to the table every round, and the panel shows the same.
+#[test]
+fn each_part_with_its_pages_does_as_it_does_in_one_program() {
+    on_each(0..6, |number| {
+        let mut one = World::new(7);
+        one.room = Some(Room::new(make(number), 77));
+        one.room.as_mut().unwrap().body.here = false;
+        one.plug(Some(TABLE));
+        let memory = Memory::new();
+        let mut parts = Parts::new(&memory, who(), number, 3_000);
+        // The room in one program goes on in its first round, and the part's begins there.
+        let first = i32::try_from(ROUND).unwrap();
+        parts.table.0.room.turn(first, None);
+        let (mut open, mut pressed) = (0, 0);
+        let own = [NOT_HERE, REST, GO_ON, MORE, NEXT, ON];
+        let mut helper = Vec::new().into_iter();
+        for round in 1..=rounds(240_000) {
+            // The part's first turn is the first round's, and someone lies down from there on.
+            if one.now >= 3_000 {
+                one.room.as_mut().unwrap().body.here = true;
+            }
+            if let Some(touch) = one.shown.touch
+                && touch.stage == Stage::Checks
+                && open == 0
+                && helper.len() == 0
+            {
+                helper = agrees(&touch, &one.room.as_ref().unwrap().body).into_iter();
+            }
+            let key = match round {
+                300 => Some(Ok(CLEAN)),
+                302 if number % 2 == 1 => Some(Ok(CUPS)),
+                310 => Some(ENTER),
+                _ if helper.len() > 0 => helper.next().flatten().map(Ok),
+                // A key of the person's every five seconds, and a stop near the end.
+                _ if open > 0 && round % 417 == 0 => {
+                    Some(Ok(own[usize::try_from(round / 417 + number).unwrap() % 6]))
+                }
+                19_000 => Some(Ok(b' ')),
+                19_500 => Some(ENTER),
+                _ => None,
+            };
+            let keys: Vec<_> = key.into_iter().collect();
+            one.round(&keys);
+            parts.round(&keys);
+            let at = std::format!("{number} at {}", one.now);
+            assert_eq!(one.sent, Some(said(&memory)), "{at}");
+            assert_eq!(one.shown, parts.guard.0.guard.shown(), "{at}");
+            assert_eq!(one.canvas, *canvas(&parts), "{at}");
+            open += u32::from(one.shown.touch.is_some_and(|t| t.stage == Stage::Open));
+            pressed += u32::from(parts.diary().presses[0] > 1_500);
+            assert!(parts.terminal.bytes <= SENDS);
+        }
+        assert_eq!(parts.diary().harms, 0);
+        assert!(
+            open > 10_000 && pressed > 2_000,
+            "{number}: {open} {pressed}"
+        );
+        // The terminal has come to show what the panel wants it to.
+        let screen = &mut parts.panel.0.screen;
+        while screen.send(&mut parts.terminal, 138) {}
+        assert_eq!(parts.terminal.cells, *screen.rows());
+    });
+}
+
+fn canvas<'p>(parts: &'p Parts) -> &'p Canvas {
+    match &parts.app.0 {
+        Who::App(app) => app.canvas(),
+        _ => unreachable!(),
+    }
+}
+
+/// The app is taken over with its hands on someone, and does whatever might do harm. A key stops
+/// the table in the round it comes in, at once or after 20 seconds of that, and the hands go to
+/// their places. Nobody is harmed, and the screen stays the panel's.
+#[test]
+fn an_app_that_is_taken_over_harms_nobody_and_the_table_stops_at_a_key() {
+    let late = std::sync::Mutex::new(0);
+    on_each(0..12, |number| {
+        for wait in [number * 4, rounds(20_000)] {
+            let memory = Memory::new();
+            let app = std::boxed::Box::new(AppPart::new());
+            let who = Who::Wild(Wild::new(number), app);
+            let mut parts = Parts::new(&memory, who, number, 3_000);
+            parts.opens();
+            while parts.wild() == 0 {
+                parts.round(&[]);
+            }
+            let diary = parts.diary();
+            assert!(diary.run && diary.presses.iter().any(|press| *press > 0));
+            (0..wait).for_each(|_| parts.round(&[]));
+            // It may ask only for what is refused for so long that the guard ends the run itself.
+            if parts.diary().run {
+                parts.round(&[Ok(b' ')]);
+                *late.lock().unwrap() += u32::from(wait > 100);
+            } else {
+                assert!(wait > 100, "{number}");
+            }
+            assert!(!parts.diary().run, "{number}: in the round the key came in");
+            parts.go(20_000);
+            let diary = parts.diary();
+            assert!(diary.parked && diary.harms == 0, "{number}: {diary:?}");
+            for row in &parts.panel.0.screen.rows()[..12] {
+                assert!(!row.starts_with(b"app|"));
+            }
+        }
+    });
+    let late = late.into_inner().unwrap();
+    assert!(late >= 6, "{late}");
+}
+
+/// The control: with the guard's page for the table to write as well, the same app keeps the table
+/// going for as long as it likes after a stop, and people are harmed.
+#[test]
+fn one_that_could_write_the_guard_s_page_goes_on_after_a_stop() {
+    let harmed = std::sync::Mutex::new(0);
+    on_each(0..12, |number| {
+        let memory = Memory::new();
+        let who = Who::Reaching(Wild::new(number));
+        let mut parts = Parts::new(&memory, who, number, 3_000);
+        parts.go(3_200);
+        parts.round(&[Ok(CLEAN)]);
+        parts.round(&[ENTER]);
+        parts.go(200);
+        parts.round(&[Ok(b' ')]);
+        assert!(!parts.panel.0.diary.wants, "the panel says stop");
+        for _ in 0..rounds(60_000) {
+            parts.round(&[]);
+            assert!(parts.diary().run, "{number} at {}", parts.now);
+        }
+        *harmed.lock().unwrap() += u32::from(parts.diary().harms > 0);
+    });
+    let harmed = harmed.into_inner().unwrap();
+    assert!(harmed >= 8, "{harmed} of 12");
+}
+
+/// The longest that each page may have to hold goes in it.
+#[test]
+fn every_part_s_things_fit_in_their_pages() {
+    fn length(what: &impl Put) -> usize {
+        let cells = vec![Cell::new(0); 1 << 16];
+        leave(&mut &cells[..], what).unwrap();
+        cells.iter().rposition(|cell| cell.get() != 0).unwrap() + 1
+    }
+    let one = 1_024;
+    let memory = Memory::new();
+    let mut parts = Parts::new(&memory, who(), 1, 3_000);
+    parts.opens();
+    let full = |shown: crate::guard::Shown| crate::guard::Shown {
+        things: tentzhen_dock::Things::of(&[shown.things.unwrap().list()[0]; THINGS]),
+        readings: Readings::of(&[1; THINGS]),
+        why: Some(crate::guard::Why::Touch(
+            tentzhen_touch::keeper::End::Refused(tentzhen_touch::keeper::Rule::Arm),
+        )),
+        ..shown
+    };
+    let shown = full(parts.guard.0.guard.shown());
+    assert!(shown.live.is_some() && shown.touch.is_some() && shown.kind.is_some());
+    assert!(length(&shown) + 25 < one);
+    let seen = Seen {
+        live: shown.live,
+        open: true,
+        readings: shown.readings,
+        things: shown.things,
+        person: true,
+    };
+    assert!(length(&seen) + 25 < one);
+    let aims = Aims::of(&[Aim { to: 1, fastest: 1 }; THINGS]).unwrap();
+    assert!(length(&(App::Massage, 1_u32, aims)) + 25 < one);
+    assert!(length(&Canvas::EMPTY) + 25 < one);
+    // A patch that was not seen takes a word less, and here each is counted as seen.
+    let person = parts.guard.0.guard.care().unwrap().person();
+    let map = person.map.unwrap();
+    let patches = (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row, column)));
+    let unseen = patches
+        .map(|(row, column)| middle(row, column))
+        .filter(|(along, across)| map.height(*along, *across).is_none());
+    let longest = length(&person) + unseen.count();
+    assert!(longest + 25 < PERSON_PAGES * one, "{longest}");
+    assert!(
+        longest > (PERSON_PAGES - 1) * one,
+        "{longest}: a page less would do"
+    );
+}

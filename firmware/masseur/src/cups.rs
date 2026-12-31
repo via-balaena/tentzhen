@@ -5,6 +5,8 @@
 //! Between two places they lie on the skin with their vents open, and don't pull as they go: by the
 //! guard's account the lotion has soaked in by now, and a cup that pulls drags dry skin.
 
+use core::task::{Poll, ready};
+
 use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
 use tentzhen_touch::had::{FLAT, FULL, Had};
@@ -12,8 +14,9 @@ use tentzhen_touch::keeper::{DRAWN, pull};
 use tentzhen_touch::map::{Area, covered};
 
 use crate::both::{self, Refusal, Refused, SIDES};
+use crate::finder::{Finder, Ways};
 use crate::hand::{self, Goal, REST};
-use crate::strokes::Lane;
+use crate::strokes::{Lane, NEAREST};
 use crate::{DOZES, Sees, TURN};
 
 /// How fast it draws and lets go, in pascals each second.
@@ -45,6 +48,7 @@ const SPEED: u32 = 30_000;
 pub struct Cups {
     /// Where the places are. `None` until it has looked for them.
     lane: Option<Lane>,
+    finder: Finder,
     /// Whether they go up, and which place it is from the end they began at.
     up: bool,
     place: i32,
@@ -68,6 +72,7 @@ impl Cups {
     pub const fn new() -> Self {
         Self {
             lane: None,
+            finder: Finder::new(),
             up: true,
             place: 0,
             ms: 0,
@@ -99,14 +104,12 @@ impl Cups {
 
     /// Where both hands are to be now, or `None` once it is over.
     pub fn turn(&mut self, sees: &Sees) -> Option<[HandWanted; HANDS]> {
-        match self.refused.turn(sees) {
+        match self.refused.turn(sees, self.lane.is_none()) {
             Refusal::Begins => self.looks_again(sees),
             Refusal::Enough => self.goes_on(),
             Refusal::Goes | Refusal::None => {}
         }
-        if self.lane.is_none() {
-            self.finds(sees);
-        }
+        let looks = self.looks(sees);
         if !sees.cups || sees.awake_for <= DOZES {
             self.next();
         }
@@ -119,6 +122,9 @@ impl Cups {
         self.ms = 0;
         if self.over {
             return None;
+        }
+        if looks.is_pending() {
+            return Some(both::rest(sees));
         }
         let goals = self.goals(sees)?;
         if !both::are_there(sees, &goals) {
@@ -238,22 +244,29 @@ impl Cups {
         }
     }
 
-    /// The longest lane there is, from the end that the hands are nearer to.
-    fn finds(&mut self, sees: &Sees) {
-        self.lane = Lane::longest(sees.map, Tool::Cup, REST);
-        if let Some(lane) = self.lane {
-            let at = sees.along(0);
-            self.up = at - lane.along.0 < lane.along.1 - at;
+    /// Looks on for the longest lane there is, if it has none, to go from the end that the hands
+    /// are nearer to.
+    pub fn looks(&mut self, sees: &Sees) -> Poll<()> {
+        if self.lane.is_none() {
+            self.finder.turn(sees.map);
+            let ways = Ways::from(Tool::Cup, REST, NEAREST);
+            self.lane = ready!(self.finder.longest(sees.map, 0, ways));
+            if let Some(lane) = self.lane {
+                let at = sees.along(0);
+                self.up = at - lane.along.0 < lane.along.1 - at;
+            }
+            self.place = 0;
         }
-        self.place = 0;
+        Poll::Ready(())
     }
 
     /// Something was refused: the person may have said "not here", and then the lane is another.
     /// The guard has the cups let go.
     fn looks_again(&mut self, sees: &Sees) {
         self.more = false;
-        if self.lane != Lane::longest(sees.map, Tool::Cup, REST) {
-            self.finds(sees);
+        let bears = |lane: Lane| lane.bears(sees.map, Tool::Cup, REST);
+        if !self.lane.is_some_and(bears) {
+            (self.lane, self.finder) = (None, Finder::new());
         }
     }
 

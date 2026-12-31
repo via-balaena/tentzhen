@@ -609,6 +609,7 @@ fn a_place_that_has_had_a_lot_is_not_squeezed() {
             had: &had,
             ..all.sees()
         };
+        while kneading.looks(&sees).is_pending() {}
         kneading.turn(&sees).map(|_| kneading.says())
     };
     let [one, other] =
@@ -627,6 +628,7 @@ fn kneading_that_is_refused_ends() {
     all.until_kneading();
     for (always, most) in [(true, 5_000), (false, 40 * TURN)] {
         let (mut kneading, mut ms, mut said) = (Kneading::new(), 0, BTreeSet::new());
+        while kneading.looks(&all.sees()).is_pending() {}
         while kneading
             .turn(&Sees {
                 refused: (always || ms % (2 * TURN) == 0).then_some(Rule::Where),

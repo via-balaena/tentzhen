@@ -1,0 +1,13 @@
+[package]
+name = "tentzhen-pages"
+version = "0.0.0"
+description = "What one part of the brain leaves for another in a page they share, as bytes: one list of a thing's fields for both the writing and the reading, and a reader that takes any bytes there may be"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# The page itself, with its count, is step 4's. The dock's things go through pages too.
+[dependencies]
+tentzhen-dock = { path = "../dock" }
+tentzhen-ninep = { path = "../ninep" }

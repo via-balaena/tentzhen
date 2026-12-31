@@ -8,12 +8,15 @@
 //! It doesn't say that anything is a knot. Someone who has none gets as many slow presses, and both
 //! sides get the same.
 
+use core::task::{Poll, ready};
+
 use tentzhen_dock::Aim;
 use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
 use tentzhen_touch::had::{FULL, Had};
 use tentzhen_touch::map::{Area, Map, covered};
 
 use crate::both::{self, NEAR, Refusal, Refused, SIDES};
+use crate::finder::{Finder, Ways};
 use crate::hand::{self, Goal};
 use crate::strokes::Lane;
 use crate::{DOZES, Sees, TURN};
@@ -137,6 +140,11 @@ pub struct Knots {
     lines: Option<[Option<Lane>; LINES]>,
     /// What the other hand rests with, and where.
     rest: Option<(Tool, Spot)>,
+    /// The place on the top of the shoulder.
+    top: Option<Spot>,
+    /// Whether all of those are to be looked for anew.
+    changed: bool,
+    finder: Finder,
     /// The hand that has the tip.
     on: usize,
     up: bool,
@@ -175,6 +183,9 @@ impl Knots {
         Self {
             lines: None,
             rest: None,
+            top: None,
+            changed: false,
+            finder: Finder::new(),
             on: 0,
             up: true,
             doing: Doing::Feels(0, 0),
@@ -225,13 +236,16 @@ impl Knots {
 
     /// Where both hands are to be now, or `None` once it is over.
     pub fn turn(&mut self, sees: &Sees) -> Option<[HandWanted; HANDS]> {
-        match self.refused.turn(sees) {
-            Refusal::Begins => self.looks_again(sees),
+        match self
+            .refused
+            .turn(sees, self.lines.is_none() || self.changed)
+        {
+            Refusal::Begins => self.begins_again(sees),
             Refusal::Enough => self.goes_to_the_other_side(sees),
             Refusal::Goes | Refusal::None => {}
         }
-        if self.lines.is_none() {
-            self.looks_again(sees);
+        if !self.over && self.looks(sees).is_pending() {
+            return Some(both::rest(sees));
         }
         if self.over && self.ms == 0 {
             return None;
@@ -405,7 +419,7 @@ impl Knots {
     /// How strongly it shakes now. Nobody who may be asleep is shaken.
     fn shaken(&mut self, sees: &Sees) -> i32 {
         let under = sees.under(self.on);
-        let place = sees.map.most(&under, Tool::Tip.reach());
+        let place = crate::most(sees.map, &under, Tool::Tip.reach());
         let may = place.is_some_and(|most| most.force >= 60_000)
             && sees.awake_for > DOZES
             && !self.eases
@@ -451,7 +465,7 @@ impl Knots {
     fn goes_to_line(&mut self, line: usize, sees: &Sees) {
         let Some(line) = (line..LINES).find(|line| self.lane(*line).is_some()) else {
             self.spots = self.tightest();
-            self.spots[BY_FEEL] = top(sees.map);
+            self.spots[BY_FEEL] = self.top;
             self.goes_to_press(0, sees);
             return;
         };
@@ -523,14 +537,51 @@ impl Knots {
         Some(i64::from(felt(place)?) * 1_000 / i64::from(softest))
     }
 
-    /// The lines as they are now, and this place anew.
-    fn looks_again(&mut self, sees: &Sees) {
-        let line = |from| Lane::longest_from(sees.map, Tool::Tip, HARDEST, from);
-        let near = line(LINES_APART);
-        let lines = [near, near.and_then(|near| line(near.out + LINES_APART))];
-        self.rest = near.and_then(|near| rests(sees.map, near.out));
-        let changed = self.lines.replace(lines) != Some(lines);
+    /// This place anew, and all the others too if a line or the other hand's place is no more. The
+    /// top of the shoulder is looked at when it is to be pressed.
+    fn begins_again(&mut self, sees: &Sees) {
         self.begins();
+        let line = |lane: &Lane| lane.bears(sees.map, Tool::Tip, HARDEST);
+        let rest = |(tool, spot): (Tool, Spot)| {
+            let lane = Lane {
+                along: (spot.along, spot.along),
+                out: spot.out,
+            };
+            lane.bears(sees.map, tool, hand::REST)
+        };
+        if self.lines.iter().flatten().flatten().all(line) && self.rest.is_none_or(rest) {
+            self.goes_by(sees, false);
+        } else {
+            (self.changed, self.finder) = (true, Finder::new());
+        }
+    }
+
+    /// Looks on for the lines and the other places, if it has none or they are others now.
+    pub fn looks(&mut self, sees: &Sees) -> Poll<()> {
+        if self.lines.is_none() || self.changed {
+            let (finder, map) = (&mut self.finder, sees.map);
+            let ways = |from| Ways::from(Tool::Tip, HARDEST, from);
+            finder.turn(map);
+            let near = ready!(finder.longest(map, 0, ways(LINES_APART)));
+            let (mut far, mut rest) = (None, None);
+            if let Some(near) = near {
+                far = ready!(finder.longest(map, 1, ways(near.out + LINES_APART)));
+                rest = ready!(rests(finder, map, near.out));
+            }
+            self.top = ready!(top(finder, map));
+            (self.rest, self.changed) = (rest, false);
+            let lines = [near, far];
+            let changed = self.lines.replace(lines) != Some(lines);
+            self.begins();
+            self.goes_by(sees, changed);
+            self.over |= lines == [None; LINES];
+        }
+        Poll::Ready(())
+    }
+
+    /// Goes on with what is still there of the places it was to press, or from the first line if
+    /// the lines have changed.
+    fn goes_by(&mut self, sees: &Sees, changed: bool) {
         let bears = |spot: &Spot| {
             let across = sees.map.lines().middle + SIDES[self.on] * spot.out;
             let there = Area {
@@ -546,32 +597,36 @@ impl Knots {
             // What was felt so far is of other places than these lines'.
             self.goes_to_line(0, sees);
         }
-        self.over |= lines == [None; LINES];
     }
 }
 
 /// Where a hand rests while the other works as near the spine as this: with a broad pad, or with
 /// the tip if there is no room for that, in the middle of the longest way there is.
-fn rests(map: &Map, near: i32) -> Option<(Tool, Spot)> {
-    let on = |tool| {
-        let lane = Lane::longest_from(map, tool, hand::REST, FAR - near)?;
-        let along = i32::midpoint(lane.along.0, lane.along.1);
-        let out = lane.out;
-        Some((tool, Spot { along, out }))
-    };
-    on(Tool::Broad).or_else(|| on(Tool::Tip))
+fn rests(finder: &mut Finder, map: &Map, near: i32) -> Poll<Option<(Tool, Spot)>> {
+    for (which, tool) in [(2, Tool::Broad), (3, Tool::Tip)] {
+        let ways = Ways::from(tool, hand::REST, FAR - near);
+        if let Some(lane) = ready!(finder.longest(map, which, ways)) {
+            let along = i32::midpoint(lane.along.0, lane.along.1);
+            let out = lane.out;
+            return Poll::Ready(Some((tool, Spot { along, out })));
+        }
+    }
+    Poll::Ready(None)
 }
 
 /// The highest place on the top of a shoulder that bears a moderate press, on both sides alike.
-fn top(map: &Map) -> Option<Spot> {
-    let outs = (LINES_APART..130_000).step_by(5_000).rev();
-    let highest = |out| Lane::each_at(map, Tool::Tip, MODERATE, out).last();
-    let spots = outs.filter_map(highest).map(|lane| Spot {
+fn top(finder: &mut Finder, map: &Map) -> Poll<Option<Spot>> {
+    let ways = Ways {
+        by: 5_000,
+        ..Ways::from(Tool::Tip, MODERATE, LINES_APART)
+    };
+    let tops = map.lines().neck - TOPS;
+    let height = |lane: &Lane| (lane.along.1 > tops).then_some(lane.along.1);
+    let lane = ready!(finder.best(map, 4, ways, height));
+    Poll::Ready(lane.map(|lane| Spot {
         along: lane.along.1,
         out: lane.out,
-    });
-    let on_top = |spot: &Spot| spot.along > map.lines().neck - TOPS;
-    spots.filter(on_top).max_by_key(|spot| spot.along)
+    }))
 }
 
 fn still(to: i32) -> Aim {

@@ -12,11 +12,13 @@
 //! - [`screen`]: what the person sees, sent a few bytes at a time;
 //! - [`pretend`]: two of the machines, which are made up, as the massage table is
 //!   (`firmware/massage`);
+//! - [`parts`] and [`outside`]: each part with the pages it shares with the others, as it runs in a
+//!   partition of its own; and [`wild`], an app that was taken over;
 //! - [`world`]: all of them in one program, a turn each, for the tests and for playing with on a
 //!   computer (`cargo run -p tentzhen-menu --example play`).
 //!
-//! In [`world`] nothing keeps the parts apart but this program's own manners. That is seL4's to do,
-//! and no partition runs these yet.
+//! In [`world`] nothing keeps the parts apart but this program's own manners. That is seL4's to do
+//! (`riscv-computer/brain`).
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -25,10 +27,13 @@ pub mod apps;
 pub mod care;
 pub mod guard;
 pub mod kinds;
+pub mod outside;
 pub mod panel;
+pub mod parts;
 pub mod path;
 pub mod pretend;
 pub mod screen;
+pub mod wild;
 pub mod world;
 
 #[cfg(test)]

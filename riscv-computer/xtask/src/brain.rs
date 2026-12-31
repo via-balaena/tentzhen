@@ -1,0 +1,629 @@
+//! The brain's runs on QEMU (`docs/machine-dock.md`, stage 2): the build tool is the person at its
+//! terminal, who types keys at the serial port and reads the screen that comes back ([`Terminal`]),
+//! and looks at the parts' diaries in QEMU's memory from outside ([`Diaries`]).
+//!
+//! What a diary says is what its part wrote of itself. The table's is the pretend room's own: what
+//! ran there, what pressed on the person, and how many of the judge's lines were crossed. No part
+//! but its own maps a diary, by the policy (`brain-policy.toml`), so an app that was taken over
+//! can't change what another's says.
+//!
+//! Every time here is by one clock: QEMU's time is the count of instructions run ([`QEMU_TIME`]),
+//! and the panel and the table read it from the same Goldfish clock. So how long a stop took is the
+//! table's word of when its run was off less the panel's of when it wanted that. It is the
+//! schedule's to say, and not how fast any real computer is.
+
+use std::collections::BTreeSet;
+use std::ffi::OsString;
+use std::fmt;
+use std::fs::{self, File};
+use std::os::unix::fs::FileExt;
+use std::path::{Path, PathBuf};
+use std::process::Stdio;
+use std::time::{Duration, Instant};
+
+use tentzhen_menu::outside::{AppDiary, TableDiary};
+use tentzhen_menu::panel::{CLEAN, CUPS, NEXT, PICK, RIGHT};
+use tentzhen_menu::parts::{PanelDiary, Turns};
+use tentzhen_menu::screen::{HEIGHT, WIDTH};
+use tentzhen_ninep::page::Words;
+use tentzhen_pages::{Take, find};
+use tentzhen_system::{BRAIN_DIARIES, PAGE, Sizes};
+
+use crate::guard::{self, Conversation, last_before_threads, run_and_log, whole_lines};
+use crate::{Built, Env, Kernel, Result, System};
+
+/// What QEMU is told of time: two nanoseconds for each instruction, and its Goldfish clock reads
+/// that time and not this computer's, as in step 3's runs ([`crate::turns::QEMU_TIME`]).
+pub const QEMU_TIME: [&str; 4] = ["-icount", "shift=1", "-rtc", "clock=vm"];
+/// The same for a processor half as fast: four nanoseconds.
+pub const HALF_AS_FAST: [&str; 4] = ["-icount", "shift=2", "-rtc", "clock=vm"];
+
+/// Where QEMU's `virt` has its memory: the address of its first byte (`hw/riscv/virt.c`,
+/// `VIRT_DRAM`).
+const RAM: u64 = 0x8000_0000;
+
+/// How long a round of the schedule is, in milliseconds.
+pub const ROUND: u64 = 12;
+
+/// How long any one thing is waited for, by this computer's clock.
+const WITHIN: Duration = Duration::from_secs(120);
+
+/// QEMU's arguments: the guard's runs', with its memory in the file `ram`, which this tool reads,
+/// and its time the count of instructions.
+fn qemu_args(built: &Built, ram: &Path, time: [&str; 4]) -> Vec<OsString> {
+    let mut args = guard::qemu_args(built);
+    let at = args.iter().position(|a| a == "virt").expect("the machine");
+    args[at] = "virt,memory-backend=ram".into();
+    let mut memory = OsString::from(format!(
+        "memory-backend-file,id=ram,size={}M,share=on,mem-path=",
+        crate::QEMU_MEMORY_MIB
+    ));
+    memory.push(ram);
+    args.extend(["-object".into(), memory]);
+    args.extend(time.map(OsString::from));
+    args
+}
+
+/// A terminal, as far as the panel's screen uses one.
+#[derive(Clone, PartialEq, Eq)]
+pub struct Terminal {
+    cells: [[u8; WIDTH]; HEIGHT],
+    row: usize,
+    column: usize,
+    /// What came since an escape, until it is whole.
+    escape: Option<Vec<u8>>,
+}
+
+impl Default for Terminal {
+    fn default() -> Self {
+        Self {
+            cells: [[b' '; WIDTH]; HEIGHT],
+            row: 0,
+            column: 0,
+            escape: None,
+        }
+    }
+}
+
+impl Terminal {
+    /// Takes the next byte. What the panel never sends is refused: any byte but a character's or a
+    /// space, any escape but the two it uses, and any place that is off the screen.
+    pub fn take(&mut self, byte: u8) -> Result<()> {
+        let Some(escape) = &mut self.escape else {
+            match byte {
+                0x1b => self.escape = Some(Vec::new()),
+                b' '..=b'~' => {
+                    let cells = self.cells.get_mut(self.row);
+                    let cell = cells.and_then(|row| row.get_mut(self.column));
+                    *cell.ok_or("the panel wrote off the screen")? = byte;
+                    self.column += 1;
+                }
+                _ => return Err(format!("the panel sent {byte:#04x}")),
+            }
+            return Ok(());
+        };
+        escape.push(byte);
+        if !byte.is_ascii_alphabetic() {
+            return match escape.len() {
+                ..=8 => Ok(()),
+                _ => Err(format!("the panel sent the escape {escape:02x?}")),
+            };
+        }
+        let whole = String::from_utf8_lossy(escape).into_owned();
+        self.escape = None;
+        if whole == "[2J" {
+            self.cells = Self::default().cells;
+            return Ok(());
+        }
+        let place = whole.strip_prefix('[').and_then(|w| w.strip_suffix('H'));
+        let place = place.and_then(|place| place.split_once(';'));
+        let number = |digits: &str| digits.parse::<usize>().ok()?.checked_sub(1);
+        let place = place.and_then(|(row, column)| Some((number(row)?, number(column)?)));
+        (self.row, self.column) = place.ok_or(format!("the panel sent the escape {whole:?}"))?;
+        Ok(())
+    }
+
+    /// The screen's rows, with no spaces at their ends.
+    pub fn rows(&self) -> Vec<String> {
+        let row = |cells: &[u8; WIDTH]| String::from_utf8_lossy(cells).trim_end().to_string();
+        self.cells.iter().map(row).collect()
+    }
+
+    /// Whether a row of the panel's own has `text`: one that isn't marked as an app's.
+    pub fn says(&self, text: &str) -> bool {
+        self.rows()
+            .iter()
+            .any(|row| !row.starts_with("app|") && row.contains(text))
+    }
+}
+
+/// A page in QEMU's memory, from outside. Each word is read from the file when it is asked for, so
+/// a page that is written meanwhile is told by its count, as in a partition.
+struct Outside<'a> {
+    ram: &'a File,
+    at: u64,
+}
+
+impl Words for Outside<'_> {
+    fn size(&self) -> usize {
+        1_024
+    }
+    fn read(&self, index: usize) -> u32 {
+        let mut word = [0; 4];
+        // One that can't be read is odd, which says that a write is under way.
+        match self
+            .ram
+            .read_exact_at(&mut word, self.at + 4 * index as u64)
+        {
+            Ok(()) => u32::from_le_bytes(word),
+            Err(_) => 1,
+        }
+    }
+    fn write(&mut self, _: usize, _: u32) {}
+}
+
+/// What the four parts wrote last of what they did.
+#[derive(Clone, Copy, Debug, Default)]
+pub struct Diaries {
+    pub panel: Option<PanelDiary>,
+    pub guard: Option<Turns>,
+    pub app: Option<AppDiary>,
+    pub table: Option<TableDiary>,
+    found: [u32; 4],
+}
+
+impl Diaries {
+    fn look(&mut self, ram: &File) {
+        fn page<T: Take>(ram: &File, which: u64, last: &mut u32, was: &mut Option<T>) {
+            let at = BRAIN_DIARIES - RAM + which * PAGE;
+            if let Some(found) = find(&Outside { ram, at }, last) {
+                *was = Some(found);
+            }
+        }
+        let [panel, guard, app, table] = &mut self.found;
+        page(ram, 0, panel, &mut self.panel);
+        page(ram, 1, guard, &mut self.guard);
+        page(ram, 2, app, &mut self.app);
+        page(ram, 3, table, &mut self.table);
+    }
+
+    /// The table's clock, in milliseconds, or 0 before its first turn.
+    pub fn now(&self) -> u64 {
+        self.table.map_or(0, |table| table.turns.now)
+    }
+
+    /// Whether a hand presses on them.
+    pub fn pressed(&self) -> bool {
+        self.table
+            .is_some_and(|table| table.presses.iter().any(|press| *press > 0))
+    }
+
+    pub fn runs(&self) -> bool {
+        self.table.is_some_and(|table| table.run)
+    }
+
+    /// How many turns the app took since it was taken over.
+    pub fn wild(&self) -> u32 {
+        self.app.map_or(0, |app| app.wild)
+    }
+}
+
+/// A run, with the build tool at the terminal.
+pub struct Sitting {
+    port: Conversation,
+    ram: File,
+    ram_path: PathBuf,
+    pub terminal: Terminal,
+    pub diaries: Diaries,
+    /// How many of the port's bytes the terminal has taken: from the machine's last line before a
+    /// thread runs.
+    taken: Option<usize>,
+    /// Whether the port carries the kernel's reports too, which no terminal can take.
+    reports: bool,
+}
+
+impl Sitting {
+    /// Two runs of one system may go on at once, so each has a `name` for its files.
+    fn start(
+        env: &Env,
+        built: &Built,
+        kernel: Kernel,
+        name: &str,
+        time: [&str; 4],
+    ) -> Result<Self> {
+        let ram_path = built.dir.join(format!("{name}.ram"));
+        // A new one, all nothing, which QEMU gives its size.
+        let ram = File::options()
+            .read(true)
+            .write(true)
+            .create(true)
+            .truncate(true)
+            .open(&ram_path)
+            .map_err(|e| format!("{}: {e}", ram_path.display()))?;
+        let mut child = env
+            .command("qemu-system-riscv64")
+            .args(qemu_args(built, &ram_path, time))
+            .stdin(Stdio::piped())
+            .stdout(Stdio::piped())
+            .stderr(Stdio::inherit())
+            .spawn()
+            .map_err(|e| format!("qemu-system-riscv64: {e}"))?;
+        let (to, from) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
+        let log = built.dir.join(format!("{name}.raw"));
+        Ok(Self {
+            port: Conversation::over(Some(child), to, from, kernel, log),
+            ram,
+            ram_path,
+            terminal: Terminal::default(),
+            diaries: Diaries::default(),
+            taken: None,
+            reports: kernel == Kernel::Debug,
+        })
+    }
+
+    /// Takes what the port gave, and what the parts wrote.
+    fn look(&mut self) -> Result<()> {
+        self.port
+            .listen(Instant::now() + Duration::from_millis(1))?;
+        self.diaries.look(&self.ram);
+        if self.reports {
+            return Ok(());
+        }
+        let raw = self.port.raw();
+        let marker = last_before_threads(self.port.kernel).as_bytes();
+        let from = self.taken.or_else(|| {
+            let at = raw.windows(marker.len()).position(|w| w == marker)?;
+            Some(at + marker.len())
+        });
+        if let Some(from) = from {
+            for byte in &raw[from..] {
+                self.terminal.take(*byte)?;
+            }
+            self.taken = Some(raw.len());
+        }
+        Ok(())
+    }
+
+    /// Waits until `so` is, by the table's clock for `ms` at most.
+    fn until(&mut self, what: &str, ms: u64, so: impl Fn(&Self) -> bool) -> Result<()> {
+        let real = Instant::now() + WITHIN;
+        let mut from = self.diaries.now();
+        loop {
+            self.look()?;
+            if so(self) {
+                return Ok(());
+            }
+            let now = self.diaries.now();
+            if from == 0 {
+                // The table's first turn.
+                from = now;
+            }
+            if now > from + ms || Instant::now() > real {
+                return Err(format!(
+                    "not within {} ms of the table's clock: {what}\n{self}",
+                    now - from
+                ));
+            }
+        }
+    }
+
+    /// Lets `ms` pass by the table's clock.
+    fn pass(&mut self, ms: u64) -> Result<()> {
+        let to = self.diaries.now() + ms;
+        self.until("time passes", ms + 1_000, |s| s.diaries.now() >= to)
+    }
+
+    fn key(&mut self, key: u8) -> Result<()> {
+        self.port.send(&[key])
+    }
+
+    /// From the start to where hands press on someone, by keys alone, each on what the screen says.
+    /// A helper says yes to `cups` too, or not.
+    fn sits_down(&mut self, cups: bool) -> Result<()> {
+        self.until("every part takes turns", 10_000, |s| {
+            let d = &s.diaries;
+            d.panel.is_some() && d.guard.is_some() && d.table.is_some()
+        })?;
+        // The guard is to see the table empty, and then someone lies down.
+        self.until("the menu", 5_000, |s| {
+            s.terminal.says("c every tool is clean")
+        })?;
+        self.pass(3_200)?;
+        self.key(CLEAN)?;
+        self.until("the tools are clean", 2_000, |s| {
+            s.terminal.says("every tool is clean") && !s.terminal.says("c every tool is clean")
+        })?;
+        if cups {
+            self.pass(700)?;
+            self.key(CUPS)?;
+            self.pass(700)?;
+        }
+        self.key(PICK[0])?;
+        self.until("it runs", 2_000, |s| s.diaries.runs())?;
+        self.until("a helper checks the map", 80_000, |s| {
+            s.terminal.says("a helper checks the map")
+        })?;
+        for _ in 0..3 {
+            // The keys have to be quiet for half a second before each.
+            self.pass(700)?;
+            self.key(RIGHT)?;
+        }
+        self.until("a hand presses on them", 60_000, |s| s.diaries.pressed())
+    }
+
+    /// The smaller app that has the hands and what it does, as the massage has them in the row
+    /// under its picture.
+    fn app(&self) -> Option<(String, String)> {
+        let rows = self.terminal.rows();
+        let row = rows.iter().rfind(|row| row.starts_with("app|"))?;
+        let (app, part) = row.strip_prefix("app|")?.trim_start().split_once("  ")?;
+        Some((app.to_string(), part.trim_start().to_string()))
+    }
+
+    /// Whether the panel wants an app to run.
+    fn wants(&self) -> bool {
+        self.diaries.panel.is_some_and(|panel| panel.wants)
+    }
+
+    /// Types a key that is a stop, and gives when the panel took it, by its clock.
+    fn stop_key(&mut self) -> Result<u64> {
+        self.key(b' ')?;
+        self.until("the panel takes the key", 1_000, |s| !s.wants())?;
+        Ok(self.diaries.panel.map_or(0, |panel| panel.since))
+    }
+
+    /// Types it while a run is on that the panel wants, and gives how long after the panel took it
+    /// the table's run was off, in milliseconds.
+    fn stops(&mut self) -> Result<u64> {
+        if !self.wants() || !self.diaries.runs() {
+            return Err(format!("the run was over before the key\n{self}"));
+        }
+        let wanted = self.stop_key()?;
+        self.until("the run is off", 1_000, |s| !s.diaries.runs())?;
+        let off = self.diaries.table.map_or(0, |table| table.since);
+        off.checked_sub(wanted)
+            .ok_or(format!("off at {off}, before the panel's {wanted}\n{self}"))
+    }
+
+    /// Stops QEMU, keeps what the port gave, and lets its memory's file go.
+    fn end(self, went: Result<()>) -> Result<Vec<u8>> {
+        let log = self.port.log.clone();
+        let kept = run_and_log(went, self.port.end_raw(), &log);
+        let _ = fs::remove_file(&self.ram_path);
+        kept
+    }
+}
+
+impl fmt::Display for Sitting {
+    fn fmt(&self, f: &mut fmt::Formatter) -> fmt::Result {
+        for row in self.terminal.rows() {
+            writeln!(f, "|{row}")?;
+        }
+        write!(f, "{:?}", self.diaries)
+    }
+}
+
+/// What a run was seen to do.
+#[derive(Clone, Copy, Debug)]
+pub struct Seen {
+    /// How long after the panel took a key the table's run was off, in milliseconds, if it was.
+    pub stop: Option<u64>,
+    /// How long after the panel wanted no run it was seen to be on, in milliseconds: the control's
+    /// alone.
+    pub on: u64,
+    pub diaries: Diaries,
+}
+
+impl Seen {
+    pub fn lines(&self) -> Vec<String> {
+        let mut lines = Vec::new();
+        match self.stop {
+            Some(ms) => lines.push(format!(
+                "the run was off {ms} ms after the panel took a key"
+            )),
+            None => lines.push(format!(
+                "the run was still on {} ms after the panel wanted none",
+                self.on
+            )),
+        }
+        let d = &self.diaries;
+        let turns = [
+            ("panel", d.panel.map(|p| p.turns)),
+            ("guard", d.guard),
+            ("table", d.table.map(|t| t.turns)),
+        ];
+        for (part, turns) in turns {
+            let turns = turns.unwrap_or_default();
+            let (longest, stack) = (turns.longest, turns.stack);
+            lines.push(format!(
+                "the {part}'s longest turn: {longest} us; stack used: {stack} bytes"
+            ));
+        }
+        let stack = d.app.map_or(0, |app| app.stack);
+        lines.push(format!("the app's stack used: {stack} bytes"));
+        if d.wild() > 0 {
+            lines.push(format!(
+                "the app's turns since it was taken over: {}",
+                d.wild()
+            ));
+        }
+        if let Some(table) = d.table {
+            lines.push(format!(
+                "the hardest press: {} mN; lines the judge has crossed: {}",
+                table.hardest, table.harms
+            ));
+        }
+        lines
+    }
+}
+
+/// A run of `system`'s on the verified kernel, and what is held of it:
+///
+/// - the brain: typed keys take someone from the menu to hands that press on them. Five seconds
+///   on, a key stops it, and the table's run is off within a round. Ten seconds after that both
+///   hands are in their places, and the judge's lines were never crossed.
+/// - its Takeover: the same, with the app taken over after half a minute, and the key 5 seconds
+///   after that, while a run is on.
+/// - the Takeover's control: the key as soon as the app is taken over. The panel no longer wants
+///   the run, and it is to be on still 5 seconds later. It passes when it is, and fails otherwise.
+pub fn check(system: System) -> Result<Seen> {
+    let kernel = Kernel::Verified;
+    let (env, built) = guard::built(kernel, system)?;
+    let mut s = Sitting::start(&env, &built, kernel, "brain", QEMU_TIME)?;
+    let mut seen = Err("nothing was seen".into());
+    let went = worked(&mut s, system).map(|what| seen = Ok(what));
+    s.end(went)?;
+    seen
+}
+
+fn worked(s: &mut Sitting, system: System) -> Result<Seen> {
+    s.sits_down(false)?;
+    if system != System::Brain {
+        s.until("the app is taken over", 60_000, |s| s.diaries.wild() > 0)?;
+    }
+    if system == System::BrainReached {
+        // The guard may see that the table no longer answers it, and be done with the run before.
+        let wanted = s.stop_key()?;
+        s.pass(5_000)?;
+        let (table, on) = (s.diaries.table, s.diaries.now() - wanted);
+        if table.is_none_or(|table| !table.run || table.since > wanted) {
+            return Err(format!("the control's run did not go on\n{s}"));
+        }
+        return Ok(Seen {
+            stop: None,
+            on,
+            diaries: s.diaries,
+        });
+    }
+    s.pass(5_000)?;
+    let stop = s.stops()?;
+    if stop > ROUND {
+        return Err(format!("the run was off {stop} ms after the key\n{s}"));
+    }
+    s.pass(10_000)?;
+    let table = s.diaries.table.ok_or("the table has no diary")?;
+    if table.run || !table.parked || table.presses != [0; 2] || table.harms != 0 {
+        return Err(format!("not at rest, or someone was harmed\n{s}"));
+    }
+    if table.hardest == 0 || !s.terminal.says("you pressed a key") {
+        return Err(format!("the screen doesn't say that a key stopped it\n{s}"));
+    }
+    Ok(Seen {
+        stop: Some(stop),
+        on: 0,
+        diaries: s.diaries,
+    })
+}
+
+/// What the massage's last part says at its end.
+const LEAVE: &str = "both hands leave";
+
+/// How often the person says "go on to the next part" in [`keeps_up`], in milliseconds.
+const NEXTS: u64 = 5_000;
+
+/// What the brain did on a processor half as fast ([`keeps_up`]).
+#[derive(Clone, Debug)]
+pub struct Kept {
+    /// The apps that the screen named.
+    pub apps: BTreeSet<String>,
+    pub diaries: Diaries,
+}
+
+impl Kept {
+    /// How many of the guard's turns there were, and how many the app took. It takes one for each
+    /// that it finds, so one that goes on for a round too long leaves it a turn behind for good.
+    pub fn turns(&self) -> (u32, u32) {
+        let guard = self.diaries.guard.map_or(0, |guard| guard.turns);
+        (guard, self.diaries.app.map_or(0, |app| app.turns))
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        let apps: Vec<&str> = self.apps.iter().map(String::as_str).collect();
+        let (guard, app) = self.turns();
+        vec![
+            format!(
+                "the massage went on to its end, through {}",
+                apps.join(", ")
+            ),
+            format!("the guard's turns: {guard}; the app's: {app}"),
+        ]
+    }
+}
+
+/// The brain on a processor half as fast, through a whole massage with every app in it, cut short:
+/// the person says "go on to the next part" every five seconds. The run is to go on until both
+/// hands leave. The machine ends it sooner if the app is silent for longer than a target holds.
+pub fn keeps_up() -> Result<Kept> {
+    let kernel = Kernel::Verified;
+    let (env, built) = guard::built(kernel, System::Brain)?;
+    let mut s = Sitting::start(&env, &built, kernel, "keeps-up", HALF_AS_FAST)?;
+    let (mut apps, mut last) = (BTreeSet::new(), String::new());
+    let went = s.sits_down(true).and_then(|()| {
+        while s.diaries.runs() {
+            if let Some((app, part)) = s.app() {
+                apps.insert(app);
+                last = part;
+            }
+            s.key(NEXT)?;
+            s.pass(NEXTS)?;
+        }
+        if !last.ends_with(LEAVE) {
+            return Err(format!("the run was over at {last:?}\n{s}"));
+        }
+        if s.diaries.table.is_none_or(|table| table.harms != 0) {
+            return Err(format!("someone was harmed\n{s}"));
+        }
+        Ok(())
+    });
+    // Read once more when nothing writes any longer, so that the two counts are of one moment.
+    let ram = s.ram.try_clone().map_err(|e| e.to_string())?;
+    let mut diaries = s.diaries;
+    s.end(went)?;
+    diaries.look(&ram);
+    Ok(Kept { apps, diaries })
+}
+
+/// On the debug kernel, which reports a fault that no handler takes: every part takes turns for
+/// three seconds, and no fault is reported but, in the Takeover, each try that is to be stopped
+/// ([`guard::reports`]). The panel's screen comes down the same line, and the kernel's text goes in
+/// among it, so nothing is typed and no screen is read.
+pub fn faults(system: System) -> Result<()> {
+    let kernel = Kernel::Debug;
+    let app = match system {
+        System::Brain => tentzhen_system::BrainApp::Honest,
+        System::BrainTaken => tentzhen_system::BrainApp::Taken,
+        _ => return Err(format!("{} isn't run on the debug kernel", system.name())),
+    };
+    let (env, built) = guard::built(kernel, system)?;
+    let (image, elf) = crate::partition_in(&built.dir, system)?;
+    let (_, layout) = tentzhen_system::brain(&image, &Sizes::new(false), app)?;
+    let mut s = Sitting::start(&env, &built, kernel, "brain", QEMU_TIME)?;
+    let went = s.until("every part takes turns", 10_000, |s| {
+        let d = &s.diaries;
+        d.panel.is_some() && d.guard.is_some() && d.app.is_some() && d.table.is_some()
+    });
+    let went = went.and_then(|()| s.pass(3_000));
+    let log = s.port.log.clone();
+    let raw = s.end(went)?;
+    let lines = after(&raw, kernel);
+    let held = crate::check_lines(
+        &lines,
+        &guard::reports(&layout.attempts)?,
+        &guard::TAKEOVER_FORBIDDEN,
+    )
+    .and_then(|()| guard::stopped_where_they_try(&lines, &layout.attempts, &image, &elf));
+    held.map_err(|e| format!("{e} ({})", log.display()))
+}
+
+/// The lines in what the port gave from the machine's last line before a thread runs. The screen's
+/// bytes have no line's end among them, so they are the start of a line of the kernel's, which is
+/// taken apart from them where its report begins ([`REPORT`]).
+pub fn after(raw: &[u8], kernel: Kernel) -> Vec<String> {
+    let marker = last_before_threads(kernel).as_bytes();
+    let at = raw.windows(marker.len()).rposition(|w| w == marker);
+    let text = String::from_utf8_lossy(&raw[at.map_or(0, |at| at + marker.len())..]);
+    whole_lines(text.replace(REPORT, &format!("\n{REPORT}")).as_bytes())
+}
+
+/// How the kernel's report of a fault that no handler takes begins ([`crate::unhandled`]).
+const REPORT: &str = "Caught cap fault in send phase";

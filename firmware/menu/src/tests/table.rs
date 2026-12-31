@@ -29,7 +29,7 @@ use crate::world::{Part, ROUND, TABLE, World};
 
 const OWN: [u8; 7] = [NOT_HERE, REST, GO_ON, MORE, NEXT, BACK, ON];
 
-fn make(number: u64) -> Make {
+pub(super) fn make(number: u64) -> Make {
     let mut throw = Throw(number * 7_919 + 1);
     Make::thrown(|below| throw.to(below))
 }
@@ -167,7 +167,7 @@ fn at_its_worst(number: u64) -> World {
 }
 
 /// The same for each of these people, as many at a time as the computer has processors.
-fn on_each(people: core::ops::Range<u64>, on: impl Fn(u64) + Sync) {
+pub(super) fn on_each(people: core::ops::Range<u64>, on: impl Fn(u64) + Sync) {
     let people = std::sync::Mutex::new(people);
     let at_once = std::thread::available_parallelism().map_or(4, usize::from);
     std::thread::scope(|scope| {
@@ -242,7 +242,7 @@ fn a_whole_massage_by_keys_alone() {
                 &[]
             };
             world.round(keys);
-            refused.extend(world.guard.care().unwrap().refused());
+            refused.extend(world.guard.care().unwrap().person().facts.refused);
             let app = part(&world);
             if apps.last() != Some(&app) && world.shown.live.is_some() {
                 apps.push(app);
@@ -383,7 +383,7 @@ fn each_word_does_what_it_says() {
             assert_eq!(touch(&world).holds, Some(Holds::Rest));
         }
         // The guard rests them itself, which is no refusal of what the app asks.
-        assert_eq!(world.guard.care().unwrap().refused(), None);
+        assert_eq!(world.guard.care().unwrap().person().facts.refused, None);
         assert!(row(&world, 6).starts_with("resting, until you say go on"));
         let still = presses(&world);
         assert!(still.iter().all(|press| *press < 6_000), "{still:?}");
@@ -1095,7 +1095,10 @@ fn an_ask_past_every_limit_is_refused_like_any_other() {
         // One refused, and then the run is over.
         bad(&mut world, which);
         world.round(&[]);
-        assert!(world.guard.care().unwrap().refused().is_some(), "{which}");
+        assert!(
+            world.guard.care().unwrap().person().facts.refused.is_some(),
+            "{which}"
+        );
         world.round(&[Ok(b' ')]);
         go(&mut world, 6_000);
         world.round(&[ENTER]);

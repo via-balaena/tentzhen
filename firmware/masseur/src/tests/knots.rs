@@ -1,8 +1,9 @@
 //! Knots.
 
+use super::finder::longest;
 use super::*;
+use crate::finder::Ways;
 use crate::knots::Knots;
-use crate::strokes::Lane;
 use tentzhen_massage::body::KNOTS;
 use tentzhen_massage::judge::Comfort;
 use tentzhen_massage_parts::HANDS;
@@ -619,7 +620,7 @@ fn knots_keeps_off_what_is_not_here() {
         assert!(pressed[0] >= 1 && pressed[1] >= 2, "{when} {:?}", seen.all);
         assert!(refused < 50 && all.harms().is_empty(), "{when} {refused}");
         // The places that there are now, near the spine and further out.
-        let line = |from| Lane::longest_from(all.sees().map, Tool::Tip, 14_000, from);
+        let line = |from| longest(all.sees().map, Ways::from(Tool::Tip, 14_000, from));
         let near = line(40_000).unwrap();
         let lines = [Some(near), line(near.out + 40_000)];
         let places = lines.iter().flatten().map(|line| line.places(25_000));
@@ -714,6 +715,7 @@ fn knots_that_are_refused_end() {
     all.soon_at_knots();
     for (always, most) in [(true, 5_000), (false, 40 * TURN)] {
         let (mut knots, mut ms, mut said) = (Knots::new(), 0, BTreeSet::new());
+        while knots.looks(&all.sees()).is_pending() {}
         while knots
             .turn(&Sees {
                 refused: (always || ms % (2 * TURN) == 0).then_some(Rule::Where),

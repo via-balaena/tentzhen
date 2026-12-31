@@ -6,7 +6,7 @@ use xtask::{Env, Kernel, System};
 
 const USAGE: &str = "usage: cargo xtask <command>
            [step0 | step1 | step3 | step4 | step4-turned | guard1 | guard1-takeover |
-            guard1-breached],
+            guard1-breached | brain | brain-taken | brain-reached],
        step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
@@ -35,12 +35,24 @@ const USAGE: &str = "usage: cargo xtask <command>
            guard1-breached, on the verified kernel alone: the Takeover's control, whose
            outside partition holds the port; it passes when the port carries the byte its
            thread stores
+           brain, the brain that docks to machines: the build tool types the keys that take
+           someone from the menu to a massage at a pretend table, and then one that stops it;
+           the table's run is to be off within a round of the schedule, and nobody harmed; on
+           debug, every part is to take turns with no fault reported
+           brain-taken, the same with the app taken over with its hands on someone; on debug,
+           the kernel is to report each thing it tries stopped
+           brain-reached, on the verified kernel alone: the Takeover's control, whose app can
+           write the guard's page for the machine; it passes when the run goes on after the
+           key
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
            to report each of b's five reads of a's pages stopped, and each of its counter
            reads refused; step3's timekeeper is to measure the same, and step4's clients to
            say the same, and nothing else is to be printed once the threads run
+  keeps-up the brain on QEMU with a processor half as fast as in its other runs, through a
+           massage with every app in it, cut short by the key for the next part every five
+           seconds: it is to go on until both hands leave; whatever system is named
   well     the pump guard's stage 1 on QEMU with the simulated well as its controller
            (crates/well), through a pump start and a stop, and then silent: the pump side's
            reads, and no other byte on the port; whatever system is named
@@ -116,6 +128,9 @@ fn main() -> ExitCode {
         Some("guard1") => System::Guard1,
         Some("guard1-takeover") => System::Guard1Takeover,
         Some("guard1-breached") => System::Guard1Breached,
+        Some("brain") => System::Brain,
+        Some("brain-taken") => System::BrainTaken,
+        Some("brain-reached") => System::BrainReached,
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
@@ -169,6 +184,11 @@ fn main() -> ExitCode {
         "test" if system == System::Guard1Takeover => xtask::guard::takeover(Kernel::Verified),
         "debug" if system == System::Guard1Takeover => xtask::guard::takeover(Kernel::Debug),
         "test" if system == System::Guard1Breached => xtask::guard::breached(),
+        "test" if system.is_the_brain_s() => {
+            xtask::brain::check(system).map(|seen| print(&seen.lines()))
+        }
+        "debug" if system.is_the_brain_s() => xtask::brain::faults(system),
+        "keeps-up" => xtask::brain::keeps_up().map(|kept| print(&kept.lines())),
         "test" => xtask::build_and_boot(Kernel::Verified, system).map(|lines| print(&lines)),
         "control" => xtask::build_and_boot(Kernel::WithFpu, system).map(|lines| print(&lines)),
         "debug" => xtask::build_and_boot(Kernel::Debug, system).map(|lines| print(&lines)),

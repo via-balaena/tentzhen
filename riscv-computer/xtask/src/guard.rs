@@ -629,7 +629,14 @@ pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
             Err("the Takeover's control has one run, breach: it is built to fail the check".into())
         }
         (
-            System::Step0 | System::Step1 | System::Step3 | System::Step4 | System::Step4Turned,
+            System::Step0
+            | System::Step1
+            | System::Step3
+            | System::Step4
+            | System::Step4Turned
+            | System::Brain
+            | System::BrainTaken
+            | System::BrainReached,
             _,
         ) => Err(
             "board-guard runs the guard, its Takeover and the Takeover's control, and no other \
@@ -1001,7 +1008,7 @@ pub fn only_the_guard_s(line: &Line, kernel: Kernel) -> Result<()> {
 }
 
 /// Builds `system`'s image for `kernel`, and writes the versions of the tools beside it.
-fn built(kernel: Kernel, system: System) -> Result<(Env, Built)> {
+pub(crate) fn built(kernel: Kernel, system: System) -> Result<(Env, Built)> {
     let (env, versions) = Env::new()?;
     let built = crate::build(&env, kernel, system)?;
     fs::write(built.dir.join("versions.txt"), versions.join("\n") + "\n")

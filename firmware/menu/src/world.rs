@@ -8,12 +8,11 @@
 use tentzhen_dock::{Aims, Message};
 use tentzhen_massage::room::Room;
 
-use crate::apps::{App, BackAndForth, Canvas, Checkup, Draw, Look, Massage};
-use crate::care::Says;
+use crate::apps::{App, Apps, Canvas, Look};
+use crate::care::{Care, Says};
 use crate::guard::{Guard, Order, Refused, Shown, Want};
 use crate::kinds::KINDS;
 use crate::panel::{Damaged, Panel};
-use crate::path::HOUSE;
 use crate::pretend::Machine;
 use crate::screen::Screen;
 
@@ -49,9 +48,7 @@ pub struct World {
     pub order: Order,
     pub asked: Option<(App, u32, Aims)>,
     answer: Option<Message>,
-    back_and_forth: BackAndForth,
-    draw: Draw,
-    massage: Massage,
+    apps: Apps,
     pub canvas: Canvas,
 }
 
@@ -82,9 +79,7 @@ impl World {
             },
             answer: None,
             asked: None,
-            back_and_forth: BackAndForth::new(),
-            draw: Draw::new(HOUSE),
-            massage: Massage::new(),
+            apps: Apps::new(),
             canvas: Canvas::EMPTY,
         }
     }
@@ -136,16 +131,8 @@ impl World {
                 more,
                 next,
             };
-            let canvas = &mut self.canvas;
-            let asks = match app {
-                App::Checkup => {
-                    Checkup.turn(&look, canvas);
-                    None
-                }
-                App::BackAndForth => self.back_and_forth.turn(&look, canvas),
-                App::Draw => self.draw.turn(&look, canvas),
-                App::Massage => self.massage.turn(&look, self.guard.care(), canvas),
-            };
+            let person = self.guard.care().map(Care::person);
+            let asks = self.apps.turn(app, &look, person, &mut self.canvas);
             self.asked = asks.map(|aims| (app, press, aims));
         }
 

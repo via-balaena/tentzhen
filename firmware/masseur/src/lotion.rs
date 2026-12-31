@@ -5,14 +5,15 @@
 //! strokes have carried it.
 
 use core::array::from_fn;
-use core::ops::Range;
+use core::task::{Poll, ready};
 
 use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
 use tentzhen_touch::map::{COLUMNS, ROWS, covered};
 
 use crate::both::{self, Refusal, Refused, SIDES};
+use crate::finder::{Finder, Ways};
 use crate::hand::{self, Goal, REST};
-use crate::strokes::Lane;
+use crate::strokes::{Lane, NEAREST};
 use crate::{Sees, TURN};
 
 /// How warm the lotion is to be before any is pumped, in thousandths of a degree, and the longest
@@ -40,6 +41,7 @@ const MOST: u32 = 12;
 
 pub struct Lotion {
     lane: Option<Lane>,
+    finder: Finder,
     /// The hand that spreads it, and once both have, more than there are.
     side: usize,
     /// Whether the pad has had its load, and how long it was poured for, in milliseconds.
@@ -65,6 +67,7 @@ impl Lotion {
     pub const fn new() -> Self {
         Self {
             lane: None,
+            finder: Finder::new(),
             side: 0,
             loaded: false,
             poured: 0,
@@ -96,14 +99,22 @@ impl Lotion {
 
     /// Where both hands are to be now and how fast it is pumped, or `None` once it is over.
     pub fn turn(&mut self, sees: &Sees) -> Option<([HandWanted; HANDS], i32)> {
-        match self.refused.turn(sees) {
+        match self.refused.turn(sees, self.lane.is_none()) {
             // The person may have said "not here", and the lane is another.
-            Refusal::Begins => self.lane = None,
+            Refusal::Begins => {
+                let bears = |lane: Lane| lane.bears(sees.map, Tool::Nozzle, SPREADS);
+                if !self.lane.is_some_and(bears) {
+                    (self.lane, self.finder) = (None, Finder::new());
+                }
+            }
             Refusal::Enough => self.goes_on(),
             Refusal::Goes | Refusal::None => {}
         }
-        if self.lane.is_none() {
-            self.lane = Lane::longest(sees.map, Tool::Nozzle, SPREADS);
+        if self.side >= HANDS {
+            return None;
+        }
+        if self.looks(sees).is_pending() {
+            return Some((both::rest(sees), 0));
         }
         let lane = self.lane?;
         let full = sees.had.pumped >= ALL;
@@ -189,6 +200,16 @@ impl Lotion {
         Some((hands, self.trickles(sees, on)))
     }
 
+    /// Looks on for the lane, if it has none.
+    pub fn looks(&mut self, sees: &Sees) -> Poll<()> {
+        if self.lane.is_none() {
+            self.finder.turn(sees.map);
+            let ways = Ways::from(Tool::Nozzle, SPREADS, NEAREST);
+            self.lane = ready!(self.finder.longest(sees.map, 0, ways));
+        }
+        Poll::Ready(())
+    }
+
     /// More where the pad is, if anything under it has too little and there is not much on the pad.
     fn trickles(&self, sees: &Sees, on: usize) -> i32 {
         let little = covered(&sees.under(on), Tool::Nozzle.reach())
@@ -230,8 +251,8 @@ const DRY: i32 = 10;
 const WELL: i32 = 10_000;
 const JUST: i32 = 2_000;
 /// How far out from the spine the towels go, and by what steps, in micrometres.
-const OUT: Range<i32> = 40_000..160_000;
-const BY: usize = 5_000;
+const OUT: (i32, i32) = (40_000, 160_000);
+const BY: i32 = 5_000;
 
 pub struct Wipe {
     /// Which patches had lotion when it began and have not been well under a towel since: a bit for
@@ -241,6 +262,7 @@ pub struct Wipe {
     dry: i32,
     /// The way they are on, and whether they have come to where it begins.
     lane: Option<Lane>,
+    finder: Finder,
     goes: bool,
     up: bool,
     /// Back over it once more, since the person asked.
@@ -261,6 +283,7 @@ impl Wipe {
             wet: None,
             dry: 0,
             lane: None,
+            finder: Finder::new(),
             goes: false,
             up: true,
             more: false,
@@ -279,16 +302,17 @@ impl Wipe {
 
     /// Where both hands are to be now, or `None` once it is over.
     pub fn turn(&mut self, sees: &Sees) -> Option<[HandWanted; HANDS]> {
-        match self.refused.turn(sees) {
-            Refusal::Begins => self.lane = None,
+        match self.refused.turn(sees, self.lane.is_none()) {
+            Refusal::Begins => (self.lane, self.finder) = (None, Finder::new()),
             Refusal::Enough => self.over = true,
             Refusal::Goes | Refusal::None => {}
         }
-        if self.lane.is_none() && !self.over {
-            self.finds(sees);
-        }
+        let looks = self.looks(sees);
         if self.over {
             return None;
+        }
+        if looks.is_pending() {
+            return Some(both::rest(sees));
         }
         let lane = self.lane?;
         let goals = |up: bool| {
@@ -314,11 +338,14 @@ impl Wipe {
         Some(both::come(sees, &to))
     }
 
-    /// The way that has the most of what is left well under the towels, on both sides together,
-    /// from its nearer end. Once there is none, the rim gets to what it can. Each way leaves less,
-    /// so there is an end to them.
-    fn finds(&mut self, sees: &Sees) {
+    /// Looks on for the next way, if it is on none: the one that has the most of what is left well
+    /// under the towels, on both sides together, from its nearer end. Once there is none, the rim
+    /// gets to what it can. Each way leaves less, so there is an end to them.
+    pub fn looks(&mut self, sees: &Sees) -> Poll<()> {
         const { assert!(COLUMNS <= 32) };
+        if self.lane.is_some() || self.over {
+            return Poll::Ready(());
+        }
         if self.wet.is_none() {
             let patches = (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row, column)));
             let most = patches.map(|(row, column)| sees.had.at(row, column).lotion);
@@ -338,29 +365,39 @@ impl Wipe {
                 .into_iter()
                 .flatten()
         };
-        let best = |left: &dyn Fn(&Lane) -> usize| {
-            let outs = OUT.step_by(BY);
-            let ways = outs.flat_map(|out| Lane::each_at(sees.map, Tool::Towel, WIPES, out));
-            let ways = ways.map(|lane| (left(&lane), lane));
-            let best = ways.max_by_key(|(left, _)| *left);
-            best.filter(|(left, _)| *left > 0).map(|(_, lane)| lane)
+        // The further out of two that have as much.
+        let worth = |left: usize, lane: &Lane| {
+            let left = i32::try_from(left).ok().filter(|left| *left > 0)?;
+            Some(left * 1_000 + lane.out / 1_000)
         };
+        let ways = Ways {
+            tool: Tool::Towel,
+            press: WIPES,
+            out: OUT,
+            by: BY,
+        };
+        self.finder.turn(sees.map);
         let well = |lane: &Lane| {
-            under(lane, WELL)
-                .filter(|(r, c)| wet[*r] >> c & 1 == 1)
-                .count()
+            let is_left = |(row, column): &(usize, usize)| wet[*row] >> column & 1 == 1;
+            worth(under(lane, WELL).filter(is_left).count(), lane)
         };
-        self.lane = best(&well);
+        self.lane = ready!(self.finder.best(sees.map, 0, ways, well));
         if let Some(lane) = &self.lane {
             under(lane, WELL).for_each(|(row, column)| wet[row] &= !(1 << column));
         } else {
-            self.lane = best(&|lane| under(lane, JUST).filter(|patch| lotion(*patch)).count());
+            let just = |lane: &Lane| {
+                let is_left = |patch: &(usize, usize)| lotion(*patch);
+                worth(under(lane, JUST).filter(is_left).count(), lane)
+            };
+            self.lane = ready!(self.finder.best(sees.map, 1, ways, just));
         }
+        self.finder = Finder::new();
         self.over = self.lane.is_none();
         if let Some(lane) = self.lane {
             let at = sees.along(0);
             self.up = at - lane.along.0 < lane.along.1 - at;
         }
         self.goes = false;
+        Poll::Ready(())
     }
 }

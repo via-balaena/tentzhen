@@ -6,8 +6,10 @@
 
 use tentzhen_dock::Message;
 use tentzhen_massage_parts::{Felt, Tool, Wanted};
+use tentzhen_pages::{Pen, Put, Words, shared};
+use tentzhen_touch::had::Account;
 use tentzhen_touch::keeper::{End, Holds, Rule, Turn};
-use tentzhen_touch::map::Lines;
+use tentzhen_touch::map::{Lines, Map};
 use tentzhen_touch::session::{Session, Stage};
 
 /// How much a notch of the wheel is, in thousandths of a newton, and between what it goes.
@@ -63,6 +65,58 @@ pub struct Touch {
     pub light_only: bool,
 }
 
+shared!(struct Says {
+    keys, not_here, rests, rest, wheel, clean, cups, may_cup, agrees,
+});
+shared!(struct Touch {
+    stage, map, lines, most, awake_for, holds, clean, cups, light_only,
+});
+
+/// What the app is let read of the person, besides the map and what each patch has had.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Facts {
+    /// The most they let anything press with, and what each hand is set to, in thousandths of a
+    /// newton.
+    pub most: i32,
+    pub set: [i32; 2],
+    /// How long the last sign that they are awake still counts, in milliseconds.
+    pub awake_for: u64,
+    pub cups: bool,
+    pub holds: Option<Holds>,
+    /// The rule that what the app asked last broke, if it did.
+    pub refused: Option<Rule>,
+}
+
+shared!(struct Facts { most, set, awake_for, cups, holds, refused });
+
+impl Facts {
+    /// Before there are any.
+    pub const NONE: Self = Self {
+        most: 0,
+        set: [0; 2],
+        awake_for: 0,
+        cups: false,
+        holds: None,
+        refused: None,
+    };
+}
+
+/// All that the app is let read of the person.
+#[derive(Clone, Copy)]
+pub struct Person<'a> {
+    pub facts: Facts,
+    pub had: &'a Account,
+    /// There is none until a helper has said that it is right.
+    pub map: Option<&'a Map>,
+}
+
+/// In the order it is read back in, as the three it is made of.
+impl Put for Person<'_> {
+    fn put<W: Words>(&self, pen: &mut Pen<W>) {
+        (self.facts, self.had, self.map).put(pen);
+    }
+}
+
 pub struct Care {
     /// The table's kind and serial number.
     pub(crate) of: (u16, u32),
@@ -106,9 +160,21 @@ impl Care {
         &self.session
     }
 
-    /// The rule that what the app asked last broke, if it did.
-    pub fn refused(&self) -> Option<Rule> {
-        self.refused
+    /// What the app is let read.
+    pub fn person(&self) -> Person<'_> {
+        let keeper = &self.session.keeper;
+        Person {
+            facts: Facts {
+                most: keeper.most(),
+                set: keeper.set(),
+                awake_for: keeper.awake_for(),
+                cups: keeper.takes_cups(),
+                holds: keeper.holds(),
+                refused: self.refused,
+            },
+            had: keeper.account(),
+            map: keeper.map(),
+        }
     }
 
     /// Takes in what the machine answered. A Status says whose it is, and another machine's is not

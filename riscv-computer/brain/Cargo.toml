@@ -1,0 +1,26 @@
+[package]
+name = "tentzhen-brain"
+version = "0.0.0"
+description = "The brain that docks to machines, in partitions: its panel, its guard and its app, and a pretend massage table in the machine's place, each with the pages it shares with the others and no other way to them"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Built only for seL4, by xtask (rust-sel4's riscv64imac-sel4 target); `cargo test` leaves it out.
+[[bin]]
+name = "tentzhen-brain"
+test = false
+bench = false
+
+[dependencies]
+sel4 = { workspace = true }
+tentzhen-goldfish-rtc = { path = "../goldfish-rtc" }
+tentzhen-ns16550 = { path = "../ns16550" }
+tentzhen-partition-abi = { path = "../partition-abi" }
+# The parts themselves, the pretend person, and what goes in a page, which the repo's workspace
+# tests.
+tentzhen-massage = { path = "../../firmware/massage" }
+tentzhen-menu = { path = "../../firmware/menu" }
+tentzhen-ninep = { path = "../../firmware/ninep" }
+tentzhen-pages = { path = "../../firmware/pages" }

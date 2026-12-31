@@ -19,6 +19,11 @@ tentzhen-console = { path = "../../firmware/console" }
 tentzhen-pump-guard = { path = "../../firmware/pump-guard" }
 # The rate of the board's timer, which step 3's timekeeper reads there (src/turns.rs).
 tentzhen-jh7110-timer = { path = "../jh7110-timer" }
+# The brain's parts' diaries, the keys its panel takes and the size of its screen, for the build
+# tool to work it with as a person would, and to read what its parts did (src/brain.rs).
+tentzhen-menu = { path = "../../firmware/menu" }
+tentzhen-ninep = { path = "../../firmware/ninep" }
+tentzhen-pages = { path = "../../firmware/pages" }
 tentzhen-partition-abi = { path = "../partition-abi" }
 tentzhen-system = { path = "../system" }
 # The lines step 3's timekeeper writes, for the build tool to read them by (src/turns.rs).

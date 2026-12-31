@@ -1958,19 +1958,20 @@ mod tests {
 
     /// Project #7's code is ours, and nothing proves it but for the reader of a 9P frame. So each
     /// of its Rust files is in an entry of trusted-base.toml, which gives its lines, or is listed
-    /// there as proved code or as its proof, which are counted beside the entries
-    /// (docs/riscv-computer.md, "The proof bar"; [`a_proved_file_has_no_function_without_a_contract`]
-    /// for what a proved file is held to). A
+    /// there as code that nothing rests on (`[[untrusted]]`), or as proved code or its proof, which
+    /// are counted beside the entries (docs/riscv-computer.md, "The proof bar";
+    /// [`a_proved_file_has_no_function_without_a_contract`] for what a proved file is held to). A
     /// `tests.rs` holds tests, not code that runs or builds the system, and is left out when
-    /// [`only_tests`] says so. So that the files Cargo builds are the ones found here by name, and
-    /// laid out as rustfmt lays them out, no file uses what [`escapes_the_count`] lists, and what
-    /// each manifest names ([`manifest_paths`]) is in the repo and is no `tests.rs`. A manifest may
-    /// name a crate's folder outside `riscv-computer/`, as the pump guard's partition names its
-    /// pump side, step 4's partitions 9P's messages and the console, and the build tool the
-    /// simulated well: that crate is then project #7's code too, so its files are held to all of the
-    /// above, and since the QEMU tests then build it, the Quality Gate's step "Which steps this
-    /// run needs" is to list its folder, and the root `Cargo.toml` if its manifest takes anything
-    /// from the workspace's. The workspace's `target/`, which its builds write, is not walked.
+    /// [`only_tests`] says so, and with it the files of a `tests/` folder beside it, which are its
+    /// modules. So that the files Cargo builds are the ones found here by name, and laid out as
+    /// rustfmt lays them out, no file uses what [`escapes_the_count`] lists, and what each manifest
+    /// names ([`manifest_paths`]) is in the repo and is no `tests.rs`. A manifest may name a
+    /// crate's folder outside `riscv-computer/`, as the pump guard's partition names its pump side,
+    /// step 4's partitions 9P's messages and the console, and the build tool the simulated well:
+    /// that crate is then project #7's code too, so its files are held to all of the above, and
+    /// since the QEMU tests then build it, the Quality Gate's step "Which steps this run needs" is
+    /// to list its folder, and the root `Cargo.toml` if its manifest takes anything from the
+    /// workspace's. The workspace's `target/`, which its builds write, is not walked.
     #[test]
     fn every_rust_file_of_project_7_is_in_the_trusted_base() {
         fn walk(dir: &Path, skip: &Path, out: &mut Vec<PathBuf>) {
@@ -2000,6 +2001,13 @@ mod tests {
                     .iter()
                     .flat_map(|p| [p.get("code"), p.get("proof")])
                     .flatten(),
+            )
+            .chain(
+                base["untrusted"]
+                    .as_array()
+                    .unwrap()
+                    .iter()
+                    .filter_map(|u| u.get("code")),
             )
             .flat_map(|files| files.as_array().unwrap())
             .map(|file| file.as_str().unwrap())
@@ -2075,6 +2083,8 @@ mod tests {
             "firmware/ninep",
             "firmware/console",
             "crates/well",
+            "firmware/menu",
+            "firmware/masseur",
         ] {
             assert!(
                 walked.contains(&repo.join(outside)),
@@ -2093,6 +2103,12 @@ mod tests {
             if let Some(what) = escapes_the_count(&text) {
                 panic!("{rel} uses {what}, which can build code this check doesn't find");
             }
+            // One of a `tests.rs`'s own modules, which nothing else can name: `escapes_the_count`
+            // refuses the attribute that would, and that `tests.rs` is held to the rule below.
+            let folder = file.parent().unwrap();
+            if folder.ends_with("tests") && folder.with_extension("rs").is_file() {
+                continue;
+            }
             if file.ends_with("tests.rs") {
                 let beside: Vec<String> = ["lib.rs", "main.rs", "mod.rs"]
                     .iter()
@@ -2110,7 +2126,7 @@ mod tests {
             assert!(
                 listed.contains(rel.as_str()),
                 "{rel} is in no entry of trusted-base.toml, and is not listed there as proved \
-                 code or as proof"
+                 code, as proof or as code that nothing rests on"
             );
         }
         assert!(rust > 0 && manifests > 0);
@@ -3060,9 +3076,10 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     }
 
     /// The brain's panel, guard and apps are for partitions on seL4, and speak to a machine in the
-    /// dock's words, so their crate depends on those and on the massage table's own crates: its
-    /// parts by name, the guard's rules, its app, and the pretend table that stands in for a
-    /// machine. The trusted parts name neither the app's crate nor the pretend table's.
+    /// dock's words, so their crate depends on those, on the pages the parts leave things in for
+    /// each other, and on the massage table's own crates: its parts by name, the guard's rules, its
+    /// app, and the pretend table that stands in for a machine. The trusted parts name neither the
+    /// app's crate nor the pretend table's.
     #[test]
     fn the_menu_depends_on_the_dock_s_words_and_the_table_s_crates_alone() {
         assert_eq!(
@@ -3072,10 +3089,12 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
                 "tentzhen-massage",
                 "tentzhen-massage-parts",
                 "tentzhen-masseur",
+                "tentzhen-ninep",
+                "tentzhen-pages",
                 "tentzhen-touch"
             ]
         );
-        for part in ["care", "guard", "kinds", "panel", "screen"] {
+        for part in ["care", "guard", "kinds", "panel", "parts", "screen"] {
             let path = format!("firmware/menu/src/{part}.rs");
             let code = fs::read_to_string(root().join(&path)).unwrap();
             for of in ["tentzhen_masseur", "tentzhen_massage::"] {
@@ -3094,7 +3113,8 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     /// The pretend massage table takes the dock's words, and its parts by name, and nothing else.
     /// Above all it takes nothing from the brain: its judge is what the brain's rules are held to,
     /// so it can know none of them (docs/massage-table.md). The rules take nothing of the table's
-    /// but the parts by name, and meet the table and its judge only in their tests. So does the
+    /// but the parts by name, and of the brain's but how a page is written, for what an app may
+    /// read of the person. They meet the table and its judge only in their tests. So does the
     /// massage app, which reads the rules' map and account besides.
     #[test]
     fn the_massage_table_and_its_judge_know_nothing_of_the_brain() {
@@ -3102,14 +3122,19 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
             dependencies_of("firmware/massage-parts", "dependencies"),
             ["tentzhen-dock"]
         );
-        for of in ["firmware/massage", "firmware/touch"] {
-            assert_eq!(
-                dependencies_of(of, "dependencies"),
-                ["tentzhen-dock", "tentzhen-massage-parts"],
-                "{of}"
-            );
+        let table = ["tentzhen-dock", "tentzhen-massage-parts"];
+        let rules = ["tentzhen-dock", "tentzhen-massage-parts", "tentzhen-pages"];
+        for (of, on) in [
+            ("firmware/massage", &table[..]),
+            ("firmware/touch", &rules[..]),
+        ] {
+            assert_eq!(dependencies_of(of, "dependencies"), on, "{of}");
             assert!(dependencies_of(of, "build-dependencies").is_empty());
         }
+        assert_eq!(
+            dependencies_of("firmware/pages", "dependencies"),
+            ["tentzhen-dock", "tentzhen-ninep"]
+        );
         for kind in ["build-dependencies", "dev-dependencies"] {
             for of in ["firmware/massage", "firmware/massage-parts"] {
                 assert!(dependencies_of(of, kind).is_empty(), "{of} {kind}");

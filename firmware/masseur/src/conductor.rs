@@ -74,6 +74,19 @@ impl App {
         }
     }
 
+    /// Looks on for where its hands may go, while they still rest.
+    fn looks(&mut self, sees: &Sees) {
+        let _ = match self {
+            Self::Strokes(strokes) => strokes.looks(sees),
+            Self::Warmth(warmth) => warmth.looks(sees),
+            Self::Lotion(lotion) => lotion.looks(sees),
+            Self::Wipe(wipe) => wipe.looks(sees),
+            Self::Kneading(kneading) => kneading.looks(sees),
+            Self::Knots(knots) => knots.looks(sees),
+            Self::Cups(cups) => cups.looks(sees),
+        };
+    }
+
     fn hears(&mut self, word: Word) {
         match (self, word) {
             (Self::Strokes(strokes), Word::More) => strokes.more(),
@@ -203,9 +216,9 @@ impl Masseur {
                 self.place += 1;
             }
             self.app = app(self.place);
-            self.app.as_ref()?;
             (self.rests, self.refused) = (HANDS_OVER, 0);
         }
+        self.app.as_mut()?.looks(sees);
         wanted.hands = both::rest(sees);
         Some(wanted)
     }

@@ -1,0 +1,194 @@
+# The control of the brain's Takeover: brain-policy.toml, but that the app may write the guard's
+# page for the machine, and read it. It is there to be seen failing: under it an app that was taken
+# over keeps the table going after a stop (docs/machine-dock.md, stage 2). No system but the
+# control is held to it. brain-policy.toml says what each label is.
+
+[[label]]
+name = "panel"
+domain = 1
+objects = ["panel_*"]
+runs = 1
+waits = 5
+
+[[label]]
+name = "guard"
+domain = 2
+objects = ["guard_*"]
+runs = 1
+waits = 5
+
+[[label]]
+name = "app"
+domain = 3
+objects = ["app_*"]
+runs = 2
+waits = 4
+
+[[label]]
+name = "table"
+domain = 4
+objects = ["table_*"]
+runs = 2
+waits = 4
+
+[[label]]
+name = "serial"
+objects = ["uart"]
+devices = ["/soc/serial@10000000"]
+
+[[label]]
+name = "clock"
+objects = ["clock"]
+devices = ["/soc/rtc@101000"]
+
+[[label]]
+name = "order"
+objects = ["order"]
+
+[[label]]
+name = "wheel"
+objects = ["wheel"]
+
+[[label]]
+name = "shown"
+objects = ["shown"]
+
+[[label]]
+name = "look"
+objects = ["look"]
+
+[[label]]
+name = "person"
+objects = ["person_*"]
+
+[[label]]
+name = "said"
+objects = ["said"]
+
+[[label]]
+name = "answer"
+objects = ["answer"]
+
+[[label]]
+name = "ask"
+objects = ["ask"]
+
+[[label]]
+name = "canvas"
+objects = ["canvas"]
+
+[[allow]]
+from = "panel"
+to = "serial"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "panel"
+to = "clock"
+auth = ["Read"]
+
+[[allow]]
+from = "guard"
+to = "clock"
+auth = ["Read"]
+
+[[allow]]
+from = "table"
+to = "clock"
+auth = ["Read"]
+
+[[allow]]
+from = "panel"
+to = "order"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "guard"
+to = "order"
+auth = ["Read"]
+
+[[allow]]
+from = "panel"
+to = "wheel"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "app"
+to = "wheel"
+auth = ["Read"]
+
+[[allow]]
+from = "guard"
+to = "shown"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "panel"
+to = "shown"
+auth = ["Read"]
+
+[[allow]]
+from = "guard"
+to = "look"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "app"
+to = "look"
+auth = ["Read"]
+
+[[allow]]
+from = "guard"
+to = "person"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "app"
+to = "person"
+auth = ["Read"]
+
+[[allow]]
+from = "guard"
+to = "said"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "table"
+to = "said"
+auth = ["Read"]
+
+[[allow]]
+from = "table"
+to = "answer"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "guard"
+to = "answer"
+auth = ["Read"]
+
+[[allow]]
+from = "app"
+to = "ask"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "guard"
+to = "ask"
+auth = ["Read"]
+
+[[allow]]
+from = "app"
+to = "canvas"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "panel"
+to = "canvas"
+auth = ["Read"]
+
+# And this, which brain-policy.toml doesn't have.
+[[allow]]
+from = "app"
+to = "said"
+auth = ["Read", "Write"]
