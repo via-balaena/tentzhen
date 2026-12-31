@@ -336,7 +336,7 @@ docs/machine-dock.md, "A Pico 2 W as the adapter"), and the chip's library it is
 rp235x-hal, with usb-device and usbd-serial: that bytes go on whole, both ways, that the line stops \
 when the guard says "wait", that it says truly how soon that was and what it lost, and that the \
 radio's switch is held low from its first act. The first part's tests run on a computer. What is in \
-pico/ only builds: no Pico has run it. The brain takes no byte from the line on trust, since each \
+pico/ has run on one Pico 2 W, once, with its line joined to itself. The brain takes no byte from the line on trust, since each \
 message has a check value and a talk's number, so a bad adapter can stop a run and not make one. \
 That a radio whose switch is low is off is its maker's word."""
 code = [

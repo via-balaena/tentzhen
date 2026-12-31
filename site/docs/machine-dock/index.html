@@ -344,13 +344,13 @@ panel's keys and screen are on it. It has to do 1,500,000 baud at 3.3 V, and hol
 when its CTS pin says so ("The line, on the Mac"). By its papers a Pico 2 W can be that adapter, and
 there is one on hand, so nothing is to be bought.</p>
 <h3 id="a-pico-2-w-as-the-adapter">A Pico 2 W as the adapter</h3>
-<p>Looked up on paper, and its program written, 2026-12-31. No Pico has been loaded with anything for
-this, and no wire is on.</p>
+<p>Looked up on paper, its program written, and tried on a Pico 2 W by itself, 2026-12-31. No wire goes
+from it to the board yet.</p>
 <table><thead><tr><th>what the line asks</th><th>a Pico 2 W</th><th>where it says so</th></tr></thead><tbody>
 <tr><td>1,500,000 baud</td><td>its serial port goes to a sixteenth of its clock, "7.8 Mbaud at 125 MHz"</td><td>RP2350 datasheet, build-date 2026-11-19, 12.1</td></tr>
 <tr><td>stops within 0.25 ms of being told</td><td>it looks at CTS "before transmitting each byte", and ends the byte it is on: 0.007 ms at this speed (computed)</td><td>the same, 12.1.4.2</td></tr>
 <tr><td>3.3 V</td><td>its pins are supplied with 3.3 V</td><td>Pico 2 W datasheet, release 3</td></tr>
-<tr><td>a message's answer begins within 7 ms, with the Mac in it</td><td><code>unknown</code>. <code>board-ports</code> typed 510 commands in 3 to 5 s, each with two waits for U-Boot's answer, so with the bytes' own time taken off one took 1.2 to 3.1 ms on average (computed), through the Debug Probe at 115,200 baud. The longest was not kept</td><td><code>lab/records/2026-12-31-vf2-second-serial-port.toml</code></td></tr>
+<tr><td>a message's answer begins within 7 ms, with the Mac in it</td><td>both ways through the adapter and a Mac that did little else took 0.37 ms at the longest of 10,000 (<code>measured</code>). What the Mac's program does to make an answer comes on top</td><td><code>lab/records/2026-12-31-pico2w-line-adapter-two-wires.toml</code></td></tr>
 </tbody></table>
 <p><strong>The wires,</strong> four of them. The three signals on the board's side are GPIO60, 61 and 63, whose
 bytes are in the same two words of the chip's, so the third adds no word to write. Linux v6.18's
@@ -380,7 +380,6 @@ on which the adapter says how it is.</p>
 <tr><td>A computer that takes nothing holds up nothing, and what is lost is counted</td><td><code>tested</code></td><td><code>a_computer_that_takes_nothing_holds_nothing_up</code></td></tr>
 <tr><td>It measures how soon its own line stops</td><td><code>tested</code></td><td><code>how_soon_the_line_stops_is_measured</code></td></tr>
 <tr><td>A computer finds it, with its two ports</td><td><code>tested</code></td><td><code>a_computer_finds_two_serial_ports</code></td></tr>
-<tr><td>On a real Pico 2 W, and with a real Mac, any of it</td><td><code>unknown</code></td><td></td></tr>
 </tbody></table>
 <p><strong>Its radio is to stay off.</strong> A machine's end is no place for one: whoever got in by it could answer
 as the machine does. The Wi-Fi and the Bluetooth are one chip apart, and one pin of the Pico's,
@@ -394,7 +393,8 @@ which the Pico would have to load into it at each start: that takes 231,077 byte
 gives ours 65,536. A test refuses a change to any of it (<code>the_line_adapter_has_no_radio_in_it</code>), and
 the Quality Gate builds the program. The board's light is on the radio's chip, so it stays dark.
 This holds only for our program: whoever can hold the Pico's button and load another can switch the
-radio on. That the radio is then off is not measured. A plain Pico 2 has none, and would do as well.</p>
+radio on. On the Pico the pin read low (<code>measured</code>, the record below). That the radio is then off is
+not measured. A plain Pico 2 has none, and would do as well.</p>
 <p><strong>Why not Raspberry Pi's own,</strong> debugprobe (MIT; at 262f9625). It can heed CTS, though not as it is
 set up for a Pico, and by its code it can pass on 1,600,000 baud's worth (computed). But one loop
 does both ways, and while CTS says "wait" and its queue is full, that loop stands still and reads
@@ -407,14 +407,24 @@ board's are not to be given.</p>
 <p><strong>First without the board.</strong> Two wires on the Pico bring the line back to itself: GP4 to GP5, and
 GP7 to GP6. The Mac then sends it 10,000 messages as long as a massage's, times each until it is
 back, and has it measure 100 times how soon it stops. <code>cargo xtask adapter-test</code>, in
-<code>riscv-computer/</code>, does that, in a minute if each message takes 6 ms, and says whether the guard's
-end of the line can do with what it found. It was tried on pretend adapters: one that works, and 13
-that don't, each of which it finds out (<code>tested</code>: <code>an_adapter_that_works_is_found_to</code>,
-<code>what_is_wrong_with_an_adapter_is_said</code>).</p>
+<code>riscv-computer/</code>, does that and says whether the guard's end of the line can do with what it found.
+It was tried on pretend adapters first: one that works, and 13 that don't, each of which it finds
+out (<code>tested</code>: <code>an_adapter_that_works_is_found_to</code>, <code>what_is_wrong_with_an_adapter_is_said</code>).</p>
+<p>On a Pico 2 W it ran once, for 20 s (<code>measured</code>,
+<code>lab/records/2026-12-31-pico2w-line-adapter-two-wires.toml</code>):</p>
+<table><thead><tr><th>what</th><th>the guard's end needs</th><th>the Pico and the Mac</th></tr></thead><tbody>
+<tr><td>a message away, both ways, less its bytes' own time</td><td>7 ms at the most</td><td>0.37 ms at the longest, 0.16 ms on average</td></tr>
+<tr><td>the line stops once told to wait</td><td>within 0.25 ms</td><td>within 0.007 ms, 100 times</td></tr>
+<tr><td>bytes lost or damaged, of 2,670,000</td><td>none</td><td>none</td></tr>
+<tr><td>from one turn of the adapter's to the next</td><td>0.213 ms, or its chip may lose a byte</td><td>0.013 ms at the longest</td></tr>
+</tbody></table>
+<p>The Mac was doing little else. What a busy one does to the first row is <code>unknown</code>, and so is what a
+wire to the board does to any of them.</p>
 <p>The program is built with <code>cargo build --release</code> in <code>pico/</code>. Raspberry Pi's <code>picotool</code> loads it
 into the chip's memory, once the Pico is plugged in with its button held. Nothing in its flash
 changes, and the program is gone when it is unplugged. Loading it needs Jon's approval, and no
-VisionFive 2.</p>
+VisionFive 2. A MacBook asks whether to allow a new accessory, and lists its serial ports only once
+someone says yes.</p>
 <p>In stage 4 a Pico 2 W is the machine's own end. It can be this one, on the same four wires.</p>
 <h3 id="the-line-on-the-mac">The line, on the Mac</h3>
 <p>The guard's end of the line is written (<code>firmware/menu/src/cable.rs</code>, 2026-12-31), and runs on the
@@ -450,8 +460,9 @@ is 2. On the board the table is no longer on the chip, so its 4 ms are free, and
 round of 12 ms. If they don't, each answer comes a little later in the guard's turn than the one
 before, until one is missed.</p>
 <p><strong>What it doesn't show.</strong> The plan's own numbers are guesses, but for the 0.6 ms, which is the
-guard's longest turn on QEMU: how long a real adapter, the Mac, the board's guard and a look at its
-port take is <code>unknown</code>. A real line's noise is not in it. The guard's end has not run on seL4, where
+guard's longest turn on QEMU. A real adapter and the Mac have since taken less than the plan has
+("A Pico 2 W as the adapter"). How long the board's guard and a look at its port take there is
+<code>unknown</code>. A real line's noise is not in it. The guard's end has not run on seL4, where
 the schedule is still the one with the table on the chip.</p>
 <h2 id="the-brain-built-for-the-board">The brain, built for the board</h2>
 <p>Stage 3 is to have the Mac play the machine. Before that, stage 2's brain is built for the
@@ -559,9 +570,9 @@ between, 921,600 among them, it misses by far (computed).</p>
 <li>
 <p><strong>The line's other end (stage 3).</strong> The guard's end needs an adapter that stops within 0.25 ms of
 being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
-on the Mac"). By its papers a Pico 2 W does the first. Its program and a test for it are written,
-and no Pico has run them, so how long the Mac's answers take at their longest is <code>unknown</code> ("A
-Pico 2 W as the adapter").</p>
+on the Mac"). A Pico 2 W by itself does the first, and leaves the Mac's program over 6 ms of the
+second ("A Pico 2 W as the adapter"). With a wire to the board, and with a busy Mac, both are
+<code>unknown</code>.</p>
 </li>
 <li>
 <p><strong>A part's turn is to come once in a round (stage 3).</strong> A part takes its next turn 6 ms after its

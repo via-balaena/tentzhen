@@ -1,0 +1,19 @@
+measures = "How long a message sent to the line adapter and back is away, less its bytes' own time on the line, how soon the adapter's line stops once it is told to wait, what it lost, and what the pin of its radio's switches read"
+setup = "A Raspberry Pi Pico 2 W with two wires on it by Jon's word, GP4 to GP5 and GP7 to GP6, on the USB of Jon's MacBook Pro (M4 Pro, macOS 27.3), and no other board. The program is pico/line-adapter at dd7001d, not merged, for the chip's RISC-V cores, loaded into RAM by picotool 2.3.1 (lab log seq 101). The Mac listed its two serial ports only once Jon had clicked Allow on its question about a new accessory. Then cargo xtask adapter-test at the same commit, once (seq 102). The Mac was doing little else: its load average was 1.4 just after"
+log = { first = "5bf0487b23edb991a07da412ad1dbde91bbb0f6ef8e192d4e6d727814f097998", last = "a3a1e8b97819f8c37cdbc3d7c148760db05e59d9d6ef2146fa59693c33c64f32" }
+toolchain = { tentzhen = "dd7001d", rustc = "1.98.1 (48a229cea 2026-09-01) for the Pico, 1.101.0-nightly (41089d07a 2026-10-27) for the Mac's tool", picotool = "2.3.1" }
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "7c54c03be9fe72e6c888c90c1fc051de4c46345f33e8fcd8cbe461d3cdf59a98"
+
+[results]
+messages = "10000, of 277 and 237 bytes in turn, each sent once the one before was back. Each came back as it was sent"
+away = "less the bytes' own time at 1,500,000 baud, 0.162 ms on average and 0.370 ms at the longest, by the Mac's clock, from before a message was written until its last byte was read. That is both ways through the adapter, USB and the Mac. What a program does to make an answer is not in it"
+at_once = "100000 bytes in one write came back as they were sent"
+stops = "100: told to wait, the line's last byte came at most 7 microseconds later, by the Pico's clock, which counts whole microseconds, and at most 1 byte came after it was told"
+adapter_counts = "2670000 bytes came and 2670000 were sent, which is the messages and the 100000; none lost, none damaged. The longest from one of its turns to the next was 13 microseconds. The stops came after this count"
+radio_pin = "low, at the start and after the messages: GPIO23, read back by the program that drives it. Whether the radio's chip is off was not measured"
+by_the_mac = "date printed 13:45:53Z before the build tool's command and 13:46:13Z after it, each to the second"
+revision = "what is marked on the board was not looked at"
+not_tried = "a second run; a Mac that is busy; a line to another board; a longer run; another computer"

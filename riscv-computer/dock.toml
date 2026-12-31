@@ -1337,7 +1337,8 @@ test = "tentzhen-repo the_line_adapter_has_no_radio_in_it"
 
 [[stage.claim]]
 id = "adapter-measured"
-says = "On a Pico 2 W, with this Mac: a message's answer begins within 7 ms at the longest, the line stops within 0.25 ms of being told to, no byte is lost, and the pin of the radio's switches reads low."
+says = "On a Pico 2 W with its line joined to itself, and a MacBook Pro that was doing little else, in one run: of 10,000 messages as long as a massage's each came back whole, and was away for 0.37 ms at the longest, less its bytes' own time. Told to wait, the line stopped within 7 microseconds, 100 times. No byte was lost, and the pin of the radio's switches read low. A real board's line, a busy Mac, and whether the radio is off are not in it."
+record = "2026-12-31-pico2w-line-adapter-two-wires"
 
 [[stage.claim]]
 id = "brain-for-the-board"
