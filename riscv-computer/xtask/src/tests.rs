@@ -3758,6 +3758,24 @@ struct StandIn {
     timekeeper: Option<Vec<(Duration, Vec<u8>)>>,
 }
 
+/// The line from the build tool to a stand-in. A byte is at the other end once it is written, with
+/// no thread between that a busy computer could keep from running.
+struct ToBoard(std::sync::mpsc::Sender<u8>);
+
+impl std::io::Write for ToBoard {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        for byte in bytes {
+            let gone = |_| std::io::Error::from(std::io::ErrorKind::BrokenPipe);
+            self.0.send(*byte).map_err(gone)?;
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// What the port gives before the stand-in's U-Boot gives its first prompt, and what it answers
 /// `fdt move`.
 #[derive(Clone, Copy)]
@@ -3856,21 +3874,12 @@ impl StandIn {
         + Send
         + 'static,
     ) -> (guard::Conversation, Typed) {
-        use std::io::{Read as _, Write as _};
-        let (mut from_tool, to_board) = std::io::pipe().unwrap();
+        use std::io::Write as _;
         let (from_board, mut to_tool) = std::io::pipe().unwrap();
         let typed = Typed::default();
         let (commands, kernel) = (typed.clone(), self.kernel);
         let mut timer = self.timer;
         let (sent, bytes) = std::sync::mpsc::channel();
-        std::thread::spawn(move || {
-            let mut byte = [0];
-            while let Ok(1) = from_tool.read(&mut byte) {
-                if sent.send(byte[0]).is_err() {
-                    break;
-                }
-            }
-        });
         std::thread::spawn(move || {
             // U-Boot.
             let mut command = Vec::new();
@@ -3934,7 +3943,7 @@ impl StandIn {
 
             runs(self, to_tool, bytes, timer, commands);
         });
-        let c = guard::Conversation::over(None, to_board, from_board, kernel, log.into());
+        let c = guard::Conversation::over(None, ToBoard(sent), from_board, kernel, log.into());
         (c, typed)
     }
 
