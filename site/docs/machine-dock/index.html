@@ -344,8 +344,8 @@ panel's keys and screen are on it. It has to do 1,500,000 baud at 3.3 V, and hol
 when its CTS pin says so ("The line, on the Mac"). By its papers a Pico 2 W can be that adapter, and
 there is one on hand, so nothing is to be bought.</p>
 <h3 id="a-pico-2-w-as-the-adapter">A Pico 2 W as the adapter</h3>
-<p>Looked up on paper, its program written, and tried on a Pico 2 W by itself, 2026-12-31. No wire goes
-from it to the board yet.</p>
+<p>Looked up on paper, its program written, tried on a Pico 2 W by itself and then on four wires to the
+board, 2026-12-31. The brain doesn't use it yet.</p>
 <table><thead><tr><th>what the line asks</th><th>a Pico 2 W</th><th>where it says so</th></tr></thead><tbody>
 <tr><td>1,500,000 baud</td><td>its serial port goes to a sixteenth of its clock, "7.8 Mbaud at 125 MHz"</td><td>RP2350 datasheet, build-date 2026-11-19, 12.1</td></tr>
 <tr><td>stops within 0.25 ms of being told</td><td>it looks at CTS "before transmitting each byte", and ends the byte it is on: 0.007 ms at this speed (computed)</td><td>the same, 12.1.4.2</td></tr>
@@ -426,25 +426,31 @@ changes, and the program is gone when it is unplugged. Loading it needs Jon's ap
 VisionFive 2. A MacBook asks whether to allow a new accessory, and lists its serial ports only once
 someone says yes.</p>
 <p><strong>Then the four wires, before any brain.</strong> <code>cargo xtask board-wires</code>, in <code>riscv-computer/</code>, tries
-them from U-Boot's prompt. It was written 2026-12-31 and has not run on the board. A wire on the
-wrong pin could join two pins that both drive. So the board first only listens, while the Pico holds
-the wire on its GP4 low: that wire is to be on pin 37 and on no other of the board's three. The
-Pico's other two pins only listen, so once this wire is right none of the board's can meet one that
-drives. Then 256 bytes go each way at 1,500,000 baud, and those to the board wait in the Pico until
-the board says "send". At the end every word that was written is put back and read again.</p>
+them from U-Boot's prompt. A wire on the wrong pin could join two pins that both drive. So the board
+first only listens, while the Pico holds the wire on its GP4 low: that wire is to be on pin 37 and
+on no other of the board's three. The Pico's other two pins only listen, so once this wire is right
+none of the board's can meet one that drives. Then 256 bytes go each way at 1,500,000 baud, and
+those to the board wait in the Pico until the board says "send". At the end every word that was
+written is put back and read again.</p>
 <table><thead><tr><th>what, on a pretend board and adapter with each wire high or low bit by bit</th><th>grade</th><th>shown by</th></tr></thead><tbody>
 <tr><td>Of the 34 ways to wire the Pico's three pins to the board's three, or to leave some off, one is right and is found to be. The others are each found out. In none do two ends drive one wire</td><td><code>tested</code></td><td><code>of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire</code></td></tr>
 <tr><td>If the port or one of its pins may be in use, or the Pico's radio is on, nothing is written</td><td><code>tested</code></td><td><code>nothing_is_written_if_the_port_or_a_pin_is_in_use</code></td></tr>
 <tr><td>Twenty-one things that can go wrong with the right wires are each said, and every word is as it was</td><td><code>tested</code></td><td><code>whatever_goes_wrong_is_said_and_every_word_is_put_back</code></td></tr>
 <tr><td>A word that can't be put back is named, and so is a board that hangs, where nothing is</td><td><code>tested</code></td><td><code>what_is_not_as_it_was_is_said</code>, <code>a_board_that_hangs_is_said_to</code></td></tr>
 </tbody></table>
+<p>On the board it ran once, for 10 s, and found the wires right (<code>measured</code>,
+<code>lab/records/2026-12-31-vf2-pico2w-four-wires.toml</code>):</p>
+<table><thead><tr><th>what</th><th>the board and the Pico</th></tr></thead><tbody>
+<tr><td>the wire on the Pico's GP4</td><td>on pin 37: held low, that pin alone of the three read low</td></tr>
+<tr><td>to the board, 16 bytes at once</td><td>256 of 256 right, and none came while the board said "wait"</td></tr>
+<tr><td>from the board, one byte at a time</td><td>256 of 256 right</td></tr>
+<tr><td>lost or damaged, by the Pico's count</td><td>none</td></tr>
+<tr><td>the nine words outside the port that were written</td><td>as they were before</td></tr>
+</tbody></table>
 <p>It doesn't look for the ground wire. U-Boot sends its bytes one at a time, so a message as the brain
-sends it, with no gap between its bytes, is not tried by it. Linux sets a switch at 0x130400dc
-before it uses these pins as inputs, for their interrupts by its comment, and the check doesn't:
-whether the pins' levels can be read without it is <code>unknown</code>. If they can't, the check ends there
-and drives nothing.</p>
-<p>The Pico's program has a word more for this than the one that ran on 2026-12-31, so it is to be
-loaded again.</p>
+sends it, with no gap between its bytes, is not tried by it. Nor is how soon the Pico stops when it
+is the board that says "wait". The Pico's program has a word more for this than the one that was
+tried on two wires.</p>
 <p>In stage 4 a Pico 2 W is the machine's own end. It can be this one, on the same four wires.</p>
 <h3 id="the-line-on-the-mac">The line, on the Mac</h3>
 <p>The guard's end of the line is written (<code>firmware/menu/src/cable.rs</code>, 2026-12-31), and runs on the
@@ -591,8 +597,8 @@ between, 921,600 among them, it misses by far (computed).</p>
 <p><strong>The line's other end (stage 3).</strong> The guard's end needs an adapter that stops within 0.25 ms of
 being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
 on the Mac"). A Pico 2 W by itself does the first, and leaves the Mac's program over 6 ms of the
-second ("A Pico 2 W as the adapter"). With a wire to the board, and with a busy Mac, both are
-<code>unknown</code>.</p>
+second ("A Pico 2 W as the adapter"). On the wires to the board bytes went whole both ways. How
+long the two take there is <code>unknown</code>, and so it is with a busy Mac.</p>
 </li>
 <li>
 <p><strong>A part's turn is to come once in a round (stage 3).</strong> A part takes its next turn 6 ms after its

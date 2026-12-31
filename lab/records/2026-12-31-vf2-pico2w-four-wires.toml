@@ -1,0 +1,29 @@
+measures = "Whether the four wires between the VisionFive 2's second serial port and the line adapter on a Pico 2 W are right, and whether bytes go both ways over them at a divisor of 1, held back by the board's RTS"
+setup = "A VisionFive 2 and a Raspberry Pi Pico 2 W joined by four wires by Jon's word: the board's header pins 37, 35, 38 and 39 to the Pico's GP4, GP5, GP6 and a GND. Both, and the lab's Debug Probe on the board's first serial port, are on the USB of Jon's MacBook Pro. The Pico's program is pico/line-adapter at 2b081da, not merged, loaded into RAM by picotool 2.3.1 (lab log seq 103). The board's firmware is that of 2026-12-28-vf2-step4-as-merged-on-the-board, the same bytes, loaded into RAM after the reset Jon said was made (seq 104). Nothing else was loaded and nothing was started. Then cargo xtask board-wires at 2b081da, once, at U-Boot's prompt (seq 105)"
+log = { first = "754aa57531142306422c97cab6e8ce89c250bfc3da6085f4030c1ba2b75d780a", last = "a7a2e9c7e57469659c49434fdfc39dacb4ba47c4d9dd4a47ece828acd9a1deeb" }
+toolchain = { tentzhen = "2b081da", rustc = "1.98.1 (48a229cea 2026-09-01) for the Pico, 1.101.0-nightly (41089d07a 2026-10-27) for the Mac's tool", picotool = "2.3.1", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "b7a2f4295cb7985855a9d897204189552e0e14f13a2a703057070dc1c2879069"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+listened = "with GPIO60, 61 and 63 read and pulled high, and none of them driven by the board, 0x1304011c read b511fff1, then a511fff1 while the adapter held its wire low, then b511fff1: of the three GPIO60 alone went low, and came back"
+to_board = "256 bytes, each value once and in order, 16 at once. While the board said wait, the adapter's chip had each 16 and the board's port heard none; once it said send, all 16 were there"
+from_board = "256 bytes, each value once and in order, by the build tool. U-Boot sent each by a command of its own, so no two followed at once"
+adapter_counts = "256 bytes came and 256 were sent; none lost, none damaged. The longest from one of its turns to the next was 8 microseconds"
+radio_pin = "low, at the start and at the end: GPIO23, read back by the program that drives it. Whether the radio's chip is off was not measured"
+pin_61_left = "0x13040214, how GPIO61 is set, read 1 as the firmware leaves it"
+after = "the nine words outside the port read back as they were before: 0x1302024c and 0x13020250, 0x13020300, 0x130400b4, 0x1304003c, 0x1304007c, 0x13040210, 0x13040214 and 0x1304021c. 0x13020310 read 001a1033, both of the port's resets held"
+speed = "the divisor of 1 is 1,500,000 baud if the port's clock is 24 MHz, as the manual has it, and that is what the adapter's line is set to. That the bytes came whole both ways says that the two agree. Neither was measured"
+line = "892 commands, 576 md.l and 316 mw.l, each given back as it was typed; none was typed again"
+by_the_mac = "date printed 14:39:44Z before the build tool's command and 14:39:54Z after it, each to the second"
+check = "a second script, which reads the recording of the board's side alone, found the same 256 bytes heard and 256 sent, and the same words before and after. The recording is 58261 bytes, kept on Jon's Mac. What came over the adapter's ports was not kept, so what came from the board has the build tool's word and the adapter's count"
+not_tried = "a second run; bytes with no gap between them from the board; a message as long as the brain's; how soon the adapter stops for the board's RTS; the ground wire by itself; the brain; a longer run"

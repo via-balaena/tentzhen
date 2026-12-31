@@ -344,8 +344,8 @@ there is one on hand, so nothing is to be bought.
 
 ### A Pico 2 W as the adapter
 
-Looked up on paper, its program written, and tried on a Pico 2 W by itself, 2026-12-31. No wire goes
-from it to the board yet.
+Looked up on paper, its program written, tried on a Pico 2 W by itself and then on four wires to the
+board, 2026-12-31. The brain doesn't use it yet.
 
 | what the line asks | a Pico 2 W | where it says so |
 |---|---|---|
@@ -442,12 +442,12 @@ VisionFive 2. A MacBook asks whether to allow a new accessory, and lists its ser
 someone says yes.
 
 **Then the four wires, before any brain.** `cargo xtask board-wires`, in `riscv-computer/`, tries
-them from U-Boot's prompt. It was written 2026-12-31 and has not run on the board. A wire on the
-wrong pin could join two pins that both drive. So the board first only listens, while the Pico holds
-the wire on its GP4 low: that wire is to be on pin 37 and on no other of the board's three. The
-Pico's other two pins only listen, so once this wire is right none of the board's can meet one that
-drives. Then 256 bytes go each way at 1,500,000 baud, and those to the board wait in the Pico until
-the board says "send". At the end every word that was written is put back and read again.
+them from U-Boot's prompt. A wire on the wrong pin could join two pins that both drive. So the board
+first only listens, while the Pico holds the wire on its GP4 low: that wire is to be on pin 37 and
+on no other of the board's three. The Pico's other two pins only listen, so once this wire is right
+none of the board's can meet one that drives. Then 256 bytes go each way at 1,500,000 baud, and
+those to the board wait in the Pico until the board says "send". At the end every word that was
+written is put back and read again.
 
 | what, on a pretend board and adapter with each wire high or low bit by bit | grade | shown by |
 |---|---|---|
@@ -456,14 +456,21 @@ the board says "send". At the end every word that was written is put back and re
 | Twenty-one things that can go wrong with the right wires are each said, and every word is as it was | `tested` | `whatever_goes_wrong_is_said_and_every_word_is_put_back` |
 | A word that can't be put back is named, and so is a board that hangs, where nothing is | `tested` | `what_is_not_as_it_was_is_said`, `a_board_that_hangs_is_said_to` |
 
-It doesn't look for the ground wire. U-Boot sends its bytes one at a time, so a message as the brain
-sends it, with no gap between its bytes, is not tried by it. Linux sets a switch at 0x130400dc
-before it uses these pins as inputs, for their interrupts by its comment, and the check doesn't:
-whether the pins' levels can be read without it is `unknown`. If they can't, the check ends there
-and drives nothing.
+On the board it ran once, for 10 s, and found the wires right (`measured`,
+`lab/records/2026-12-31-vf2-pico2w-four-wires.toml`):
 
-The Pico's program has a word more for this than the one that ran on 2026-12-31, so it is to be
-loaded again.
+| what | the board and the Pico |
+|---|---|
+| the wire on the Pico's GP4 | on pin 37: held low, that pin alone of the three read low |
+| to the board, 16 bytes at once | 256 of 256 right, and none came while the board said "wait" |
+| from the board, one byte at a time | 256 of 256 right |
+| lost or damaged, by the Pico's count | none |
+| the nine words outside the port that were written | as they were before |
+
+It doesn't look for the ground wire. U-Boot sends its bytes one at a time, so a message as the brain
+sends it, with no gap between its bytes, is not tried by it. Nor is how soon the Pico stops when it
+is the board that says "wait". The Pico's program has a word more for this than the one that was
+tried on two wires.
 
 In stage 4 a Pico 2 W is the machine's own end. It can be this one, on the same four wires.
 
@@ -635,8 +642,8 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **The line's other end (stage 3).** The guard's end needs an adapter that stops within 0.25 ms of
   being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
   on the Mac"). A Pico 2 W by itself does the first, and leaves the Mac's program over 6 ms of the
-  second ("A Pico 2 W as the adapter"). With a wire to the board, and with a busy Mac, both are
-  `unknown`.
+  second ("A Pico 2 W as the adapter"). On the wires to the board bytes went whole both ways. How
+  long the two take there is `unknown`, and so it is with a busy Mac.
 - **A part's turn is to come once in a round (stage 3).** A part takes its next turn 6 ms after its
   last began, or later. That is longer than any part's time now. A guard with 6 ms of each round, as
   the line needs, would take two turns in some of them, so that number has to grow with it.

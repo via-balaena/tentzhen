@@ -337,7 +337,8 @@ rp235x-hal, with usb-device and usbd-serial: that bytes go on whole, both ways, 
 when the guard says "wait", that it says truly how soon that was and what it lost, that it holds \
 its wire to the board low only while it is told to, and that the radio's switch is held low from \
 its first act. The first part's tests run on a computer. What is in pico/ has run on one Pico 2 W, \
-once, with its line joined to itself, before it could hold that wire low. The brain takes no byte from the line on trust, since each \
+twice: with its line joined to itself, before it could hold that wire low, and on four wires to the \
+board's second serial port, 256 bytes each way. The brain takes no byte from the line on trust, since each \
 message has a check value and a talk's number, so a bad adapter can stop a run and not make one. \
 That a radio whose switch is low is off is its maker's word."""
 code = [
@@ -447,7 +448,8 @@ switches the second on and off again (tested against a pretend board; what it fo
 is in docs/machine-dock.md, "The second serial port") (ports.rs), \
 and tries from the same prompt the wires between that port and the line adapter, for which it has \
 the port's pins drive once it has found the adapter's wire by listening, and puts them back \
-(tested against a pretend board and adapter; it has not run on the board) (wires.rs), \
+(tested against a pretend board and adapter; what it found on the board is in docs/machine-dock.md, \
+"A Pico 2 W as the adapter") (wires.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
 line's mark, and holds each client's lines to its name and what the description's view of the \
 console is to give it, on QEMU and, for step 4, over the board's \

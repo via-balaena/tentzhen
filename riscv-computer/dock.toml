@@ -1337,7 +1337,7 @@ test = "tentzhen-repo the_line_adapter_has_no_radio_in_it"
 
 [[stage.claim]]
 id = "wires-found"
-says = "The build tool's check of the four wires between the board and the adapter, on a pretend board and the adapter's own loop: of the 34 ways to wire the adapter's three pins to the board's three, or to leave some off, the right one is found right and the others are each found out, and in none do two ends drive one wire. It has not run on the board, and doesn't look for the ground wire."
+says = "The build tool's check of the four wires between the board and the adapter, on a pretend board and the adapter's own loop: of the 34 ways to wire the adapter's three pins to the board's three, or to leave some off, the right one is found right and the others are each found out, and in none do two ends drive one wire. It doesn't look for the ground wire."
 test = "xtask of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire"
 
 [[stage.claim]]
@@ -1349,6 +1349,11 @@ test = "xtask nothing_is_written_if_the_port_or_a_pin_is_in_use"
 id = "wires-put-back"
 says = "Twenty-one things that can go wrong in the same check with the right wires are each said, and every word it wrote is then as it was. On a pretend board."
 test = "xtask whatever_goes_wrong_is_said_and_every_word_is_put_back"
+
+[[stage.claim]]
+id = "wires-measured"
+says = "On a VisionFive 2 and a Pico 2 W joined by the four wires, in one run from U-Boot's prompt: the adapter's wire was found on its pin by listening, 256 bytes went each way as they were sent, none came to the board while it said wait, and every word written outside the port was as it was before. The board's bytes went one at a time. The brain, and a message with no gap in it, are not in it."
+record = "2026-12-31-vf2-pico2w-four-wires"
 
 [[stage.claim]]
 id = "adapter-measured"
