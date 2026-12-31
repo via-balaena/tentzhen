@@ -1,0 +1,33 @@
+measures = "Whether the brain that docks to machines, on seL4's verified kernel on the VisionFive 2, drives the pretend massage table when that is a program on a Mac at the other end of a serial line, and how long a stop, the guard's turns and the Mac's answers take there"
+setup = "The board and a Pico 2 W joined by the four wires of 2026-12-31-vf2-pico2w-four-wires. Both, and the Debug Probe on the board's first serial port, are on the USB of Jon's MacBook Pro. The same adapter program was loaded into the Pico's RAM again (lab log seq 106), and after the reset Jon said was made the same firmware into the board's (seq 107), then the brain's image (seq 108). cargo xtask board-brain-line then found the wires right, left the second port on, started the brain, typed the keys of the person at its terminal, went by the screen, and played the table, its hands, the person on it and the judge over the line (seq 109). No real machine was wired to anything, and nothing moved"
+log = { first = "12b52449eb5021f9d4cb45a44adbcbab04e090b12b008e7428031c1704c86bd2", last = "e393a437d7195da76d75963ff4696b463ea584f880aebb293a6f78cc06d2c54f" }
+toolchain = { tentzhen = "e568bb4", riscv64-elf-gcc = "16.2.0", rustc = "1.98.1 (48a229cea 2026-09-01) for the Pico, 1.101.0-nightly (41089d07a 2026-10-27) for the brain and the Mac's tool", picotool = "2.3.1", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "b7a2f4295cb7985855a9d897204189552e0e14f13a2a703057070dc1c2879069"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+image_sha256 = "601ae14cb7f6aaa59e3c3b727d5d3610257d4ed9a811cacb0ad4983d02b533f9"
+image_from = "built a minute before commit e568bb4 was made, and built again from that commit after the run: the same bytes"
+wires = "found right before the start, with 256 bytes each way as they were sent"
+key = "five seconds into hands pressing by the screen, a space was sent. The table had the whole Stop 6.28 ms later, by the Mac's clock from the key's writing to the Stop's reading, with both adapters and the line in it. The screen said that a key had stopped it 508 ms after the key. One key, so one number"
+massage = "started again by keys, it went on to its end through cups, kneading, knots, long strokes, lotion and warmth, cut short by the key for the next part every five seconds"
+person = "by the pretend table's own word: the hardest press was 8.728 N, and none of the judge's lines was crossed"
+line = "3233898 bytes from the board in 13305 messages, and 3154803 to it in 13305 answers, over 159.7 s. Each message was whole by its own check. The guard said that its port lost bytes 0 times and that it cut 0 messages short, and the adapter that it lost 0 and damaged 0"
+adapter_counts = "3234804 came and 3155059 were sent. The wire check's 256 each way are in both. That leaves 650 that came and are not in the recording of the line: what they were is not known. 26 of the messages the brain sends at rest are as many, and it was sending those when the recording ended"
+answers = "from the reading of a message's last piece to the writing of its answer, by the Mac's clock: 0.075 ms on average, 0.128 ms or less for 99 in 100, and 0.864 ms at the longest"
+rounds = "from one message of the board's to the next, as the Mac read them: 12.008 ms on average. Three were 24.6 to 24.8 ms, each after the brain had asked who is there, and none of the others was over 14.7"
+one_turn_without_a_target = "54 s into the first massage the guard asked how the table was, once, where a target was due. The table went on, and the next target came in the next round. Why is not known"
+longest_turns = "the guard's 3976 us of its 6000, with the listening and the sending in it, and the panel's 151 us of its 2000, by the brain's own count on the chip's timer, but for each part's first turn. How much of the guard's is its own work is not known"
+screen = "1828 places drawn at, and no byte that was neither a letter nor a whole command of the terminal's"
+by_the_mac = "date printed 15:44:03Z before the build tool's command and 15:46:55Z after it, each to the second. The Mac was doing little else"
+check = "the build tool accepted the run. The figures of the line, the answers, the rounds and the screen are from two other scripts, which read the recordings alone, and the messages' counts agree with the build tool's. The recordings are 80968 bytes of the first port and 20298065 of the line, as text with times, kept on Jon's Mac"
+not_tried = "a second run or a second key; another person's massage; a wire pulled off while it runs; a busy Mac; how soon the Pico stops when the board says wait; the debug kernel; the Takeover over a line; a real machine"

@@ -445,7 +445,8 @@ goes by the screen alone (tested against a pretend board that runs the brain's p
 the board is in docs/machine-dock.md, "The brain, built for the board"), or, for the brain whose \
 guard has the second port, plays the table at the other end of that line and takes from it when a \
 stop came and whether anyone was harmed (tested against a pretend board, port, wires and adapter; \
-it has not run on the board) (brain.rs, table.rs), \
+what ran on the board is in docs/machine-dock.md, "The brain, with the table down a wire") \
+(brain.rs, table.rs), \
 and asks the board's chip at U-Boot's prompt what its first two serial ports are, for which it \
 switches the second on and off again (tested against a pretend board; what it found on the board \
 is in docs/machine-dock.md, "The second serial port") (ports.rs), \

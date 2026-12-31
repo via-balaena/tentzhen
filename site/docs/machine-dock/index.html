@@ -43,9 +43,10 @@
 <div class="prose doc">
 <h1 id="a-brain-that-docks-to-machines">A brain that docks to machines</h1>
 <p><strong>Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed"). Of
-the stages below, the first is written, the second runs on QEMU, and the third is begun: the brain
-ran on the VisionFive 2 once, with a pretend table on its chip. No machine is built.</strong> Every other
-claim here is <code>unknown</code> until a stage earns it a grade (<a href="../verification/index.html"><code>verification.md</code></a>). It rests on what project
+the stages below, the first is written, the second runs on QEMU, and the third ran on the VisionFive
+2, once with a pretend table on its chip and once with that table on a Mac, down a wire. No machine
+is built.</strong> Every other claim here is <code>unknown</code> until a stage earns it a grade (<a href="../verification/index.html"><code>verification.md</code></a>).
+It rests on what project
 #7 has shown so far (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Step 4 has begun"), and it is part of that project.</p>
 <p>One small computer that plugs into a machine to run it, then unplugs and runs another. Jon,
 2026-12-28: "one machine at a time, like an ipod. Almost like an old school ipod plugged into a
@@ -449,7 +450,8 @@ written is put back and read again.</p>
 </tbody></table>
 <p>It doesn't look for the ground wire. U-Boot sends its bytes one at a time, so a message as the brain
 sends it, with no gap between its bytes, is not tried by it. Nor is how soon the Pico stops when it
-is the board that says "wait". The Pico's program has a word more for this than the one that was
+is the board that says "wait". The brain has since sent its messages over these wires ("The brain,
+with the table down a wire"). The Pico's program has a word more for this than the one that was
 tried on two wires.</p>
 <p>In stage 4 a Pico 2 W is the machine's own end. It can be this one, on the same four wires.</p>
 <h3 id="the-line-on-the-mac">The line, on the Mac</h3>
@@ -462,7 +464,7 @@ run on seL4.</p>
 <p><strong>One wire more is enough there,</strong> the board's RTS to the adapter's CTS. In each of its turns the
 guard lets the table send, listens until the answer is in, holds the table back, does its own work
 and sends. The other wire, by which the adapter would hold the guard back, is not used: the pretend
-adapter takes all it is sent, and whether a real one does is <code>unknown</code>.</p>
+adapter takes all it is sent. The real one did in one run ("The brain, with the table down a wire").</p>
 <p><strong>And a longer turn.</strong> An answer, a target and the guard's work take 4 ms (computed), and its turn
 is 2. On the board the table is no longer on the chip, so its 4 ms are free, and here the guard has
 6 of each 12.</p>
@@ -487,9 +489,9 @@ round of 12 ms. If they don't, each answer comes a little later in the guard's t
 before, until one is missed.</p>
 <p><strong>What it doesn't show.</strong> The plan's own numbers are guesses, but for the 0.6 ms, which is the
 guard's longest turn on QEMU. A real adapter and the Mac have since taken less than the plan has
-("A Pico 2 W as the adapter"). How long the board's guard and a look at its port take there is
-<code>unknown</code>. A real line's noise is not in it. The guard's end has not run on seL4 yet ("The brain,
-with the table down a wire").</p>
+("A Pico 2 W as the adapter"). A real line's noise is not in it. What the guard's end did on seL4 is
+below ("The brain, with the table down a wire"). How long a look at the port takes there is
+<code>unknown</code>.</p>
 <h2 id="the-brain-built-for-the-board">The brain, built for the board</h2>
 <p>Stage 3 is to have the Mac play the machine. Before that, stage 2's brain is built for the
 VisionFive 2 as it is, with the pretend table still on the chip (2026-12-31). That needs nothing
@@ -541,12 +543,12 @@ of the layout as written in words, so a changed layout is a new version. It is s
 Status and "who are you" stay as they are, since those come before a Hello.</p>
 <h2 id="the-brain-with-the-table-down-a-wire">The brain, with the table down a wire</h2>
 <p>The rest of stage 3 (2026-12-31): the table is no longer on the chip. The guard has the board's
-second port, and the Mac plays the table at the other end, through the Pico. It is written, built
-and tried on the Mac. It has not run on the board.</p>
+second port, and the Mac plays the table at the other end, through the Pico. It was tried whole on
+the Mac first, and then ran once on the board ("What the board did with it", below).</p>
 <p><strong>What is different on the board.</strong> Three parts take turns and not four: in each 12 ms the panel has
 2, the guard 6 and the app 4. The guard maps the second port's registers where it had the table's
-pages, and nobody else does. QEMU's machine has one serial port, so this guard first runs on seL4 on
-the board itself. A part takes its next turn 9 ms after its last began, or later, and not 6: with 6
+pages, and nobody else does. QEMU's machine has one serial port, so this guard runs on seL4 on the
+board alone. A part takes its next turn 9 ms after its last began, or later, and not 6: with 6
 ms of its own a guard would else take two in some rounds.</p>
 <p><strong>Who switches the port on.</strong> The build tool, from U-Boot's prompt, once the image in RAM is known
 to be the one that was built. It finds the four wires right as <code>board-wires</code> does, and then leaves
@@ -574,11 +576,23 @@ it as the wire check left it. The other side is the build tool as it is.</p>
 <p><code>cargo xtask board-brain-line</code> is that run. It says when the table had the Stop after the key, how
 hard anybody was pressed on, and how the line went, and keeps every byte of it with its time. The
 screen says how many bytes the guard's port lost and how many of its messages were cut short.</p>
-<p><strong>What it doesn't show.</strong> seL4 is not in it, nor how long the board's guard and a look at its port
-take. Nor is this computer's speed: the pretend board's clock stands while the Mac thinks. By hand,
-on a MacBook Pro that was doing little else, the table took 0.06 ms to answer at the longest, in two
-runs of 13,334 messages each. With the adapter's 0.37 ms that is far from the 7 it has. A busy Mac
-is <code>unknown</code>.</p>
+<p><strong>What the pretend board doesn't show.</strong> seL4 is not in it, nor how long the board's guard takes.
+Nor is this computer's speed: the pretend board's clock stands while the Mac thinks.</p>
+<p><strong>What the board did with it</strong> (<code>measured</code>:
+<code>lab/records/2026-12-31-vf2-brain-with-the-table-down-a-wire.toml</code>, one run, lab log 106 to 109). A
+key stopped the hands, and then a massage went on through all six apps to its end:</p>
+<table><thead><tr><th>what</th><th>on the board</th></tr></thead><tbody>
+<tr><td>from the key to the Stop at the table</td><td>6.3 ms, by the Mac's clock</td></tr>
+<tr><td>from the key to the screen's word that it stopped</td><td>508 ms</td></tr>
+<tr><td>messages and answers</td><td>13,305 of each: none lost, damaged or cut short</td></tr>
+<tr><td>the hardest press on the pretend person</td><td>8.7 N, and none of the judge's lines crossed, by the table's word</td></tr>
+<tr><td>the guard's longest turn</td><td>4.0 ms of its 6, with the listening and the sending in it</td></tr>
+<tr><td>the Mac's longest time to an answer</td><td>0.86 ms, and 0.08 on average</td></tr>
+</tbody></table>
+<p>Once the guard sent no target in a turn where one was due. The table went on, and the next came 24
+ms after the last, and a target holds for 100. Why is <code>unknown</code>.</p>
+<p><strong>What that run doesn't show.</strong> It is one run and one key. A busy Mac, a wire that comes off while
+it runs and a real machine are not in it. No real machine moved.</p>
 <h2 id="the-stages">The stages</h2>
 <p>Each load of a board needs Jon's approval (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Rules for the board").</p>
 <table><thead><tr><th>stage</th><th>what it does</th><th>what shows it works</th><th>needs</th></tr></thead><tbody>
@@ -615,8 +629,9 @@ leave 13.</li>
 <li>
 <p><strong>The second serial port (stage 3).</strong> It can be had on the board's 40-pin header, holds 16 bytes
 each way, and is off until something switches it on ("The second serial port", above). Its three
-pins carried bytes both ways in one run, RTS among them ("A Pico 2 W as the adapter"). How soon
-the Pico stops when the board says "wait" is <code>unknown</code>.</p>
+pins carried bytes both ways, RTS among them ("A Pico 2 W as the adapter"), and then a whole
+massage ("The brain, with the table down a wire"). How soon the Pico stops when the board says
+"wait" is <code>unknown</code>.</p>
 </li>
 <li>
 <p><strong>How fast the line has to be (stage 3).</strong> The brain hears only the answer to the last message it
@@ -631,15 +646,16 @@ The times are computed:</p>
 </tbody></table>
 <p>When three answers in a row are late the guard stops the machine, and when Hello is, the brain
 asks who is there for ever. So the last two would do, if the Mac and the cable's adapter are quick
-enough, which is <code>unknown</code>. They are the most UART1 can do: its clock is 24 MHz, and the speeds
+enough. At 1,500,000 they were, in one run on the board ("The brain, with the table down a wire").
+They are the most UART1 can do: its clock is 24 MHz, and the speeds
 between, 921,600 among them, it misses by far (computed).</p>
 </li>
 <li>
 <p><strong>The line's other end (stage 3).</strong> The guard's end needs an adapter that stops within 0.25 ms of
 being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
 on the Mac"). A Pico 2 W by itself does the first, and leaves the Mac's program over 6 ms of the
-second ("A Pico 2 W as the adapter"). On the wires to the board bytes went whole both ways. How
-long the two take there is <code>unknown</code>, and so it is with a busy Mac.</p>
+second ("A Pico 2 W as the adapter"). On the wires to the board the two were quick enough for a
+whole massage, once, with the Mac doing little else. A busy Mac is <code>unknown</code>.</p>
 </li>
 <li>
 <p><strong>Where the two numbers in Hello begin (stage 4 and later).</strong> Each has to begin anew at each
@@ -681,8 +697,9 @@ carried has to start from its own storage.</p>
 an instruction, and took 0.9 before the strips. With hands on someone it takes about 0.3. Two
 turns have every row to write: when it first finds a table, and when it first shows the app the
 map. At a quarter of the speed the schedule cuts those two (by hand, 2026-12-31). On the board its
-longest took 0.32 in one run ("The brain, built for the board"). What the line's work adds to it
-there is <code>unknown</code>.</p>
+longest took 0.32 in one run ("The brain, built for the board"). With the line it has 6 ms, and
+its longest took 4.0 there, the listening and the sending in it. How much of that is its own work
+is <code>unknown</code>.</p>
 </li>
 <li>
 <p><strong>The next machine (stage 2).</strong> A massage table, as a pretend one, since this brain is for

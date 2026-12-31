@@ -1431,6 +1431,11 @@ says = "On the VisionFive 2, on seL4's verified kernel, in one run, with the pre
 record = "2026-12-31-vf2-brain-on-the-board"
 
 [[stage.claim]]
+id = "brain-line-on-the-board"
+says = "On the VisionFive 2, on seL4's verified kernel, in one run, with the pretend table on a Mac at the other end of the second serial port's line and a Pico 2 W between: the table had the Stop 6.3 ms after the key was sent. Then a massage went on through all six of its apps to its end. Of 13,305 messages and as many answers none was lost, damaged or cut short, and by the table's word none of the judge's lines was crossed. The guard's longest turn but its first took 3,976 microseconds of its 6,000. A busy Mac, a wire that comes off and a real machine are not in it."
+record = "2026-12-31-vf2-brain-with-the-table-down-a-wire"
+
+[[stage.claim]]
 id = "menu-partitions"
 says = "On seL4, each app has a partition of its own with its own pages and nothing else, an app that was not started asks, before and after, and nothing reaches the machine, and each part stopped alone stops the machine."
 
