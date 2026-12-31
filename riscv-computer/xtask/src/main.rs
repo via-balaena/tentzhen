@@ -111,6 +111,13 @@ const USAGE: &str = "usage: cargo xtask <command>
            timer's bus or its channel 0 is held in reset. It starts nothing if what is in RAM
            is not the image built, if the timer's bus clock or channel 0's is off, or if
            either reset is not then reported released
+  board-ports <serial port>
+           with U-Boot at its prompt: ask the chip what its first two serial ports are, and how
+           many bytes the second holds, by switching it on, joining it to itself inside the chip
+           and filling it; then switch it off again. Nothing is to be wired to the second. It
+           loads and starts nothing. It has U-Boot write the second port's registers and three
+           words of the chip's clock and reset controller, 0x1302024c, 0x13020250 and
+           0x13020300, and writes nothing if the firmware left that port out of reset
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
            boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
            recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and
@@ -119,7 +126,12 @@ const USAGE: &str = "usage: cargo xtask <command>
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
-    let system = match args.next().as_deref() {
+    // It asks the chip, and no system of ours is in it.
+    let named = match command.as_str() {
+        "board-ports" => None,
+        _ => args.next(),
+    };
+    let system = match named.as_deref() {
         None | Some("step0") => System::Step0,
         Some("step1") => System::Step1,
         Some("step3") => System::Step3,
@@ -267,6 +279,15 @@ fn main() -> ExitCode {
                 }
             }
         }
+        "board-ports" => match args.next() {
+            Some(port) => {
+                xtask::ports::board(std::path::Path::new(&port)).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
         "board-check" => {
             let kernel = match args.next().as_deref() {
                 Some("verified") => Kernel::Verified,

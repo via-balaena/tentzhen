@@ -593,11 +593,11 @@ proof bar": each is to be one, or measured). The firmware built from source has 
 <ul>
 <li>
 <p><strong>The ports (stage 1).</strong> seL4's device tree for the Star64 lists six serial ports and marks five
-<code>disabled</code> (<code>tools/dts/star64.dts</code>, at 3338f802). By the chip's manual the second has its clocks
-off and its resets held until something changes that (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The second serial port",
-which has its pins too). Whether the board's firmware does is <code>unknown</code>. If it doesn't, U-Boot can
-before seL4 starts, as it does for the timer, and then no partition holds what could move a port's
-pins. Whether U-Boot listens on any port but the debug port is <code>unknown</code> too.</p>
+<code>disabled</code> (<code>tools/dts/star64.dts</code>, at 3338f802). The board's firmware leaves the second in reset
+(<code>measured</code>: the lab log's entry 51), so something has to switch it on (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The
+second serial port", which has its pins too). U-Boot can before seL4 starts, as it does for the
+timer, and then no partition holds what could move a port's pins. Whether U-Boot listens on any
+port but the debug port is <code>unknown</code>.</p>
 </li>
 <li>
 <p><strong>Reading (stage 1).</strong> Our serial driver reads by polling (<code>riscv-computer/ns16550</code>, "What is

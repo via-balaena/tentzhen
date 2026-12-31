@@ -298,15 +298,15 @@ speed, 8 ns an instruction, and nothing slower was tried. How fast the board is 
 
 ## The second serial port
 
-Read 2026-12-31, for stage 3, in StarFive's papers and in Linux v6.18's drivers. Nothing here was
-tried on the board.
+Read 2026-12-31, for stage 3, in StarFive's papers and in Linux v6.18's drivers. Of all this only
+the resets were seen on the board.
 
 | what | how it is | where it says so |
 |---|---|---|
 | the port | UART1, at 0x10010000, the same kind as the first, with its registers four bytes apart | seL4's tree for the Star64 (`tools/dts/star64.dts`, at 3338f802), where it is `disabled` |
 | its pins | the board sends on GPIO63, pin 35 of the header, and hears on GPIO60, pin 37; ground is pin 39. The adapter's pins are to be 3.3 V | StarFive's guide to the header, 1.3, its figures 8-3 and 8-4 |
 | its two clocks | off until something turns them on: bit 31 at 0x1302024c and 0x13020250 | the chip's manual, preliminary V2, tables 148 and 149 |
-| its two resets | held: bits 21 and 22 at 0x13020300, and 0x13020310 says when they are let go | the same, tables 193 and 197, and Linux's numbers for them, 85 and 86 |
+| its two resets | held: bits 21 and 22 at 0x13020300, and 0x13020310 says when they are let go | the same, tables 193 and 197, and Linux's numbers for them, 85 and 86. On the board both are held, under the firmware built from source and under the one it came with (`measured`: the lab log's entries 51 and 38, the third word of each kind) |
 | which signal is on which pin | a byte for each pin at 0x1304003c and 0x1304007c, and the top byte at 0x130400b4 for what it hears | the same manual, and `pinctrl-starfive-jh7110.c` |
 
 **Who switches it on.** The pump guard's timer was held in reset too, and the build tool has U-Boot
@@ -315,9 +315,23 @@ a few words written at U-Boot's prompt, gone when the power is. The guard's part
 port's page and neither the clocks' nor the pins', so a guard gone wrong can't move them.
 
 **What is to be read first,** at U-Boot's prompt and with no wire on the header: what the firmware
-leaves the clocks, the resets and the pins at; the register that says how much each of the two ports
-holds; and, with the port joined to itself inside the chip, how many bytes wait in it before one is
-lost. That says which speed, which adapter and which schedule to build for.
+leaves the clocks and the pins at; the register that says how much each of the two ports holds; and,
+with the second joined to itself inside the chip, how many bytes wait in it before one is lost. That
+says which speed, which adapter and which schedule to build for. `cargo xtask board-ports` asks all
+of it, once the firmware is in the board's RAM, and then switches the port off as it was. It has
+been run on a pretend board alone, which does what the papers say:
+
+| what, on the pretend board | grade | shown by |
+|---|---|---|
+| Ports of nine sizes, from 1 byte to 2,048, that say how they were made or don't, are found as they are. The second is switched off as it was, and nothing goes out of its pin | `tested` | `a_board_s_ports_are_found_as_they_are_and_the_second_is_left_as_it_was` |
+| It is touched only while it is on, and nothing else is written but its clocks and its resets | `tested` | `the_second_port_is_touched_only_between_its_switching_on_and_off` |
+| If the firmware left it out of reset, something may be using it, and nothing is written | `tested` | `a_second_port_that_is_out_of_reset_is_not_touched` |
+| Sixteen things that can go wrong in the chip are each said, and it is switched off again if it can be | `tested` | `whatever_goes_wrong_is_said_and_the_second_port_is_switched_off` |
+| A line that comes to U-Boot changed is not carried out, and is typed again | `tested` | `a_line_that_came_to_the_board_changed_is_typed_again_and_not_carried_out` |
+
+It types about 1,700 lines, which takes 10 s on the line at 115,200 baud (computed) and more with
+what each waits. What the chip does when a port that is off is touched is `unknown`; the pretend
+board hangs, and the tool doesn't touch one.
 
 **What it needs then.** A second USB serial adapter: the lab's Debug Probe has one port, and the
 panel's keys and screen are on it. It has to do the speed chosen, and have CTS and RTS if Hello
@@ -381,8 +395,8 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 
 - **The second serial port (stage 3).** The chip has six, and the brain's panel has the first. By
   its papers the second, UART1, can be had on three pins in a row of the board's 40-pin header ("The
-  second serial port", above). What the board's firmware leaves it at is `unknown` until it is read
-  there.
+  second serial port", above). The board's firmware leaves it in reset, and what it leaves its
+  clocks and pins at is `unknown` until they are read there.
 - **How fast the line has to be (stage 3).** The brain hears only the answer to the last message it
   sent, and the guard's next turn comes 12 ms after the last. In a massage a target is 277 bytes on
   the line, its answer 237 and Hello 743 (`a_target_and_its_answer_are_too_long_for_a_slow_line`).

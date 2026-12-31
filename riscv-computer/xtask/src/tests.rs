@@ -1,5 +1,7 @@
 use super::*;
 
+mod ports;
+
 /// Step 0's test (`docs/riscv-computer.md`, "The steps"): seL4 with the verified configuration's
 /// options and the fast path off boots on QEMU, rust-sel4's capDL initializer starts the partition,
 /// the partition prints through its own serial driver, and its floating-point instruction faults.

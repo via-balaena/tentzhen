@@ -307,13 +307,13 @@ with such turns ends so. The screen now says that the brain and the machine lost
 (<code>a_table_that_answers_late_three_times_in_a_row_is_stopped</code>).</li>
 </ul>
 <h2 id="the-second-serial-port">The second serial port</h2>
-<p>Read 2026-12-31, for stage 3, in StarFive's papers and in Linux v6.18's drivers. Nothing here was
-tried on the board.</p>
+<p>Read 2026-12-31, for stage 3, in StarFive's papers and in Linux v6.18's drivers. Of all this only
+the resets were seen on the board.</p>
 <table><thead><tr><th>what</th><th>how it is</th><th>where it says so</th></tr></thead><tbody>
 <tr><td>the port</td><td>UART1, at 0x10010000, the same kind as the first, with its registers four bytes apart</td><td>seL4's tree for the Star64 (<code>tools/dts/star64.dts</code>, at 3338f802), where it is <code>disabled</code></td></tr>
 <tr><td>its pins</td><td>the board sends on GPIO63, pin 35 of the header, and hears on GPIO60, pin 37; ground is pin 39. The adapter's pins are to be 3.3 V</td><td>StarFive's guide to the header, 1.3, its figures 8-3 and 8-4</td></tr>
 <tr><td>its two clocks</td><td>off until something turns them on: bit 31 at 0x1302024c and 0x13020250</td><td>the chip's manual, preliminary V2, tables 148 and 149</td></tr>
-<tr><td>its two resets</td><td>held: bits 21 and 22 at 0x13020300, and 0x13020310 says when they are let go</td><td>the same, tables 193 and 197, and Linux's numbers for them, 85 and 86</td></tr>
+<tr><td>its two resets</td><td>held: bits 21 and 22 at 0x13020300, and 0x13020310 says when they are let go</td><td>the same, tables 193 and 197, and Linux's numbers for them, 85 and 86. On the board both are held, under the firmware built from source and under the one it came with (<code>measured</code>: the lab log's entries 51 and 38, the third word of each kind)</td></tr>
 <tr><td>which signal is on which pin</td><td>a byte for each pin at 0x1304003c and 0x1304007c, and the top byte at 0x130400b4 for what it hears</td><td>the same manual, and <code>pinctrl-starfive-jh7110.c</code></td></tr>
 </tbody></table>
 <p><strong>Who switches it on.</strong> The pump guard's timer was held in reset too, and the build tool has U-Boot
@@ -321,9 +321,21 @@ let it go before seL4 starts (<a href="../pump-guard/index.html"><code>pump-guar
 a few words written at U-Boot's prompt, gone when the power is. The guard's partition then gets the
 port's page and neither the clocks' nor the pins', so a guard gone wrong can't move them.</p>
 <p><strong>What is to be read first,</strong> at U-Boot's prompt and with no wire on the header: what the firmware
-leaves the clocks, the resets and the pins at; the register that says how much each of the two ports
-holds; and, with the port joined to itself inside the chip, how many bytes wait in it before one is
-lost. That says which speed, which adapter and which schedule to build for.</p>
+leaves the clocks and the pins at; the register that says how much each of the two ports holds; and,
+with the second joined to itself inside the chip, how many bytes wait in it before one is lost. That
+says which speed, which adapter and which schedule to build for. <code>cargo xtask board-ports</code> asks all
+of it, once the firmware is in the board's RAM, and then switches the port off as it was. It has
+been run on a pretend board alone, which does what the papers say:</p>
+<table><thead><tr><th>what, on the pretend board</th><th>grade</th><th>shown by</th></tr></thead><tbody>
+<tr><td>Ports of nine sizes, from 1 byte to 2,048, that say how they were made or don't, are found as they are. The second is switched off as it was, and nothing goes out of its pin</td><td><code>tested</code></td><td><code>a_board_s_ports_are_found_as_they_are_and_the_second_is_left_as_it_was</code></td></tr>
+<tr><td>It is touched only while it is on, and nothing else is written but its clocks and its resets</td><td><code>tested</code></td><td><code>the_second_port_is_touched_only_between_its_switching_on_and_off</code></td></tr>
+<tr><td>If the firmware left it out of reset, something may be using it, and nothing is written</td><td><code>tested</code></td><td><code>a_second_port_that_is_out_of_reset_is_not_touched</code></td></tr>
+<tr><td>Sixteen things that can go wrong in the chip are each said, and it is switched off again if it can be</td><td><code>tested</code></td><td><code>whatever_goes_wrong_is_said_and_the_second_port_is_switched_off</code></td></tr>
+<tr><td>A line that comes to U-Boot changed is not carried out, and is typed again</td><td><code>tested</code></td><td><code>a_line_that_came_to_the_board_changed_is_typed_again_and_not_carried_out</code></td></tr>
+</tbody></table>
+<p>It types about 1,700 lines, which takes 10 s on the line at 115,200 baud (computed) and more with
+what each waits. What the chip does when a port that is off is touched is <code>unknown</code>; the pretend
+board hangs, and the tool doesn't touch one.</p>
 <p><strong>What it needs then.</strong> A second USB serial adapter: the lab's Debug Probe has one port, and the
 panel's keys and screen are on it. It has to do the speed chosen, and have CTS and RTS if Hello
 needs them. None is to be bought before the reading.</p>
@@ -378,8 +390,8 @@ leave 13.</li>
 <li>
 <p><strong>The second serial port (stage 3).</strong> The chip has six, and the brain's panel has the first. By
 its papers the second, UART1, can be had on three pins in a row of the board's 40-pin header ("The
-second serial port", above). What the board's firmware leaves it at is <code>unknown</code> until it is read
-there.</p>
+second serial port", above). The board's firmware leaves it in reset, and what it leaves its
+clocks and pins at is <code>unknown</code> until they are read there.</p>
 </li>
 <li>
 <p><strong>How fast the line has to be (stage 3).</strong> The brain hears only the answer to the last message it

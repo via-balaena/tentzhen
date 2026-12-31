@@ -1271,6 +1271,16 @@ says = "On the Mac, in a massage: a target is 277 bytes on a serial line, its an
 test = "tentzhen-menu a_target_and_its_answer_are_too_long_for_a_slow_line"
 
 [[stage.claim]]
+id = "board-ports-asked"
+says = "On a pretend board that does what the chip's papers say, the build tool finds how many bytes the second serial port holds, for nine sizes from 1 to 2,048, of which it can say of two only that they are 400 or more. It leaves the port's clocks and resets as they were, and no byte goes out of its pin. The real chip is not in it."
+test = "xtask a_board_s_ports_are_found_as_they_are_and_the_second_is_left_as_it_was"
+
+[[stage.claim]]
+id = "board-ports-lines"
+says = "On the same pretend board: when one of the lines the build tool types there comes with a character changed or missing, U-Boot doesn't carry it out, and it is typed again. Tried for the first 39 lines and 11 later ones, each once."
+test = "xtask a_line_that_came_to_the_board_changed_is_typed_again_and_not_carried_out"
+
+[[stage.claim]]
 id = "menu-partitions"
 says = "On seL4, each app has a partition of its own with its own pages and nothing else, an app that was not started asks, before and after, and nothing reaches the machine, and each part stopped alone stops the machine."
 
