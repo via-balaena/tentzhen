@@ -18,3 +18,8 @@ tentzhen-masseur = { path = "../masseur" }
 tentzhen-ninep = { path = "../ninep" }
 tentzhen-pages = { path = "../pages" }
 tentzhen-touch = { path = "../touch" }
+
+# The serial port's driver, which the guard's cable runs through in the tests as it is to on the
+# board.
+[dev-dependencies]
+tentzhen-ns16550 = { path = "../../riscv-computer/ns16550" }

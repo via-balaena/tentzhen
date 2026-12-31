@@ -1286,6 +1286,26 @@ says = "On the VisionFive 2, under the firmware built from source, in one run, t
 record = "2026-12-31-vf2-second-serial-port"
 
 [[stage.claim]]
+id = "line-held-back"
+says = "On a pretend serial line at 1,500,000 baud, whose port holds 16 bytes each way and loses the rest, with a wire by which the guard holds the table back and with 6 ms of each 12 for the guard: a massage goes on for 40 s after the helper says that the map is right, with six people. No byte is lost, no turn of the guard's is cut off, and the table has the Stop within 12 ms of the panel's turn that took the key. How long the adapter, the Mac and a look at the port take there is made up."
+test = "tentzhen-menu over_a_line_that_is_held_back_a_massage_goes_on_and_a_key_stops_it"
+
+[[stage.claim]]
+id = "line-control"
+says = "The same without that wire: the port loses over 10,000 bytes in three seconds, and the brain never comes to know the table."
+test = "tentzhen-menu without_the_wire_the_brain_never_knows_the_table"
+
+[[stage.claim]]
+id = "line-fails"
+says = "On the same line, in each of six ways it can fail in the middle of a massage, the pretend table is driven for 112 ms more at the most, both hands go to their places and nobody is harmed. No turn of the guard's goes past its time. Once the line is well again no run begins by itself. With one person, once each."
+test = "tentzhen-menu a_line_that_fails_ends_the_run_and_none_begins_by_itself"
+
+[[stage.claim]]
+id = "line-how-slow"
+says = "On the same line, each alone and with one person: a massage goes on with answers that take 7 ms to begin, an adapter that does as the wire says 0.25 ms late, 2 ms of work in the guard's turn, 3 microseconds for each look at the port, or 4.5 ms for the guard in each round. It doesn't with 8 ms, 0.3 ms, 4 ms, 5 microseconds or 4 ms, nor at 750,000 baud."
+test = "tentzhen-menu how_slow_each_end_of_the_line_may_be"
+
+[[stage.claim]]
 id = "menu-partitions"
 says = "On seL4, each app has a partition of its own with its own pages and nothing else, an app that was not started asks, before and after, and nothing reaches the machine, and each part stopped alone stops the machine."
 
