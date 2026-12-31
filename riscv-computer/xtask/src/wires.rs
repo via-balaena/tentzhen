@@ -5,8 +5,11 @@
 //! A wire on the wrong pin could join two pins that both drive. So the board listens before it
 //! drives any: the adapter holds the wire it sends on low, and that wire is to be on GPIO60 and on
 //! no other of the three. The adapter's other two only listen, so that once this one is right none
-//! of the board's can meet one that drives. Then the board's port is switched on, and bytes go both
-//! ways at 1,500,000 baud, those to the board held back by its wire first. In the end every word
+//! of the board's can meet one of the adapter's that drives. Then the board's port is switched on,
+//! and the pin it says "send" and "wait" by drives alone: the one it sends on is not to follow it,
+//! or the two are joined and would drive one wire. Only then does that one drive too, and bytes go
+//! both ways at 1,500,000 baud, those to the board held back by its wire first. A wire to anything
+//! but these pins, a supply's among them, is not looked for. In the end every word
 //! that was written is as it was. Or, for a brain whose guard is to have the port, it is left on
 //! ([`Then::StaysOn`]), which it is only once all of that went right.
 //!
@@ -252,11 +255,21 @@ fn talked(board: &mut Conversation, adapter: &mut Asking, before: &Before) -> Re
     write(board, SECOND + MCR, 0)?;
     let carries = with_byte(before.carries, 1, CARRIES_RTS);
     set(board, CARRIES_AT, with_byte(carries, 3, CARRIES_TX))?;
+    // Pin 38 alone, and once "send", for what the adapter's chip may still hold from before, and
+    // that is dropped. What pin 37 reads meanwhile is the adapter's.
     let drives = with_byte(before.drives, 1, ALWAYS);
+    set(board, DRIVES_AT, drives)?;
+    for (says, level) in [(MCR_SEND, "low"), (0, "high")] {
+        write(board, SECOND + MCR, says)?;
+        let [_, pin_38, pin_35] = levels(board)?;
+        if pin_38 != (says == 0) {
+            return Err(format!("pin 38 is to be {level} and is not: it is held"));
+        }
+        if !pin_35 {
+            return Err("pin 35 goes low with pin 38: the two are joined".into());
+        }
+    }
     set(board, DRIVES_AT, with_byte(drives, 3, ALWAYS))?;
-    // Once "send", for what the adapter's chip may still hold from before, and that is dropped.
-    write(board, SECOND + MCR, MCR_SEND)?;
-    write(board, SECOND + MCR, 0)?;
     write(board, SECOND + QUEUES, QUEUES_ON)?;
     // If those were more than it holds, it says that it lost one until it is asked.
     word(board, SECOND + LSR)?;
@@ -295,6 +308,10 @@ fn talked(board: &mut Conversation, adapter: &mut Asking, before: &Before) -> Re
         if heard(board)?.is_some() {
             return Err("the board heard more than was sent".into());
         }
+    }
+    // They would come back as the board's own, which are the same.
+    if adapter.status(Word::Say)?.counts.came > 0 {
+        return Err("the adapter hears what it sends: its GP4 and GP5 are joined".into());
     }
 
     for byte in &all {

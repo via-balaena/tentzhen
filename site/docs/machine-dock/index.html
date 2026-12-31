@@ -346,7 +346,8 @@ when its CTS pin says so ("The line, on the Mac"). By its papers a Pico 2 W can 
 there is one on hand, so nothing is to be bought.</p>
 <h3 id="a-pico-2-w-as-the-adapter">A Pico 2 W as the adapter</h3>
 <p>Looked up on paper, its program written, tried on a Pico 2 W by itself and then on four wires to the
-board, 2026-12-31. The brain doesn't use it yet.</p>
+board, 2026-12-31. The brain's line went through it the same day ("The brain, with the table down a
+wire").</p>
 <table><thead><tr><th>what the line asks</th><th>a Pico 2 W</th><th>where it says so</th></tr></thead><tbody>
 <tr><td>1,500,000 baud</td><td>its serial port goes to a sixteenth of its clock, "7.8 Mbaud at 125 MHz"</td><td>RP2350 datasheet, build-date 2026-11-19, 12.1</td></tr>
 <tr><td>stops within 0.25 ms of being told</td><td>it looks at CTS "before transmitting each byte", and ends the byte it is on: 0.007 ms at this speed (computed)</td><td>the same, 12.1.4.2</td></tr>
@@ -430,13 +431,14 @@ someone says yes.</p>
 them from U-Boot's prompt. A wire on the wrong pin could join two pins that both drive. So the board
 first only listens, while the Pico holds the wire on its GP4 low: that wire is to be on pin 37 and
 on no other of the board's three. The Pico's other two pins only listen, so once this wire is right
-none of the board's can meet one that drives. Then 256 bytes go each way at 1,500,000 baud, and
-those to the board wait in the Pico until the board says "send". At the end every word that was
-written is put back and read again.</p>
+none of the board's can meet one of the Pico's that drives. Then the board drives pin 38 alone, and
+pin 35 is not to follow it: were the two joined, both would drive one wire. Then 256 bytes go each
+way at 1,500,000 baud, and those to the board wait in the Pico until the board says "send". At the
+end every word that was written is put back and read again.</p>
 <table><thead><tr><th>what, on a pretend board and adapter with each wire high or low bit by bit</th><th>grade</th><th>shown by</th></tr></thead><tbody>
-<tr><td>Of the 34 ways to wire the Pico's three pins to the board's three, or to leave some off, one is right and is found to be. The others are each found out. In none do two ends drive one wire</td><td><code>tested</code></td><td><code>of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire</code></td></tr>
+<tr><td>Of the 512 ways to join the Pico's three pins to the board's three, each to any of them, to several or to none, one is right and is found to be. The others are each found out. In none do two ends drive one wire, two of the board's own among them</td><td><code>tested</code></td><td><code>of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire</code></td></tr>
 <tr><td>If the port or one of its pins may be in use, or the Pico's radio is on, nothing is written</td><td><code>tested</code></td><td><code>nothing_is_written_if_the_port_or_a_pin_is_in_use</code></td></tr>
-<tr><td>Twenty-one things that can go wrong with the right wires are each said, and every word is as it was</td><td><code>tested</code></td><td><code>whatever_goes_wrong_is_said_and_every_word_is_put_back</code></td></tr>
+<tr><td>Twenty-three things that can go wrong with the right wires are each said, and every word is as it was</td><td><code>tested</code></td><td><code>whatever_goes_wrong_is_said_and_every_word_is_put_back</code></td></tr>
 <tr><td>A word that can't be put back is named, and so is a board that hangs, where nothing is</td><td><code>tested</code></td><td><code>what_is_not_as_it_was_is_said</code>, <code>a_board_that_hangs_is_said_to</code></td></tr>
 </tbody></table>
 <p>On the board it ran once, for 10 s, and found the wires right (<code>measured</code>,
@@ -448,7 +450,12 @@ written is put back and read again.</p>
 <tr><td>lost or damaged, by the Pico's count</td><td>none</td></tr>
 <tr><td>the nine words outside the port that were written</td><td>as they were before</td></tr>
 </tbody></table>
-<p>It doesn't look for the ground wire. U-Boot sends its bytes one at a time, so a message as the brain
+<p>Two steps came after that, from a review of the code, and have not run on the board: pin 38 drives
+alone first, and the Pico is asked whether it hears what it sends, which it does if its GP4 and GP5
+are joined.</p>
+<p>It doesn't look for the ground wire, nor for a wire on another pin than these six. One on the Pico's
+3.3 V reads like a free pin, and the board would drive against it. So the wires are looked at first.
+U-Boot sends its bytes one at a time, so a message as the brain
 sends it, with no gap between its bytes, is not tried by it. Nor is how soon the Pico stops when it
 is the board that says "wait". The brain has since sent its messages over these wires ("The brain,
 with the table down a wire"). The Pico's program has a word more for this than the one that was
@@ -552,8 +559,9 @@ board alone. A part takes its next turn 9 ms after its last began, or later, and
 ms of its own a guard would else take two in some rounds.</p>
 <p><strong>Who switches the port on.</strong> The build tool, from U-Boot's prompt, once the image in RAM is known
 to be the one that was built. It finds the four wires right as <code>board-wires</code> does, and then leaves
-the port on, saying "wait". If anything is wrong it puts the port and the pins back and starts
-nothing.</p>
+the port on, saying "wait". If anything is wrong by then it puts the port and the pins back and
+starts nothing. After that the port and its two pins stay on until the board is reset, whatever
+comes of the run, and a run that fails says so.</p>
 <p><strong>Where the two numbers in Hello begin.</strong> The table's is four bytes from the Mac's own source of
 random ones. The board has no such source. So the build tool leaves a byte in the port, in a
 register that does nothing but keep one, and the guard's number begins with it. The rest is the
@@ -567,7 +575,7 @@ table on the chip could not.</p>
 <tr><td>That policy is the board's with the second port in the place of the table and its pages, and neither holds the other's description</td><td><code>tested</code></td><td><code>the_line_s_policy_is_the_board_s_with_a_port_in_the_table_s_place</code></td></tr>
 <tr><td>After the wire check the port stays on and says "wait", with nothing in it but the byte that was left, or all is put back if anything was wrong</td><td><code>tested</code></td><td><code>for_a_brain_the_port_stays_on_and_says_wait</code>, <code>a_port_that_was_to_stay_on_is_put_back_if_anything_is_wrong</code></td></tr>
 <tr><td>The whole run on a pretend board, from U-Boot's prompt on: a key stops the hands, and then a massage goes on through all six apps to its end. No byte is lost, and nobody is harmed</td><td><code>tested</code></td><td><code>the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage</code></td></tr>
-<tr><td>Another image in RAM, or a wire that isn't right, and nothing is started. With either of the two wires that carry bytes off while a hand presses, the hands let go and the run is over</td><td><code>tested</code></td><td><code>a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run</code></td></tr>
+<tr><td>Another image in RAM, or a wire that isn't right, and nothing is started. With either of the two wires that carry bytes off while a hand presses, the hands let go and the run is over. If the adapter is gone or its radio's pin is not low at the end, the run fails</td><td><code>tested</code></td><td><code>a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run</code></td></tr>
 <tr><td>A run fails if the table wasn't at rest ten seconds after the key, had no Stop after it, harmed anybody or never pressed</td><td><code>tested</code></td><td><code>a_brain_with_a_line_is_held_to_what_the_table_saw</code></td></tr>
 </tbody></table>
 <p>The pretend board has the brain's own panel, guard and app, the port and the wires bit by bit, and
@@ -584,15 +592,21 @@ key stopped the hands, and then a massage went on through all six apps to its en
 <table><thead><tr><th>what</th><th>on the board</th></tr></thead><tbody>
 <tr><td>from the key to the Stop at the table</td><td>6.3 ms, by the Mac's clock</td></tr>
 <tr><td>from the key to the screen's word that it stopped</td><td>508 ms</td></tr>
-<tr><td>messages and answers</td><td>13,305 of each: none lost, damaged or cut short</td></tr>
+<tr><td>messages and answers</td><td>13,305 of each: none lost, damaged or cut short, by the counts of the guard, the adapter and the Mac</td></tr>
 <tr><td>the hardest press on the pretend person</td><td>8.7 N, and none of the judge's lines crossed, by the table's word</td></tr>
 <tr><td>the guard's longest turn</td><td>4.0 ms of its 6, with the listening and the sending in it</td></tr>
 <tr><td>the Mac's longest time to an answer</td><td>0.86 ms, and 0.08 on average</td></tr>
 </tbody></table>
-<p>Once the guard sent no target in a turn where one was due. The table went on, and the next came 24
-ms after the last, and a target holds for 100. Why is <code>unknown</code>.</p>
+<p>Once, 54.21 s after the run's first target, the guard sent no target in a turn. The pretend board
+has the same turn, at 54.25 s and with the same aims before it and after it. It is the one in which
+the helper's word that the map is right reaches the guard. Until then the guard moves the hands
+itself, and from then on the app does, which had no map before and has asked for nothing yet
+(<code>the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage</code> counts it). The table keeps to
+its last target meanwhile: the next came 24 ms after that one, and a target holds for 100.</p>
 <p><strong>What that run doesn't show.</strong> It is one run and one key. A busy Mac, a wire that comes off while
-it runs and a real machine are not in it. No real machine moved.</p>
+it runs and a real machine are not in it. Nor is a port that jams. The guard goes on trying to send
+until 5.8 ms of its 6 then. One turn in 256 looks through its stack first, which the pretend board
+leaves out, so such a turn may take longer than its 6: <code>unknown</code>. No real machine moved.</p>
 <h2 id="the-stages">The stages</h2>
 <p>Each load of a board needs Jon's approval (<a href="../riscv-computer/index.html"><code>riscv-computer.md</code></a>, "Rules for the board").</p>
 <table><thead><tr><th>stage</th><th>what it does</th><th>what shows it works</th><th>needs</th></tr></thead><tbody>

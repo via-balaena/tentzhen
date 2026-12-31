@@ -1049,7 +1049,11 @@ pub fn board(port: &Path) -> Result<OnBoard> {
 /// board brain-line` last built it: it builds nothing. The wires are found right first, and then
 /// the second port stays on ([`wires::ask`]). The table is this computer's ([`table::plays`]), on a
 /// thread of its own until the run is over. Besides what that has, it gives what the wires were
-/// found to be and what the adapter says of itself at the end.
+/// found to be and what the adapter says of itself at the end. If the pin of the adapter's radio is
+/// not low then, the run has failed.
+///
+/// Once the wires were found right the port and its two pins stay on until the board is reset,
+/// whatever comes of the run.
 ///
 /// Kept beside the image, whatever comes of it: what the first port gave, as `brain-line.raw`, and
 /// what went over the line each way, with its times, as `brain-line.txt`.
@@ -1129,6 +1133,9 @@ pub(crate) fn line_played(
         played.err().map(|e| format!("the table: {e}")),
         kept.err(),
         status.as_ref().err().cloned(),
+        (status.as_ref())
+            .is_ok_and(|status| !status.radio_off)
+            .then(|| "the adapter's radio is on: unplug it".into()),
     ]
     .into_iter()
     .flatten()
@@ -1138,6 +1145,7 @@ pub(crate) fn line_played(
         let heard = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
         all.extend(heard.diary.map(|table| format!("the table: {table:?}")));
         all.extend(status.as_ref().ok().map(says));
+        all.push("the board's second port stays on until it is reset".into());
         return Err(format!("{} ({})", all.join("; "), log.display()));
     }
     let mut lines = found.lines();

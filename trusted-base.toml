@@ -337,8 +337,9 @@ rp235x-hal, with usb-device and usbd-serial: that bytes go on whole, both ways, 
 when the guard says "wait", that it says truly how soon that was and what it lost, that it holds \
 its wire to the board low only while it is told to, and that the radio's switch is held low from \
 its first act. The first part's tests run on a computer. What is in pico/ has run on one Pico 2 W, \
-twice: with its line joined to itself, before it could hold that wire low, and on four wires to the \
-board's second serial port, 256 bytes each way. The brain takes no byte from the line on trust, since each \
+three times: with its line joined to itself, before it could hold that wire low; on four wires to \
+the board's second serial port, 256 bytes each way; and on the same wires for one massage of the \
+brain's. The brain takes no byte from the line on trust, since each \
 message has a check value and a talk's number, so a bad adapter can stop a run and not make one. \
 That a radio whose switch is low is off is its maker's word."""
 code = [
@@ -492,7 +493,7 @@ code = [
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 6922
+lines = 6938
 
 [[entry]]
 id = "board-firmware"
@@ -605,6 +606,6 @@ code = [
 ]
 
 [count]
-unproved = 23395
+unproved = 23411
 proved = 457
 proof = 2445

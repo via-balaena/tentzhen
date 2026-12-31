@@ -238,9 +238,15 @@ pub fn left_at(since: Duration) -> u8 {
 
 #[cfg(test)]
 mod tests {
+    use std::io::Write as _;
+    use std::os::unix::net::UnixStream;
+    use std::sync::atomic::AtomicU64;
+    use std::thread;
+
     use tentzhen_dock::Head;
 
     use super::*;
+    use crate::Kernel;
 
     /// `message` as it goes on the line.
     fn on_the_line(message: &Message) -> Vec<u8> {
@@ -341,6 +347,42 @@ mod tests {
         assert_eq!(table.heard.stops, [1_000, 4_000]);
         let after = [0, 1_000, 1_001, 4_001].map(|from| table.heard.stop_after(from));
         assert_eq!(after, [Some(1_000), Some(0), Some(2_999), None]);
+    }
+
+    /// What the table wrote of itself is given on as it is, somebody harmed among it, and so is how
+    /// long its slowest answer took. It goes on with nothing said to it. A line that is gone ends
+    /// it, and that is said.
+    #[test]
+    fn what_it_saw_is_given_on_and_a_line_that_is_gone_is_said() {
+        let (ours, mut theirs) = UnixStream::pair().unwrap();
+        let to = ours.try_clone().unwrap();
+        let log = "nothing is kept".into();
+        let mut line = Conversation::over(None, to, ours, Kernel::Verified, log);
+        let mut table = Table::new(Make::USUAL, 7);
+        // More lotion under them than the judge lets be.
+        table.part.room.body.spilled = 6_000_000;
+        // Each look at the clock is 10 ms after the last: somebody lies down after three seconds.
+        let time = AtomicU64::new(0);
+        let clock: Clock = Arc::new(move || time.fetch_add(10_000, Ordering::Relaxed));
+        let (seen, over) = (Mutex::new(Heard::default()), AtomicBool::new(false));
+        let who = on_the_line(&Message::Who { brain: 5 });
+        theirs.write_all(&who).unwrap();
+        let went = thread::scope(|scope| {
+            scope.spawn(|| {
+                let long = Instant::now() + Duration::from_secs(20);
+                let harmed = || seen.lock().unwrap().diary.is_some_and(|d| d.harms > 0);
+                while !harmed() && Instant::now() < long {
+                    thread::sleep(Duration::from_millis(1));
+                }
+                drop(theirs);
+            });
+            plays(&mut line, table, &clock, &seen, &over, &mut Log::new())
+        });
+        assert_eq!(went, Err("the serial port closed".into()));
+        let seen = seen.into_inner().unwrap();
+        assert_eq!((seen.messages, seen.damaged), (1, 0));
+        assert_eq!(seen.diary.unwrap().harms, 1);
+        assert!(seen.slowest >= 10_000, "{}", seen.slowest);
     }
 
     /// The byte that begins the guard's number is another each 64 seconds, for four and a half

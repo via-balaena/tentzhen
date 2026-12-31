@@ -3146,8 +3146,16 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         );
         assert!(!after.contains("gpio23"));
         assert_eq!(main.matches("Gpio23").count(), 2, "its type and its import");
-        assert_eq!(main.matches("radio.").count(), 1);
-        assert!(main.contains("self.radio.as_input().is_low()"));
+        // The pin is where it is kept, where it is read and where it is given to what keeps it.
+        for once in [
+            "radio: Pin<Gpio23, FunctionSioOutput, PullDown>,",
+            "fn radio_off(&mut self) -> bool { self.radio.as_input().is_low().unwrap_or(false) }",
+            "let mut rest = Pins { timer, radio, told: ",
+        ] {
+            assert_eq!(main.matches(once).count(), 1, "{once}");
+        }
+        let named = main.to_lowercase().matches("radio").count();
+        assert_eq!(named, 5, "nothing else names it");
         assert_eq!(main.matches("unsafe").count(), 1);
         assert!(main.contains("#[unsafe(link_section = \".start_block\")]"));
         for pin in ["24", "25", "29"] {

@@ -1337,7 +1337,7 @@ test = "tentzhen-repo the_line_adapter_has_no_radio_in_it"
 
 [[stage.claim]]
 id = "wires-found"
-says = "The build tool's check of the four wires between the board and the adapter, on a pretend board and the adapter's own loop: of the 34 ways to wire the adapter's three pins to the board's three, or to leave some off, the right one is found right and the others are each found out, and in none do two ends drive one wire. It doesn't look for the ground wire."
+says = "The build tool's check of the four wires between the board and the adapter, on a pretend board and the adapter's own loop: of the 512 ways to join the adapter's three pins to the board's three, each to any of them, to several or to none, the right one is found right and the others are each found out. In none do two ends drive one wire, two of the board's own among them. It doesn't look for the ground wire, nor for a wire to anything but these six pins, such as a supply's."
 test = "xtask of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire"
 
 [[stage.claim]]
@@ -1347,7 +1347,7 @@ test = "xtask nothing_is_written_if_the_port_or_a_pin_is_in_use"
 
 [[stage.claim]]
 id = "wires-put-back"
-says = "Twenty-one things that can go wrong in the same check with the right wires are each said, and every word it wrote is then as it was. On a pretend board."
+says = "Twenty-three things that can go wrong in the same check with the right wires are each said, and every word it wrote is then as it was. On a pretend board."
 test = "xtask whatever_goes_wrong_is_said_and_every_word_is_put_back"
 
 [[stage.claim]]
@@ -1382,12 +1382,12 @@ test = "xtask a_port_that_was_to_stay_on_is_put_back_if_anything_is_wrong"
 
 [[stage.claim]]
 id = "brain-line-run"
-says = "The build tool's run of that brain, with the table played on the Mac, tried whole from U-Boot's prompt on a pretend board that runs the brain's panel, guard and app, the port and the wires bit by bit and the adapter's own program: a key stops hands that press on someone, and the table has the Stop within 24 ms. Then a massage goes on through all six of its apps to its end. No byte is lost, no message cut short, and none of the judge's lines is crossed. seL4 is not in it, nor how fast the board, the adapter and the Mac are."
+says = "The build tool's run of that brain, with the table played on the Mac, tried whole from U-Boot's prompt on a pretend board that runs the brain's panel, guard and app, the port and the wires bit by bit and the adapter's own program: a key stops hands that press on someone, and the table has the Stop within 24 ms. Then a massage goes on through all six of its apps to its end. No byte is lost, no message cut short, and none of the judge's lines is crossed. In one turn of the run the guard sends no target: the one in which it hears that the map is right. seL4 is not in it, nor how fast the board, the adapter and the Mac are."
 test = "xtask the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage"
 
 [[stage.claim]]
 id = "brain-line-breaks"
-says = "On the same pretend board nothing is started if RAM holds another image, or if the adapter doesn't stop when it is told to wait. If either of the two wires that carry bytes comes off while a hand presses, the run is over and the hands have let go within five seconds, with nobody harmed."
+says = "On the same pretend board nothing is started if RAM holds another image, or if the adapter doesn't stop when it is told to wait. If either of the two wires that carry bytes comes off while a hand presses, the run is over and the hands have let go within five seconds, with nobody harmed. If the adapter is gone, its radio's pin is not low at the end or what went over the line can't be kept, the run fails and says so. A run that fails once the port was on says that it stays on."
 test = "xtask a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run"
 
 [[stage.claim]]
@@ -1432,7 +1432,7 @@ record = "2026-12-31-vf2-brain-on-the-board"
 
 [[stage.claim]]
 id = "brain-line-on-the-board"
-says = "On the VisionFive 2, on seL4's verified kernel, in one run, with the pretend table on a Mac at the other end of the second serial port's line and a Pico 2 W between: the table had the Stop 6.3 ms after the key was sent. Then a massage went on through all six of its apps to its end. Of 13,305 messages and as many answers none was lost, damaged or cut short, and by the table's word none of the judge's lines was crossed. The guard's longest turn but its first took 3,976 microseconds of its 6,000. A busy Mac, a wire that comes off and a real machine are not in it."
+says = "On the VisionFive 2, on seL4's verified kernel, in one run, with the pretend table on a Mac at the other end of the second serial port's line and a Pico 2 W between: the table had the Stop 6.3 ms after the key was sent. Then a massage went on through all six of its apps to its end. Of 13,305 messages and as many answers none was lost, damaged or cut short by the counts of the guard, the adapter and the Mac, and by the table's word none of the judge's lines was crossed. The guard's longest turn but its first took 3,976 microseconds of its 6,000. A busy Mac, a wire that comes off and a real machine are not in it."
 record = "2026-12-31-vf2-brain-with-the-table-down-a-wire"
 
 [[stage.claim]]

@@ -1735,8 +1735,8 @@ const _: () = assert!(BRAIN_LINE_TICKS[0].0 != policy::INITIALIZER_DOMAIN);
 /// How long a kernel tick is, in nanoseconds: two milliseconds (`KernelTimerTickMS`, which seL4's
 /// configurations for both machines leave at its default).
 pub const TICK: u64 = 2_000_000;
-// A part takes one turn each time it runs, and one that began late in its time still takes its next
-// where its next time begins.
+// A part takes one turn each time it runs, and one that began late in its time, by up to the round
+// less [`abi::BRAIN_APART`], still takes its next where its next time begins. That is 3 ms.
 const _: () = {
     assert!(one_turn_a_round(&BRAIN_TICKS) && one_turn_a_round(&BRAIN_LINE_TICKS));
 };

@@ -13,6 +13,7 @@
 use std::cell::{Cell, RefCell};
 use std::collections::VecDeque;
 use std::io::{ErrorKind, Read as _, Write as _};
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 use std::sync::Arc;
@@ -20,6 +21,8 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::mpsc::{Receiver, Sender, TryRecvError, channel};
 use std::time::{Duration, Instant};
 
+use tentzhen_dock::Message;
+use tentzhen_dock::line::Ear;
 use tentzhen_line_adapter::Usb;
 use tentzhen_massage::body::Make;
 use tentzhen_menu::cable::{Cable, Lost, Port};
@@ -29,7 +32,7 @@ use tentzhen_ns16550::{Registers, Uart};
 
 use super::adapter::Socket;
 use super::ports::{Words as _, does};
-use super::wires::{A_LINE, A_TURN, Both, RIGHT, World, Wrong};
+use super::wires::{A_LINE, A_TURN, Both, RIGHT, Wired, World, Wrong};
 use super::{Bytes, Timer, log_in, typed_for};
 use crate::adapter::Asking;
 use crate::brain::{Clocks, ROUND, Terminal, line_played};
@@ -165,9 +168,13 @@ enum With {
     AnotherImage,
     /// The wires are wrong so.
     Wires(Wrong),
-    /// The wire at this one of the adapter's pins ([`Both::wired`]) comes off once the screen has
-    /// said for a second that a hand presses.
+    /// Once the screen has said for a second that a hand presses, the wire at this one of the
+    /// adapter's pins ([`Wired`]) comes off.
     WireOff(usize),
+    /// The same, and the adapter's radio goes on.
+    WireOffAndRadio(usize),
+    /// Then the computer's end of the line is gone.
+    Unplugged,
 }
 
 /// What is left of the pretend board once a run is over.
@@ -438,13 +445,33 @@ impl Board {
                 }
                 let presses = terminal.presses();
                 pressed += u64::from(presses.is_some_and(|hands| hands != [0; 2]));
-                if let With::WireOff(pin) = self.with
-                    && pressed * ROUND >= 1_000
-                {
-                    world.borrow().both().wired[pin] = None;
+                if pressed * ROUND >= 1_000 {
+                    self.goes_wrong(world, answers);
                 }
             }
             let _ = says.send(now);
+        }
+    }
+
+    /// What is to go wrong while a hand presses does, and stays so.
+    fn goes_wrong(&self, world: &RefCell<World>, answers: &Answers) {
+        let off = |pin: usize| -> Wired {
+            let mut wired = RIGHT;
+            wired[pin] = [false; 3];
+            wired
+        };
+        match self.with {
+            With::WireOff(pin) => world.borrow().both().wire(off(pin)),
+            With::WireOffAndRadio(pin) => {
+                let world = world.borrow();
+                world.both().wire(off(pin));
+                world.both().wrong = Wrong::Radio;
+            }
+            With::Unplugged => {
+                answers.on.set(false);
+                let _ = self.line.shutdown(Shutdown::Both);
+            }
+            _ => {}
         }
     }
 }
@@ -490,7 +517,11 @@ fn ran(with: With) -> (Result<Vec<String>>, Left, String) {
         waits: Duration::ZERO,
         table: Arc::new(move || time.load(Ordering::Relaxed)),
     };
-    let kept = dir.with_file_name("brain-line.txt");
+    // Where nothing can be kept, for one of them.
+    let kept = match with {
+        With::WireOff(1) => dir.join("brain-line.txt"),
+        _ => dir.with_file_name("brain-line.txt"),
+    };
     let table = Table::new(Make::USUAL, 2);
     let port = on(board, "brain-line.raw");
     let went = line_played(port, asking, image, 0xa5, table, clocks, &kept);
@@ -517,7 +548,9 @@ fn for_the_wires(typed: &[String]) -> &[String] {
 /// every app. By the table's own word nobody was harmed, and no byte was lost either way.
 ///
 /// The byte left in the port is the first of the guard's number. What went over the line is kept
-/// whole: as many bytes as the adapter counted.
+/// whole: as many bytes as the adapter counted. In it is one turn of the guard's in a run with no
+/// target: in the turn in which it hears that the map is right it moves the hands no more by
+/// itself, and the app, which had no map until then, has asked for nothing yet.
 #[test]
 fn the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage() {
     let (went, left, kept) = ran(With::Nothing);
@@ -540,6 +573,7 @@ fn the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage() {
     let none = "the guard's port lost bytes 0 times, and the guard cut 0 messages short";
     assert_eq!(went[9], none);
     assert!(went[10].contains("; lost 0; damaged 0; "), "{}", went[10]);
+    assert!(went[10].starts_with("the adapter says: radio off; "));
 
     assert_eq!(left.number, Some(0xa500_0000));
     assert!((2_000..6_000).contains(&left.longest), "{}", left.longest);
@@ -565,13 +599,43 @@ fn the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage() {
     };
     assert_eq!(count("; came "), 256 + from);
     assert!((256 + to - 300..=256 + to).contains(&count("; sent ")));
+    assert_eq!(turns_with_no_target(&kept), 1);
+}
+
+/// How many turns of the guard's had no target, from one target to a later one of the same run, in
+/// what was `kept` of the line. In each it asks how the table is.
+fn turns_with_no_target(kept: &str) -> usize {
+    let mut ear = Ear::new();
+    // Since the last target, if a run is on.
+    let (mut turns, mut since) = (0, None);
+    for (_, bytes) in kept.lines().filter_map(|line| line.split_once(" from ")) {
+        for byte in bytes.as_bytes().chunks(2) {
+            let byte = u8::from_str_radix(std::str::from_utf8(byte).unwrap(), 16).unwrap();
+            let Some(frame) = ear.take(byte) else {
+                continue;
+            };
+            since = match Message::read(frame).unwrap() {
+                Message::Target { .. } => {
+                    turns += since.unwrap_or(0);
+                    Some(0)
+                }
+                Message::How { .. } => since.map(|since| since + 1),
+                _ => None,
+            };
+        }
+    }
+    turns
 }
 
 /// Nothing is started if the image in RAM is another, and then nothing is written for the line
 /// either; nor if a wire isn't right. If either wire that carries bytes comes off while a hand
 /// presses, the run is over and the hands have let go within five seconds, with nobody harmed. With
 /// the table's own wire off the brain ends it, by a Stop. With the brain's off the table hears
-/// nothing more, and lets go by itself: whether a run is on it says only in an answer.
+/// nothing more, and lets go by itself: whether a run is on it says only in an answer. If the
+/// adapter is gone the build tool says so.
+///
+/// Each is said to leave the board's port on. What else is wrong at the end is said too: a radio
+/// that has gone on, and what went over the line not kept.
 #[test]
 fn a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run() {
     std::thread::scope(|scope| {
@@ -589,10 +653,24 @@ fn a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run() {
             assert!(!left.typed.iter().any(|line| line.starts_with("bootm")));
             assert_eq!(left.number, None);
         });
+        scope.spawn(|| {
+            let (went, _, kept) = ran(With::Unplugged);
+            let e = went.unwrap_err();
+            assert!(e.starts_with("the run was over before the key"), "{e}");
+            assert!(e.contains("; and the table: "), "{e}");
+            assert!(e.contains("port stays on until it is reset"), "{e}");
+            assert!(!kept.is_empty());
+        });
         for (pin, run) in [(0, "run: false, since: "), (1, "run: true, since: ")] {
             scope.spawn(move || {
-                let (went, _, kept) = ran(With::WireOff(pin));
+                let (went, _, kept) = ran(match pin {
+                    0 => With::WireOffAndRadio(pin),
+                    _ => With::WireOff(pin),
+                });
                 let e = went.unwrap_err();
+                assert_eq!(e.contains("the adapter's radio is on"), pin == 0, "{e}");
+                assert_eq!(e.contains("brain-line.txt: "), pin == 1, "{e}");
+                assert!(e.contains("port stays on until it is reset"), "{e}");
                 assert!(
                     e.starts_with("the run was over before the key"),
                     "{pin}: {e}"
@@ -602,7 +680,7 @@ fn a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run() {
                 }
                 assert_eq!(e.contains("ended: Stop"), pin == 0, "{pin}: {e}");
                 assert!(!e.contains("hardest: 0,"), "{pin}: {e}");
-                assert!(!kept.is_empty());
+                assert_eq!(kept.is_empty(), pin == 1);
             });
         }
     });

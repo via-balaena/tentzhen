@@ -196,9 +196,9 @@ pub const ROLE_APP_TAKEN: u64 = 22;
 /// ([`guard::SAID`], [`guard::ANSWER`]).
 pub const ROLE_LINE_GUARD: u64 = 23;
 /// How long after a turn of a part's began its next may, in nanoseconds: more than a partition's
-/// time in the schedule, so that it takes one turn each time it runs, and less than from there to
-/// where its time in the next round begins, by enough for a turn that began late
-/// (`tentzhen-system` holds each schedule of the brain's to it).
+/// time in the schedule, so that it takes one turn each time it runs, and 3 ms less than from there
+/// to where its time in the next round begins, for a turn that began up to so late
+/// (`tentzhen-system` holds each schedule of the brain's to it, but for 2 ms of the 3).
 pub const BRAIN_APART: u64 = 9_000_000;
 /// What [`ROLE_APP_TAKEN`] is told besides, or 0: in the register a clock's address is in, for the
 /// roles that have one.

@@ -346,7 +346,8 @@ there is one on hand, so nothing is to be bought.
 ### A Pico 2 W as the adapter
 
 Looked up on paper, its program written, tried on a Pico 2 W by itself and then on four wires to the
-board, 2026-12-31. The brain doesn't use it yet.
+board, 2026-12-31. The brain's line went through it the same day ("The brain, with the table down a
+wire").
 
 | what the line asks | a Pico 2 W | where it says so |
 |---|---|---|
@@ -446,15 +447,16 @@ someone says yes.
 them from U-Boot's prompt. A wire on the wrong pin could join two pins that both drive. So the board
 first only listens, while the Pico holds the wire on its GP4 low: that wire is to be on pin 37 and
 on no other of the board's three. The Pico's other two pins only listen, so once this wire is right
-none of the board's can meet one that drives. Then 256 bytes go each way at 1,500,000 baud, and
-those to the board wait in the Pico until the board says "send". At the end every word that was
-written is put back and read again.
+none of the board's can meet one of the Pico's that drives. Then the board drives pin 38 alone, and
+pin 35 is not to follow it: were the two joined, both would drive one wire. Then 256 bytes go each
+way at 1,500,000 baud, and those to the board wait in the Pico until the board says "send". At the
+end every word that was written is put back and read again.
 
 | what, on a pretend board and adapter with each wire high or low bit by bit | grade | shown by |
 |---|---|---|
-| Of the 34 ways to wire the Pico's three pins to the board's three, or to leave some off, one is right and is found to be. The others are each found out. In none do two ends drive one wire | `tested` | `of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire` |
+| Of the 512 ways to join the Pico's three pins to the board's three, each to any of them, to several or to none, one is right and is found to be. The others are each found out. In none do two ends drive one wire, two of the board's own among them | `tested` | `of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire` |
 | If the port or one of its pins may be in use, or the Pico's radio is on, nothing is written | `tested` | `nothing_is_written_if_the_port_or_a_pin_is_in_use` |
-| Twenty-one things that can go wrong with the right wires are each said, and every word is as it was | `tested` | `whatever_goes_wrong_is_said_and_every_word_is_put_back` |
+| Twenty-three things that can go wrong with the right wires are each said, and every word is as it was | `tested` | `whatever_goes_wrong_is_said_and_every_word_is_put_back` |
 | A word that can't be put back is named, and so is a board that hangs, where nothing is | `tested` | `what_is_not_as_it_was_is_said`, `a_board_that_hangs_is_said_to` |
 
 On the board it ran once, for 10 s, and found the wires right (`measured`,
@@ -468,7 +470,13 @@ On the board it ran once, for 10 s, and found the wires right (`measured`,
 | lost or damaged, by the Pico's count | none |
 | the nine words outside the port that were written | as they were before |
 
-It doesn't look for the ground wire. U-Boot sends its bytes one at a time, so a message as the brain
+Two steps came after that, from a review of the code, and have not run on the board: pin 38 drives
+alone first, and the Pico is asked whether it hears what it sends, which it does if its GP4 and GP5
+are joined.
+
+It doesn't look for the ground wire, nor for a wire on another pin than these six. One on the Pico's
+3.3 V reads like a free pin, and the board would drive against it. So the wires are looked at first.
+U-Boot sends its bytes one at a time, so a message as the brain
 sends it, with no gap between its bytes, is not tried by it. Nor is how soon the Pico stops when it
 is the board that says "wait". The brain has since sent its messages over these wires ("The brain,
 with the table down a wire"). The Pico's program has a word more for this than the one that was
@@ -599,8 +607,9 @@ ms of its own a guard would else take two in some rounds.
 
 **Who switches the port on.** The build tool, from U-Boot's prompt, once the image in RAM is known
 to be the one that was built. It finds the four wires right as `board-wires` does, and then leaves
-the port on, saying "wait". If anything is wrong it puts the port and the pins back and starts
-nothing.
+the port on, saying "wait". If anything is wrong by then it puts the port and the pins back and
+starts nothing. After that the port and its two pins stay on until the board is reset, whatever
+comes of the run, and a run that fails says so.
 
 **Where the two numbers in Hello begin.** The table's is four bytes from the Mac's own source of
 random ones. The board has no such source. So the build tool leaves a byte in the port, in a
@@ -618,7 +627,7 @@ table on the chip could not.
 | That policy is the board's with the second port in the place of the table and its pages, and neither holds the other's description | `tested` | `the_line_s_policy_is_the_board_s_with_a_port_in_the_table_s_place` |
 | After the wire check the port stays on and says "wait", with nothing in it but the byte that was left, or all is put back if anything was wrong | `tested` | `for_a_brain_the_port_stays_on_and_says_wait`, `a_port_that_was_to_stay_on_is_put_back_if_anything_is_wrong` |
 | The whole run on a pretend board, from U-Boot's prompt on: a key stops the hands, and then a massage goes on through all six apps to its end. No byte is lost, and nobody is harmed | `tested` | `the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage` |
-| Another image in RAM, or a wire that isn't right, and nothing is started. With either of the two wires that carry bytes off while a hand presses, the hands let go and the run is over | `tested` | `a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run` |
+| Another image in RAM, or a wire that isn't right, and nothing is started. With either of the two wires that carry bytes off while a hand presses, the hands let go and the run is over. If the adapter is gone or its radio's pin is not low at the end, the run fails | `tested` | `a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run` |
 | A run fails if the table wasn't at rest ten seconds after the key, had no Stop after it, harmed anybody or never pressed | `tested` | `a_brain_with_a_line_is_held_to_what_the_table_saw` |
 
 The pretend board has the brain's own panel, guard and app, the port and the wires bit by bit, and
@@ -640,16 +649,22 @@ key stopped the hands, and then a massage went on through all six apps to its en
 |---|---|
 | from the key to the Stop at the table | 6.3 ms, by the Mac's clock |
 | from the key to the screen's word that it stopped | 508 ms |
-| messages and answers | 13,305 of each: none lost, damaged or cut short |
+| messages and answers | 13,305 of each: none lost, damaged or cut short, by the counts of the guard, the adapter and the Mac |
 | the hardest press on the pretend person | 8.7 N, and none of the judge's lines crossed, by the table's word |
 | the guard's longest turn | 4.0 ms of its 6, with the listening and the sending in it |
 | the Mac's longest time to an answer | 0.86 ms, and 0.08 on average |
 
-Once the guard sent no target in a turn where one was due. The table went on, and the next came 24
-ms after the last, and a target holds for 100. Why is `unknown`.
+Once, 54.21 s after the run's first target, the guard sent no target in a turn. The pretend board
+has the same turn, at 54.25 s and with the same aims before it and after it. It is the one in which
+the helper's word that the map is right reaches the guard. Until then the guard moves the hands
+itself, and from then on the app does, which had no map before and has asked for nothing yet
+(`the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage` counts it). The table keeps to
+its last target meanwhile: the next came 24 ms after that one, and a target holds for 100.
 
 **What that run doesn't show.** It is one run and one key. A busy Mac, a wire that comes off while
-it runs and a real machine are not in it. No real machine moved.
+it runs and a real machine are not in it. Nor is a port that jams. The guard goes on trying to send
+until 5.8 ms of its 6 then. One turn in 256 looks through its stack first, which the pretend board
+leaves out, so such a turn may take longer than its 6: `unknown`. No real machine moved.
 
 ## The stages
 

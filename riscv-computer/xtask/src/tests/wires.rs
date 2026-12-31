@@ -27,9 +27,41 @@ use crate::wires::{
 };
 use crate::{Kernel, Result};
 
-/// Which of the board's pins the wire on each of the adapter's is on, if any: GP4's, GP5's, GP6's.
-type Wired = [Option<u32>; 3];
-pub(super) const RIGHT: Wired = [Some(60), Some(63), Some(61)];
+/// Which of the board's pins, in the order of [`PINS`], each of the adapter's is joined to: GP4,
+/// GP5 and GP6.
+pub(super) type Wired = [[bool; 3]; 3];
+pub(super) const RIGHT: Wired = one_each([Some(60), Some(63), Some(61)]);
+
+/// A wire at the most on each of the adapter's pins, to this one of the board's.
+const fn one_each(wires: [Option<u32>; 3]) -> Wired {
+    let (mut wired, mut pin) = ([[false; 3]; 3], 0);
+    while pin < 3 {
+        let mut place = 0;
+        while place < 3 {
+            wired[pin][place] = matches!(wires[pin], Some(gpio) if gpio == PINS[place].0);
+            place += 1;
+        }
+        pin += 1;
+    }
+    wired
+}
+
+/// What is joined to what: for each of the board's pins, and then each of the adapter's, the first
+/// it is joined to, straight or by way of others.
+fn nets(wired: Wired) -> [usize; 6] {
+    let mut nets = [0, 1, 2, 3, 4, 5];
+    for (pin, places) in wired.iter().enumerate() {
+        for place in (0..3).filter(|place| places[*place]) {
+            let (one, other) = (nets[place], nets[3 + pin]);
+            for net in &mut nets {
+                if *net == one.max(other) {
+                    *net = one.min(other);
+                }
+            }
+        }
+    }
+    nets
+}
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(super) enum Wrong {
@@ -39,8 +71,9 @@ pub(super) enum Wrong {
     Silent,
     /// The firmware left this word so.
     Left(u64, u32),
-    /// Something holds this pin low.
+    /// Something holds this pin low, or high.
     HeldLow(u32),
+    HeldHigh(u32),
     /// The adapter doesn't let its wire go again.
     StaysLow,
     /// The adapter sends, whatever CTS says.
@@ -126,14 +159,15 @@ struct Set {
     ready: bool,
     /// What it carries, if the board drives it.
     carries: [Option<u32>; 3],
-    pulls: [bool; 3],
+    /// Whether something pulls it high, by the nets ([`nets`]).
+    pulled: [bool; 6],
     hears: u32,
 }
 
 /// Both ends, and the wires.
 pub(super) struct Both {
-    wrong: Wrong,
-    pub(super) wired: Wired,
+    pub(super) wrong: Wrong,
+    nets: [usize; 6],
     /// What the port hears while no pin is chosen for it.
     unchosen: bool,
     /// How many ticks there are from one time the adapter looks for the computer's bytes to the
@@ -213,7 +247,7 @@ impl Both {
         }
         let mut both = Self {
             wrong,
-            wired,
+            nets: nets(wired),
             unchosen: false,
             slow: u64::from(A_TURN),
             ticks: 0,
@@ -248,16 +282,29 @@ impl Both {
         both
     }
 
+    /// The wires are these from now on.
+    pub(super) fn wire(&mut self, wired: Wired) {
+        self.nets = nets(wired);
+        self.sets();
+    }
+
     /// Reads the words again, after one was written.
     fn sets(&mut self) {
         let byte = |word: u32, gpio: u32| word >> (8 * (gpio - 60)) & 0xff;
+        // GP5 and GP6 are pulled high at the adapter.
+        let mut pulled = [false; 6];
+        for (place, (gpio, ..)) in PINS.iter().enumerate() {
+            pulled[self.nets[place]] |= self.words[&pad_at(*gpio)] & 8 != 0;
+        }
+        pulled[self.nets[4]] = true;
+        pulled[self.nets[5]] = true;
         self.set = Set {
             ready: self.ready(),
             carries: PINS.map(|(gpio, ..)| {
                 let drives = byte(self.words[&DRIVES_AT], gpio) == 0;
                 drives.then(|| byte(self.words[&CARRIES_AT], gpio))
             }),
-            pulls: PINS.map(|(gpio, ..)| self.words[&pad_at(gpio)] & 8 != 0),
+            pulled,
             hears: self.words[&HEARS_AT] >> 24,
         };
     }
@@ -285,29 +332,34 @@ impl Both {
         self.on() && self.divisor > 0 && self.line & 0x80 == 0 && self.modem & 0x10 == 0
     }
 
-    /// The level of the board's pin, with what drives it: the board, by what it `carries`, the
-    /// adapter, or nothing, and then what pulls it.
-    fn level(&mut self, place: usize, tx: bool, gp4: bool) -> bool {
-        let gpio = PINS[place].0;
-        let board = self.set.carries[place].map(|carries| {
+    /// The level of each of the board's pins and of the adapter's, with what drives it: the board,
+    /// by what its pin carries, the adapter's GP4, or nothing, and then what pulls it. Two that
+    /// drive one wire fight, whatever they say.
+    fn levels(&mut self, tx: bool, gp4: bool) -> [bool; 6] {
+        let mut driven = [None; 6];
+        driven[self.nets[3]] = Some(gp4);
+        for (place, carries) in self.set.carries.into_iter().enumerate() {
+            let Some(carries) = carries else { continue };
             self.unready |= !self.set.ready;
-            match carries {
+            let says = match carries {
                 CARRIES_TX => tx,
                 CARRIES_RTS => self.modem & 2 == 0,
                 _ => {
                     self.unready = true;
                     true
                 }
-            }
-        });
-        let adapter = (self.wired[0] == Some(gpio)).then_some(gp4);
-        self.fought |= board.is_some() && adapter.is_some();
-        let pulled = self.set.pulls[place] || self.wired[1..].contains(&Some(gpio));
-        let level = match (board, adapter) {
-            (None, None) => pulled,
-            (board, adapter) => board.unwrap_or(true) && adapter.unwrap_or(true),
-        };
-        level && self.wrong != Wrong::HeldLow(gpio)
+            };
+            let wire = &mut driven[self.nets[place]];
+            self.fought |= wire.is_some();
+            *wire = Some(says && wire.unwrap_or(true));
+        }
+        match self.wrong {
+            Wrong::HeldLow(gpio) => driven[self.nets[place_of(gpio)]] = Some(false),
+            Wrong::HeldHigh(gpio) => driven[self.nets[place_of(gpio)]] = Some(true),
+            _ => {}
+        }
+        self.nets
+            .map(|net| driven[net].unwrap_or(self.set.pulled[net]))
     }
 
     /// A bit's time goes by.
@@ -321,14 +373,10 @@ impl Both {
         let waits = self.adapter_waits;
         let speed = if self.wrong == Wrong::HalfSpeed { 2 } else { 1 };
         let gp4 = self.adapter_sends.tick(speed, !waits && !low) && !low;
-        let levels = [0, 1, 2].map(|place| self.level(place, tx, gp4));
-        let at = |gpio: Option<u32>| {
-            let place = PINS.iter().position(|(pin, ..)| Some(*pin) == gpio);
-            place.is_none_or(|place| levels[place])
-        };
-        self.adapter_waits = at(self.wired[2]) && self.wrong != Wrong::NeverWaits;
+        let levels = self.levels(tx, gp4);
+        self.adapter_waits = levels[5] && self.wrong != Wrong::NeverWaits;
 
-        if let Some((byte, whole)) = self.adapter_hears.tick(speed, at(self.wired[1])) {
+        if let Some((byte, whole)) = self.adapter_hears.tick(speed, levels[4]) {
             let place = self.adapter_came;
             self.adapter_came += 1;
             let byte = byte ^ u8::from(self.wrong == Wrong::FromBoard(place));
@@ -345,7 +393,7 @@ impl Both {
         if self.set.ready {
             let heard = match self.set.hears {
                 0 => self.unchosen,
-                pin => at(Some(pin - 2)),
+                pin => levels[place_of(pin - 2)],
             };
             if let Some((byte, whole)) = self.hears.tick(self.divisor, heard) {
                 let changed = self.wrong == Wrong::ToBoard(self.came);
@@ -362,8 +410,13 @@ impl Both {
                 }
             }
         }
-        self.levels = levels;
+        self.levels = [levels[0], levels[1], levels[2]];
     }
+}
+
+/// The place of the board's pin in [`PINS`].
+fn place_of(gpio: u32) -> usize {
+    (PINS.iter().position(|(pin, ..)| *pin == gpio)).expect("it is one of the three")
 }
 
 impl Words for Both {
@@ -755,13 +808,40 @@ fn at_once<T: Sync>(all: &[T], one: impl Fn(usize, &T) + Sync) {
     });
 }
 
-/// Every way to wire the adapter's three pins to the board's three, some of them or none: 34. One
-/// is right, and is found to be. Of the others each is found out, and what is said of it is so. In
-/// none do two ends ever drive one wire, and each leaves the board as it was.
+/// Every way to join the adapter's three pins to the board's three, each to any of them, to
+/// several or to none: 512. One is right, and is found to be, and each of the others is found out.
+/// In none do two ends ever drive one wire, two of the board's own among them, and each leaves the
+/// board as it was. Of the 34 with a wire at the most on each pin, what is said of it is so.
 #[test]
 fn of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire() {
+    let every: Vec<Wired> = (0..512)
+        .map(|way| [0, 1, 2].map(|pin| [0, 1, 2].map(|place| way >> (3 * pin + place) & 1 == 1)))
+        .collect();
+    at_once(&every, |at, wired| {
+        let test = format!("wires_any_{at}");
+        let (found, after) = tried(&test, *wired, Wrong::Nothing, |_| ());
+        assert!(after.is_as_before(&before(Wrong::Nothing)), "{wired:?}");
+        assert_eq!(found.is_ok(), *wired == RIGHT, "{wired:?}: {found:?}");
+        // Pins 38 and 35 joined, and pin 37 where it is to be and by itself.
+        let nets = nets(*wired);
+        if nets[1] == nets[2] && nets[0] == nets[3] && nets[0] != nets[1] {
+            let said = found.unwrap_err();
+            let says = "pin 35 goes low with pin 38: the two are joined";
+            assert!(said.contains(says), "{wired:?}: {said}");
+        } else if *wired
+            == [
+                [true, false, false],
+                [true, false, false],
+                [false, true, false],
+            ]
+        {
+            let said = found.unwrap_err();
+            assert!(said.contains("its GP4 and GP5 are joined"), "{said}");
+        }
+    });
+
     let pins = [None, Some(60), Some(61), Some(63)];
-    let mut all: Vec<Wired> = Vec::new();
+    let mut all: Vec<[Option<u32>; 3]> = Vec::new();
     for gp4 in pins {
         for gp5 in pins {
             for gp6 in pins {
@@ -774,8 +854,8 @@ fn of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire() {
     }
     assert_eq!(all.len(), 34);
     at_once(&all, |at, wired| {
-        let (found, after) = tried(&format!("wires_{at}"), *wired, Wrong::Nothing, |_| ());
-        assert!(after.is_as_before(&before(Wrong::Nothing)), "{wired:?}");
+        let test = format!("wires_{at}");
+        let (found, _) = tried(&test, one_each(*wired), Wrong::Nothing, |_| ());
         let says = match wired {
             [Some(60), Some(63), Some(61)] => {
                 let found = found.unwrap();
@@ -878,6 +958,15 @@ fn whatever_goes_wrong_is_said_and_every_word_is_put_back() {
             "pin 35 reads low before anything is said",
         ),
         (
+            Wrong::HeldHigh(61),
+            "pin 38 is to be low and is not: it is held",
+        ),
+        (
+            // As it is joined to itself, then "wait" and "send", and no more.
+            Wrong::Stays(SECOND + 0x10, 3),
+            "pin 38 is to be high and is not: it is held",
+        ),
+        (
             Wrong::NeverWaits,
             "said \"wait\", and the adapter sent all the same",
         ),
@@ -915,7 +1004,7 @@ fn whatever_goes_wrong_is_said_and_every_word_is_put_back() {
         ),
         (
             Wrong::Stays(DRIVES_AT, 0),
-            "0x1304003c was to be 00000001 and reads 01000101",
+            "0x1304003c was to be 01000001 and reads 01000101",
         ),
         (Wrong::Stays(SECOND + 0x0c, 0), "did not open its divisor"),
         (Wrong::Stays(SECOND + 0x10, 0), "was not joined to itself"),
@@ -972,7 +1061,7 @@ fn a_port_that_was_to_stay_on_is_put_back_if_anything_is_wrong() {
             "the byte 0xa5 was left in the port, and it has 0x00",
         ),
         (
-            [Some(63), Some(60), Some(61)],
+            one_each([Some(63), Some(60), Some(61)]),
             Wrong::Nothing,
             "to be on pin 37 alone, and the board finds it on pin 35",
         ),
@@ -992,7 +1081,7 @@ fn what_is_not_as_it_was_is_said() {
     let stay = [
         (HEARS_AT, "0x130400b4 reads 3e000000 and was 00000000"),
         (CARRIES_AT, "0x1304007c reads 4413435e and was 5f135d5e"),
-        (DRIVES_AT, "0x1304003c reads 00000001 and was 01000101"),
+        (DRIVES_AT, "0x1304003c reads 01000001 and was 01000101"),
         (pad_at(61), "0x13040214 reads 00000009 and was 00000001"),
         (CLOCKS_AT, "the second port was not switched off as it was"),
         (
