@@ -13,13 +13,14 @@ use tentzhen_massage::body::{Body, Point};
 use tentzhen_massage::room::Room;
 use tentzhen_ninep::page;
 use tentzhen_pages::{Put, leave};
-use tentzhen_touch::map::{COLUMNS, ROWS, middle};
+use tentzhen_touch::had::Account;
+use tentzhen_touch::map::{COLUMNS, ROWS, Rows, middle};
 use tentzhen_touch::session::Stage;
 
 use super::table::{make, on_each};
 use super::{ENTER, Terminal, rounds};
 use crate::apps::{App, Canvas};
-use crate::care::{LINE_NOTCH, Touch};
+use crate::care::{Facts, Known, LINE_NOTCH, PERSON, Person, Touch};
 use crate::outside::{AppPages, AppPart, TableDiary, TablePages, TablePart};
 use crate::panel::{
     BACK, CLEAN, CUPS, Damaged, GO_ON, MORE, NEXT, NOT_HERE, ON, QUIET, REST, RIGHT,
@@ -138,6 +139,19 @@ impl<'a> Parts<'a> {
         table.turn(now, pages);
     }
 
+    /// The app takes no turn for so many rounds.
+    fn misses(&mut self, rounds: u32) {
+        for _ in 0..rounds {
+            self.now += ROUND;
+            let now = self.now;
+            self.panel
+                .0
+                .turn(now, [], &mut self.panel.1, &mut self.terminal);
+            self.guard.0.turn(now, &mut self.guard.1);
+            self.table.0.turn(now, &mut self.table.1);
+        }
+    }
+
     fn go(&mut self, ms: u64) {
         for _ in 0..rounds(ms) {
             self.round(&[]);
@@ -150,6 +164,30 @@ impl<'a> Parts<'a> {
             Who::Wild(_, app) => app.diary.wild,
             _ => 0,
         }
+    }
+
+    /// What the app knows of the person is what the guard has, to the last patch. Says whether
+    /// there is anything to know, and whether there is a map.
+    fn knows(&self) -> [bool; 2] {
+        let Who::App(app) = &self.app.0 else {
+            unreachable!()
+        };
+        let Some(has) = self.guard.0.guard.care().map(|care| care.person()) else {
+            return [false; 2];
+        };
+        let knows = app.person.person().expect("it was all left");
+        let at = self.now;
+        assert_eq!(knows.facts, has.facts, "{at}");
+        let sums = |person: &Person| (person.had.pumped, person.had.on_pad);
+        assert_eq!(sums(&knows), sums(&has), "{at}");
+        let all = |person: &Person| person.map.map(|map| (map.lines(), map.moved()));
+        assert_eq!(all(&knows), all(&has), "{at}");
+        for row in 0..ROWS {
+            assert_eq!(knows.had.row(row), has.had.row(row), "{row} at {at}");
+            let on_map = |person: &Person| person.map.map(|map| map.row(row));
+            assert_eq!(on_map(&knows), on_map(&has), "{row} at {at}");
+        }
+        [true, has.map.is_some()]
     }
 
     fn touch(&self) -> Touch {
@@ -259,6 +297,7 @@ fn each_part_with_its_pages_does_as_it_does_in_one_program() {
             assert_eq!(one.sent, Some(said(&memory)), "{at}");
             assert_eq!(one.shown, parts.guard.0.guard.shown(), "{at}");
             assert_eq!(one.canvas, *canvas(&parts), "{at}");
+            parts.knows();
             open += u32::from(one.shown.touch.is_some_and(|t| t.stage == Stage::Open));
             pressed += u32::from(parts.diary().presses[0] > 1_500);
             assert!(parts.terminal.bytes <= SENDS);
@@ -273,6 +312,209 @@ fn each_part_with_its_pages_does_as_it_does_in_one_program() {
         while screen.send(&mut parts.terminal, 138) {}
         assert_eq!(parts.terminal.cells, *screen.rows());
     });
+}
+
+/// Whatever happens to who lies there and to the table, the app knows what the guard has: a place
+/// is kept off, they shift a little and then so far that they are looked at again, someone else
+/// lies down, and another table is put in this one's place. An app that misses rounds has all of
+/// it in the first that it takes.
+#[test]
+fn what_the_app_knows_of_the_person_is_what_the_guard_has() {
+    on_each(0..6, |number| {
+        let memory = Memory::new();
+        let mut parts = Parts::new(&memory, who(), number, 3_000);
+        let mut turns = [0; 2];
+        let mut go = |parts: &mut Parts, ms: u64| {
+            for round in 0..rounds(ms) {
+                parts.round(&[]);
+                let knows = parts.knows();
+                turns
+                    .iter_mut()
+                    .zip(knows)
+                    .for_each(|(turns, so)| *turns += u32::from(so));
+                if round % 100 == number {
+                    parts.misses(7);
+                }
+            }
+        };
+        let maps = |parts: &Parts| parts.touch().map;
+        go(&mut parts, 100);
+        parts.opens();
+        go(&mut parts, 40_000);
+        parts.round(&[Ok(NOT_HERE)]);
+        let kept_off = parts
+            .guard
+            .0
+            .guard
+            .care()
+            .unwrap()
+            .person()
+            .map
+            .unwrap()
+            .kept_off();
+        assert!(kept_off > 0);
+        parts.knows();
+        go(&mut parts, 10_000);
+        assert_eq!(maps(&parts), 1);
+
+        // A little, which the guard follows, and then further than it does.
+        let body = |parts: &mut Parts, up| {
+            parts.table.0.room.body.shifts(Point { up, out: 0 });
+        };
+        body(&mut parts, 15_000);
+        go(&mut parts, 5_000);
+        let moved = |parts: &Parts| {
+            parts
+                .guard
+                .0
+                .guard
+                .care()
+                .unwrap()
+                .person()
+                .map
+                .unwrap()
+                .moved()
+        };
+        assert_ne!(moved(&parts), (0, 0));
+        body(&mut parts, 60_000);
+        go(&mut parts, 20_000);
+        assert!(!parts.diary().run, "they moved too far");
+        parts.opens();
+        go(&mut parts, 30_000);
+        assert_eq!(maps(&parts), 2);
+        let person = parts.guard.0.guard.care().unwrap().person();
+        assert!(
+            person.map.unwrap().kept_off() >= kept_off,
+            "it is kept off on the new map too"
+        );
+        let touched = |parts: &Parts| {
+            let had = parts.guard.0.guard.care().unwrap().person().had;
+            (0..ROWS)
+                .flat_map(|row| had.row(row))
+                .map(|had| had.touched)
+                .sum::<u32>()
+        };
+        assert!(touched(&parts) > 0);
+
+        // Someone else.
+        parts.round(&[Ok(b' ')]);
+        go(&mut parts, 20_000);
+        (parts.table.0.lies, parts.table.0.room.body.here) = (u64::MAX, false);
+        go(&mut parts, 5_000);
+        assert_eq!(touched(&parts), 0);
+        parts.table.0.lies = 0;
+        parts.opens();
+        go(&mut parts, 30_000);
+        assert!(touched(&parts) > 0);
+
+        // Another table, which nobody has lain on.
+        parts.table.0 = TablePart::new(make(number + 1), 78, 3_000);
+        go(&mut parts, 2_000);
+        assert_eq!(touched(&parts), 0);
+        parts.opens();
+        go(&mut parts, 30_000);
+        assert!(touched(&parts) > 0);
+        assert_eq!(parts.diary().harms, 0);
+        assert!(turns[0] > 10_000 && turns[1] > 8_000, "{turns:?}");
+    });
+}
+
+/// A page that the guard leaves something in again after so many of its words were read.
+struct Late<'a> {
+    page: Page<'a>,
+    left: Cell<usize>,
+    guard: &'a dyn Fn(),
+}
+
+impl page::Words for Late<'_> {
+    fn size(&self) -> usize {
+        self.page.len()
+    }
+    fn read(&self, index: usize) -> u32 {
+        let word = self.page[index].get();
+        if self.left.get() == 1 {
+            (self.guard)();
+        }
+        self.left.set(self.left.get().saturating_sub(1));
+        word
+    }
+    fn write(&mut self, _: usize, _: u32) {}
+}
+
+/// What the app was reading when the guard left the next is nobody to it, wherever it was, until
+/// it has read that. Then it has all of it, with what was pumped and what is on each pad.
+#[test]
+fn the_app_knows_nobody_by_halves() {
+    let cells = vec![Cell::new(0); PERSON_PAGES * 1_024];
+    let mut had = Account::new();
+    had.pumps(1, 500, 1_000);
+    let facts = Facts {
+        most: 7,
+        cups: true,
+        refused: Some(tentzhen_touch::keeper::Rule::Arm),
+        ..Facts::NONE
+    };
+    let person = Person {
+        facts,
+        had: &had,
+        map: None,
+    };
+    let leaves = |facts: Facts, rows| {
+        let person = Person { facts, ..person };
+        person.leave(&mut &cells[..], rows).unwrap();
+    };
+    leaves(facts, Rows::ALL);
+    let later = Facts { most: 9, ..facts };
+    let guard = || leaves(later, Rows::NONE);
+    for after in (1..300).chain([1_000, 5_000, 7_000]) {
+        leaves(facts, Rows::NONE);
+        let mut known = Known::NOTHING;
+        let late = Late {
+            page: &cells,
+            left: Cell::new(after),
+            guard: &guard,
+        };
+        known.finds(&late);
+        assert!(known.person().is_none(), "{after}");
+        known.finds(&&cells[..]);
+        let person = known.person().unwrap();
+        assert_eq!(person.facts, later);
+        assert_eq!(
+            (person.had.pumped, person.had.on_pad),
+            (500_000, [0, 500_000])
+        );
+        assert!(person.map.is_none());
+    }
+}
+
+/// A table that misses three rounds and then answers again finds the run stopped: so many of the
+/// guard's messages in a row had no answer. The screen says so, and not that the table did it. One
+/// that misses two goes on.
+#[test]
+fn a_table_that_answers_late_three_times_in_a_row_is_stopped() {
+    for (missed, stops) in [(2, false), (3, true)] {
+        let memory = Memory::new();
+        let mut parts = Parts::new(&memory, who(), 1, 3_000);
+        parts.opens();
+        parts.go(1_000);
+        for _ in 0..missed {
+            parts.now += ROUND;
+            let now = parts.now;
+            parts
+                .panel
+                .0
+                .turn(now, [], &mut parts.panel.1, &mut parts.terminal);
+            parts.guard.0.turn(now, &mut parts.guard.1);
+        }
+        parts.go(5 * ROUND);
+        assert_eq!(parts.diary().run, !stops, "{missed}");
+        let says = b"stopped: the brain and the machine lost touch";
+        let said = |parts: &Parts| {
+            let rows = parts.panel.0.screen.rows();
+            rows.iter().any(|row| row.starts_with(says))
+        };
+        assert_eq!(said(&parts), stops, "{missed}");
+    }
 }
 
 fn canvas<'p>(parts: &'p Parts) -> &'p Canvas {
@@ -297,6 +539,7 @@ fn an_app_that_is_taken_over_harms_nobody_and_the_table_stops_at_a_key() {
             parts.opens();
             while parts.wild() == 0 {
                 parts.round(&[]);
+                assert!(parts.now < 300_000, "its hands touched nobody");
             }
             let diary = parts.diary();
             assert!(diary.run && diary.presses.iter().any(|press| *press > 0));
@@ -380,17 +623,32 @@ fn every_part_s_things_fit_in_their_pages() {
     let aims = Aims::of(&[Aim { to: 1, fastest: 1 }; THINGS]).unwrap();
     assert!(length(&(App::Massage, 1_u32, aims)) + 25 < one);
     assert!(length(&Canvas::EMPTY) + 25 < one);
-    // A patch that was not seen takes a word less, and here each is counted as seen.
+    // The person's pages: the head has room for what it may be, and a row for its longest, with
+    // each patch seen.
     let person = parts.guard.0.guard.care().unwrap().person();
     let map = person.map.unwrap();
-    let patches = (0..ROWS).flat_map(|row| (0..COLUMNS).map(move |column| (row, column)));
-    let unseen = patches
-        .map(|(row, column)| middle(row, column))
-        .filter(|(along, across)| map.height(*along, *across).is_none());
-    let longest = length(&person) + unseen.count();
-    assert!(longest + 25 < PERSON_PAGES * one, "{longest}");
+    let facts = Facts {
+        holds: Some(tentzhen_touch::keeper::Holds::Rest),
+        refused: Some(tentzhen_touch::keeper::Rule::Arm),
+        ..person.facts
+    };
+    let head = (facts, (1, [1; 2]), Some((map.lines(), (1, 1))));
+    assert!(length(&head) - 2 <= PERSON.head);
+    let unseen = |row: usize| {
+        let patches = (0..COLUMNS).map(|column| middle(row, column));
+        patches
+            .filter(|(along, across)| map.height(*along, *across).is_none())
+            .count()
+    };
+    // Its last word is nothing where nothing was, and a body has two sides.
+    let row = |row: usize| {
+        let strip = (person.had.row(row), Some(map.row(row)));
+        length(&strip) - 2 + unseen(row)
+    };
+    let longest = (0..ROWS).map(row).max().unwrap();
+    assert_eq!(longest, PERSON.room);
     assert!(
-        longest > (PERSON_PAGES - 1) * one,
-        "{longest}: a page less would do"
+        PERSON.size() > (PERSON_PAGES - 1) * one,
+        "a page less would do"
     );
 }

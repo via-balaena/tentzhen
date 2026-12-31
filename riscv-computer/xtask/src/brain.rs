@@ -35,8 +35,8 @@ use crate::{Built, Env, Kernel, Result, System};
 /// What QEMU is told of time: two nanoseconds for each instruction, and its Goldfish clock reads
 /// that time and not this computer's, as in step 3's runs ([`crate::turns::QEMU_TIME`]).
 pub const QEMU_TIME: [&str; 4] = ["-icount", "shift=1", "-rtc", "clock=vm"];
-/// The same for a processor half as fast: four nanoseconds.
-pub const HALF_AS_FAST: [&str; 4] = ["-icount", "shift=2", "-rtc", "clock=vm"];
+/// The same for a processor a quarter as fast: eight nanoseconds.
+pub const A_QUARTER_AS_FAST: [&str; 4] = ["-icount", "shift=3", "-rtc", "clock=vm"];
 
 /// Where QEMU's `virt` has its memory: the address of its first byte (`hw/riscv/virt.c`,
 /// `VIRT_DRAM`).
@@ -521,7 +521,7 @@ const LEAVE: &str = "both hands leave";
 /// How often the person says "go on to the next part" in [`keeps_up`], in milliseconds.
 const NEXTS: u64 = 5_000;
 
-/// What the brain did on a processor half as fast ([`keeps_up`]).
+/// What the brain did on a processor a quarter as fast ([`keeps_up`]).
 #[derive(Clone, Debug)]
 pub struct Kept {
     /// The apps that the screen named.
@@ -550,13 +550,14 @@ impl Kept {
     }
 }
 
-/// The brain on a processor half as fast, through a whole massage with every app in it, cut short:
-/// the person says "go on to the next part" every five seconds. The run is to go on until both
-/// hands leave. The machine ends it sooner if the app is silent for longer than a target holds.
+/// The brain on a processor a quarter as fast, through a whole massage with every app in it, cut
+/// short: the person says "go on to the next part" every five seconds. The run is to go on until
+/// both hands leave. The machine ends it sooner if the app is silent for longer than a target
+/// holds.
 pub fn keeps_up() -> Result<Kept> {
     let kernel = Kernel::Verified;
     let (env, built) = guard::built(kernel, System::Brain)?;
-    let mut s = Sitting::start(&env, &built, kernel, "keeps-up", HALF_AS_FAST)?;
+    let mut s = Sitting::start(&env, &built, kernel, "keeps-up", A_QUARTER_AS_FAST)?;
     let (mut apps, mut last) = (BTreeSet::new(), String::new());
     let went = s.sits_down(true).and_then(|()| {
         while s.diaries.runs() {

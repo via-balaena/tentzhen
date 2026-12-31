@@ -4,7 +4,7 @@
 use tentzhen_massage_parts::{HandFelt, Tool};
 use tentzhen_pages::shared;
 
-use crate::map::{Area, COLUMNS, ROWS, before, covered, touching, whole};
+use crate::map::{Area, COLUMNS, ROWS, Rows, before, covered, touching, whole};
 
 /// A patch that has had this much gets only a light touch, in pascals by milliseconds: 90 s of
 /// 20 kPa over what counts as nothing.
@@ -69,13 +69,19 @@ pub struct Account {
     /// Nanolitres pumped in all, and on each hand's pad.
     pub pumped: i32,
     pub on_pad: [i32; 2],
-    /// Milliseconds since the last slow change.
+    /// The row that rests next, and the milliseconds since one did.
+    next: usize,
     waited: u32,
+    changed: Rows,
 }
+
+/// Each row rests once a second, one row after another and this many milliseconds apart, so that
+/// no turn of the guard's has them all to do.
+const APART: u32 = 25;
+const _: () = assert!(APART as usize * ROWS == 1_000);
 
 // The guard leaves it in a page for the app.
 shared!(struct Had { touched, moderate, load, cup, cupped, vibrated, lotion });
-shared!(struct Account { had, pumped, on_pad, waited });
 
 impl Default for Account {
     fn default() -> Self {
@@ -83,27 +89,59 @@ impl Default for Account {
     }
 }
 
+impl Had {
+    const NOTHING: Self = Self {
+        touched: 0,
+        moderate: 0,
+        load: 0,
+        cup: 0,
+        cupped: false,
+        vibrated: 0,
+        lotion: 0,
+    };
+}
+
 impl Account {
     pub const fn new() -> Self {
-        let none = Had {
-            touched: 0,
-            moderate: 0,
-            load: 0,
-            cup: 0,
-            cupped: false,
-            vibrated: 0,
-            lotion: 0,
-        };
         Self {
-            had: [[none; COLUMNS]; ROWS],
+            had: [[Had::NOTHING; COLUMNS]; ROWS],
             pumped: 0,
             on_pad: [0; 2],
+            next: 0,
             waited: 0,
+            changed: Rows::ALL,
         }
+    }
+
+    /// Whoever comes next has had nothing. For as long as nobody does, this is said in every turn,
+    /// so a row that has nothing is left as it is.
+    pub(crate) fn begins_anew(&mut self) {
+        for (row, had) in self.had.iter_mut().enumerate() {
+            if had.iter().any(|had| *had != Had::NOTHING) {
+                *had = [Had::NOTHING; COLUMNS];
+                self.changed.add(row);
+            }
+        }
+        (self.pumped, self.on_pad) = (0, [0; 2]);
     }
 
     pub fn at(&self, row: usize, column: usize) -> &Had {
         &self.had[row][column]
+    }
+
+    pub fn row(&self, row: usize) -> &[Had; COLUMNS] {
+        &self.had[row]
+    }
+
+    /// Takes over a row of another account's.
+    pub fn set_row(&mut self, row: usize, to: &[Had; COLUMNS]) {
+        self.had[row] = *to;
+        self.changed.add(row);
+    }
+
+    /// The rows that have changed since this was asked last: all of them on a new account.
+    pub(crate) fn changed(&mut self) -> Rows {
+        core::mem::replace(&mut self.changed, Rows::NONE)
     }
 
     /// Adds what a hand that touches has done for `ms`, over the patches under it.
@@ -134,7 +172,9 @@ impl Account {
         let even = there / count.max(1);
         // What they may have too much of counts for each patch that any of the tool is on: a small
         // one on the corner of four would else have four times as long.
+        // The patches it covers, below, are among these.
         for (row, column) in touching(&under.wider(tool.reach())) {
+            self.changed.add(row);
             let had = &mut self.had[row][column];
             had.load = had.load.saturating_add(load * i64::from(ms));
             let shakes = felt.vibration.unsigned_abs() * ms;
@@ -162,6 +202,7 @@ impl Account {
     /// Each gets the worst of what any part of it may have had: the most load, and the least touch.
     pub fn moves(&mut self, by: (i32, i32)) {
         let was = self.had;
+        self.changed = Rows::ALL;
         for (row, had) in self.had.iter_mut().enumerate() {
             for (column, had) in had.iter_mut().enumerate() {
                 let area = before(row, column, by);
@@ -192,22 +233,31 @@ impl Account {
     }
 
     /// What rest takes away: the load in about twenty minutes, and lotion soaks in in about five.
+    /// No row has more than one second of it in a turn, and what is left waits for the next.
     pub fn rests(&mut self, ms: u32) {
-        self.waited += ms;
-        if self.waited < 1_000 {
-            return;
-        }
-        self.waited -= 1_000;
-        for had in self.had.iter_mut().flatten() {
-            had.load -= had.load / 1_200;
-            had.lotion -= (had.lotion + 299) / 300;
+        self.waited = self.waited.saturating_add(ms);
+        for _ in 0..ROWS {
+            if self.waited < APART {
+                return;
+            }
+            self.waited -= APART;
+            let row = self.next;
+            self.next = (row + 1) % ROWS;
+            for had in &mut self.had[row] {
+                let (load, lotion) = (had.load / 1_200, (had.lotion + 299) / 300);
+                if (load, lotion) != (0, 0) {
+                    had.load -= load;
+                    had.lotion -= lotion;
+                    self.changed.add(row);
+                }
+            }
         }
     }
 }
 
 #[cfg(test)]
 mod tests {
-    use super::{Account, Area, Had, HandFelt, ROWS, Tool, covered};
+    use super::{Account, Area, Had, HandFelt, ROWS, Rows, Tool, covered};
     use tentzhen_massage_parts::{Felt, PARTS};
 
     /// The same force counts for more on an edge, as on a smaller tool, and nothing is counted for
@@ -328,6 +378,95 @@ mod tests {
         assert!((wet / 4..wet / 2).contains(&later), "{wet} {later}");
         felt.tool = Tool::Towel.number();
         assert_eq!(after(&mut account, &felt, 12).lotion, 0);
+    }
+
+    /// In any second each row rests once, whatever the turns are, and one of the guard's turns has
+    /// one row to do at the most. What a long turn leaves over waits.
+    #[test]
+    fn each_row_rests_once_a_second_and_one_at_a_time() {
+        for ms in [1, 12, 25] {
+            let mut account = Account::new();
+            account.each(|had| (had.load, had.lotion) = (1_200_000, 300_000));
+            for _ in 0..3 {
+                let was = account.had;
+                let mut at = 0;
+                while at < 1_000 {
+                    account.changed();
+                    account.rests(ms.min(1_000 - at));
+                    at += ms;
+                    assert!(account.changed().iter().count() <= 1);
+                }
+                for (was, had) in was.iter().flatten().zip(account.had.iter().flatten()) {
+                    assert_eq!(had.load, was.load - was.load / 1_200);
+                    assert_eq!(had.lotion, was.lotion - (was.lotion + 299) / 300);
+                }
+            }
+        }
+        let mut account = Account::new();
+        account.each(|had| had.load = 1_200_000);
+        account.rests(2_500);
+        let loads = |account: &Account| account.had.map(|row| row[0].load);
+        assert_eq!(loads(&account), [1_199_000; ROWS]);
+        account.rests(0);
+        assert_eq!(loads(&account), [1_198_001; ROWS]);
+        account.rests(0);
+        assert_eq!(
+            loads(&account)[ROWS / 2 - 1..=ROWS / 2],
+            [1_197_003, 1_198_001]
+        );
+    }
+
+    /// A row that is not as it was is said to have changed, whatever was done, and most of what is
+    /// done changes few.
+    #[test]
+    fn every_row_that_changes_is_said_to_have() {
+        let mut account = Account::new();
+        assert_eq!(account.changed(), Rows::ALL);
+        assert_eq!(account.changed(), Rows::NONE);
+        let mut felt = Felt::of_all(&[0; PARTS]).hands[0];
+        let mut throw = 11_u32;
+        let mut next = |below: i32| {
+            throw = throw.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            i32::try_from(throw >> 8).unwrap() % below
+        };
+        let (mut few, mut changed) = (0, 0);
+        for round in 0..20_000 {
+            let was = account.had;
+            if round % 5_000 == 4_000 {
+                account.begins_anew();
+                assert!(account.had == Account::new().had);
+                assert_eq!((account.pumped, account.on_pad), (0, [0; 2]));
+                assert!(account.changed().iter().count() > ROWS / 2);
+                account.begins_anew();
+                assert_eq!(account.changed(), Rows::NONE);
+                continue;
+            }
+            let tool = Tool::ALL[usize::try_from(next(7)).unwrap() % Tool::ALL.len()];
+            (felt.tool, felt.press) = (tool.number(), next(60_000));
+            (felt.suction, felt.vibration) = (next(3) * 1_000, next(500));
+            let at = (next(900_000) - 50_000, next(600_000) - 300_000);
+            let under = Area {
+                along: (at.0, at.0 + next(60_000)),
+                across: (at.1, at.1 + next(60_000)),
+            };
+            match round % 100 {
+                0 => account.moves((next(100_000) - 50_000, next(100_000) - 50_000)),
+                1 => account.set_row(3, &[Had::default(); super::COLUMNS]),
+                2 => account.rests(1_000),
+                _ => {
+                    account.pumps(0, 500, 12);
+                    account.touches(0, &felt, next(2) == 0, &under, 12);
+                    account.rests(12);
+                }
+            }
+            let said = account.changed();
+            for row in (0..ROWS).filter(|row| account.had[*row] != was[*row]) {
+                assert!(said.iter().any(|said| said == row), "{row} in {round}");
+                changed += 1;
+            }
+            few += u32::from(said.iter().count() <= 12);
+        }
+        assert!(few > 19_000 && changed > 50_000, "{few} {changed}");
     }
 
     /// Patches that are laid anew get the worst of what was under any part of them, and one that

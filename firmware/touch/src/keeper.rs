@@ -9,7 +9,7 @@ use tentzhen_massage_parts::{Felt, HAND, HANDS, HandFelt, HandWanted, SHARED, To
 use tentzhen_pages::shared;
 
 use crate::had::{Account, Depth, EDGE, FLAT, FULL, LEANS, SHAKEN, WET, pressure};
-use crate::map::{Area, Lines, Map, Most, UNSEEN, covered, weight};
+use crate::map::{Area, Lines, Map, Most, Rows, UNSEEN, covered, weight};
 
 /// How far ahead a hand's way is looked at, in milliseconds: longer than a target holds and the
 /// turn it takes to end one.
@@ -373,7 +373,7 @@ impl Keeper {
             map: None,
             checked: false,
             old: false,
-            account: Account::new(),
+            account: const { Account::new() },
             now: 0,
             felt: None,
             empty: None,
@@ -505,6 +505,23 @@ impl Keeper {
             .map_or([0; HANDS], |sent| sent.map(|sent| sent.at[2]))
     }
 
+    /// The rows of patches of which the account or the map says something new since this was asked
+    /// last. Someone new has all of them. So has a map each time it comes to be [`Self::map`], as
+    /// what was asked before was of none.
+    pub fn changed(&mut self) -> Rows {
+        let shown = self.map().is_some();
+        let map = self.map.as_mut().map_or(Rows::NONE, |map| {
+            let changed = map.changed();
+            if shown {
+                changed
+            } else {
+                map.has_changed();
+                Rows::NONE
+            }
+        });
+        self.account.changed().or(map)
+    }
+
     pub fn account(&self) -> &Account {
         &self.account
     }
@@ -604,7 +621,8 @@ impl Keeper {
             self.empty = None;
         } else if now.saturating_sub(*self.empty.get_or_insert(now)) >= EMPTY {
             // Nobody is there: whoever comes next has had nothing.
-            (self.account, self.map, self.shift) = (Account::new(), None, None);
+            self.account.begins_anew();
+            (self.map, self.shift) = (None, None);
             (self.from_empty, self.checked, self.old) = (true, false, false);
             (self.cups, self.sign, self.rest) = (false, None, false);
             self.most = USUAL;

@@ -101,6 +101,38 @@ pub struct Lines {
     pub middle: i32,
 }
 
+/// Which rows of patches have changed since it was last asked, a bit for each.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Rows(u64);
+
+const _: () = assert!(ROWS < 64);
+
+impl Rows {
+    pub const NONE: Self = Self(0);
+    pub const ALL: Self = Self((1 << ROWS) - 1);
+
+    pub(crate) fn add(&mut self, row: usize) {
+        self.0 |= 1 << row;
+    }
+
+    pub fn or(self, other: Self) -> Self {
+        Self(self.0 | other.0)
+    }
+
+    pub fn iter(self) -> impl Iterator<Item = usize> {
+        (0..ROWS).filter(move |row| self.0 >> row & 1 == 1)
+    }
+}
+
+/// One row of a map's: how high each patch is, whether it is kept off, and how far the body goes to
+/// each side.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Row {
+    high: [Option<i32>; COLUMNS],
+    kept_off: [bool; COLUMNS],
+    sides: (i32, i32),
+}
+
 #[derive(Clone)]
 pub struct Map {
     /// How high each patch is, once it is seen.
@@ -111,11 +143,12 @@ pub struct Map {
     lines: Lines,
     /// How far the person has moved since, along and across.
     moved: (i32, i32),
+    changed: Rows,
 }
 
-// The guard leaves it in a page for the app.
+// The guard leaves them in a page for the app.
 shared!(struct Lines { hips, neck, middle });
-shared!(struct Map { high, kept_off, sides, lines, moved });
+shared!(struct Row { high, kept_off, sides });
 
 /// The middle of a patch.
 pub fn middle(row: usize, column: usize) -> (i32, i32) {
@@ -241,7 +274,53 @@ impl Map {
             sides,
             lines,
             moved: (0, 0),
+            changed: Rows::ALL,
         })
+    }
+
+    /// One on which nothing was seen, for who is told of another's row by row.
+    pub const fn blank() -> Self {
+        Self {
+            high: [[None; COLUMNS]; ROWS],
+            kept_off: [[false; COLUMNS]; ROWS],
+            sides: [(0, 0); ROWS],
+            lines: Lines {
+                hips: 0,
+                neck: 0,
+                middle: 0,
+            },
+            moved: (0, 0),
+            changed: Rows::ALL,
+        }
+    }
+
+    pub fn row(&self, row: usize) -> Row {
+        Row {
+            high: self.high[row],
+            kept_off: self.kept_off[row],
+            sides: self.sides[row],
+        }
+    }
+
+    /// Takes over a row of another map's, and what goes for all of that.
+    pub fn set_row(&mut self, row: usize, to: Row) {
+        (self.high[row], self.kept_off[row]) = (to.high, to.kept_off);
+        self.sides[row] = to.sides;
+        self.changed.add(row);
+    }
+
+    pub fn set_all(&mut self, lines: Lines, moved: (i32, i32)) {
+        (self.lines, self.moved) = (lines, moved);
+    }
+
+    /// The rows that have changed since this was asked last: all of them on a new map.
+    pub(crate) fn changed(&mut self) -> Rows {
+        core::mem::replace(&mut self.changed, Rows::NONE)
+    }
+
+    /// All of it is as if it were new.
+    pub(crate) fn has_changed(&mut self) {
+        self.changed = Rows::ALL;
     }
 
     pub fn lines(&self) -> Lines {
@@ -274,6 +353,7 @@ impl Map {
     pub fn keep_off(&mut self, here: &Area) {
         for (row, column) in touching(here) {
             self.kept_off[row][column] = true;
+            self.changed.add(row);
         }
     }
 

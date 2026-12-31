@@ -12,7 +12,7 @@
 //! | wheel | the panel | the app: [`Turned`] |
 //! | shown | the guard | the panel: [`Shown`] |
 //! | look | the guard | the app: [`Seen`] |
-//! | person | the guard | the app: [`Person`](crate::care::Person), over [`PERSON_PAGES`] pages |
+//! | person | the guard | the app: [`Person`](crate::care::Person), in strips over [`PERSON_PAGES`] |
 //! | said | the guard | the machine: a message of the dock's |
 //! | answer | the machine | the guard: the same |
 //! | ask | the app | the guard: which app, its press, and its aims |
@@ -26,7 +26,7 @@ use tentzhen_ninep::page::{self, Long, Words};
 use tentzhen_pages::{find, leave, shared};
 
 use crate::apps::{App, Canvas};
-use crate::care::Says;
+use crate::care::{PERSON, Says};
 use crate::guard::{Guard, Order, Shown, Want};
 use crate::kinds::KINDS;
 use crate::panel::{Damaged, Panel};
@@ -113,6 +113,7 @@ pub(crate) fn say(page: &mut impl Words, message: &Message) -> Result<u32, Long>
 }
 
 const _: () = assert!(FRAME <= page::room(1024));
+const _: () = assert!(PERSON.size() <= PERSON_PAGES * 1024);
 
 /// The pages the panel shares.
 pub struct PanelPages<W> {
@@ -245,9 +246,10 @@ impl GuardPart {
         let _ = say(&mut pages.said, &self.guard.say());
 
         let shown = self.guard.shown();
+        let changed = self.guard.changed();
         let person = self.guard.care().map(|care| care.person());
         if let Some(person) = &person {
-            let _ = leave(&mut pages.person, person);
+            let _ = person.leave(&mut pages.person, changed);
         }
         // After the person's, so that an app that finds this finds the other of the same turn.
         let seen = Seen {
