@@ -6,7 +6,9 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use tentzhen_controller::{LONGEST, RING, SETS};
-use tentzhen_controller_trial::{Fails, Found, HOLDS, Result as Came, Saw, TIMES, Wrong};
+use tentzhen_controller_trial::{
+    Blind, Fails, Found, HOLDS, LOOKS, NONE, Result as Came, Saw, TIMES, Wrong,
+};
 
 use crate::guard::Conversation;
 use crate::{Env, Kernel, Result};
@@ -64,10 +66,11 @@ fn start(found: &Found) -> u32 {
     nothing.soonest
 }
 
-/// The latest that the lights can have gone off after `came`'s failure.
-fn latest(found: &Found, came: &Came) -> u32 {
+/// The latest that the lights can have gone off after the failure `what`. A start times the
+/// crystal's, whoever saw them off.
+fn latest(found: &Found, what: Fails, came: &Came) -> u32 {
     match came.start {
-        0 => came.latest,
+        0 if what != Fails::Crystal => came.latest,
         _ => came.latest.saturating_sub(start(found)),
     }
 }
@@ -121,6 +124,13 @@ pub fn wrong(found: &Found) -> Vec<String> {
             say(format!("the lights stayed on {} times", came.never));
             continue;
         }
+        if came.lost > 0 {
+            say(format!(
+                "{} times the clock that was to time it read what can't be",
+                came.lost
+            ));
+            continue;
+        }
         // Who turned them off.
         let by = match what {
             Fails::Nothing | Fails::Hung | Fails::Still => Some(came.start),
@@ -133,10 +143,10 @@ pub fn wrong(found: &Found) -> Vec<String> {
                 came.program, came.start
             ));
         }
-        if latest(found, came) > most(what) {
+        if latest(found, what, came) > most(what) {
             say(format!(
                 "a light may have been on for {}, and {} is the most",
-                ms(latest(found, came)),
+                ms(latest(found, what, came)),
                 ms(most(what))
             ));
         }
@@ -175,6 +185,27 @@ fn dark(saw: &Saw) -> String {
     }
 }
 
+/// What the third clock read once the crystal had stopped, for whoever would know why.
+fn blind(blind: &Blind) -> Option<String> {
+    let from = |count: u32| match count {
+        NONE => "wasn't asked".to_owned(),
+        // They go round: what is past the half of it is before the failure.
+        count => format!("read {:+} counts from the failure", count.cast_signed()),
+    };
+    let none = Blind {
+        read: NONE,
+        start: NONE,
+    };
+    (*blind != none).then(|| {
+        format!(
+            "in the crystal's last try the third clock {} once the lights were off, and {} at the \
+             next start; a count is about 61 microseconds",
+            from(blind.read),
+            from(blind.start)
+        )
+    })
+}
+
 fn ms(micros: u32) -> String {
     format!("{}.{:02} ms", micros / 1_000, micros % 1_000 / 10)
 }
@@ -193,25 +224,39 @@ pub fn lines(found: &Found) -> Vec<String> {
             program,
             start: starts,
             never,
+            lost,
             ..
         } = came;
+        let timed = times - lost - never;
         let how = match (what, *never) {
             _ if *times == 0 => "not tried".into(),
+            (_, 0) if timed == 0 => format!(
+                "not timed: the clock that was to time it read what can't be, {lost} times of {times}"
+            ),
             (Fails::Nothing, _) => format!(
                 "the program ran again after {} to {}",
                 ms(came.soonest),
                 ms(came.latest)
             ),
+            (Fails::Crystal, 0) => format!(
+                "off within {}, by the next start's word; seen off by the program {program} times \
+                 and by a start {starts}",
+                ms(latest(found, what, came))
+            ),
+            (Fails::Crystal, _) => {
+                format!("still on after {LOOKS} looks at the pins, {never} times of {times}")
+            }
             (_, 0) => format!(
                 "off within {}; last seen on after {}; seen off by the program {program} times and \
                  by a start {starts}",
-                ms(latest(found, came)),
+                ms(latest(found, what, came)),
                 ms(*on)
             ),
             _ => format!("still on after {}, {never} times of {times}", ms(*on)),
         };
         lines.push(format!("{}: {how}", says(what)));
     }
+    lines.extend(blind(&found.blind));
     let wrong = wrong(found);
     if wrong.is_empty() {
         lines.push("all of it is as the plan has it".into());
@@ -239,8 +284,8 @@ pub fn ask(port: &mut Conversation) -> Result<Found> {
 }
 
 /// Looks at a trial until it is over, and gives what it found. `look` gives nothing while the Pico
-/// isn't there, as it isn't while a trial goes on. One that waits for its wires is told of by `say`,
-/// each time that what it sees of them is something else.
+/// isn't there, as it isn't while a trial goes on. One that waits for its wires is told of by
+/// `say`, each time that what it sees of them is something else.
 pub fn watched(
     mut look: impl FnMut() -> Option<Result<Found>>,
     mut say: impl FnMut(&str),

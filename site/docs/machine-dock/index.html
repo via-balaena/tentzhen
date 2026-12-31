@@ -700,6 +700,14 @@ so a light that the watchdog had left on would be off by the library's hand. The
 clock. So a time from such a start is the latest that the lights can have gone off, and the chip's
 own start is in it. How long that takes is measured by itself, with nothing failing. Where the
 program goes on, its own time does, to the microsecond.</p>
+<p><strong>Once the crystal has stopped, nobody does until the next start.</strong> In the run on the Pico the third
+clock read what can't be then, before the failure or far past it. Why is <code>unknown</code>. So now the
+program asks no clock: it looks at the two pins, and starts the chip again as soon as both are off.
+The next start, whose crystal is right, asks the third clock, less how long a start takes. If the
+lights are still on after 50,000 looks it says so, with no time. A reading that can't be, ten
+seconds or more from the failure, is counted as lost and is in none of the times. What the third
+clock read meanwhile is told as well, for whoever would know why. This is tried on the made-up chip
+alone, whose third clock now reads as wrong as the real one's did.</p>
 <table><thead><tr><th>what fails</th><th>how</th><th>what is to turn the lights off</th></tr></thead><tbody>
 <tr><td>nothing</td><td>the chip is told to start again</td><td>the reset, and this times the start</td></tr>
 <tr><td>the program, with the watchdog off</td><td>it only looks at the pins</td><td>nothing: they are to stay on, or the rest shows nothing</td></tr>
@@ -723,8 +731,8 @@ program goes on, its own time does, to the microsecond.</p>
 <tr><td>the crystal</td><td><code>unknown</code></td><td></td></tr>
 </tbody></table>
 <p>A start took 12.1 to 12.2 ms. When the crystal was stopped, the first reading of the third clock was
-before the failure or far past it, each time, and the trial took its time as over. Why it read so is
-<code>unknown</code>. Another way to time that one is to be found.</p>
+before the failure or far past it, each time, and the trial took its time as over. The other way to
+time that one, above, was written after this run and has not run on a chip.</p>
 <p>The last two may leave a chip dead that isn't as its datasheet says, so they come last. It also says
 how long the controller's longest turn took, how fast the ring went, and whether any of the 90
 starts had a number that one before had.</p>
@@ -741,8 +749,9 @@ controller has. If the port never comes, the chip stopped in one of the tries: t
 too, and whether the lights are still on is the first thing to look at. Unplugging it ends it.</p>
 <table><thead><tr><th>what</th><th>grade</th><th>shown by</th></tr></thead><tbody>
 <tr><td>When it says that the pins went off is when their power went, but for a start's own time and what its clocks can't tell apart, on a made-up chip</td><td><code>tested</code></td><td><code>what_a_trial_says_is_what_was_so_whatever_the_clocks_are</code></td></tr>
-<tr><td>A chip that isn't as it should be shows: ten ways</td><td><code>tested</code></td><td><code>a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is</code></td></tr>
-<tr><td>The Mac holds it to the plan, and names each of 21 ways it may not be</td><td><code>tested</code></td><td><code>a_controller_s_trial_is_held_to_the_plan</code></td></tr>
+<tr><td>A chip that isn't as it should be shows: twelve ways</td><td><code>tested</code></td><td><code>a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is</code></td></tr>
+<tr><td>The Mac holds it to the plan, and names each of 23 ways it may not be</td><td><code>tested</code></td><td><code>a_controller_s_trial_is_held_to_the_plan</code></td></tr>
+<tr><td>With the crystal stopped, what the third clock reads is in none of the times, and the next start's is, whoever turned the lights off</td><td><code>tested</code></td><td><code>what_a_trial_says_is_what_was_so_whatever_the_clocks_are</code>, <code>a_crystal_s_try_is_told_by_what_is_known_of_it</code></td></tr>
 <tr><td>Lights that never come on are told with which wire is off, or which fault there is</td><td><code>tested</code></td><td><code>lights_that_never_come_on_are_told_with_what_the_controller_saw</code></td></tr>
 <tr><td>One that waits for a wire begins anew once both have been good for two seconds, and not before; the Mac waits with it</td><td><code>tested</code></td><td><code>a_trial_that_waits_for_a_wire_begins_anew_once_both_are_good</code>, <code>a_trial_is_watched_until_its_wires_are_good_and_it_is_over</code></td></tr>
 <tr><td>What the real chip does when each fails but the crystal</td><td><code>measured</code></td><td>record <code>2026-12-31-pico2w-controller-alone</code></td></tr>

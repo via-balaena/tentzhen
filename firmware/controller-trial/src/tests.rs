@@ -46,6 +46,10 @@ struct Make {
     resets: bool,
     /// The carriage's pin comes on again for a turn, 50 ms after the plug is pulled.
     flickers: bool,
+    /// Once the crystal has stopped the lights stay on, and nothing starts the chip again.
+    stays: bool,
+    /// The third clock has jumped by the start after that.
+    jumps: bool,
 }
 
 const GOOD: Make = Make {
@@ -63,6 +67,8 @@ const GOOD: Make = Make {
     restarts: None,
     resets: false,
     flickers: false,
+    stays: false,
+    jumps: false,
 };
 
 struct World {
@@ -83,6 +89,10 @@ struct World {
     /// When it last failed, and what; when a pin last had power.
     failed: Option<(Fails, u64)>,
     powered: u64,
+    /// How far the third clock has jumped, in its counts, and how often it was read with the
+    /// crystal stopped.
+    jumped: u32,
+    asked: core::cell::Cell<u32>,
     /// For each failure, how long a pin had power for after it.
     truth: Vec<(Fails, u64)>,
 }
@@ -103,6 +113,8 @@ impl World {
             pins: Lights::default(),
             failed: None,
             powered: 0,
+            jumped: 0,
+            asked: core::cell::Cell::new(0),
             truth: Vec::new(),
         }
     }
@@ -119,6 +131,10 @@ impl World {
             pump: false,
         };
         self.at += START;
+        if self.make.jumps && !self.crystal {
+            // By 20 seconds.
+            self.jumped += 20 * self.make.third as u32;
+        }
         (self.time, self.count, self.cycles) = (0, 0, 0);
         (self.crystal, self.still, self.watchdog) = (true, false, true);
         self.open = self.make.unplugged;
@@ -149,6 +165,10 @@ impl World {
         }
     }
 
+    fn stays(&self) -> bool {
+        self.make.stays && !self.crystal
+    }
+
     /// As long as a turn. Whether the watchdog ends it, and whether the program runs.
     fn step(&mut self) -> (bool, bool) {
         self.goes(TURN - LIGHTS);
@@ -157,7 +177,8 @@ impl World {
             (Some((what, after)), Some((which, at))) => what == which && self.at - at > after,
             _ => false,
         } || self.make.resets && self.time > 200_000_000;
-        (counts >= u64::from(COUNTS) || by_itself, self.speed() > 0)
+        let ends = counts >= u64::from(COUNTS) && !self.stays() || by_itself;
+        (ends, self.speed() > 0)
     }
 }
 
@@ -192,7 +213,9 @@ impl Chip for World {
 
     fn light(&mut self, lights: Lights) {
         self.goes(LIGHTS);
-        self.pins = lights;
+        if !self.stays() {
+            self.pins = lights;
+        }
         self.pins.pump &= !self.make.dead;
         let since = |what: Fails| match self.failed {
             Some((which, at)) if which == what => Some(self.at - at),
@@ -207,7 +230,17 @@ impl Chip for World {
 impl Bench for World {
     fn third(&self) -> u32 {
         assert!(self.ring, "the third clock can't be asked with no ring");
-        u32::try_from(self.at / 1_000 * self.make.third / 1_000_000).unwrap()
+        let count = u32::try_from(self.at / 1_000 * self.make.third / 1_000_000).unwrap();
+        let count = count.wrapping_add(self.jumped);
+        if self.crystal {
+            return count;
+        }
+        // As the real one's did: before the failure, or far past it.
+        self.asked.set(self.asked.get() + 1);
+        match self.asked.get() % 2 {
+            0 => count.wrapping_sub(70_000),
+            _ => count.wrapping_add(1 << 29),
+        }
     }
 
     fn lit(&self) -> Lights {
@@ -263,7 +296,8 @@ fn tried_with(kept: &Kept, make: Make, before: bool) -> (Found, Vec<(Fails, u64)
         };
         world.watchdog = true;
         let mut controller = Controller::new(number, &mut world);
-        loop {
+        for turns in 0.. {
+            assert!(turns < 2 * LOOKS, "a start goes on and on");
             let (ended, runs) = world.step();
             if ended {
                 break;
@@ -321,8 +355,9 @@ fn holds(make: Make) {
             assert!(on + 200 >= u64::from(WATCHES));
             continue;
         }
-        assert_eq!(result.never, 0, "{what:?} {result:?}");
-        let late = match result.start > 0 {
+        assert_eq!((result.never, result.lost), (0, 0), "{what:?} {result:?}");
+        // Only the next start times the crystal's, whoever turned them off.
+        let late = match result.start > 0 || what == Fails::Crystal {
             true => START / 1_000,
             false => 0,
         };
@@ -338,10 +373,17 @@ fn holds(make: Make) {
         assert_eq!(result.start == TIMES, by_watchdog, "{what:?} {result:?}");
         assert_eq!(result.program == TIMES, !by_watchdog, "{what:?} {result:?}");
         assert!(most <= u64::from(LONGEST) + off || what == Fails::Silent);
-        let fault = matches!(what, Fails::Watchdog | Fails::Ring)
-            || what == Fails::Crystal && make.alone > 0;
+        let fault = matches!(what, Fails::Watchdog | Fails::Ring);
         assert_eq!(result.faults == TIMES, fault, "{what:?} {result:?}");
     }
+    // What the third clock read meanwhile is told, and is in no time.
+    let Blind { read, start } = found.blind;
+    assert_eq!(read == NONE, make.alone == 0);
+    assert!(
+        read == NONE || read > 1 << 28,
+        "{read} is what it should read"
+    );
+    assert!(u64::from(start) * 1_000_000 / make.third < START / 1_000 + 30_000);
     assert_eq!(Found::read(&found.to_string()), Some(found));
     assert_eq!(Page::of(found).bytes(), found.to_string().as_bytes());
 }
@@ -431,6 +473,37 @@ fn a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is() {
         ..GOOD
     });
     assert_eq!((flickers.wrong, flickers.starts), (Some(Wrong::Relit), 41));
+    // Lights that stay on with the crystal stopped, and nothing to say for how long.
+    let stays = wrong(Make {
+        stays: true,
+        alone: 5,
+        ..GOOD
+    });
+    let crystal = stays.results[7];
+    assert_eq!((stays.wrong, stays.starts), (None, 90));
+    assert_eq!(
+        (crystal.times, crystal.never, crystal.on),
+        (TIMES, TIMES, 0)
+    );
+    assert_eq!((stays.blind.read, crystal.lost), (NONE, 0));
+    // A third clock that has jumped gives no time, whether it did in the start or before.
+    for alone in [0, 5] {
+        let jumps = wrong(Make {
+            jumps: true,
+            alone,
+            ..GOOD
+        });
+        let crystal = jumps.results[7];
+        assert_eq!((jumps.wrong, jumps.starts), (None, 90));
+        assert_eq!(
+            (crystal.times, crystal.lost, crystal.never),
+            (TIMES, TIMES, 0)
+        );
+        assert_eq!((crystal.soonest, crystal.latest), (u32::MAX, 0));
+        assert_eq!((crystal.program, crystal.start), (0, 0));
+        let others = jumps.results.iter().map(|result| result.lost).sum::<u32>();
+        assert_eq!(others, TIMES);
+    }
     let same = wrong(Make { same: true, ..GOOD });
     assert_eq!((same.wrong, same.same), (None, 89));
     // A watchdog that takes five times as long as its count says.
@@ -498,6 +571,7 @@ fn text_that_is_cut_or_changed_is_not_read() {
         start: u32::MAX,
         never: u32::MAX,
         faults: u32::MAX,
+        lost: u32::MAX,
     };
     let longest = Found {
         wrong: None,
@@ -506,6 +580,10 @@ fn text_that_is_cut_or_changed_is_not_read() {
             button: true,
             heard: true,
             fault: u32::MAX,
+        },
+        blind: Blind {
+            read: u32::MAX,
+            start: u32::MAX,
         },
         starts: u32::MAX,
         same: u32::MAX,

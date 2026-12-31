@@ -10,6 +10,11 @@
 //! the crystal first, in each start anew. It can't be asked while the ring is stopped, since its
 //! counter is run by way of the ring.
 //!
+//! **Once the crystal has stopped no clock is trusted.** In the first run on a Pico the third one
+//! read what can't be then, for a reason that is unknown. So the program only looks at the pins,
+//! and starts the chip again as soon as they are off. The next start, whose crystal is right, asks
+//! the third clock.
+//!
 //! After a reset the first that is seen of a pin is once the program runs again. So the time given
 //! for it is the latest that it can have gone off, and has the chip's own start in it. How long a
 //! start takes is measured by itself ([`Fails::Nothing`]).
@@ -20,7 +25,7 @@
 mod found;
 mod kept;
 
-pub use found::{Found, Page, Result, Saw, Wrong};
+pub use found::{Blind, Found, NONE, Page, Result, Saw, Wrong};
 pub use kept::{Kept, WORDS};
 
 use kept::At;
@@ -89,6 +94,11 @@ impl Fails {
         )
     }
 
+    /// Whether nothing is timed until the next start.
+    fn blind(self) -> bool {
+        self == Fails::Crystal
+    }
+
     /// Whether the controller's program is what fails.
     fn hangs(self) -> bool {
         matches!(self, Fails::Unwatched | Fails::Hung)
@@ -102,6 +112,10 @@ pub const TIMES: u32 = 10;
 pub const LIT: u32 = 300_000;
 pub const WATCHES: u32 = 300_000;
 pub const COMES_ON: u32 = 3_000_000;
+/// How often the pins are looked at when there is no clock to say how long.
+pub const LOOKS: u32 = 50_000;
+/// A time from here on, in microseconds, is none: the clock read what can't be.
+pub const LOST: u32 = 10_000_000;
 /// A round of the brain's, in microseconds, and how long what it says holds, in milliseconds.
 pub const ROUND: u32 = 12_000;
 pub const HOLDS: u16 = 100;
@@ -146,6 +160,8 @@ pub struct Trial<'a> {
     /// When it failed, by the clock that times it.
     failed: Option<u32>,
     off: bool,
+    /// How often the pins were looked at since.
+    looks: u32,
 }
 
 impl<'a> Trial<'a> {
@@ -168,8 +184,11 @@ impl<'a> Trial<'a> {
             let seen = kept.get(At::IsOff) == 1;
             match kept.going() {
                 Some(what) if kept.get(At::Failed) == 1 && (seen || what.by_third()) => {
-                    if !seen {
+                    if !seen || what.blind() {
                         kept.set(At::Off, first.at);
+                    }
+                    if what.blind() {
+                        kept.set(At::Start, first.at.wrapping_sub(kept.get(At::When)));
                     }
                     kept.close(seen, 0);
                 }
@@ -190,6 +209,7 @@ impl<'a> Trial<'a> {
             lit: None,
             failed: None,
             off: false,
+            looks: 0,
         })
     }
 
@@ -230,6 +250,7 @@ impl<'a> Trial<'a> {
         }
         match self.failed {
             None => self.before(since, chip),
+            Some(failed) if self.what.blind() => self.blind(failed, chip),
             Some(failed) => self.after(failed, chip),
         }
     }
@@ -308,6 +329,24 @@ impl<'a> Trial<'a> {
         Next::Again
     }
 
+    /// Looks at the pins with no clock, and starts the chip again once both are off. What the third
+    /// clock reads then is kept to be told, and times nothing.
+    fn blind(&mut self, failed: u32, chip: &impl Bench) -> Next {
+        self.looks += 1;
+        let lit = any(chip.lit());
+        if lit && self.looks < LOOKS {
+            return Next::Goes;
+        }
+        if lit {
+            self.kept.close(true, self.brain.fault());
+            self.kept.set(At::Goes, 0);
+        } else {
+            self.kept.set(At::IsOff, 1);
+            self.kept.set(At::Read, chip.third().wrapping_sub(failed));
+        }
+        Next::Again
+    }
+
     fn clock(&self, chip: &impl Bench) -> u32 {
         match self.what.by_third() {
             true => chip.third(),
@@ -328,8 +367,8 @@ pub struct Watch {
 }
 
 impl Watch {
-    /// Whether to begin anew. `now` is in microseconds, and `open` is whether either wire goes to no
-    /// ground, or did at all since this was last asked.
+    /// Whether to begin anew. `now` is in microseconds, and `open` is whether either wire goes to
+    /// no ground, or did at all since this was last asked.
     pub fn good(&mut self, now: u32, open: bool) -> bool {
         if open {
             self.since = None;

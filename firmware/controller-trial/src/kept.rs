@@ -3,8 +3,8 @@
 
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-use crate::found::{Found, Result, Saw, Wrong};
-use crate::{Fails, TIMES};
+use crate::found::{Blind, Found, NONE, Result, Saw, Wrong};
+use crate::{Fails, LOST, TIMES};
 use tentzhen_controller::CYCLES;
 
 /// A place in it.
@@ -45,12 +45,16 @@ pub(crate) enum At {
     Fault,
     /// The next start is to begin anew.
     Again,
+    /// What the third clock read once the crystal had stopped and the pins were off, and at the
+    /// start after that, both from the failure on.
+    Read,
+    Start,
     /// The results, [`EACH`] words for each of [`Fails::ALL`], and then the numbers.
     Results,
 }
 
 const MARK: u32 = 0x7e57_ab1e;
-const EACH: usize = 8;
+const EACH: usize = 9;
 const TRIED: usize = Fails::ALL.len();
 const NUMBERS: usize = At::Results as usize + EACH * TRIED;
 pub const WORDS: usize = NUMBERS + TRIED * TIMES as usize;
@@ -91,6 +95,8 @@ impl Kept {
             word.store(0, Relaxed);
         }
         self.set(At::Slowest, u32::MAX);
+        self.set(At::Read, NONE);
+        self.set(At::Start, NONE);
         self.set(At::Mark, MARK);
         self.set(At::Opposite, !MARK);
     }
@@ -171,14 +177,20 @@ impl Kept {
         let which = one / TIMES as usize;
         let mut result = self.result(which);
         let when = self.get(At::When);
-        let on = self.get(At::On).wrapping_sub(when).saturating_sub(1);
+        let on = self.long(self.get(At::On).wrapping_sub(when).saturating_sub(1));
+        let never = program && self.get(At::IsOff) == 0;
+        let off = match never {
+            true => 0,
+            false => self.long(self.get(At::Off).wrapping_sub(when).saturating_add(1)),
+        };
         result.times += 1;
-        result.on = result.on.max(self.long(on));
-        if program && self.get(At::IsOff) == 0 {
+        if on.max(off) >= LOST {
+            result.lost += 1;
+        } else if never {
+            result.on = result.on.max(on);
             result.never += 1;
         } else {
-            let off = self.get(At::Off).wrapping_sub(when).saturating_add(1);
-            let off = self.long(off);
+            result.on = result.on.max(on);
             result.soonest = result.soonest.min(off);
             result.latest = result.latest.max(off);
             match program {
@@ -203,6 +215,7 @@ impl Kept {
             start: word(5),
             never: word(6),
             faults: word(7),
+            lost: word(8),
         }
     }
 
@@ -216,6 +229,7 @@ impl Kept {
             result.start,
             result.never,
             result.faults,
+            result.lost,
         ];
         for (at, word) in words.into_iter().enumerate() {
             self.put(At::Results as usize + EACH * which + at, word);
@@ -232,6 +246,10 @@ impl Kept {
                 button: self.get(At::Button) != 0,
                 heard: self.get(At::Heard) != 0,
                 fault: self.get(At::Fault),
+            },
+            blind: Blind {
+                read: self.get(At::Read),
+                start: self.get(At::Start),
             },
             turn: self.get(At::Turn),
             ring: [self.get(At::Slowest), self.get(At::Fastest)],

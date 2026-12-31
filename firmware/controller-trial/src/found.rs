@@ -19,8 +19,12 @@ pub struct Result {
     pub program: u32,
     pub start: u32,
     pub never: u32,
-    /// How often the controller said that it had a fault, at the end.
+    /// How often the controller said that it had a fault, at the end. It isn't asked where the chip
+    /// starts again at once.
     pub faults: u32,
+    /// How often the clock that was to time it read what can't be ([`LOST`](crate::LOST)). Those
+    /// are in none of the times.
+    pub lost: u32,
 }
 
 /// Why a trial ended before it had tried everything.
@@ -79,10 +83,23 @@ pub struct Saw {
     pub fault: u32,
 }
 
+/// What the third clock read in the last try with the crystal stopped, in its counts from the
+/// failure, which go round: once both lights were off, and at the start after that. [`NONE`] is
+/// that it wasn't asked.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Blind {
+    pub read: u32,
+    pub start: u32,
+}
+
+/// Half way round, as far from the failure as it goes.
+pub const NONE: u32 = 1 << 31;
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Found {
     pub wrong: Option<Wrong>,
     pub saw: Saw,
+    pub blind: Blind,
     /// How many starts there were, and how many of their numbers had been given before.
     pub starts: u32,
     pub same: u32,
@@ -115,11 +132,16 @@ impl fmt::Display for Found {
             u32::from(self.saw.heard),
             self.saw.fault
         )?;
+        write!(
+            f,
+            "blind; read {}; start {}\r\n",
+            self.blind.read, self.blind.start
+        )?;
         for (what, r) in Fails::ALL.iter().zip(&self.results) {
             write!(
                 f,
                 "{}; times {}; on {}; soonest {}; latest {}; program {}; start {}; never {}; \
-                 faults {}\r\n",
+                 faults {}; lost {}\r\n",
                 what.name(),
                 r.times,
                 r.on,
@@ -128,7 +150,8 @@ impl fmt::Display for Found {
                 r.program,
                 r.start,
                 r.never,
-                r.faults
+                r.faults,
+                r.lost
             )?;
         }
         write!(f, "{END}\r\n")
@@ -157,6 +180,8 @@ impl Found {
         let [wrong, starts, same, turn, slowest, fastest] = numbers(lines.next()?, "trial", names)?;
         let names = ["open", "button", "heard", "fault"];
         let [open, button, heard, fault] = numbers(lines.next()?, "saw", names)?;
+        let [read, start] = numbers(lines.next()?, "blind", ["read", "start"])?;
+        let blind = Blind { read, start };
         let mut results = [Result {
             times: 0,
             on: 0,
@@ -166,13 +191,23 @@ impl Found {
             start: 0,
             never: 0,
             faults: 0,
+            lost: 0,
         }; Fails::ALL.len()];
         for (what, result) in Fails::ALL.iter().zip(&mut results) {
             let names = [
-                "times", "on", "soonest", "latest", "program", "start", "never", "faults",
+                "times", "on", "soonest", "latest", "program", "start", "never", "faults", "lost",
             ];
-            let [times, on, soonest, latest, program, start, never, faults] =
-                numbers(lines.next()?, what.name(), names)?;
+            let [
+                times,
+                on,
+                soonest,
+                latest,
+                program,
+                start,
+                never,
+                faults,
+                lost,
+            ] = numbers(lines.next()?, what.name(), names)?;
             *result = Result {
                 times,
                 on,
@@ -182,6 +217,7 @@ impl Found {
                 start,
                 never,
                 faults,
+                lost,
             };
         }
         let of = Wrong::of(wrong);
@@ -196,6 +232,7 @@ impl Found {
                 heard: heard == 1,
                 fault,
             },
+            blind,
             starts,
             same,
             turn,
@@ -207,14 +244,14 @@ impl Found {
 
 /// Text for the computer. Every [`Found`] fits.
 pub struct Page {
-    bytes: [u8; 2_048],
+    bytes: [u8; 2_560],
     length: usize,
 }
 
 impl Page {
     pub fn of(what: impl fmt::Display) -> Self {
         let mut page = Self {
-            bytes: [0; 2_048],
+            bytes: [0; 2_560],
             length: 0,
         };
         // It fails only on what doesn't fit, whose end is then missing.

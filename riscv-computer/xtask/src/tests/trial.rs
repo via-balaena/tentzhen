@@ -6,7 +6,7 @@ use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use tentzhen_controller_trial::{Fails, Found, Result as Came, Saw, TIMES, Wrong};
+use tentzhen_controller_trial::{Blind, Fails, Found, NONE, Result as Came, Saw, TIMES, Wrong};
 
 use super::log_in;
 use crate::Kernel;
@@ -24,6 +24,7 @@ fn came(program: bool, latest: u32) -> Came {
         start: if program { 0 } else { TIMES },
         never: 0,
         faults: 0,
+        lost: 0,
     }
 }
 
@@ -46,6 +47,10 @@ fn good() -> Found {
     Found {
         wrong: None,
         saw: Saw::default(),
+        blind: Blind {
+            read: NONE,
+            start: 230,
+        },
         starts: 90,
         same: 0,
         turn: 31,
@@ -68,9 +73,12 @@ fn a_controller_s_trial_is_held_to_the_plan() {
     let hung = "the program hung: off within 8.60 ms; last seen on after 13.90 ms; seen off by the \
                 program 0 times and by a start 10";
     assert!(said.iter().any(|line| line == hung), "{said:#?}");
+    let crystal = "the crystal stopped: off within 8.60 ms, by the next start's word; seen off by \
+                   the program 0 times and by a start 10";
+    assert!(said.iter().any(|line| line == crystal), "{said:#?}");
 
     type Change = fn(&mut Found);
-    let changes: [(&str, Change); 21] = [
+    let changes: [(&str, Change); 23] = [
         ("ended early", |f| f.wrong = Some(Wrong::Relit)),
         ("started 89 times", |f| f.starts = 89),
         ("1 of its starts", |f| f.same = 1),
@@ -96,8 +104,15 @@ fn a_controller_s_trial_is_held_to_the_plan() {
         ("the crystal stopped: a light may have been on for", |f| {
             at(f, Fails::Crystal).latest = 26_430;
         }),
+        // By the next start's word too, where the program saw them off.
         ("the crystal stopped: a light may have been on for", |f| {
-            *at(f, Fails::Crystal) = came(true, 21_030);
+            *at(f, Fails::Crystal) = came(true, 26_430);
+        }),
+        ("the crystal stopped: 1 times the clock", |f| {
+            at(f, Fails::Crystal).lost = 1;
+        }),
+        ("the program hung: 10 times the clock", |f| {
+            at(f, Fails::Hung).lost = TIMES;
         }),
         ("the program hung: the program turned them off 1", |f| {
             let hung = at(f, Fails::Hung);
@@ -274,4 +289,65 @@ fn a_trial_is_read_from_the_pico_whole_or_not_at_all() {
     assert!(cut.contains("didn't say it to its end"), "{cut}");
     let other = pico(text.replace("plug", "slug")).unwrap_err();
     assert!(other.contains("is no trial's"), "{other}");
+}
+
+/// The first whole run on a Pico lost the crystal's times, and was told with one of 4,294,967 ms.
+#[test]
+fn a_crystal_s_try_is_told_by_what_is_known_of_it() {
+    let says = |change: fn(&mut Found), begins: &str| {
+        let mut found = good();
+        change(&mut found);
+        let lines = lines(&found);
+        let of = |line: &&String| line.starts_with(begins);
+        lines.iter().find(of).cloned().unwrap_or_default()
+    };
+    let stopped = "the crystal stopped: ";
+    let lost = |f: &mut Found| {
+        *at(f, Fails::Crystal) = Came {
+            on: 0,
+            soonest: u32::MAX,
+            latest: 0,
+            program: 0,
+            start: 0,
+            lost: TIMES,
+            ..came(true, 0)
+        };
+    };
+    assert_eq!(
+        says(lost, stopped),
+        "the crystal stopped: not timed: the clock that was to time it read what can't be, 10 \
+         times of 10"
+    );
+    let never = |f: &mut Found| at(f, Fails::Crystal).never = 2;
+    assert_eq!(
+        says(never, stopped),
+        "the crystal stopped: still on after 50000 looks at the pins, 2 times of 10"
+    );
+    let by_program = |f: &mut Found| *at(f, Fails::Crystal) = came(true, 6_400);
+    assert_eq!(
+        says(by_program, stopped),
+        "the crystal stopped: off within 1.00 ms, by the next start's word; seen off by the \
+         program 10 times and by a start 0"
+    );
+
+    let with = "in the crystal's last try the third clock";
+    let rest = "once the lights were off, and read +230 counts from the failure at the next start; \
+                a count is about 61 microseconds";
+    let read = |f: &mut Found| {
+        f.blind = Blind {
+            read: u32::MAX - 69_999,
+            start: 230,
+        }
+    };
+    let before = "read -70000 counts from the failure";
+    assert_eq!(says(read, with), format!("{with} {before} {rest}"));
+    let by_start = |_: &mut Found| {};
+    assert_eq!(says(by_start, with), format!("{with} wasn't asked {rest}"));
+    let none = |f: &mut Found| {
+        f.blind = Blind {
+            read: NONE,
+            start: NONE,
+        }
+    };
+    assert_eq!(says(none, with), "");
 }

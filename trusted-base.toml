@@ -377,11 +377,11 @@ assumes = """
 The trial of the machine's end on its own chip, ours, which nothing proves (firmware/controller-trial, \
 pico/controller-trial; docs/machine-dock.md, "The trial of the Pico alone"), with rp235x-hal, \
 usb-device and usbd-serial: that it makes fail what it says, that what it reads of the lights' pins is \
-what they are at, that the chip's third clock goes on evenly through a watchdog's reset, for which it \
-is held to the crystal beforehand, and that it tells what it found. The first part's tests run on a \
-computer, on a made-up chip that knows what was so. What is in pico/ has run once to its end on a \
-Pico, and could not read its third clock right once the crystal had stopped. No machine has the \
-trial in it."""
+what they are at, that the chip's third clock goes on evenly through a watchdog's reset and while the \
+crystal is stopped, for which it is held to the crystal beforehand, and that it tells what it found. \
+The first part's tests run on a computer, on a made-up chip that knows what was so. What is in pico/ \
+has run once to its end on a Pico, and could not read its third clock right once the crystal had \
+stopped. It has been changed for that, and has not run since. No machine has the trial in it."""
 code = [
     "firmware/controller-trial/src/lib.rs",
     "firmware/controller-trial/src/kept.rs",
@@ -389,7 +389,7 @@ code = [
     "pico/controller-trial/src/main.rs",
     "pico/controller-trial/build.rs",
 ]
-lines = 993
+lines = 1063
 
 [[entry]]
 id = "touch-rules"
@@ -535,7 +535,7 @@ code = [
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 7220
+lines = 7261
 
 [[entry]]
 id = "board-firmware"
@@ -648,6 +648,6 @@ code = [
 ]
 
 [count]
-unproved = 25197
+unproved = 25308
 proved = 457
 proof = 2445
