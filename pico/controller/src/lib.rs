@@ -79,7 +79,7 @@ impl<I: PinId> Closed<I> {
 
     /// Whether it is open, or was since this was last asked. The rise is cleared before the pin is
     /// read, so one that comes between the two is seen by either this look or the next.
-    fn open(&mut self) -> bool {
+    pub fn open(&mut self) -> bool {
         let rose = self.0.interrupt_status(EdgeHigh);
         if rose {
             self.0.clear_interrupt(EdgeHigh);
@@ -210,6 +210,25 @@ pub fn wires(
     }
 }
 
+impl Wires {
+    /// The plug's wire and the button's, to be looked at with no controller. The radio's pin is held
+    /// low as before: nothing here lets a pin go.
+    pub fn sensed(self) -> (Closed<Gpio10>, Closed<Gpio11>) {
+        let plug = Closed::new(self.plug.reconfigure());
+        (plug, Closed::new(self.button.reconfigure()))
+    }
+}
+
+/// When the watchdog runs out everything is to be reset but the two clocks themselves.
+pub fn resets_all(psm: &pac::PSM) {
+    // SAFETY: every bit of the register is one part's.
+    psm.wdsel().write(|w| unsafe {
+        w.bits(0x01ff_ffff);
+        w.rosc().clear_bit();
+        w.xosc().clear_bit()
+    });
+}
+
 /// The parts of the chip that a controller needs besides its pins.
 pub struct Parts {
     pub clocks: pac::CLOCKS,
@@ -263,13 +282,7 @@ pub fn start(wires: Wires, mut parts: Parts) -> (Pico, impl Line) {
     tick.cycles()
         .write(|w| unsafe { w.proc0_cycles().bits(CYCLES) });
     tick.ctrl().write(|w| w.enable().set_bit());
-    // When the watchdog runs out everything is to be reset but the two clocks themselves.
-    // SAFETY: every bit of the register is one part's.
-    parts.psm.wdsel().write(|w| unsafe {
-        w.bits(0x01ff_ffff);
-        w.rosc().clear_bit();
-        w.xosc().clear_bit()
-    });
+    resets_all(&parts.psm);
 
     // The time counts the processor's own cycles.
     parts.resets.reset().modify(|_, w| w.timer1().clear_bit());

@@ -235,7 +235,11 @@ impl Bench for World {
 
 /// The whole of it, and what was so.
 fn tried(make: Make) -> (Found, Vec<(Fails, u64)>) {
-    let kept = Kept::new();
+    tried_with(&Kept::new(), make, false)
+}
+
+/// `before` is whether the chip has been started by the trial before, and `kept` is what that left.
+fn tried_with(kept: &Kept, make: Make, before: bool) -> (Found, Vec<(Fails, u64)>) {
     let mut world = World::new(make);
     let mut line = Nobody;
     let mut starts = 0;
@@ -245,6 +249,7 @@ fn tried(make: Make) -> (Found, Vec<(Fails, u64)>) {
             lit: world.lit(),
         };
         starts += 1;
+        assert!(starts < 200, "it begins again and again");
         let number = match make.same {
             true => 5,
             false => starts * 977,
@@ -252,8 +257,8 @@ fn tried(make: Make) -> (Found, Vec<(Fails, u64)>) {
         if make.forgets == Some(starts) {
             kept.set(At::Opposite, 3);
         }
-        let ours = starts > 1;
-        let Some(mut trial) = Trial::wakes(&kept, ours, first, number) else {
+        let ours = before || starts > 1;
+        let Some(mut trial) = Trial::wakes(kept, ours, first, number) else {
             return (kept.found(), world.truth);
         };
         world.watchdog = true;
@@ -371,7 +376,7 @@ fn a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is() {
         unplugged: true,
         ..GOOD
     });
-    assert_eq!((unplugged.wrong, unplugged.starts), (Some(Wrong::Dark), 1));
+    assert_eq!((unplugged.wrong, unplugged.starts), (Some(Wrong::Wires), 1));
     let saw = Saw {
         heard: true,
         ..Saw::default()
@@ -381,7 +386,7 @@ fn a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is() {
         pressed: true,
         ..GOOD
     });
-    assert_eq!((pressed.wrong, pressed.starts), (Some(Wrong::Dark), 1));
+    assert_eq!((pressed.wrong, pressed.starts), (Some(Wrong::Wires), 1));
     assert_eq!(
         pressed.saw,
         Saw {
@@ -433,6 +438,41 @@ fn a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is() {
     let hung = lazy.results[2];
     assert_eq!(lazy.wrong, None);
     assert!(hung.soonest > 40_000, "{hung:?}");
+}
+
+/// The first two runs on a Pico ended for a wire. This one would have waited for it.
+#[test]
+fn a_trial_that_waits_for_a_wire_begins_anew_once_both_are_good() {
+    let kept = Kept::new();
+    let off = Make {
+        unplugged: true,
+        ..GOOD
+    };
+    let (found, _) = tried_with(&kept, off, false);
+    assert_eq!((found.wrong, found.starts), (Some(Wrong::Wires), 1));
+    assert!(kept.waits());
+    // A start that nobody asked for tries nothing.
+    let (found, _) = tried_with(&kept, GOOD, true);
+    assert_eq!((found.wrong, found.starts), (Some(Wrong::Wires), 1));
+
+    kept.again();
+    let (found, _) = tried_with(&kept, GOOD, true);
+    assert_eq!((found.wrong, found.starts, found.same), (None, 90, 0));
+    assert_eq!(found.saw, Saw::default());
+    assert!(!kept.waits());
+
+    // Two seconds, both good throughout, with the clock coming round in the middle of them.
+    const TWO: u32 = 2_000_000;
+    let mut watch = Watch::default();
+    let begins = u32::MAX - TWO / 2;
+    assert!(!watch.good(begins - 5, true));
+    assert!(!watch.good(begins, false));
+    assert!(!watch.good(begins.wrapping_add(TWO - 1), false));
+    assert!(watch.good(begins.wrapping_add(TWO), false));
+    assert!(!watch.good(begins.wrapping_add(TWO + 1), true));
+    assert!(!watch.good(begins.wrapping_add(TWO + 2), false));
+    assert!(!watch.good(begins.wrapping_add(2 * TWO + 1), false));
+    assert!(watch.good(begins.wrapping_add(2 * TWO + 2), false));
 }
 
 #[test]

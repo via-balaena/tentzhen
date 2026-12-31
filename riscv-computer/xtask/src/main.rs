@@ -160,8 +160,9 @@ const USAGE: &str = "usage: cargo xtask <command>
            message takes 6 ms, and fails if the guard's end of the line can't do with what it
            found. It loads nothing
   controller-trial <serial port>
-           with a Raspberry Pi Pico 2 W on USB that has run pico/controller-trial to its end, and no
-           board: read what it found, and hold it to what the plan says. It fails if a light was
+           with a Raspberry Pi Pico 2 W on USB that runs pico/controller-trial, and no board: say
+           which of its wires it waits for, if it does, until it has begun by itself and is over.
+           Then read what it found, and hold it to what the plan says. It fails if a light was
            on for longer than that after any of the failures, or if the trial's own controls did
            not come out as they have to. It loads nothing
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its

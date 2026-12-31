@@ -13,6 +13,11 @@ use crate::{Env, Kernel, Result};
 
 /// How long the Pico may take to say it all.
 const SAID_WITHIN: Duration = Duration::from_secs(3);
+/// How long a trial is waited for, its wires and all, and how long between two looks at it.
+const WAITS: Duration = Duration::from_secs(900);
+const BETWEEN: Duration = Duration::from_millis(300);
+/// How many looks in a row may fail with the port there, which it is for a moment after a restart.
+const FAILS: u32 = 3;
 
 /// The longest turn of the controller's in which its chip, which keeps 32 bytes, loses none, in
 /// microseconds.
@@ -73,7 +78,7 @@ pub fn wrong(found: &Found) -> Vec<String> {
     if let Some(why) = found.wrong {
         wrong.push(format!("it ended early: {}", why.says()));
     }
-    if found.wrong == Some(Wrong::Dark) {
+    if matches!(found.wrong, Some(Wrong::Dark | Wrong::Wires)) {
         wrong.push(dark(&found.saw));
     }
     let all = TIMES * Fails::ALL.len() as u32;
@@ -233,12 +238,71 @@ pub fn ask(port: &mut Conversation) -> Result<Found> {
     Found::read(&text).ok_or_else(|| format!("what the Pico said is no trial's: {text:?}"))
 }
 
-/// [`ask`] over the Pico's serial port, the device file `port`. It is an error if what it found
+/// Looks at a trial until it is over, and gives what it found. `look` gives nothing while the Pico
+/// isn't there, as it isn't while a trial goes on. One that waits for its wires is told of by `say`,
+/// each time that what it sees of them is something else.
+pub fn watched(
+    mut look: impl FnMut() -> Option<Result<Found>>,
+    mut say: impl FnMut(&str),
+    long: Duration,
+    between: Duration,
+) -> Result<Found> {
+    let until = Instant::now() + long;
+    let (mut said, mut fails) = (String::new(), 0);
+    loop {
+        let now = match look() {
+            Some(Ok(found)) if found.wrong != Some(Wrong::Wires) => return Ok(found),
+            Some(Ok(found)) => {
+                fails = 0;
+                format!("it waits for its wires: {}", dark(&found.saw))
+            }
+            Some(Err(why)) => {
+                fails += 1;
+                if fails == FAILS {
+                    return Err(why);
+                }
+                said.clone()
+            }
+            None => {
+                fails = 0;
+                "the Pico's port isn't there: a trial takes about 50 seconds".to_owned()
+            }
+        };
+        if now != said {
+            say(&now);
+            said = now;
+        }
+        if Instant::now() >= until {
+            return Err(format!("no trial came to its end: {said}"));
+        }
+        std::thread::sleep(between);
+    }
+}
+
+/// [`watched`] over the Pico's serial port, the device file `port`. It is an error if what it found
 /// isn't as the plan has it, which it says.
 pub fn board(port: &Path) -> Result<Vec<String>> {
     let (env, _) = Env::new()?;
     let log = env.out.join("controller-trial.raw");
-    let found = ask(&mut Conversation::on(port, Kernel::Verified, log)?)?;
+    // One conversation for as long as the port stays.
+    let mut open = None;
+    let look = || {
+        if !port.exists() {
+            open = None;
+            return None;
+        }
+        let mut with = match open.take() {
+            Some(with) => with,
+            None => match Conversation::on(port, Kernel::Verified, log.clone()) {
+                Ok(with) => with,
+                Err(why) => return Some(Err(why)),
+            },
+        };
+        let found = ask(&mut with);
+        open = found.is_ok().then_some(with);
+        Some(found)
+    };
+    let found = watched(look, |now| println!("{now}"), WAITS, BETWEEN)?;
     match wrong(&found).is_empty() {
         true => Ok(lines(&found)),
         false => Err(lines(&found).join("\n")),

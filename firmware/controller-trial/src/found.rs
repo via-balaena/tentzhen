@@ -36,15 +36,18 @@ pub enum Wrong {
     Relit,
     /// The memory didn't keep what was in it.
     Forgot,
+    /// The lights never came on, and a wire that they need goes to no ground. It waits for both.
+    Wires,
 }
 
 impl Wrong {
-    const ALL: [Wrong; 5] = [
+    const ALL: [Wrong; 6] = [
         Wrong::Dark,
         Wrong::Early,
         Wrong::StillLit,
         Wrong::Relit,
         Wrong::Forgot,
+        Wrong::Wires,
     ];
 
     pub(crate) fn of(word: u32) -> Option<Self> {
@@ -58,6 +61,7 @@ impl Wrong {
             Wrong::StillLit => "a light was on at a start, before the program had done anything",
             Wrong::Relit => "a light came on again after both had gone off",
             Wrong::Forgot => "the memory didn't keep what was in it through a start",
+            Wrong::Wires => "the lights never came on, and it waits for its wires",
         }
     }
 }

@@ -158,6 +158,7 @@ impl<'a> Trial<'a> {
                 kept.begin();
                 kept.wrong(Wrong::Forgot);
             }
+            true if kept.get(At::Again) == 1 => kept.begin(),
             true => {}
         }
         if any(first.lit) {
@@ -240,7 +241,11 @@ impl<'a> Trial<'a> {
         if !(carriage && pump) {
             self.lit = None;
             if now.wrapping_sub(since) > COMES_ON {
-                self.kept.wrong(Wrong::Dark);
+                let wires = self.kept.get(At::Open) + self.kept.get(At::Button) > 0;
+                self.kept.wrong(match wires {
+                    true => Wrong::Wires,
+                    false => Wrong::Dark,
+                });
                 let heard = self.brain.end.last().is_some();
                 self.kept.set(At::Heard, u32::from(heard));
                 self.kept.set(At::Fault, self.brain.fault().into());
@@ -308,6 +313,29 @@ impl<'a> Trial<'a> {
             true => chip.third(),
             false => micros(chip),
         }
+    }
+}
+
+/// For how long both wires are to have been good before a trial that waits for them begins anew, in
+/// microseconds.
+pub const STEADY: u32 = 2_000_000;
+
+/// Watches the two wires for a trial that waits for them.
+#[derive(Default)]
+pub struct Watch {
+    /// Since when both have been good.
+    since: Option<u32>,
+}
+
+impl Watch {
+    /// Whether to begin anew. `now` is in microseconds, and `open` is whether either wire goes to no
+    /// ground, or did at all since this was last asked.
+    pub fn good(&mut self, now: u32, open: bool) -> bool {
+        if open {
+            self.since = None;
+            return false;
+        }
+        now.wrapping_sub(*self.since.get_or_insert(now)) >= STEADY
     }
 }
 

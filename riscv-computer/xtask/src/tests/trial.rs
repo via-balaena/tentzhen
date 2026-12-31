@@ -4,13 +4,14 @@
 
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
+use std::time::Duration;
 
 use tentzhen_controller_trial::{Fails, Found, Result as Came, Saw, TIMES, Wrong};
 
 use super::log_in;
 use crate::Kernel;
 use crate::guard::Conversation;
-use crate::trial::{ask, lines, wrong};
+use crate::trial::{ask, lines, watched, wrong};
 
 /// Seen off by the program, or by a start, this late.
 fn came(program: bool, latest: u32) -> Came {
@@ -133,6 +134,75 @@ fn a_controller_s_trial_is_held_to_the_plan() {
         assert!(wrong[0].contains(why), "{why}: {wrong:?}");
         assert!(lines(&found).last().unwrap().starts_with("NOT AS PLANNED"));
     }
+}
+
+#[test]
+fn a_trial_is_watched_until_its_wires_are_good_and_it_is_over() {
+    let waits = |open: bool, button: bool| {
+        let saw = Saw {
+            open,
+            button,
+            heard: true,
+            fault: 0,
+        };
+        Some(Ok(Found {
+            wrong: Some(Wrong::Wires),
+            saw,
+            ..good()
+        }))
+    };
+    let no = || Some(Err("no answer".to_owned()));
+    let watch = |looks: Vec<Option<crate::Result<Found>>>| {
+        let (mut looks, mut said) = (looks.into_iter(), Vec::new());
+        // Longer than any of these takes, and none waits for it.
+        let long = Duration::from_secs(60);
+        let look = || looks.next().expect("it looks no more than it has to");
+        let found = watched(look, |now| said.push(now.to_owned()), long, Duration::ZERO);
+        (found, said)
+    };
+    let both = "it waits for its wires: the plug's wire, from GP10 (pin 14), goes to no ground; \
+                the lights' shared row, at GP11 (pin 15), goes to no ground";
+    let row = "it waits for its wires: the lights' shared row, at GP11 (pin 15), goes to no ground";
+    let none = "it waits for its wires: both its wires go to a ground, and it has no fault";
+    let gone = "the Pico's port isn't there: a trial takes about 50 seconds";
+
+    let (found, said) = watch(vec![
+        waits(true, true),
+        waits(true, true),
+        waits(false, true),
+        waits(false, false),
+        no(),
+        no(),
+        None,
+        None,
+        no(),
+        Some(Ok(good())),
+    ]);
+    assert_eq!(
+        (found, said),
+        (
+            Ok(good()),
+            [both, row, none, gone]
+                .iter()
+                .map(|s| (*s).to_owned())
+                .collect()
+        )
+    );
+    // One that ended for another reason is over, and so is one that can't be read.
+    let relit = Found {
+        wrong: Some(Wrong::Relit),
+        ..good()
+    };
+    assert_eq!(watch(vec![Some(Ok(relit))]).0, Ok(relit));
+    assert_eq!(watch(vec![no(), no(), no()]).0, Err("no answer".to_owned()));
+    // It doesn't wait for ever.
+    let ends = watched(
+        || None,
+        |_| (),
+        Duration::from_millis(20),
+        Duration::from_millis(1),
+    );
+    assert_eq!(ends, Err(format!("no trial came to its end: {gone}")));
 }
 
 /// The first run on a Pico ended so, and what it told then said no more than that.

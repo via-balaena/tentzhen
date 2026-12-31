@@ -8,11 +8,11 @@
 #![no_std]
 #![no_main]
 
-use controller::{CRYSTAL, Parts, Pico, number, start, wires};
+use controller::{CRYSTAL, Parts, Pico, Wires, number, resets_all, start, wires};
 use rp235x_hal as hal;
 use tentzhen_controller::slider::Lights;
 use tentzhen_controller::{Chip, Controller};
-use tentzhen_controller_trial::{Bench, Fails, First, Found, Kept, Next, Page, Trial, WORDS};
+use tentzhen_controller_trial::{Bench, Fails, First, Kept, Next, Page, Trial, WORDS, Watch};
 
 use hal::gpio::InputOverride;
 use hal::pac;
@@ -202,14 +202,23 @@ fn main() -> ! {
             &mut chip.RESETS,
             &mut hal::Watchdog::new(chip.WATCHDOG),
         );
+        let clocks = clocks.ok().unwrap();
+        let time = hal::Timer::new_timer0(chip.TIMER0, &mut chip.RESETS, &clocks);
         let bus = hal::usb::UsbBus::new(
             chip.USB,
             chip.USB_DPRAM,
-            clocks.ok().unwrap().usb_clock,
+            clocks.usb_clock,
             true,
             &mut chip.RESETS,
         );
-        tell(kept.found(), &UsbBusAllocator::new(bus))
+        let now = || time.get_counter_low();
+        tell(kept, wires, now, &UsbBusAllocator::new(bus));
+        resets_all(&chip.PSM);
+        // SAFETY: what had it, for the clocks' setup, is gone.
+        let watchdog = unsafe { pac::WATCHDOG::steal() };
+        loop {
+            watchdog.ctrl().modify(|_, w| w.trigger().set_bit());
+        }
     };
 
     let parts = Parts {
@@ -234,9 +243,14 @@ fn main() -> ! {
     }
 }
 
-/// Tells it for each byte that comes, for as long as there is power.
-fn tell(found: Found, bus: &UsbBusAllocator<hal::usb::UsbBus>) -> ! {
-    let page = Page::of(found);
+/// Tells what was found for each byte that comes, for as long as there is power. A trial that waits
+/// for its wires tells how they are now, and this ends once both have been good for long enough: it
+/// is to begin anew then.
+fn tell(kept: &Kept, wires: Wires, now: impl Fn() -> u32, bus: &UsbBusAllocator<hal::usb::UsbBus>) {
+    let mut found = kept.found();
+    let (mut plug, mut button) = wires.sensed();
+    let mut watch = Watch::default();
+    let mut page = Page::of(found);
     let mut serial = SerialPort::new(bus);
     let names = StringDescriptors::default()
         .manufacturer("tentzhen.com")
@@ -248,17 +262,27 @@ fn tell(found: Found, bus: &UsbBusAllocator<hal::usb::UsbBus>) -> ! {
         .unwrap()
         .device_class(USB_CLASS_CDC)
         .build();
-    let mut left: &[u8] = &[];
+    // Nothing is told before it is asked for.
+    let mut gone = page.bytes().len();
     loop {
         device.poll(&mut [&mut serial]);
+        if kept.waits() {
+            (found.saw.open, found.saw.button) = (plug.open(), button.open());
+            if watch.good(now(), found.saw.open || found.saw.button) {
+                kept.again();
+                return;
+            }
+        }
         let mut asked = [0; 16];
         if serial.read(&mut asked).is_ok_and(|count| count > 0) {
-            left = page.bytes();
+            page = Page::of(found);
+            gone = 0;
         }
+        let left = page.bytes().get(gone..).unwrap_or(&[]);
         if !left.is_empty()
-            && let Ok(gone) = serial.write(left)
+            && let Ok(more) = serial.write(left)
         {
-            left = left.get(gone..).unwrap_or(&[]);
+            gone += more;
         }
     }
 }

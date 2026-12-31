@@ -359,7 +359,7 @@ rp235x-hal: that a light is on only when the dock's rules gave it something to d
 that it sees the button and the plug however short they were, that it finds out when its time doesn't \
 go as the crystal does, that its number is new at each power-up, and that the watchdog turns the pins \
 off when nobody sets it. The first part's tests run on a computer, on a made-up chip. What is in \
-pico/ has run once, in the trial, with its lights off throughout: that the chip does as the made-up \
+pico/ has run twice, in the trial, with its lights off throughout: that the chip does as the made-up \
 one, with its two clocks apart and its pins off after the watchdog, is read in the RP2350's datasheet. The stop button cuts what the lights share by itself, and rests on \
 none of this."""
 code = [
@@ -369,7 +369,7 @@ code = [
     "pico/controller/src/main.rs",
     "pico/controller/build.rs",
 ]
-lines = 502
+lines = 511
 
 [[entry]]
 id = "controller-trial"
@@ -379,8 +379,8 @@ pico/controller-trial; docs/machine-dock.md, "The trial of the Pico alone"), wit
 usb-device and usbd-serial: that it makes fail what it says, that what it reads of the lights' pins is \
 what they are at, that the chip's third clock goes on evenly through a watchdog's reset, for which it \
 is held to the crystal beforehand, and that it tells what it found. The first part's tests run on a \
-computer, on a made-up chip that knows what was so. What is in pico/ has run once on a Pico, and its \
-lights never came on (lab log, entry 112). No machine has the trial in it."""
+computer, on a made-up chip that knows what was so. What is in pico/ has run twice on a Pico, and its \
+lights never came on (lab log, entries 112 and 115). No machine has the trial in it."""
 code = [
     "firmware/controller-trial/src/lib.rs",
     "firmware/controller-trial/src/kept.rs",
@@ -388,7 +388,7 @@ code = [
     "pico/controller-trial/src/main.rs",
     "pico/controller-trial/build.rs",
 ]
-lines = 944
+lines = 993
 
 [[entry]]
 id = "touch-rules"
@@ -534,7 +534,7 @@ code = [
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 7162
+lines = 7220
 
 [[entry]]
 id = "board-firmware"
@@ -647,6 +647,6 @@ code = [
 ]
 
 [count]
-unproved = 25081
+unproved = 25197
 proved = 457
 proof = 2445

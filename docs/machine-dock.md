@@ -677,8 +677,8 @@ carriage's would turn, and another while the pump's would.
 
 Its program is ours, in Rust: `firmware/controller`, which needs no chip, and `pico/controller`,
 which joins it to one. It keeps the dock's rules with the code that Kani checked (`firmware/dock`),
-and it is one loop that waits for nothing. **It has run on a chip only within the trial below, once,
-with its lights off throughout.**
+and it is one loop that waits for nothing. **It has run on a chip only within the trial below,
+twice, with its lights off throughout.**
 
 **Two clocks watch each other.** The plan asks that the lights go out when the program hangs, and
 when its clock stops. The program and its time run off the board's crystal. The chip's watchdog
@@ -751,10 +751,11 @@ Whether a motor is to have one is stage 5's to settle.
 **What this doesn't show.** The chip is made up, from its datasheet: that the real one has its two
 clocks so far apart, that its pins go off when the watchdog ends a program whose crystal has
 stopped, and how long a turn of the loop takes with the lights on are each `unknown` until it runs.
-With them off, a turn took 188 microseconds at the longest in the trial's first run, by the chip's
-own clock (lab log, entry 112), and with more than 213 the chip may lose a byte. A pin that is stuck
-on, by a short or a burnt chip, is seen by nobody: the stop button still cuts it. And a program that
-is only in the chip's memory is not what starts after the watchdog: whatever is in its flash is.
+With them off, a turn took 191 microseconds at the longest in the trial's first two runs, by the
+chip's own clock (lab log, entries 112 and 115), and with more than 213 the chip may lose a byte. A
+pin that is stuck on, by a short or a burnt chip, is seen by nobody: the stop button still cuts it.
+And a program that is only in the chip's memory is not what starts after the watchdog: whatever is
+in its flash is.
 
 ## The trial of the Pico alone
 
@@ -762,10 +763,10 @@ What the Pico does when its own program or one of its clocks fails needs no brai
 out. `pico/controller-trial` is the controller as it is, with a small brain in the same chip that
 keeps both lights on. Then one thing fails, and the trial times when the lights' pins go off. It
 does so for nine kinds of failure, ten times each, and tells the Mac what it found. **It has run
-once on a Pico, and tried none of them:** its two lights' pins were never both on within three
-seconds (lab log, entry 112). A wire that is missing would do that, and so would a fault, and it
-didn't say which. Now it does. What that run did show is that the chip starts it again from memory,
-and that the ring went at 11.3 MHz.
+twice on a Pico, and tried none of them:** the two lights' pins were never both on (lab log, entries
+112 and 115). The first time there was no wire at GP10 or GP11, and the second time GP10 read as
+going to no ground. Now it waits for both. What those runs did show is that the chip starts it again
+from memory, and that the ring went at 11.3 MHz.
 
 **Who holds the watch.** A program that hangs can't time its own end, and the watchdog's reset ends
 everything but a few registers, the memory, and the chip's third clock. That one is made for
@@ -802,10 +803,11 @@ adapter is, and needs Jon's approval as that does. `picotool info -a` is to say 
 flash, without writing: were the restart from memory not to work, that is what would start. It took
 50 seconds on the made-up chip, and only then does the Mac find its serial port. `cargo xtask
 controller-trial <serial port>`, in `riscv-computer/`, reads what it found and says what isn't as
-the plan has it. If the lights never both come on it tries nothing, and says which wire goes to no
-ground and what fault the controller has. If the port never comes, the chip stopped in one of the
-tries: that is a finding too, and whether the lights are still on is the first thing to look at.
-Unplugging it ends it.
+the plan has it. If the lights stay off for a wire, it tries nothing, and `controller-trial` says
+which it is and how both are now. Once both have been good for two seconds the trial begins anew by
+itself, so one load is enough. If they stay off for another reason, it says what fault the
+controller has. If the port never comes, the chip stopped in one of the tries: that is a finding
+too, and whether the lights are still on is the first thing to look at. Unplugging it ends it.
 
 | what | grade | shown by |
 |---|---|---|
@@ -813,6 +815,7 @@ Unplugging it ends it.
 | A chip that isn't as it should be shows: ten ways | `tested` | `a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is` |
 | The Mac holds it to the plan, and names each of 21 ways it may not be | `tested` | `a_controller_s_trial_is_held_to_the_plan` |
 | Lights that never come on are told with which wire is off, or which fault there is | `tested` | `lights_that_never_come_on_are_told_with_what_the_controller_saw` |
+| One that waits for a wire begins anew once both have been good for two seconds, and not before; the Mac waits with it | `tested` | `a_trial_that_waits_for_a_wire_begins_anew_once_both_are_good`, `a_trial_is_watched_until_its_wires_are_good_and_it_is_over` |
 | What the real chip does | `unknown` | |
 
 **What it can't show.** It reads the pins, not the light. A start that finds a light on ends the

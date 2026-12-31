@@ -43,6 +43,8 @@ pub(crate) enum At {
     Button,
     Heard,
     Fault,
+    /// The next start is to begin anew.
+    Again,
     /// The results, [`EACH`] words for each of [`Fails::ALL`], and then the numbers.
     Results,
 }
@@ -103,6 +105,16 @@ impl Kept {
         if self.get(At::Wrong) == 0 {
             self.set(At::Wrong, what as u32);
         }
+    }
+
+    /// Whether it waits for a wire. Once both are good, [`again`](Self::again) and a start of the
+    /// chip's begin it anew.
+    pub fn waits(&self) -> bool {
+        self.get(At::Wrong) == Wrong::Wires as u32
+    }
+
+    pub fn again(&self) {
+        self.set(At::Again, 1);
     }
 
     /// What is to fail next, unless all have been tried or something was wrong.

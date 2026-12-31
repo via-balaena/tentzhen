@@ -3232,8 +3232,8 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     /// before anything else, but that the trial first looks at the lights' two pins, and drives
     /// none: taking the pins resets them all, so a light left on could not be seen after. The
     /// unsafe code is five writes of a number to a register, of the clocks' and the watchdog's; in
-    /// the trial, those of the words the boot ROM reads, and the piece of memory that is kept
-    /// through a start; and in each program the attribute that places what the boot ROM reads.
+    /// the trial, those of the words the boot ROM reads, the piece of memory that is kept through a
+    /// start, and the watchdog taken again to start it anew; and in each program the attribute that places what the boot ROM reads.
     #[test]
     fn the_controller_has_no_radio_in_it() {
         depend_on_these_alone([
@@ -3292,7 +3292,7 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         let look = "let lit = left(&chip.SIO, &chip.PADS_BANK0, &mut chip.RESETS); ";
         for (path, look, unsafes) in [
             ("pico/controller/src/main.rs", "", 1),
-            ("pico/controller-trial/src/main.rs", look, 3),
+            ("pico/controller-trial/src/main.rs", look, 4),
         ] {
             let main = code_of(path);
             let (_, begins) = main.split_once("fn main() -> ! { ").expect("it has a main");
@@ -3307,9 +3307,11 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
             let looks = usize::from(!look.is_empty());
             assert_eq!(main.matches(".gpio(").count(), looks, "{path}");
             assert_eq!(main.matches("LIGHTS").count(), 2 * looks, "{path}");
+            assert_eq!(main.matches("steal").count(), looks, "{path}");
             for once in [
                 "const LIGHTS: [usize; 2] = [12, 13];",
                 "pads.gpio(pin).modify(|_, w| w.ie().set_bit());",
+                "let watchdog = unsafe { pac::WATCHDOG::steal() };",
             ] {
                 assert_eq!(main.matches(once).count(), looks, "{path}: {once}");
             }
