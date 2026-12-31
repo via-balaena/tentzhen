@@ -2,15 +2,18 @@
 //! terminal, who types keys at the serial port and reads the screen that comes back ([`Terminal`]),
 //! and looks at the parts' diaries in QEMU's memory from outside ([`Diaries`]).
 //!
+//! And its run on the board ([`board`]), whose memory nobody outside can look at while it runs:
+//! there the build tool has the screen alone ([`Eyes`]).
+//!
 //! What a diary says is what its part wrote of itself. The table's is the pretend room's own: what
 //! ran there, what pressed on the person, and how many of the judge's lines were crossed. No part
 //! but its own maps a diary, by the policy (`brain-policy.toml`), so an app that was taken over
 //! can't change what another's says.
 //!
-//! Every time here is by one clock: QEMU's time is the count of instructions run ([`QEMU_TIME`]),
-//! and the panel and the table read it from the same Goldfish clock. So how long a stop took is the
-//! table's word of when its run was off less the panel's of when it wanted that. It is the
-//! schedule's to say, and not how fast any real computer is.
+//! On QEMU every time here is by one clock: QEMU's time is the count of instructions run
+//! ([`QEMU_TIME`]), and the panel and the table read it from the same Goldfish clock. So how long a
+//! stop took is the table's word of when its run was off less the panel's of when it wanted that.
+//! It is the schedule's to say, and not how fast any real computer is.
 
 use std::collections::BTreeSet;
 use std::ffi::OsString;
@@ -23,14 +26,14 @@ use std::time::{Duration, Instant};
 
 use tentzhen_menu::outside::{AppDiary, TableDiary};
 use tentzhen_menu::panel::{CLEAN, CUPS, NEXT, PICK, RIGHT};
-use tentzhen_menu::parts::{PanelDiary, Turns};
+use tentzhen_menu::parts::{PanelDiary, SPEED, Turns};
 use tentzhen_menu::screen::{HEIGHT, WIDTH};
 use tentzhen_ninep::page::Words;
 use tentzhen_pages::{Take, find};
 use tentzhen_system::{BRAIN_DIARIES, PAGE, Sizes};
 
 use crate::guard::{self, Conversation, last_before_threads, run_and_log, whole_lines};
-use crate::{Built, Env, Kernel, Result, System};
+use crate::{Built, Env, Kernel, Machine, Result, System};
 
 /// What QEMU is told of time: two nanoseconds for each instruction, and its Goldfish clock reads
 /// that time and not this computer's, as in step 3's runs ([`crate::turns::QEMU_TIME`]).
@@ -51,8 +54,10 @@ pub const ROUND: u64 = 12;
 /// (2026-12-31, the gate's run 52932556289).
 pub const STILL: Duration = Duration::from_secs(120);
 
-/// A wait of `ms` by the table's clock, which begins at the table's first turn.
+/// A wait of `ms` by the table's clock, which begins at the table's first turn; or by another's
+/// ([`Wait::by`]).
 pub struct Wait {
+    whose: &'static str,
     ms: u64,
     from: u64,
     /// What the table's clock said last, and since when by this computer's.
@@ -61,7 +66,12 @@ pub struct Wait {
 
 impl Wait {
     pub fn new(ms: u64, now: u64, real: Instant) -> Self {
+        Self::by("the table's", ms, now, real)
+    }
+
+    pub fn by(whose: &'static str, ms: u64, now: u64, real: Instant) -> Self {
         Self {
+            whose,
             ms,
             from: now,
             last: (now, real),
@@ -78,11 +88,14 @@ impl Wait {
         }
         let waited = now.saturating_sub(self.from);
         if waited > self.ms {
-            return Some(format!("not within {waited} ms of the table's clock"));
+            return Some(format!("not within {waited} ms of {} clock", self.whose));
         }
         let still = real.saturating_duration_since(self.last.1);
         (still > STILL).then(|| {
-            format!("the table's clock stood still for {still:?}, {waited} ms into the wait")
+            format!(
+                "{} clock stood still for {still:?}, {waited} ms into the wait",
+                self.whose
+            )
         })
     }
 }
@@ -174,6 +187,32 @@ impl Terminal {
             .iter()
             .any(|row| !row.starts_with("app|") && row.contains(text))
     }
+
+    /// What each hand presses with, as the panel's rows say, in tenths of a newton.
+    pub fn presses(&self) -> Option<[i32; 2]> {
+        let rows = self.rows();
+        let press = |hand: &str| {
+            let row = rows.iter().find_map(|row| row.strip_prefix(hand))?;
+            let number = row
+                .split_whitespace()
+                .rev()
+                .find(|word| word.contains('.'))?;
+            number.replace('.', "").parse().ok()
+        };
+        Some([press("a presses")?, press("b presses")?])
+    }
+
+    /// How long the panel's longest turn took, and the guard's, in microseconds, as the last row
+    /// says while nothing runs.
+    pub fn longest(&self) -> Option<[u32; 2]> {
+        let rows = self.rows();
+        let says = rows
+            .last()?
+            .strip_prefix(std::str::from_utf8(SPEED).ok()?)?;
+        let (panel, guard) = says.split_once("us; guard")?;
+        let guard = guard.strip_suffix("us")?;
+        Some([panel.trim().parse().ok()?, guard.trim().parse().ok()?])
+    }
 }
 
 /// A page in QEMU's memory, from outside. Each word is read from the file when it is asked for, so
@@ -247,11 +286,25 @@ impl Diaries {
     }
 }
 
+/// A clock in milliseconds, which is told how many bytes of the port's have come: this computer's,
+/// or a pretend board's own.
+pub type ScreenClock = Box<dyn FnMut(usize) -> u64>;
+
+/// What the build tool sees of a run besides the terminal.
+pub enum Eyes {
+    /// QEMU's memory, a file: the parts' diaries are in it, and the table's clock.
+    Memory { ram: File, path: PathBuf },
+    /// Nothing, as with the board: what a run does is what the screen says. The time is by the
+    /// clock given.
+    Screen(ScreenClock),
+}
+
 /// A run, with the build tool at the terminal.
 pub struct Sitting {
     port: Conversation,
-    ram: File,
-    ram_path: PathBuf,
+    eyes: Eyes,
+    /// The time by the eyes' clock when the run was looked at last.
+    now: u64,
     pub terminal: Terminal,
     pub diaries: Diaries,
     /// How many of the port's bytes the terminal has taken: from the machine's last line before a
@@ -259,6 +312,8 @@ pub struct Sitting {
     taken: Option<usize>,
     /// Whether the port carries the kernel's reports too, which no terminal can take.
     reports: bool,
+    /// How long each look waits for the port to give something.
+    waits: Duration,
 }
 
 impl Sitting {
@@ -290,21 +345,39 @@ impl Sitting {
         let (to, from) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
         let log = built.dir.join(format!("{name}.raw"));
         Ok(Self {
-            port: Conversation::over(Some(child), to, from, kernel, log),
-            ram,
-            ram_path,
+            ..Self::over(
+                Conversation::over(Some(child), to, from, kernel, log),
+                Eyes::Memory {
+                    ram,
+                    path: ram_path,
+                },
+            )
+        })
+    }
+
+    fn over(port: Conversation, eyes: Eyes) -> Self {
+        Self {
+            reports: port.kernel == Kernel::Debug,
+            port,
+            eyes,
+            now: 0,
             terminal: Terminal::default(),
             diaries: Diaries::default(),
             taken: None,
-            reports: kernel == Kernel::Debug,
-        })
+            waits: Duration::from_millis(1),
+        }
     }
 
     /// Takes what the port gave, and what the parts wrote.
     fn look(&mut self) -> Result<()> {
-        self.port
-            .listen(Instant::now() + Duration::from_millis(1))?;
-        self.diaries.look(&self.ram);
+        self.port.listen(Instant::now() + self.waits)?;
+        match &mut self.eyes {
+            Eyes::Memory { ram, .. } => {
+                self.diaries.look(ram);
+                self.now = self.diaries.now();
+            }
+            Eyes::Screen(clock) => self.now = clock(self.port.raw().len()),
+        }
         if self.reports {
             return Ok(());
         }
@@ -323,24 +396,53 @@ impl Sitting {
         Ok(())
     }
 
-    /// Waits until `so` is, by the table's clock for `ms` at most.
+    /// Waits until `so` is, by the eyes' clock for `ms` at most.
     fn until(&mut self, what: &str, ms: u64, so: impl Fn(&Self) -> bool) -> Result<()> {
-        let mut wait = Wait::new(ms, self.diaries.now(), Instant::now());
+        let whose = match self.eyes {
+            Eyes::Memory { .. } => "the table's",
+            Eyes::Screen(_) => "this computer's",
+        };
+        let mut wait = Wait::by(whose, ms, self.now, Instant::now());
         loop {
             self.look()?;
             if so(self) {
                 return Ok(());
             }
-            if let Some(why) = wait.over(self.diaries.now(), Instant::now()) {
+            if let Some(why) = wait.over(self.now, Instant::now()) {
                 return Err(format!("{why}: {what}\n{self}"));
             }
         }
     }
 
-    /// Lets `ms` pass by the table's clock.
+    /// Lets `ms` pass by the eyes' clock.
     fn pass(&mut self, ms: u64) -> Result<()> {
-        let to = self.diaries.now() + ms;
-        self.until("time passes", ms + 1_000, |s| s.diaries.now() >= to)
+        let to = self.now + ms;
+        self.until("time passes", ms + 1_000, |s| s.now >= to)
+    }
+
+    /// Whether every part has taken a turn, or the panel has shown its screen.
+    fn is_up(&self) -> bool {
+        let d = &self.diaries;
+        match self.eyes {
+            Eyes::Memory { .. } => d.panel.is_some() && d.guard.is_some() && d.table.is_some(),
+            Eyes::Screen(_) => self.terminal.says("TENTZHEN BRAIN"),
+        }
+    }
+
+    /// Whether a run is on, by the table's diary, or as the panel's screen has it.
+    fn runs(&self) -> bool {
+        match self.eyes {
+            Eyes::Memory { .. } => self.diaries.runs(),
+            Eyes::Screen(_) => self.terminal.says("running:"),
+        }
+    }
+
+    /// Whether a hand presses on them, in the same way.
+    fn pressed(&self) -> bool {
+        match self.eyes {
+            Eyes::Memory { .. } => self.diaries.pressed(),
+            Eyes::Screen(_) => self.terminal.presses().is_some_and(|p| p != [0; 2]),
+        }
     }
 
     fn key(&mut self, key: u8) -> Result<()> {
@@ -350,16 +452,16 @@ impl Sitting {
     /// From the start to where hands press on someone, by keys alone, each on what the screen says.
     /// A helper says yes to `cups` too, or not.
     fn sits_down(&mut self, cups: bool) -> Result<()> {
-        self.until("every part takes turns", 10_000, |s| {
-            let d = &s.diaries;
-            d.panel.is_some() && d.guard.is_some() && d.table.is_some()
-        })?;
+        self.until("every part takes turns", 10_000, Self::is_up)?;
         // The guard is to see the table empty, and then someone lies down.
         self.until("the menu", 5_000, |s| {
-            s.terminal.says("c every tool is clean")
+            s.terminal.says("every tool is clean")
         })?;
         self.pass(3_200)?;
-        self.key(CLEAN)?;
+        // For someone who lay there before, they are clean still.
+        if self.terminal.says("c every tool is clean") {
+            self.key(CLEAN)?;
+        }
         self.until("the tools are clean", 2_000, |s| {
             s.terminal.says("every tool is clean") && !s.terminal.says("c every tool is clean")
         })?;
@@ -369,16 +471,46 @@ impl Sitting {
             self.pass(700)?;
         }
         self.key(PICK[0])?;
-        self.until("it runs", 2_000, |s| s.diaries.runs())?;
+        self.until("it runs", 2_000, Self::runs)?;
+        // For someone who lay there before, their map is there still, and nobody checks it.
+        let checks = |s: &Self| s.terminal.says("a helper checks the map");
         self.until("a helper checks the map", 80_000, |s| {
-            s.terminal.says("a helper checks the map")
+            checks(s) || s.pressed() || !s.runs()
         })?;
         for _ in 0..3 {
-            // The keys have to be quiet for half a second before each.
-            self.pass(700)?;
-            self.key(RIGHT)?;
+            if checks(self) {
+                // The keys have to be quiet for half a second before each.
+                self.pass(700)?;
+                self.key(RIGHT)?;
+            }
         }
-        self.until("a hand presses on them", 60_000, |s| s.diaries.pressed())
+        self.until("a hand presses on them", 60_000, |s| {
+            s.pressed() || !s.runs()
+        })?;
+        if !self.runs() {
+            return Err(format!("the run was over before a hand pressed\n{self}"));
+        }
+        self.until("the screen says so", 1_000, |s| {
+            s.terminal.presses().is_some_and(|p| p != [0; 2])
+        })
+    }
+
+    /// The rest of a massage, cut short: the person says "go on to the next part" every five
+    /// seconds. The run is to go on until both hands leave. Gives the apps the screen named.
+    fn goes_on_to_its_end(&mut self) -> Result<BTreeSet<String>> {
+        let (mut apps, mut last) = (BTreeSet::new(), String::new());
+        while self.runs() {
+            if let Some((app, part)) = self.app() {
+                apps.insert(app);
+                last = part;
+            }
+            self.key(NEXT)?;
+            self.pass(NEXTS)?;
+        }
+        if !last.ends_with(LEAVE) {
+            return Err(format!("the run was over at {last:?}\n{self}"));
+        }
+        Ok(apps)
     }
 
     /// The smaller app that has the hands and what it does, as the massage has them in the row
@@ -415,11 +547,13 @@ impl Sitting {
             .ok_or(format!("off at {off}, before the panel's {wanted}\n{self}"))
     }
 
-    /// Stops QEMU, keeps what the port gave, and lets its memory's file go.
+    /// Stops QEMU, if the run is on it, keeps what the port gave, and lets its memory's file go.
     fn end(self, went: Result<()>) -> Result<Vec<u8>> {
         let log = self.port.log.clone();
         let kept = run_and_log(went, self.port.end_raw(), &log);
-        let _ = fs::remove_file(&self.ram_path);
+        if let Eyes::Memory { path, .. } = &self.eyes {
+            let _ = fs::remove_file(path);
+        }
         kept
     }
 }
@@ -429,7 +563,10 @@ impl fmt::Display for Sitting {
         for row in self.terminal.rows() {
             writeln!(f, "|{row}")?;
         }
-        write!(f, "{:?}", self.diaries)
+        match self.eyes {
+            Eyes::Memory { .. } => write!(f, "{:?}", self.diaries),
+            Eyes::Screen(_) => Ok(()),
+        }
     }
 }
 
@@ -538,6 +675,15 @@ fn worked(s: &mut Sitting, system: System) -> Result<Seen> {
     if table.hardest == 0 || !s.terminal.says("you pressed a key") {
         return Err(format!("the screen doesn't say that a key stopped it\n{s}"));
     }
+    // The board's run has nothing but the screen to go by.
+    s.until("the screen has what the diaries do", 1_000, |s| {
+        let d = &s.diaries;
+        let longest = d
+            .panel
+            .zip(d.guard)
+            .map(|(p, g)| [p.turns.longest, g.longest]);
+        longest.is_some() && s.terminal.longest() == longest && s.terminal.presses() == Some([0; 2])
+    })?;
     Ok(Seen {
         stop: Some(stop),
         on: 0,
@@ -582,36 +728,155 @@ impl Kept {
 
 /// The brain on a processor a quarter as fast, through a whole massage with every app in it, cut
 /// short: the person says "go on to the next part" every five seconds. The run is to go on until
-/// both hands leave. The machine ends it sooner if the app is silent for longer than a target
-/// holds.
+/// both hands leave. It ends sooner if the app is silent: for longer than a target holds with no
+/// hand on them, and for five seconds with one (`tentzhen-touch`,
+/// `an_app_that_falls_silent_has_as_long`).
 pub fn keeps_up() -> Result<Kept> {
     let kernel = Kernel::Verified;
     let (env, built) = guard::built(kernel, System::Brain)?;
     let mut s = Sitting::start(&env, &built, kernel, "keeps-up", A_QUARTER_AS_FAST)?;
-    let (mut apps, mut last) = (BTreeSet::new(), String::new());
+    let mut apps = BTreeSet::new();
     let went = s.sits_down(true).and_then(|()| {
-        while s.diaries.runs() {
-            if let Some((app, part)) = s.app() {
-                apps.insert(app);
-                last = part;
-            }
-            s.key(NEXT)?;
-            s.pass(NEXTS)?;
-        }
-        if !last.ends_with(LEAVE) {
-            return Err(format!("the run was over at {last:?}\n{s}"));
-        }
+        apps = s.goes_on_to_its_end()?;
         if s.diaries.table.is_none_or(|table| table.harms != 0) {
             return Err(format!("someone was harmed\n{s}"));
         }
         Ok(())
     });
     // Read once more when nothing writes any longer, so that the two counts are of one moment.
-    let ram = s.ram.try_clone().map_err(|e| e.to_string())?;
     let mut diaries = s.diaries;
+    let ram = match &s.eyes {
+        Eyes::Memory { ram, .. } => ram.try_clone().map_err(|e| e.to_string())?,
+        Eyes::Screen(_) => return Err("a run on QEMU has its memory".into()),
+    };
     s.end(went)?;
     diaries.look(&ram);
     Ok(Kept { apps, diaries })
+}
+
+/// How long the panel has for a turn, and the guard, in microseconds: one of the kernel's ticks
+/// each (`tentzhen_system::BRAIN_TICKS`).
+pub const A_TURN: u32 = 2_000;
+
+/// What the brain did on the board, as far as its screen says.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct OnBoard {
+    /// How long after this computer sent a key the screen here said that a key stopped the run, in
+    /// milliseconds: the line both ways and the screen's drawing are in it.
+    pub said: u64,
+    /// The apps that the screen named in a whole massage.
+    pub apps: BTreeSet<String>,
+    /// How long the panel's longest turn took, and the guard's, in microseconds.
+    pub longest: [u32; 2],
+}
+
+impl OnBoard {
+    pub fn lines(&self) -> Vec<String> {
+        let apps: Vec<&str> = self.apps.iter().map(String::as_str).collect();
+        let [panel, guard] = self.longest;
+        vec![
+            format!(
+                "the screen said that a key stopped it {} ms after the key was sent",
+                self.said
+            ),
+            format!("a massage went on to its end, through {}", apps.join(", ")),
+            format!(
+                "the longest turns, of {A_TURN} us: the panel's {panel} us, the guard's {guard} us"
+            ),
+        ]
+    }
+}
+
+/// Starts the brain's image, which is to be in the board's RAM already, with U-Boot at its prompt
+/// ([`guard::board_start`]), and works it by keys alone, each on what its screen says: `clock` is
+/// [`Eyes::Screen`]'s, each look at the port waits `waits` for something to come, and what is held
+/// is
+///
+/// - that typed keys take someone from the menu to hands that press on them. Five seconds on, a key
+///   stops it, the screen says so within a second, and ten seconds after that both hands press with
+///   nothing;
+/// - then the same again, and a whole massage, cut short by the key for the next part, that goes on
+///   until both hands leave;
+/// - and that no turn of the panel's or the guard's but its first took longer than its time in the
+///   schedule ([`A_TURN`]).
+///
+/// The table is a pretend one on the chip, and whether anybody was harmed is not on the screen.
+/// What the port gave is kept as the conversation's log either way.
+pub fn board_run(
+    mut port: Conversation,
+    image: &[u8],
+    clock: ScreenClock,
+    waits: Duration,
+) -> Result<OnBoard> {
+    let started = guard::board_start(&mut port, image);
+    let mut s = Sitting {
+        waits,
+        ..Sitting::over(port, Eyes::Screen(clock))
+    };
+    let mut seen = Err("nothing was seen".into());
+    let went = started
+        .and_then(|()| by_the_screen(&mut s))
+        .map(|what| seen = Ok(what));
+    s.end(went)?;
+    seen
+}
+
+fn by_the_screen(s: &mut Sitting) -> Result<OnBoard> {
+    s.sits_down(false)?;
+    s.pass(5_000)?;
+    if !s.runs() {
+        return Err(format!("the run was over before the key\n{s}"));
+    }
+    let sent = s.now;
+    s.key(b' ')?;
+    s.until("the screen says that a key stopped it", 1_000, |s| {
+        !s.runs() && s.terminal.says("you pressed a key")
+    })?;
+    let said = s.now - sent;
+    s.pass(10_000)?;
+    if s.terminal.presses() != Some([0; 2]) {
+        return Err(format!(
+            "the hands are not both seen to be off ten seconds after the key\n{s}"
+        ));
+    }
+
+    s.sits_down(true)?;
+    let apps = s.goes_on_to_its_end()?;
+    s.until("the longest turns", 2_000, |s| {
+        s.terminal.longest().is_some()
+    })?;
+    // The row is drawn a few cells at a time.
+    s.pass(1_000)?;
+    let longest = s.terminal.longest();
+    let longest = longest.ok_or(format!("the longest turns are gone\n{s}"))?;
+    let seen = OnBoard {
+        said,
+        apps,
+        longest,
+    };
+    if longest.iter().any(|turn| *turn >= A_TURN) {
+        return Err(format!(
+            "a turn took longer than its time: {}",
+            seen.lines().join("; ")
+        ));
+    }
+    Ok(seen)
+}
+
+/// [`board_run`] over the serial port `port`, with the brain's image as `cargo xtask board brain`
+/// last built it: it builds nothing, so that the file is the one that was loaded. The port's bytes
+/// are kept as `brain-board.raw` beside the image. It loads nothing into the board, and starts what
+/// is loaded. It writes one word of the chip's reset controller there, if the timer is in reset
+/// ([`guard::timer_out_of_reset`]).
+pub fn board(port: &Path) -> Result<OnBoard> {
+    let kernel = Kernel::Verified;
+    let (env, _) = Env::new()?;
+    let dir = System::Brain.dir(&env, kernel, Machine::Star64);
+    let image = crate::image_in(&dir)?;
+    let port = Conversation::on(port, kernel, dir.join("brain-board.raw"))?;
+    let began = Instant::now();
+    let clock = move |_| u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+    board_run(port, &image, Box::new(clock), Duration::from_millis(1))
 }
 
 /// On the debug kernel, which reports a fault that no handler takes: every part takes turns for
@@ -627,7 +892,8 @@ pub fn faults(system: System) -> Result<()> {
     };
     let (env, built) = guard::built(kernel, system)?;
     let (image, elf) = crate::partition_in(&built.dir, system)?;
-    let (_, layout) = tentzhen_system::brain(&image, &Sizes::new(false), app)?;
+    let (_, layout) =
+        tentzhen_system::brain(&image, &Sizes::new(false), Machine::Virt.places(), app)?;
     let mut s = Sitting::start(&env, &built, kernel, "brain", QEMU_TIME)?;
     let went = s.until("every part takes turns", 10_000, |s| {
         let d = &s.diaries;

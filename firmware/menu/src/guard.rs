@@ -120,6 +120,10 @@ pub struct Shown {
     pub fault: bool,
     /// How it is with the person, when the machine is one that touches them.
     pub touch: Option<Touch>,
+    /// How long the guard's longest turn took, in microseconds, as its partition's program has
+    /// timed them ([`Turns::longest`](crate::parts::Turns::longest)). The guard's rules have no
+    /// clock so fine, and say 0.
+    pub longest: u32,
 }
 
 shared!(enum Want { 0u8 Stop, 1u8 Run { app, press } });
@@ -130,7 +134,7 @@ shared!(enum Why {
 });
 shared!(enum Place { 0u8 Nobody, 1u8 Settling, 2u8 Ready, 3u8 Live });
 shared!(struct Shown {
-    place, machine, kind, things, readings, live, open, done, why, fault, touch,
+    place, machine, kind, things, readings, live, open, done, why, fault, touch, longest,
 });
 
 impl Shown {
@@ -147,6 +151,7 @@ impl Shown {
         why: None,
         fault: false,
         touch: None,
+        longest: 0,
     };
 }
 
@@ -405,6 +410,7 @@ impl Guard {
             why: self.why,
             fault: self.end.last().is_some_and(|(said, _)| said.fault != 0),
             touch: self.care.as_ref().map(Care::shown),
+            longest: 0,
         }
     }
 }

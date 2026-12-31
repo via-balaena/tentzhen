@@ -388,6 +388,42 @@ guard's longest turn on QEMU: how long a real adapter, the Mac, the board's guar
 port take is `unknown`. A real line's noise is not in it. The guard's end has not run on seL4, where
 the schedule is still the one with the table on the chip.
 
+## The brain, built for the board
+
+Stage 3 is to have the Mac play the machine. Before that, stage 2's brain is built for the
+VisionFive 2 as it is, with the pretend table still on the chip (2026-12-31). That needs nothing
+bought: the keys and the screen are on the one serial port the lab has an adapter for. It has not
+run there.
+
+**Two things differ from QEMU's.** The serial port's registers are four bytes apart. And the clock
+is the chip's timer, which stands still until a program starts it. The guard does, and it alone may
+write it: the panel and the table can only read it, and the app not even that. So none of them can
+stop the clock the guard's rules go by.
+
+**The panel waits for none of its bytes.** It has 32 to send in a turn, which at 115,200 baud take
+2.8 ms, and its turn is 2 (computed). They now go when the port takes them, in the turn and in what
+is left of the panel's time.
+
+**The screen says how long the longest turns took,** the panel's and the guard's, on its last row
+while nothing runs. On QEMU the build tool reads that from the computer's memory, which nobody
+outside can do on the board. The guard leaves its number on the page it has for the panel, so no
+part gets a new way to another.
+
+| what | grade | shown by |
+|---|---|---|
+| The brain is built for the board on both kernels, under a policy of its own, as an image U-Boot can place | `tested` | `the_brain_is_built_for_the_board_under_the_board_s_policy` |
+| That policy is QEMU's but for the clock's place and that the guard may write it, and everything else each part has is where it is on QEMU | `tested` | `the_board_s_brain_policy_is_qemu_s_but_for_the_clock` |
+| A part that only reads the timer writes nothing to it, and counts as the guard does from when the timer first moves | `tested` | `a_clock_that_watches_counts_from_when_the_channel_moves_and_writes_nothing` |
+| The panel gives the port no more than there is room for, and the whole screen gets there | `tested` | `the_panel_sends_no_more_than_there_is_room_for_and_says_how_long_turns_took` |
+| The build tool can work the brain by its keys and its screen alone. Tried on a pretend board that runs the brain's real parts: a key stops the hands, and then a massage goes on to its end. Eight things that can go wrong there are each said | `tested` | `the_board_s_brain_is_worked_by_its_screen_alone` |
+
+`cargo xtask board-brain` is that run, which took 160 s of the pretend board's time. It fails too if
+a turn of the panel's or the guard's, but for its first, takes as long as its 2 ms.
+
+**What a run there won't show.** Whether the judge in the pretend room saw anyone harmed, and when
+the table's run was off: both are in the table's own diary, and not on the screen. The time from the
+key to the screen's word is this computer's, with the line both ways in it.
+
 ## Is the dock's language just Rust?
 
 Jon asked, 2026-12-28. The types are: one crate, with no standard library, holds the six messages,
@@ -415,7 +451,7 @@ Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the b
 |---|---|---|---|
 | 1. The words | the six messages, in Rust, as fixed bytes ending in a check value, and the two ends' rules about runs, on the Mac | **One reading:** a Verus proof that the reader takes a frame as the layout has it and no other way. **By hand:** frames written out by hand, and the crate built for both chips. **Damage:** a frame with a byte changed, lost or added is refused, the bytes that mark a frame's ends among them. **A bad line:** the two ends talk over a stream that loses, cuts, repeats and delays bytes, and the machine never moves outside a run. **Swapped:** the other machine is there between one message and the next, with the same count, and refuses. **Button and plug:** pressed and let go, or open for less than one message, and nothing moves until a Start | nothing bought |
 | 2. The menu, on QEMU | a panel that takes keys, a guard, the checkup, the apps, and a pretend machine in a part of its own | **Limits:** a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. **By value:** the Targets that arrive are judged by what they say, not by how the machine moved. **Takeover,** on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. **One live:** an app that was not started asks, before and after, and nothing reaches the machine. **Policy:** the description gives each app its files and nothing else. **Hung:** the guard, the panel and the app, each stopped alone, and the machine stops. **Controls:** a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test | stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read |
-| 3. The brain on the board | stage 2's brain on the VisionFive 2, with the Mac playing the machine down a second serial port | measurement records, with the time from the key to the Stop on the line | a second serial port ("Open"); Jon's approval for each run |
+| 3. The brain on the board | stage 2's brain on the VisionFive 2: first with the pretend table still on the chip ("The brain, built for the board"), and then with the Mac playing the machine down a second serial port | measurement records, with the time from the key to the Stop on the line | a second serial port ("Open"); Jon's approval for each run |
 | 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
 | 5. One small motor | one axis on the bench, on a low-voltage supply | the same, with the motor turning, and the button pressed and let go with the controller's program running and hung | its limits in `lab/limits.toml`; Jon's approval |
 | 6. A path | two axes and a pen on the bench. A new message gives a short piece of a line: a few points, each with its time. The controller goes through them by its own clock, so that the axes arrive together | **First on the Mac:** the reader's proof takes in the new message; on a bad line, after a person's stop, the machine is driven for less than two holds, as in stage 1; and a path that ends with none after it ends the run. **Limits:** the guard's proof takes in every point, and the speed from each to the next. **On the bench:** how far the drawn line is from the one asked for, measured at more than one speed | stage 5; a second motor; its limits in `lab/limits.toml`; Jon's approval |
@@ -444,10 +480,9 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 
 ## Open
 
-- **The second serial port (stage 3).** The chip has six, and the brain's panel has the first. By
-  its papers the second, UART1, can be had on three pins in a row of the board's 40-pin header ("The
-  second serial port", above). The board's firmware leaves it in reset, and what it leaves its
-  clocks and pins at is `unknown` until they are read there.
+- **The second serial port (stage 3).** It can be had on the board's 40-pin header, holds 16 bytes
+  each way, and is off until something switches it on ("The second serial port", above). Which of
+  the header's pins gives its RTS is not chosen.
 - **How fast the line has to be (stage 3).** The brain hears only the answer to the last message it
   sent, and the guard's next turn comes 12 ms after the last. In a massage a target is 277 bytes on
   the line, its answer 237 and Hello 743 (`a_target_and_its_answer_are_too_long_for_a_slow_line`).
@@ -467,14 +502,18 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **The line's other end (stage 3).** The guard's end needs an adapter that stops within 0.25 ms of
   being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
   on the Mac"). Whether an adapter that can be bought does either is `unknown`.
-- **The panel's screen on the board (stage 3).** The panel sends 32 bytes in a turn and waits for
-  each. At the debug port's 115,200 baud they take 2.8 ms, and its turn is 2 (computed). On QEMU
-  they take no time to speak of. It has to give the port what its queue holds and go on, as the
-  guard's end does.
+- **The first serial port's queue (stage 3).** The panel gives it 16 bytes at a time once it says
+  that it has none left. It is of the same kind as the second, which holds 16 (`measured`), and how
+  many it holds itself was not measured. If it holds fewer, letters will be missing on the screen.
+- **A part's turn is to come once in a round (stage 3).** A part takes its next turn 6 ms after its
+  last began, or later. That is longer than any part's time now. A guard with 6 ms of each round, as
+  the line needs, would take two turns in some of them, so that number has to grow with it.
 - **Where the two numbers in Hello begin (stages 3 and 4).** Each has to begin anew at each start,
-  from something random or something stored, and neither end has a source for it yet. The machine's
-  is the one that keeps it still: with the number it had before, an old talk that the line says
-  again moves it, whatever the brain's number is. The brain's keeps what the brain believes true
+  from something random or something stored, and neither end has a source for it yet. On the board
+  the brain's clock begins at nothing each time, so its number would be about the same at each
+  start, which does no harm only while the pretend table starts with it. The machine's is the one
+  that keeps it still: with the number it had before, an old talk that the line says again moves it,
+  whatever the brain's number is. The brain's keeps what the brain believes true
   (`with_its_number_the_same_again_an_old_answer_ends_its_stops`).
 - **The times (stage 2):** how long a target holds, how long the panel's count may stand still, and
   how long the keys must be quiet. Shorter stops sooner; too short, and one lost message ends the
@@ -497,7 +536,8 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **The guard's time (stage 3).** Of its 2 ms in a round, its longest turn takes 0.6 on QEMU at 2 ns
   an instruction, and took 0.9 before the strips. With hands on someone it takes about 0.3. Two
   turns have every row to write: when it first finds a table, and when it first shows the app the
-  map. At a quarter of the speed the schedule cuts those two (by hand, 2026-12-31).
+  map. At a quarter of the speed the schedule cuts those two (by hand, 2026-12-31). The board's own
+  is `unknown` until the brain runs there.
 - **The next machine (stage 2).** A massage table, as a pretend one, since this brain is for
   machines a person is with (`massage-table.md`, a draft). It asks more of the dock than the slider
   and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine

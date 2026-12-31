@@ -7,6 +7,11 @@ pub const HEIGHT: usize = 24;
 /// Where the bytes go.
 pub trait Out {
     fn put(&mut self, byte: u8);
+
+    /// How many bytes it takes now without waiting.
+    fn room(&self) -> usize {
+        usize::MAX
+    }
 }
 
 pub struct Screen {
@@ -66,6 +71,20 @@ impl Screen {
             };
         }
         self.text(row, column, &bar);
+    }
+
+    /// A whole number, ending at column `column + 9`.
+    pub fn count(&mut self, row: usize, column: usize, number: u32) {
+        let mut text = [b' '; 10];
+        let mut rest = number;
+        for cell in text.iter_mut().rev() {
+            *cell = b'0' + u8::try_from(rest % 10).unwrap_or(0);
+            rest /= 10;
+            if rest == 0 {
+                break;
+            }
+        }
+        self.text(row, column, &text);
     }
 
     /// A number of tenths, written as a decimal, ending at column `column + 9`.

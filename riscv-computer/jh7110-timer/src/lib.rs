@@ -22,6 +22,10 @@
 //! controller, which the guard's partition is not given: a timer whose clocks are off, or which
 //! is held in reset, doesn't count, and this clock then stands still.
 //!
+//! [`Clock::watch`] is for a partition that may only read the page: it writes nothing, and counts
+//! from when it first sees the counter move, which another partition's [`Clock::start`] sets going.
+//! All four channels are in one page, so a partition that may write one may write them all.
+//!
 //! The counter is 32 bits and falls 24 million a second, so it comes round every 2^32 ticks,
 //! about 179 s. [`Clock::ticks`] adds, at each call, how far the counter fell since the call
 //! before, so the count it gives is 64 bits and goes on past the counter's own round. That holds
@@ -75,8 +79,8 @@ pub struct Mmio {
 impl Mmio {
     /// # Safety
     ///
-    /// `base` is mapped, uncached, to be read and written, to the registers of a JH7110 timer's
-    /// channel, for as long as this lives, and is a multiple of 4.
+    /// `base` is mapped, uncached, to the registers of a JH7110 timer's channel, for as long as
+    /// this lives, and is a multiple of 4: to be read, and for [`Clock::start`] to be written too.
     pub unsafe fn new(base: *mut u8) -> Self {
         Self { base: base.cast() }
     }
@@ -104,8 +108,11 @@ pub struct Clock<R> {
     regs: R,
     /// The counter's value at the last read of it.
     last: u32,
-    /// How far the counter has fallen, over all the reads since [`Clock::start`].
+    /// How far the counter has fallen, over all the reads since [`Clock::start`], or since
+    /// [`Clock::watch`] first saw it move.
     ticks: u64,
+    /// Whether it counts: a channel that another starts isn't counted until it moves.
+    counts: bool,
 }
 
 impl<R: Registers> Clock<R> {
@@ -122,14 +129,33 @@ impl<R: Registers> Clock<R> {
             regs,
             last,
             ticks: 0,
+            counts: true,
         }
     }
 
-    /// How many ticks the counter has fallen since [`Clock::start`], [`HZ`] of them a second, if
-    /// this is called more often than the counter comes round.
+    /// A clock from a channel that another sets and starts. It writes nothing. The first move of
+    /// the counter's that it sees isn't counted, since the start may load the counter anew: the
+    /// count is nothing until then, and goes on from there.
+    pub fn watch(mut regs: R) -> Self {
+        let last = regs.read(VALUE);
+        Self {
+            regs,
+            last,
+            ticks: 0,
+            counts: false,
+        }
+    }
+
+    /// How many ticks the counter has fallen since [`Clock::start`], or since [`Clock::watch`]
+    /// first saw it move, [`HZ`] of them a second, if this is called more often than the counter
+    /// comes round.
     pub fn ticks(&mut self) -> u64 {
         let now = self.regs.read(VALUE);
-        self.ticks += u64::from(self.last.wrapping_sub(now));
+        if self.counts {
+            self.ticks += u64::from(self.last.wrapping_sub(now));
+        } else {
+            self.counts = now != self.last;
+        }
         self.last = now;
         self.ticks
     }
@@ -319,6 +345,52 @@ mod tests {
         assert_eq!(clock.ticks(), 3_602 * HZ);
         clock.regs.step = 0;
         assert_eq!(clock.milliseconds(), 3_602_000);
+    }
+
+    /// One channel that more than one clock has.
+    impl Registers for &core::cell::RefCell<Model> {
+        fn read(&mut self, offset: usize) -> u32 {
+            self.borrow_mut().read(offset)
+        }
+        fn write(&mut self, offset: usize, value: u32) {
+            self.borrow_mut().write(offset, value)
+        }
+    }
+
+    /// A clock that watches a channel writes nothing. It reads nothing until another has started
+    /// the channel, wherever the counter was and whether or not the start loads it, and from then
+    /// on it counts as the starter's does.
+    #[test]
+    fn a_clock_that_watches_counts_from_when_the_channel_moves_and_writes_nothing() {
+        for value in [0xfa39_54dc, u32::MAX, 0, 1, 0x8000_0000] {
+            for reloads in [false, true] {
+                let mut model = Model::found_at(value, 24_000);
+                model.reloads = reloads;
+                let model = core::cell::RefCell::new(model);
+                let mut watch = Clock::watch(&model);
+                assert_eq!([watch.ticks(), watch.ticks()], [0, 0]);
+                assert_eq!(model.borrow().written, []);
+
+                let mut clock = Clock::start(&model);
+                let written = model.borrow().written.len();
+                // The first move is not counted, and each read after it is.
+                assert_eq!(watch.ticks(), 0, "{value:#x}, {reloads}");
+                assert_eq!(clock.ticks(), 48_000, "{value:#x}, {reloads}");
+                assert_eq!(watch.ticks(), 48_000, "{value:#x}, {reloads}");
+                assert_eq!(clock.ticks(), 96_000, "{value:#x}, {reloads}");
+                assert_eq!(model.borrow().written.len(), written);
+            }
+        }
+    }
+
+    /// A channel that never moves gives one that watches no time.
+    #[test]
+    fn a_clock_that_watches_a_channel_nobody_starts_stands_still() {
+        let mut watch = Clock::watch(Model::found_at(0x1234, 1_000));
+        for _ in 0..1_000 {
+            assert_eq!(watch.ticks(), 0);
+        }
+        assert_eq!(watch.regs.written, []);
     }
 
     /// The words of a page's start, each holding its own offset, so that a read or a write at a

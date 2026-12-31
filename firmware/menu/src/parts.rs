@@ -30,7 +30,7 @@ use crate::care::{PERSON, Says};
 use crate::guard::{Guard, Order, Shown, Want};
 use crate::kinds::KINDS;
 use crate::panel::{Damaged, Panel};
-use crate::screen::{Out, Screen};
+use crate::screen::{HEIGHT, Out, Screen};
 
 /// The most bytes the panel sends to its terminal in a turn.
 pub const SENDS: usize = 32;
@@ -187,9 +187,27 @@ impl PanelPart {
         };
         let _ = leave(&mut pages.wheel, &turned);
         self.panel.draw(&self.shown, &self.canvas, &mut self.screen);
-        self.screen.send(out, SENDS);
+        if !wants {
+            self.speed();
+        }
+        let most = SENDS.min(out.room());
+        self.screen.send(out, most);
+    }
+
+    /// While nothing runs, the last row says how long the panel's longest turn took, and the
+    /// guard's: how near each is to its time in the schedule.
+    fn speed(&mut self) {
+        let row = HEIGHT - 1;
+        for (column, text) in [(0, SPEED), (34, b"us; guard"), (54, b"us")] {
+            self.screen.text(row, column, text);
+        }
+        self.screen.count(row, 23, self.diary.turns.longest);
+        self.screen.count(row, 43, self.shown.longest);
     }
 }
+
+/// How the row that says how long the longest turns took begins.
+pub const SPEED: &[u8] = b"longest turns: panel";
 
 impl Default for PanelPart {
     fn default() -> Self {
@@ -245,7 +263,10 @@ impl GuardPart {
         }
         let _ = say(&mut pages.said, &self.guard.say());
 
-        let shown = self.guard.shown();
+        let shown = Shown {
+            longest: self.diary.longest,
+            ..self.guard.shown()
+        };
         let changed = self.guard.changed();
         let person = self.guard.care().map(|care| care.person());
         if let Some(person) = &person {

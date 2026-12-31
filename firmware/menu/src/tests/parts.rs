@@ -636,6 +636,62 @@ fn one_that_could_write_the_guard_s_page_goes_on_after_a_stop() {
     assert!(harmed >= 8, "{harmed} of 12");
 }
 
+/// A way out with little room, or none.
+struct Narrow {
+    room: usize,
+    took: usize,
+    all: Vec<u8>,
+}
+
+impl crate::screen::Out for Narrow {
+    fn put(&mut self, byte: u8) {
+        self.took += 1;
+        self.all.push(byte);
+    }
+
+    fn room(&self) -> usize {
+        self.room - self.took
+    }
+}
+
+/// The panel gives its way out no more in a turn than it has room for, and what there was no room
+/// for goes later: after enough turns the terminal has the panel's whole screen. While nothing runs
+/// its last row says how long the panel's longest turn took, and the guard's, which the guard left
+/// it.
+#[test]
+fn the_panel_sends_no_more_than_there_is_room_for_and_says_how_long_turns_took() {
+    let memory = Memory::new();
+    let mut parts = Parts::new(&memory, who(), 1, 3_000);
+    let mut out = Narrow {
+        room: 0,
+        took: 0,
+        all: Vec::new(),
+    };
+    parts.panel.0.diary.turns.longest = 7;
+    parts.guard.0.diary.longest = 1_987;
+    for round in 0..600 {
+        parts.now += ROUND;
+        let (guard, pages) = &mut parts.guard;
+        guard.turn(parts.now, pages);
+        let (table, pages) = &mut parts.table;
+        table.turn(parts.now, pages);
+        (out.room, out.took) = ([0, 8, 9, 20, 32, 100][round % 6], 0);
+        let (panel, pages) = &mut parts.panel;
+        panel.turn(parts.now, [], pages, &mut out);
+        assert!(out.took <= out.room.min(SENDS), "{round}: {}", out.took);
+    }
+    for byte in out.all {
+        crate::screen::Out::put(&mut parts.terminal, byte);
+    }
+    let there = parts.terminal.cells;
+    assert!(there == *parts.panel.0.screen.rows());
+    let last = std::string::String::from_utf8(there[23].to_vec()).unwrap();
+    assert_eq!(
+        last.trim_end(),
+        "longest turns: panel            7 us; guard      1987 us"
+    );
+}
+
 /// The longest that each page may have to hold goes in it.
 #[test]
 fn every_part_s_things_fit_in_their_pages() {

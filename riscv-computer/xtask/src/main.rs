@@ -69,8 +69,8 @@ const USAGE: &str = "usage: cargo xtask <command>
            target/xtask/star64/verified/step4/image.uimage; the guard's:
            target/xtask/star64/verified/guard1/image.uimage; its Takeover's:
            target/xtask/star64/verified/guard1-takeover/image.uimage; the Takeover's
-           control's: target/xtask/star64/verified/guard1-breached/image.uimage); it loads
-           nothing
+           control's: target/xtask/star64/verified/guard1-breached/image.uimage; the brain's:
+           target/xtask/star64/verified/brain/image.uimage); it loads nothing
   board-debug  the same on the debug kernel (under target/xtask/star64/debug), but for the
            Takeover's control, which is not built for it
   board-check <system> <verified | debug> <file>
@@ -118,6 +118,14 @@ const USAGE: &str = "usage: cargo xtask <command>
            loads and starts nothing. It has U-Boot write the second port's registers and three
            words of the chip's clock and reset controller, 0x1302024c, 0x13020250 and
            0x13020300, and writes nothing if the firmware left that port out of reset
+  board-brain <serial port>
+           with the brain's image, as board brain last built it, in the board's RAM at
+           0xa0000000 and U-Boot at its prompt: start it, and work it by keys and its screen, for
+           about three minutes. Someone lies down on its pretend table, a key stops the hands, and
+           then a massage goes on to its end; it prints how long the panel's longest turn took,
+           and the guard's. It loads nothing. Before the start it has U-Boot write one word of
+           the chip's reset controller, as board-guard does, and starts nothing where
+           board-guard starts nothing
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
            boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
            recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and
@@ -126,9 +134,9 @@ const USAGE: &str = "usage: cargo xtask <command>
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
-    // It asks the chip, and no system of ours is in it.
+    // The first asks the chip, and no system of ours is in it. The second is the brain's alone.
     let named = match command.as_str() {
-        "board-ports" => None,
+        "board-ports" | "board-brain" => None,
         _ => args.next(),
     };
     let system = match named.as_deref() {
@@ -282,6 +290,15 @@ fn main() -> ExitCode {
         "board-ports" => match args.next() {
             Some(port) => {
                 xtask::ports::board(std::path::Path::new(&port)).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
+        "board-brain" => match args.next() {
+            Some(port) => {
+                xtask::brain::board(std::path::Path::new(&port)).map(|seen| print(&seen.lines()))
             }
             _ => {
                 eprintln!("{USAGE}");

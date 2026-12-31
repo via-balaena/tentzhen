@@ -578,6 +578,7 @@ version = "0.0.0"
 dependencies = [
  "sel4",
  "tentzhen-goldfish-rtc",
+ "tentzhen-jh7110-timer",
  "tentzhen-massage",
  "tentzhen-menu",
  "tentzhen-ninep",
@@ -828,6 +829,7 @@ dependencies = [
  "sha2",
  "tentzhen-console",
  "tentzhen-jh7110-timer",
+ "tentzhen-massage",
  "tentzhen-menu",
  "tentzhen-ninep",
  "tentzhen-pages",

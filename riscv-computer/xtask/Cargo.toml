@@ -31,3 +31,7 @@ tentzhen-turns = { path = "../turns" }
 # The simulated well, played as the pump guard's controller on QEMU (src/guard.rs): its tank, its
 # controller and its Modbus answers, without its search for settings, which is CortenForge's.
 tentzhen-well = { path = "../../crates/well", default-features = false }
+
+[dev-dependencies]
+# Who lies on the pretend table of the pretend board that runs the brain.
+tentzhen-massage = { path = "../../firmware/massage" }

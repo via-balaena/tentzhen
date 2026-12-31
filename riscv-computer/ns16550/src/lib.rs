@@ -49,6 +49,10 @@ pub const LSR: usize = 5;
 pub const LSR_THRE: u8 = 0x20;
 /// How many bytes each of its queues holds, once they are on.
 pub const QUEUE: usize = 16;
+/// The queues' control register, written.
+pub const FCR: usize = 2;
+/// In [`FCR`]: the queues are on.
+pub const FCR_ON: u8 = 0x01;
 /// The modem control register, read and written.
 pub const MCR: usize = 4;
 /// In [`MCR`]: request to send, by which the port says to the other end that it may send.
@@ -161,6 +165,11 @@ impl<R: Registers> Uart<R> {
         self.regs.write(THR, byte);
     }
 
+    /// Turns the chip's queues on. If they were off, what was in them may be lost.
+    pub fn queues(&mut self) {
+        self.regs.write(FCR, FCR_ON);
+    }
+
     /// Gives the chip the first of `bytes`, as many as its queue holds, if the queue is empty, and
     /// says how many that is. It waits for nothing. The queues have to be on: without them the chip
     /// takes one byte and loses the rest.
@@ -207,6 +216,57 @@ impl<R: Registers> fmt::Write for Uart<R> {
             self.put(byte);
         }
         Ok(())
+    }
+}
+
+/// Up to `N` bytes that wait until the port takes them, so that whoever sends them doesn't.
+pub struct Later<const N: usize> {
+    bytes: [u8; N],
+    /// Which of them are still to go.
+    from: usize,
+    to: usize,
+}
+
+impl<const N: usize> Later<N> {
+    pub const fn new() -> Self {
+        Self {
+            bytes: [0; N],
+            from: 0,
+            to: 0,
+        }
+    }
+
+    /// How many more it takes.
+    pub fn room(&self) -> usize {
+        N - self.to
+    }
+
+    /// Takes one, and says whether it had room for it.
+    pub fn put(&mut self, byte: u8) -> bool {
+        let Some(place) = self.bytes.get_mut(self.to) else {
+            return false;
+        };
+        *place = byte;
+        self.to += 1;
+        true
+    }
+
+    /// Gives the port what it takes now ([`Uart::fill`]), and says whether any are left. It has
+    /// room again once none is.
+    pub fn go<R: Registers>(&mut self, port: &mut Uart<R>) -> bool {
+        if self.from < self.to {
+            self.from += port.fill(&self.bytes[self.from..self.to]);
+        }
+        if self.from == self.to {
+            (self.from, self.to) = (0, 0);
+        }
+        self.from < self.to
+    }
+}
+
+impl<const N: usize> Default for Later<N> {
+    fn default() -> Self {
+        Self::new()
     }
 }
 
@@ -524,6 +584,7 @@ mod tests {
     struct Queued {
         going: Vec<u8>,
         modem: u8,
+        queues: u8,
     }
 
     impl Registers for &mut Queued {
@@ -542,6 +603,7 @@ mod tests {
                     self.going.push(value);
                 }
                 MCR => self.modem = value,
+                FCR => self.queues = value,
                 _ => panic!("wrote {offset}"),
             }
         }
@@ -562,6 +624,38 @@ mod tests {
                 chip.going.clear();
             }
         }
+    }
+
+    #[test]
+    fn it_turns_the_queues_on() {
+        let mut chip = Queued::default();
+        Uart::new(&mut chip).queues();
+        assert_eq!(chip.queues, 1);
+    }
+
+    /// What waits goes in order, each time as much as the port takes. While some of it is left no
+    /// more than the room behind it is taken, and once it has gone there is room for all again.
+    #[test]
+    fn bytes_that_wait_go_in_order_as_the_port_takes_them() {
+        let mut chip = Queued::default();
+        let mut later = Later::<32>::new();
+        assert!(!later.go(&mut Uart::new(&mut chip)));
+        assert_eq!((later.room(), chip.going.len()), (32, 0));
+        let bytes: Vec<u8> = (0..32).collect();
+        assert!(bytes[..30].iter().all(|byte| later.put(*byte)));
+        assert_eq!(later.room(), 2);
+
+        assert!(later.go(&mut Uart::new(&mut chip)));
+        assert_eq!(chip.going, bytes[..16]);
+        // The port has no room, and takes nothing, however often it is asked.
+        assert!(later.go(&mut Uart::new(&mut chip)));
+        assert_eq!(chip.going, bytes[..16]);
+        assert!(later.put(bytes[30]) && later.put(bytes[31]) && !later.put(99));
+        assert_eq!(later.room(), 0);
+
+        chip.going.clear();
+        assert!(!later.go(&mut Uart::new(&mut chip)));
+        assert_eq!((later.room(), &chip.going[..]), (32, &bytes[16..]));
     }
 
     /// The wire goes up and down, and the register's other bits stay as they were.
