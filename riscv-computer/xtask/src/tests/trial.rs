@@ -5,7 +5,7 @@
 use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 
-use tentzhen_controller_trial::{Fails, Found, Result as Came, TIMES, Wrong};
+use tentzhen_controller_trial::{Fails, Found, Result as Came, Saw, TIMES, Wrong};
 
 use super::log_in;
 use crate::Kernel;
@@ -44,6 +44,7 @@ fn good() -> Found {
     });
     Found {
         wrong: None,
+        saw: Saw::default(),
         starts: 90,
         same: 0,
         turn: 31,
@@ -132,6 +133,46 @@ fn a_controller_s_trial_is_held_to_the_plan() {
         assert!(wrong[0].contains(why), "{why}: {wrong:?}");
         assert!(lines(&found).last().unwrap().starts_with("NOT AS PLANNED"));
     }
+}
+
+/// The first run on a Pico ended so, and what it told then said no more than that.
+#[test]
+fn lights_that_never_come_on_are_told_with_what_the_controller_saw() {
+    let not_tried = Came {
+        times: 0,
+        never: 0,
+        ..came(true, 0)
+    };
+    let dark = |open: bool, button: bool, heard: bool, fault: u32| {
+        let wrong = wrong(&Found {
+            wrong: Some(Wrong::Dark),
+            saw: Saw {
+                open,
+                button,
+                heard,
+                fault,
+            },
+            starts: 1,
+            results: [not_tried; Fails::ALL.len()],
+            ..good()
+        });
+        let [early, why] = <[String; 2]>::try_from(wrong).unwrap();
+        assert_eq!(early, "it ended early: the lights never both came on");
+        why
+    };
+    let (plug, row) = (
+        "the plug's wire, from GP10 (pin 14), goes to no ground",
+        "the lights' shared row, at GP11 (pin 15), goes to no ground",
+    );
+    let none = "both its wires go to a ground, and it has no fault";
+    assert_eq!(dark(false, false, true, 0), none);
+    assert_eq!(dark(true, false, true, 0), plug);
+    assert_eq!(dark(false, true, true, 0), row);
+    assert_eq!(dark(true, true, true, 0), format!("{plug}; {row}"));
+    let fault = "the controller has the fault 1";
+    assert_eq!(dark(true, false, true, 1), format!("{plug}; {fault}"));
+    let deaf = "the brain never heard how it is";
+    assert_eq!(dark(false, false, false, 0), deaf);
 }
 
 /// A Pico that says `text` once it is asked.

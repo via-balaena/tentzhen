@@ -53,9 +53,7 @@ impl Wrong {
 
     pub fn says(self) -> &'static str {
         match self {
-            Wrong::Dark => {
-                "the lights never both came on: is the wire at GP10 or the one at GP11 off?"
-            }
+            Wrong::Dark => "the lights never both came on",
             Wrong::Early => "the chip started again where it shouldn't have",
             Wrong::StillLit => "a light was on at a start, before the program had done anything",
             Wrong::Relit => "a light came on again after both had gone off",
@@ -64,9 +62,23 @@ impl Wrong {
     }
 }
 
+/// What the controller saw of its wires in its last turn before a failure. The other two are of
+/// lights that never came on alone.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Saw {
+    /// The plug's wire, at GP10, goes to no ground.
+    pub open: bool,
+    /// Nor does the lights' shared row, at GP11: its wire is off, or the button is in.
+    pub button: bool,
+    /// The brain has heard how the controller is.
+    pub heard: bool,
+    pub fault: u32,
+}
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Found {
     pub wrong: Option<Wrong>,
+    pub saw: Saw,
     /// How many starts there were, and how many of their numbers had been given before.
     pub starts: u32,
     pub same: u32,
@@ -90,6 +102,14 @@ impl fmt::Display for Found {
             "trial; wrong {wrong}; starts {}; same {}; turn {}; slowest {slowest}; fastest \
              {fastest}\r\n",
             self.starts, self.same, self.turn
+        )?;
+        write!(
+            f,
+            "saw; open {}; button {}; heard {}; fault {}\r\n",
+            u32::from(self.saw.open),
+            u32::from(self.saw.button),
+            u32::from(self.saw.heard),
+            self.saw.fault
         )?;
         for (what, r) in Fails::ALL.iter().zip(&self.results) {
             write!(
@@ -131,6 +151,8 @@ impl Found {
         let mut lines = text.lines();
         let names = ["wrong", "starts", "same", "turn", "slowest", "fastest"];
         let [wrong, starts, same, turn, slowest, fastest] = numbers(lines.next()?, "trial", names)?;
+        let names = ["open", "button", "heard", "fault"];
+        let [open, button, heard, fault] = numbers(lines.next()?, "saw", names)?;
         let mut results = [Result {
             times: 0,
             on: 0,
@@ -159,9 +181,17 @@ impl Found {
             };
         }
         let of = Wrong::of(wrong);
-        let read = lines.next()? == END && lines.next().is_none() && (wrong == 0) == of.is_none();
+        let whether = open <= 1 && button <= 1 && heard <= 1;
+        let ends = lines.next()? == END && lines.next().is_none();
+        let read = ends && whether && (wrong == 0) == of.is_none();
         read.then_some(Self {
             wrong: of,
+            saw: Saw {
+                open: open == 1,
+                button: button == 1,
+                heard: heard == 1,
+                fault,
+            },
             starts,
             same,
             turn,

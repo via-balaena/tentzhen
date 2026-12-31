@@ -1507,12 +1507,12 @@ test = "tentzhen-repo the_controller_has_no_radio_in_it"
 
 [[stage.claim]]
 id = "controller-trial"
-says = "The trial of the controller on its own chip, tried on a made-up chip that starts again as the real one is to: for nine kinds of failure, ten times each, when it says that the lights' pins went off is when their power went, but for what its clocks can't tell apart and how long a start takes. That holds with the ring near both ends of its range, the third clock a fifth too fast or too slow, and the program stopped by the crystal or going on without it. The trial has not run on a chip."
+says = "The trial of the controller on its own chip, tried on a made-up chip that starts again as the real one is to: for nine kinds of failure, ten times each, when it says that the lights' pins went off is when their power went, but for what its clocks can't tell apart and how long a start takes. That holds with the ring near both ends of its range, the third clock a fifth too fast or too slow, and the program stopped by the crystal or going on without it."
 test = "tentzhen-controller-trial what_a_trial_says_is_what_was_so_whatever_the_clocks_are"
 
 [[stage.claim]]
 id = "controller-trial-wrong"
-says = "The same trial, on a made-up chip that isn't as it should be: a plug that is off, a light that never comes on, that stays on through a start or comes on again, a start where none should be, a memory that forgets, a number that is given twice and a watchdog five times too slow each show in what it says."
+says = "The same trial, on a made-up chip that isn't as it should be: a wire that is off at the plug or at the lights' shared row, a fault that is false, a light that never comes on, that stays on through a start or comes on again, a start where none should be, a memory that forgets, a number that is given twice and a watchdog five times too slow each show in what it says."
 test = "tentzhen-controller-trial a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is"
 
 [[stage.claim]]

@@ -6,7 +6,7 @@ extern crate std;
 use std::string::ToString;
 use std::vec::Vec;
 
-use tentzhen_controller::{COUNTS, CYCLES, LONGEST};
+use tentzhen_controller::{CLOCKS, COUNTS, CYCLES, LONGEST};
 
 use super::*;
 
@@ -25,8 +25,11 @@ struct Make {
     /// What the program's clock does once the crystal has stopped, in tenths of its speed. With 0
     /// the program stops too.
     alone: u64,
-    /// The plug's wire is off.
+    /// The plug's wire is off, and the one of the lights' shared row.
     unplugged: bool,
+    pressed: bool,
+    /// The crystal's count never ends, as the program reads it.
+    endless: bool,
     /// Its number is the same at each start.
     same: bool,
     /// The carriage's pin stays on through a reset.
@@ -50,6 +53,8 @@ const GOOD: Make = Make {
     third: 16_384,
     alone: 0,
     unplugged: false,
+    pressed: false,
+    endless: false,
     same: false,
     sticks: false,
     forgets: None,
@@ -166,7 +171,7 @@ impl Chip for World {
     }
 
     fn counts(&self) -> bool {
-        self.count > 0
+        self.count > 0 || self.make.endless
     }
 
     fn counted(&self) -> u32 {
@@ -178,7 +183,7 @@ impl Chip for World {
     }
 
     fn button(&mut self) -> bool {
-        false
+        self.make.pressed
     }
 
     fn open(&mut self) -> bool {
@@ -367,6 +372,30 @@ fn a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is() {
         ..GOOD
     });
     assert_eq!((unplugged.wrong, unplugged.starts), (Some(Wrong::Dark), 1));
+    let saw = Saw {
+        heard: true,
+        ..Saw::default()
+    };
+    assert_eq!(unplugged.saw, Saw { open: true, ..saw });
+    let pressed = wrong(Make {
+        pressed: true,
+        ..GOOD
+    });
+    assert_eq!((pressed.wrong, pressed.starts), (Some(Wrong::Dark), 1));
+    assert_eq!(
+        pressed.saw,
+        Saw {
+            button: true,
+            ..saw
+        }
+    );
+    let endless = wrong(Make {
+        endless: true,
+        ..GOOD
+    });
+    assert_eq!((endless.wrong, endless.starts), (Some(Wrong::Dark), 1));
+    let fault = u32::from(CLOCKS);
+    assert_eq!(endless.saw, Saw { fault, ..saw });
     let sticks = wrong(Make {
         sticks: true,
         ..GOOD
@@ -379,6 +408,7 @@ fn a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is() {
     assert_eq!(forgets.wrong, Some(Wrong::Forgot));
     let dead = wrong(Make { dead: true, ..GOOD });
     assert_eq!((dead.wrong, dead.starts), (Some(Wrong::Dark), 1));
+    assert_eq!(dead.saw, saw);
     let resets = wrong(Make {
         resets: true,
         ..GOOD
@@ -416,6 +446,7 @@ fn text_that_is_cut_or_changed_is_not_read() {
     }
     assert_eq!(Found::read(&text.replace("wrong 0", "wrong 9")), None);
     assert_eq!(Found::read(&text.replace("hung", "ring")), None);
+    assert_eq!(Found::read(&text.replace("open 0", "open 2")), None);
     assert_eq!(Found::read(&(text.clone() + "more\r\n")), None);
     // The longest there can be fits.
     let most = Result {
@@ -430,6 +461,12 @@ fn text_that_is_cut_or_changed_is_not_read() {
     };
     let longest = Found {
         wrong: None,
+        saw: Saw {
+            open: true,
+            button: true,
+            heard: true,
+            fault: u32::MAX,
+        },
         starts: u32::MAX,
         same: u32::MAX,
         turn: u32::MAX,

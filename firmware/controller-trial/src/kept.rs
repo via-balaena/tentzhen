@@ -3,7 +3,7 @@
 
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
-use crate::found::{Found, Result, Wrong};
+use crate::found::{Found, Result, Saw, Wrong};
 use crate::{Fails, TIMES};
 use tentzhen_controller::CYCLES;
 
@@ -36,6 +36,13 @@ pub(crate) enum At {
     Fastest,
     /// How many starts were given a number that one before had.
     Same,
+    /// What the controller saw of the plug's wire and the button's in its last turn before the
+    /// failure, and, when the lights never came on, whether the brain heard it and what fault it
+    /// told of.
+    Open,
+    Button,
+    Heard,
+    Fault,
     /// The results, [`EACH`] words for each of [`Fails::ALL`], and then the numbers.
     Results,
 }
@@ -208,6 +215,12 @@ impl Kept {
             wrong: Wrong::of(self.get(At::Wrong)),
             starts: self.get(At::Starts),
             same: self.get(At::Same),
+            saw: Saw {
+                open: self.get(At::Open) != 0,
+                button: self.get(At::Button) != 0,
+                heard: self.get(At::Heard) != 0,
+                fault: self.get(At::Fault),
+            },
             turn: self.get(At::Turn),
             ring: [self.get(At::Slowest), self.get(At::Fastest)],
             results: core::array::from_fn(|which| self.result(which)),

@@ -20,7 +20,7 @@
 mod found;
 mod kept;
 
-pub use found::{Found, Page, Result, Wrong};
+pub use found::{Found, Page, Result, Saw, Wrong};
 pub use kept::{Kept, WORDS};
 
 use kept::At;
@@ -241,6 +241,9 @@ impl<'a> Trial<'a> {
             self.lit = None;
             if now.wrapping_sub(since) > COMES_ON {
                 self.kept.wrong(Wrong::Dark);
+                let heard = self.brain.end.last().is_some();
+                self.kept.set(At::Heard, u32::from(heard));
+                self.kept.set(At::Fault, self.brain.fault().into());
                 self.kept.set(At::Goes, 0);
                 return Next::Again;
             }
@@ -318,7 +321,7 @@ fn micros(chip: &impl Chip) -> u32 {
 }
 
 /// The chip as the controller has it, with what is learned on the way: how fast the ring goes, as
-/// the watchdog's count and the program's time have it.
+/// the watchdog's count and the program's time have it, and what its two wires read.
 struct Looks<'a, C: Chip> {
     chip: &'a mut C,
     kept: &'a Kept,
@@ -349,11 +352,15 @@ impl<C: Chip> Chip for Looks<'_, C> {
     }
 
     fn button(&mut self) -> bool {
-        self.chip.button()
+        let button = self.chip.button();
+        self.kept.set(At::Button, u32::from(button));
+        button
     }
 
     fn open(&mut self) -> bool {
-        self.chip.open()
+        let open = self.chip.open();
+        self.kept.set(At::Open, u32::from(open));
+        open
     }
 
     fn light(&mut self, lights: Lights) {

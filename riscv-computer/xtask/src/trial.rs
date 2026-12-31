@@ -6,7 +6,7 @@ use std::path::Path;
 use std::time::{Duration, Instant};
 
 use tentzhen_controller::{LONGEST, RING, SETS};
-use tentzhen_controller_trial::{Fails, Found, HOLDS, Result as Came, TIMES};
+use tentzhen_controller_trial::{Fails, Found, HOLDS, Result as Came, Saw, TIMES, Wrong};
 
 use crate::guard::Conversation;
 use crate::{Env, Kernel, Result};
@@ -73,8 +73,13 @@ pub fn wrong(found: &Found) -> Vec<String> {
     if let Some(why) = found.wrong {
         wrong.push(format!("it ended early: {}", why.says()));
     }
+    if found.wrong == Some(Wrong::Dark) {
+        wrong.push(dark(&found.saw));
+    }
     let all = TIMES * Fails::ALL.len() as u32;
-    if found.starts != all {
+    // One that ended early says why, and what it hadn't come to is no more than that.
+    let early = found.wrong.is_some();
+    if found.starts != all && !early {
         wrong.push(format!("it started {} times and not {all}", found.starts));
     }
     if found.same > 0 {
@@ -96,7 +101,9 @@ pub fn wrong(found: &Found) -> Vec<String> {
     for (what, came) in Fails::ALL.into_iter().zip(&found.results) {
         let mut say = |why: String| wrong.push(format!("{}: {why}", says(what)));
         if came.times != TIMES {
-            say(format!("tried {} times and not {TIMES}", came.times));
+            if !early {
+                say(format!("tried {} times and not {TIMES}", came.times));
+            }
             continue;
         }
         if what == Fails::Unwatched {
@@ -140,6 +147,27 @@ pub fn wrong(found: &Found) -> Vec<String> {
         }
     }
     wrong
+}
+
+/// What the controller saw while its lights stayed off.
+fn dark(saw: &Saw) -> String {
+    let mut seen = Vec::new();
+    if saw.open {
+        seen.push("the plug's wire, from GP10 (pin 14), goes to no ground".to_owned());
+    }
+    if saw.button {
+        seen.push("the lights' shared row, at GP11 (pin 15), goes to no ground".into());
+    }
+    if saw.fault > 0 {
+        seen.push(format!("the controller has the fault {}", saw.fault));
+    }
+    if !saw.heard {
+        seen.push("the brain never heard how it is".into());
+    }
+    match seen.is_empty() {
+        true => "both its wires go to a ground, and it has no fault".into(),
+        false => seen.join("; "),
+    }
 }
 
 fn ms(micros: u32) -> String {
