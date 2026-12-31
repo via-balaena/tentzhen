@@ -601,10 +601,11 @@ port but the debug port is <code>unknown</code>.</p>
 </li>
 <li>
 <p><strong>Reading (stage 1).</strong> Our serial driver reads by polling (<code>riscv-computer/ns16550</code>, "What is
-built"), and the pump side calls it in its domain's turns; on QEMU its replies came whole
-("Stage 1 on QEMU"). How many bytes the board's port
-keeps between turns is <code>unknown</code>, and so is whether its firmware leaves the port's queue on. A
-byte the port loses is reported, and the round then says silent.</p>
+built"), and the pump side calls it in its domain's turns; on QEMU its replies came whole ("Stage
+1 on QEMU"). The firmware built from source leaves the queues of the board's first port on
+(<code>measured</code>: <code>lab/records/2026-12-31-vf2-second-serial-port.toml</code>). How many bytes they keep
+between turns is <code>unknown</code>: the second port, which gives the same version of itself, keeps 16 (the
+same record). A byte the port loses is reported, and the round then says silent.</p>
 </li>
 <li>
 <p><strong>Time (stage 1).</strong> A reply's time-out in stage 1, and the expiry and the rest time in stage 3,

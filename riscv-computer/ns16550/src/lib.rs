@@ -15,8 +15,11 @@
 //!
 //! How many received bytes wait between two calls is the chip's business. QEMU's keeps 16 with its
 //! queue on and one with it off (`UART_FIFO_LENGTH`, `serial_receive1`), and takes no more from
-//! what feeds it than it has room for (`serial_can_receive`), so there a slow reader loses
-//! nothing. How many the board's port keeps is `unknown`, and a real line doesn't wait.
+//! what feeds it than it has room for (`serial_can_receive`), so there a slow reader loses nothing.
+//! The board's second port keeps 16 too, each way (`measured`:
+//! `lab/records/2026-12-31-vf2-second-serial-port.toml`), and how many its first keeps is
+//! `unknown`. A real line doesn't wait. [`Uart::lets_send`] asks the other end to, by a wire of its
+//! own.
 //!
 //! The VisionFive 2's port is a relative of that chip: seL4's device tree for the Star64, which has
 //! the same chip on it, lists `serial@10000000`, `compatible = "snps,dw-apb-uart"`, `reg-shift = <2>`
@@ -41,8 +44,15 @@ pub const REGISTERS: usize = 8;
 pub const THR: usize = 0;
 /// The line status register, read.
 pub const LSR: usize = 5;
-/// In [`LSR`]: the transmit holding register is empty, so the chip takes another byte.
+/// In [`LSR`]: the transmit holding register is empty, so the chip takes another byte. With its
+/// queues on, the queue of bytes to send is empty, so it takes [`QUEUE`].
 pub const LSR_THRE: u8 = 0x20;
+/// How many bytes each of its queues holds, once they are on.
+pub const QUEUE: usize = 16;
+/// The modem control register, read and written.
+pub const MCR: usize = 4;
+/// In [`MCR`]: request to send, by which the port says to the other end that it may send.
+pub const MCR_RTS: u8 = 0x02;
 /// The receive buffer register, read: the next byte received.
 pub const RBR: usize = 0;
 /// In [`LSR`]: a received byte waits in [`RBR`].
@@ -149,6 +159,28 @@ impl<R: Registers> Uart<R> {
     pub fn put(&mut self, byte: u8) {
         while self.regs.read(LSR) & LSR_THRE == 0 {}
         self.regs.write(THR, byte);
+    }
+
+    /// Gives the chip the first of `bytes`, as many as its queue holds, if the queue is empty, and
+    /// says how many that is. It waits for nothing. The queues have to be on: without them the chip
+    /// takes one byte and loses the rest.
+    pub fn fill(&mut self, bytes: &[u8]) -> usize {
+        if self.regs.read(LSR) & LSR_THRE == 0 {
+            return 0;
+        }
+        let now = bytes.get(..QUEUE).unwrap_or(bytes);
+        for byte in now {
+            self.regs.write(THR, *byte);
+        }
+        now.len()
+    }
+
+    /// Tells the other end that it may send, or that it is to wait, by the wire of that name. An
+    /// other end that doesn't look at the wire sends as it likes.
+    pub fn lets_send(&mut self, may: bool) {
+        let was = self.regs.read(MCR);
+        let rts = if may { MCR_RTS } else { 0 };
+        self.regs.write(MCR, was & !MCR_RTS | rts);
     }
 
     /// The next byte received, if one waits, without waiting for one. When the chip says a byte
@@ -484,5 +516,66 @@ mod tests {
         writeln!(uart, "a").unwrap();
         write!(uart, "b\n\nc").unwrap();
         assert_eq!(uart.regs.sent, b"a\r\nb\r\n\r\nc");
+    }
+
+    /// A 16550 with its queues on: it takes 16 bytes to send, says it has room once it has none,
+    /// and keeps what is written to its modem control register.
+    #[derive(Default)]
+    struct Queued {
+        going: Vec<u8>,
+        modem: u8,
+    }
+
+    impl Registers for &mut Queued {
+        fn read(&mut self, offset: usize) -> u8 {
+            match offset {
+                LSR if self.going.is_empty() => LSR_THRE,
+                LSR => 0,
+                MCR => self.modem,
+                _ => panic!("read {offset}"),
+            }
+        }
+        fn write(&mut self, offset: usize, value: u8) {
+            match offset {
+                THR => {
+                    assert!(self.going.len() < QUEUE, "a byte with no room");
+                    self.going.push(value);
+                }
+                MCR => self.modem = value,
+                _ => panic!("wrote {offset}"),
+            }
+        }
+    }
+
+    /// As many as the queue holds, in order, and none while any of the last ones is still in it.
+    #[test]
+    fn it_fills_the_queue_and_waits_for_nothing() {
+        let bytes: Vec<u8> = (0..40).collect();
+        let mut chip = Queued::default();
+        let mut sent = 0;
+        for more in [16, 16, 8, 0] {
+            assert_eq!(Uart::new(&mut chip).fill(&bytes[sent..]), more);
+            assert_eq!(chip.going, bytes[sent..sent + more]);
+            sent += more;
+            if more > 0 {
+                assert_eq!(Uart::new(&mut chip).fill(&bytes[..1]), 0);
+                chip.going.clear();
+            }
+        }
+    }
+
+    /// The wire goes up and down, and the register's other bits stay as they were.
+    #[test]
+    fn it_lets_the_other_end_send_and_leaves_the_other_wires() {
+        for other in [0, 0x01, 0x08, 0x1d] {
+            let mut chip = Queued {
+                modem: other,
+                ..Queued::default()
+            };
+            for may in [true, true, false, false, true] {
+                Uart::new(&mut chip).lets_send(may);
+                assert_eq!(chip.modem, if may { other | MCR_RTS } else { other });
+            }
+        }
     }
 }

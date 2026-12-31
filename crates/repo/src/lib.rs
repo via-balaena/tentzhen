@@ -3079,7 +3079,8 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     /// dock's words, so their crate depends on those, on the pages the parts leave things in for
     /// each other, and on the massage table's own crates: its parts by name, the guard's rules, its
     /// app, and the pretend table that stands in for a machine. The trusted parts name neither the
-    /// app's crate nor the pretend table's.
+    /// app's crate nor the pretend table's. Its tests run the guard's cable through the serial
+    /// port's own driver, which depends on nothing (`riscv-computer/ns16550`).
     #[test]
     fn the_menu_depends_on_the_dock_s_words_and_the_table_s_crates_alone() {
         assert_eq!(
@@ -3094,19 +3095,24 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
                 "tentzhen-touch"
             ]
         );
-        for part in ["care", "guard", "kinds", "panel", "parts", "screen"] {
+        for part in [
+            "cable", "care", "guard", "kinds", "panel", "parts", "screen",
+        ] {
             let path = format!("firmware/menu/src/{part}.rs");
             let code = fs::read_to_string(root().join(&path)).unwrap();
             for of in ["tentzhen_masseur", "tentzhen_massage::"] {
                 assert!(!code.contains(of), "{path} names {of}");
             }
         }
-        for kind in ["build-dependencies", "dev-dependencies"] {
-            assert_eq!(
-                dependencies_of("firmware/menu", kind),
-                Vec::<String>::new(),
-                "{kind}"
-            );
+        for (kind, on) in [
+            ("build-dependencies", vec![]),
+            ("dev-dependencies", vec!["tentzhen-ns16550"]),
+        ] {
+            assert_eq!(dependencies_of("firmware/menu", kind), on, "{kind}");
+        }
+        for kind in ["dependencies", "build-dependencies", "dev-dependencies"] {
+            let of = dependencies_of("riscv-computer/ns16550", kind);
+            assert_eq!(of, Vec::<String>::new(), "{kind}");
         }
     }
 

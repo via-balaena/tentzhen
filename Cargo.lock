@@ -2847,12 +2847,17 @@ dependencies = [
  "tentzhen-massage-parts",
  "tentzhen-masseur",
  "tentzhen-ninep",
+ "tentzhen-ns16550",
  "tentzhen-pages",
  "tentzhen-touch",
 ]
 
 [[package]]
 name = "tentzhen-ninep"
+version = "0.0.0"
+
+[[package]]
+name = "tentzhen-ns16550"
 version = "0.0.0"
 
 [[package]]

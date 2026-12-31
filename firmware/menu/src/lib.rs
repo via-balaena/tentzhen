@@ -14,6 +14,8 @@
 //!   (`firmware/massage`);
 //! - [`parts`] and [`outside`]: each part with the pages it shares with the others, as it runs in a
 //!   partition of its own; and [`wild`], an app that was taken over;
+//! - [`cable`]: the guard's end of a serial line to the machine, in the place of two of those
+//!   pages;
 //! - [`world`]: all of them in one program, a turn each, for the tests and for playing with on a
 //!   computer (`cargo run -p tentzhen-menu --example play`).
 //!
@@ -24,6 +26,7 @@
 #![forbid(unsafe_code)]
 
 pub mod apps;
+pub mod cable;
 pub mod care;
 pub mod guard;
 pub mod kinds;

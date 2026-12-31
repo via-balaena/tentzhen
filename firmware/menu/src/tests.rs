@@ -3,6 +3,7 @@
 
 extern crate std;
 
+mod cable;
 mod parts;
 mod table;
 

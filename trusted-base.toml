@@ -213,7 +213,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 4864
+lines = 4882
 
 [[entry]]
 id = "nine-p-layout"
@@ -283,7 +283,8 @@ The brain's own trusted parts, ours, which nothing proves (firmware/menu; docs/m
 "What is built"): the guard, with the check of one place against both sides' limits and the brain's \
 files for the three kinds of machine it can move, and what it keeps for one that touches people; \
 the panel, with what each key does; the screen; the panel and the guard with the pages each \
-shares, as each runs in a partition of its own; and how a thing is written in a page and read \
+shares, as each runs in a partition of its own; the guard's end of a serial line to the machine, \
+which no partition has yet (cable.rs); and how a thing is written in a page and read \
 from one that another part, which may be hostile, wrote (firmware/pages). Tests hold their rules, \
 with all the parts in one program on a computer, where nothing keeps the parts apart. That is \
 seL4's to do, and the brain's partitions run them on QEMU (riscv-computer/brain). The limits in \
@@ -291,6 +292,7 @@ the files are for pretend machines and are made up. The apps are not in this ent
 they ask is checked and not trusted (`brain-apps`)."""
 code = [
     "firmware/menu/src/lib.rs",
+    "firmware/menu/src/cable.rs",
     "firmware/menu/src/care.rs",
     "firmware/menu/src/guard.rs",
     "firmware/menu/src/kinds.rs",
@@ -299,7 +301,7 @@ code = [
     "firmware/menu/src/screen.rs",
     "firmware/pages/src/lib.rs",
 ]
-lines = 1906
+lines = 2036
 
 [[entry]]
 id = "pretend-machines"
@@ -418,8 +420,8 @@ and for the brain that docks to machines types the keys of the person at its ter
 panel's screen, and takes from QEMU's memory what each part wrote of itself in its diary, by which \
 it says how long a stop took and whether anyone was harmed (brain.rs), \
 and asks the board's chip at U-Boot's prompt what its first two serial ports are, for which it \
-switches the second on and off again (tested against a pretend board; it has not been run on the \
-board) (ports.rs), \
+switches the second on and off again (tested against a pretend board; what it found on the board \
+is in docs/machine-dock.md, "The second serial port") (ports.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
 line's mark, and holds each client's lines to its name and what the description's view of the \
 console is to give it, on QEMU and, for step 4, over the board's \
@@ -567,6 +569,6 @@ code = [
 ]
 
 [count]
-unproved = 21058
+unproved = 21206
 proved = 457
 proof = 2445

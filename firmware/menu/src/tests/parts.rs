@@ -219,7 +219,7 @@ impl<'a> Parts<'a> {
 
 /// What a helper presses, round after round, who turns the wheel for each line of the map until it
 /// is where they see it, and says that it is right.
-fn agrees(touch: &Touch, body: &Body) -> Vec<Option<u8>> {
+pub(super) fn agrees(touch: &Touch, body: &Body) -> Vec<Option<u8>> {
     let (hips, middle) = body.over(Point { up: 0, out: 0 });
     let guess = touch.lines.unwrap();
     let mut keys = Vec::new();
