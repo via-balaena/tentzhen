@@ -609,10 +609,11 @@ driver, `optimize_scalar_with`, ran its own optimizer and one of ours.
 To find out, before the stage that needs it:
 
 - **The ports (stage 1).** seL4's device tree for the Star64 lists six serial ports and marks five
-  `disabled` (`tools/dts/star64.dts`, at 3338f802). Whether the board's firmware leaves a second one
-  ready is `unknown`. If it doesn't, something has to set the chip's pin, clock and reset
-  controllers first, and what holds those could move a port's pins. Whether U-Boot listens on any
-  port but the debug port is `unknown` too.
+  `disabled` (`tools/dts/star64.dts`, at 3338f802). By the chip's manual the second has its clocks
+  off and its resets held until something changes that (`machine-dock.md`, "The second serial port",
+  which has its pins too). Whether the board's firmware does is `unknown`. If it doesn't, U-Boot can
+  before seL4 starts, as it does for the timer, and then no partition holds what could move a port's
+  pins. Whether U-Boot listens on any port but the debug port is `unknown` too.
 - **Reading (stage 1).** Our serial driver reads by polling (`riscv-computer/ns16550`, "What is
   built"), and the pump side calls it in its domain's turns; on QEMU its replies came whole
   ("Stage 1 on QEMU"). How many bytes the board's port

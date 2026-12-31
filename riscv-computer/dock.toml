@@ -1266,6 +1266,11 @@ says = "On the Mac: when a table takes no turn for three rounds in a run and the
 test = "tentzhen-menu a_table_that_answers_late_three_times_in_a_row_is_stopped"
 
 [[stage.claim]]
+id = "brain-line-lengths"
+says = "On the Mac, in a massage: a target is 277 bytes on a serial line, its answer 237 and Hello 743. With ten bits to a byte, a target and its answer take longer than three rounds of the schedule at 115,200 baud, and less than a third of one at 1,500,000. How long a real line, its adapter and what answers take is not in it."
+test = "tentzhen-menu a_target_and_its_answer_are_too_long_for_a_slow_line"
+
+[[stage.claim]]
 id = "menu-partitions"
 says = "On seL4, each app has a partition of its own with its own pages and nothing else, an app that was not started asks, before and after, and nothing reaches the machine, and each part stopped alone stops the machine."
 

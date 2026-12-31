@@ -8,7 +8,7 @@ use core::cell::Cell;
 use std::vec;
 use std::vec::Vec;
 
-use tentzhen_dock::{Aim, Aims, Message, Readings, THINGS};
+use tentzhen_dock::{Aim, Aims, Message, Readings, THINGS, line};
 use tentzhen_massage::body::{Body, Point};
 use tentzhen_massage::room::Room;
 use tentzhen_ninep::page;
@@ -515,6 +515,53 @@ fn a_table_that_answers_late_three_times_in_a_row_is_stopped() {
         };
         assert_eq!(said(&parts), stops, "{missed}");
     }
+}
+
+/// How long what the brain and the table say to each other is on a serial line, in a massage. At
+/// 115,200 baud, with ten bits to a byte, a target and its answer take longer than three rounds,
+/// and at 1,500,000 less than a third of one.
+#[test]
+fn a_target_and_its_answer_are_too_long_for_a_slow_line() {
+    let memory = Memory::new();
+    let mut parts = Parts::new(&memory, who(), 1, 3_000);
+    let mut longest = std::collections::BTreeMap::new();
+    let mut go = |parts: &mut Parts, ms, keys: &[_]| {
+        for _ in 0..rounds(ms) {
+            parts.round(keys);
+            for page in [5, 6] {
+                let mut frame = [0; 4_096];
+                let page = &memory.0[page][..];
+                let Ok((_, frame)) = page::take(&page, 0, &mut frame) else {
+                    continue;
+                };
+                let long = line::put(frame, &mut [0; line::LINE]).unwrap();
+                let name = match Message::read(frame).unwrap() {
+                    Message::Who { .. } => "who",
+                    Message::How { .. } => "how",
+                    Message::Hello { .. } => "hello",
+                    Message::Start { .. } => "start",
+                    Message::Target { .. } => "target",
+                    Message::Stop { .. } => "stop",
+                    Message::Status { .. } => "status",
+                };
+                let most = longest.entry(name).or_insert(0);
+                *most = long.max(*most);
+            }
+        }
+    };
+    go(&mut parts, 500, &[]);
+    parts.opens();
+    go(&mut parts, 60_000, &[]);
+    go(&mut parts, ROUND, &[Ok(b'z')]);
+    go(&mut parts, 500, &[]);
+    assert!(!parts.diary().run);
+    let said = [("hello", 743), ("how", 26), ("status", 237), ("stop", 26)];
+    let said = said.into_iter().chain([("target", 277), ("who", 12)]);
+    assert_eq!(longest, said.collect());
+    let takes = |baud: usize| (277 + 237) * 10 * 1_000_000 / baud;
+    let round = usize::try_from(ROUND).unwrap() * 1_000;
+    assert!(takes(115_200) > 3 * round);
+    assert!(takes(1_500_000) < round / 3);
 }
 
 fn canvas<'p>(parts: &'p Parts) -> &'p Canvas {
