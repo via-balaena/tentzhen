@@ -10,7 +10,7 @@ use std::io::{ErrorKind, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::rc::Rc;
 use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, AtomicUsize, Ordering};
 use std::time::Duration;
 
 use tentzhen_line_adapter::{Adapter, Chip, Fault, Line, Usb};
@@ -20,19 +20,19 @@ use super::log_in;
 use super::ports::{Words, does};
 use crate::adapter::Asking;
 use crate::guard::{Conversation, PROMPT};
-use crate::ports::{CLOCKS_AT, RESETS, RESETS_ASSERTED_AT, RESETS_RELEASED_AT, SECOND};
+use crate::ports::{CLOCKS_AT, RESETS, RESETS_ASSERTED_AT, RESETS_RELEASED_AT, SCR, SECOND};
 use crate::wires::{
-    self, CARRIES_AT, CARRIES_RTS, CARRIES_TX, DRIVES_AT, Found, HEARS_AT, LEVELS_AT, PINS, pad_at,
-    with_byte,
+    self, CARRIES_AT, CARRIES_RTS, CARRIES_TX, DRIVES_AT, Found, HEARS_AT, LEVELS_AT, PINS, Then,
+    pad_at, with_byte,
 };
 use crate::{Kernel, Result};
 
 /// Which of the board's pins the wire on each of the adapter's is on, if any: GP4's, GP5's, GP6's.
 type Wired = [Option<u32>; 3];
-const RIGHT: Wired = [Some(60), Some(63), Some(61)];
+pub(super) const RIGHT: Wired = [Some(60), Some(63), Some(61)];
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum Wrong {
+pub(super) enum Wrong {
     Nothing,
     Radio,
     /// The adapter says nothing.
@@ -120,22 +120,38 @@ impl Hears {
     }
 }
 
+/// What the board's words say of its port and its pins, each pin at its place in [`PINS`].
+#[derive(Default)]
+struct Set {
+    ready: bool,
+    /// What it carries, if the board drives it.
+    carries: [Option<u32>; 3],
+    pulls: [bool; 3],
+    hears: u32,
+}
+
 /// Both ends, and the wires.
-struct Both {
+pub(super) struct Both {
     wrong: Wrong,
-    wired: Wired,
+    pub(super) wired: Wired,
     /// What the port hears while no pin is chosen for it.
     unchosen: bool,
     /// How many ticks there are from one time the adapter looks for the computer's bytes to the
     /// next.
-    slow: u64,
-    ticks: u64,
+    pub(super) slow: u64,
+    /// The time, in ticks: 1,500,000 a second. And how many of them were skipped
+    /// ([`World::until`]).
+    pub(super) ticks: u64,
+    skipped: u64,
+    /// What the words say of the port and the pins, as of the last write.
+    set: Set,
 
     /// The board's words, but for its port's.
     words: BTreeMap<u64, u32>,
     divisor: u32,
     line: u32,
     modem: u32,
+    scratch: u32,
     sends: Sends,
     hears: Hears,
     /// What the port has heard, with what is wrong with each, and whether it lost one.
@@ -148,7 +164,7 @@ struct Both {
     came: usize,
     lines: usize,
     there: usize,
-    wrote: Vec<u64>,
+    pub(super) wrote: Vec<u64>,
 
     adapter_sends: Sends,
     adapter_hears: Hears,
@@ -190,21 +206,24 @@ fn left() -> BTreeMap<u64, u32> {
 }
 
 impl Both {
-    fn new(wired: Wired, wrong: Wrong) -> Self {
+    pub(super) fn new(wired: Wired, wrong: Wrong) -> Self {
         let mut words = left();
         if let Wrong::Left(at, word) = wrong {
             words.insert(at, word);
         }
-        Self {
+        let mut both = Self {
             wrong,
             wired,
             unchosen: false,
             slow: u64::from(A_TURN),
             ticks: 0,
+            skipped: 0,
+            set: Set::default(),
             words,
             divisor: 0,
             line: 0,
             modem: 0,
+            scratch: 0,
             sends: Sends::default(),
             hears: Hears::default(),
             heard: VecDeque::new(),
@@ -224,7 +243,35 @@ impl Both {
             low: false,
             fought: false,
             unready: false,
-        }
+        };
+        both.sets();
+        both
+    }
+
+    /// Reads the words again, after one was written.
+    fn sets(&mut self) {
+        let byte = |word: u32, gpio: u32| word >> (8 * (gpio - 60)) & 0xff;
+        self.set = Set {
+            ready: self.ready(),
+            carries: PINS.map(|(gpio, ..)| {
+                let drives = byte(self.words[&DRIVES_AT], gpio) == 0;
+                drives.then(|| byte(self.words[&CARRIES_AT], gpio))
+            }),
+            pulls: PINS.map(|(gpio, ..)| self.words[&pad_at(gpio)] & 8 != 0),
+            hears: self.words[&HEARS_AT] >> 24,
+        };
+    }
+
+    /// Nothing changes until one of the ends does something: no byte is on its way, and none waits
+    /// that may go or be read by the adapter.
+    fn is_quiet(&self) -> bool {
+        self.sends.waits.is_empty()
+            && self.sends.on_its_way.is_none()
+            && self.adapter_sends.on_its_way.is_none()
+            && (self.adapter_sends.waits.is_empty() || self.adapter_waits)
+            && self.hears.comes.is_none()
+            && self.adapter_hears.comes.is_none()
+            && self.adapter_heard.is_empty()
     }
 
     fn on(&self) -> bool {
@@ -240,11 +287,11 @@ impl Both {
 
     /// The level of the board's pin, with what drives it: the board, by what it `carries`, the
     /// adapter, or nothing, and then what pulls it.
-    fn level(&mut self, gpio: u32, tx: bool, gp4: bool) -> bool {
-        let byte = |word: u32| word >> (8 * (gpio - 60)) & 0xff;
-        let board = (byte(self.words[&DRIVES_AT]) == 0).then(|| {
-            self.unready |= !self.ready();
-            match byte(self.words[&CARRIES_AT]) {
+    fn level(&mut self, place: usize, tx: bool, gp4: bool) -> bool {
+        let gpio = PINS[place].0;
+        let board = self.set.carries[place].map(|carries| {
+            self.unready |= !self.set.ready;
+            match carries {
                 CARRIES_TX => tx,
                 CARRIES_RTS => self.modem & 2 == 0,
                 _ => {
@@ -255,7 +302,7 @@ impl Both {
         });
         let adapter = (self.wired[0] == Some(gpio)).then_some(gp4);
         self.fought |= board.is_some() && adapter.is_some();
-        let pulled = self.words[&pad_at(gpio)] & 8 != 0 || self.wired[1..].contains(&Some(gpio));
+        let pulled = self.set.pulls[place] || self.wired[1..].contains(&Some(gpio));
         let level = match (board, adapter) {
             (None, None) => pulled,
             (board, adapter) => board.unwrap_or(true) && adapter.unwrap_or(true),
@@ -266,7 +313,7 @@ impl Both {
     /// A bit's time goes by.
     fn tick(&mut self) {
         self.ticks += 1;
-        let tx = match self.ready() {
+        let tx = match self.set.ready {
             true => self.sends.tick(self.divisor, true),
             false => true,
         };
@@ -274,7 +321,7 @@ impl Both {
         let waits = self.adapter_waits;
         let speed = if self.wrong == Wrong::HalfSpeed { 2 } else { 1 };
         let gp4 = self.adapter_sends.tick(speed, !waits && !low) && !low;
-        let levels = PINS.map(|(gpio, ..)| self.level(gpio, tx, gp4));
+        let levels = [0, 1, 2].map(|place| self.level(place, tx, gp4));
         let at = |gpio: Option<u32>| {
             let place = PINS.iter().position(|(pin, ..)| Some(*pin) == gpio);
             place.is_none_or(|place| levels[place])
@@ -295,8 +342,8 @@ impl Both {
         if self.another.is_some_and(|at| at == self.ticks) {
             self.heard.push_back((0xaa, 0));
         }
-        if self.ready() {
-            let heard = match self.words[&HEARS_AT] >> 24 {
+        if self.set.ready {
+            let heard = match self.set.hears {
                 0 => self.unchosen,
                 pin => at(Some(pin - 2)),
             };
@@ -357,15 +404,29 @@ impl Words for Both {
             0x00 => self.heard.pop_front().map_or(0, |(byte, _)| byte.into()),
             0x0c => self.line,
             0x10 => self.modem,
+            SCR => self.scratch,
             0x14 => {
                 let first = self.heard.front().map_or(0, |(_, damaged)| 1 | damaged);
-                first | u32::from(std::mem::take(&mut self.lost)) << 1 | 0x60
+                let none_waits = self.sends.waits.is_empty();
+                let idle = none_waits && self.sends.on_its_way.is_none();
+                first
+                    | u32::from(std::mem::take(&mut self.lost)) << 1
+                    | u32::from(none_waits) << 5
+                    | u32::from(idle) << 6
             }
             _ => panic!("read {at:#x}"),
         })
     }
 
     fn write(&mut self, at: u64, value: u32) -> Option<()> {
+        let done = self.writes(at, value);
+        self.sets();
+        done
+    }
+}
+
+impl Both {
+    fn writes(&mut self, at: u64, value: u32) -> Option<()> {
         if matches!(self.wrong, Wrong::Hangs(line) if line <= self.lines) {
             return None;
         }
@@ -388,7 +449,7 @@ impl Words for Both {
                 let released = self.words.get_mut(&RESETS_RELEASED_AT).unwrap();
                 *released = *released & !RESETS | !value & RESETS;
                 if value & RESETS != 0 {
-                    (self.divisor, self.line, self.modem) = (0, 0, 0);
+                    (self.divisor, self.line, self.modem, self.scratch) = (0, 0, 0, 0);
                     self.heard.clear();
                     (self.sends, self.hears) = Default::default();
                 }
@@ -401,7 +462,12 @@ impl Words for Both {
         match at - SECOND {
             0x00 if self.line & 0x80 != 0 => self.divisor = self.divisor & 0xff00 | value,
             0x04 if self.line & 0x80 != 0 => self.divisor = self.divisor & 0xff | value << 8,
-            0x00 => self.sends.waits.push_back(value as u8),
+            0x00 => {
+                assert!(self.sends.waits.len() < BOARD_HOLDS, "a byte with no room");
+                self.sends.waits.push_back(value as u8);
+            }
+            // The guard's driver leaves the queues on and what is in them.
+            0x08 if value == 1 => {}
             0x08 => {
                 assert_eq!(value, 7, "its queues are on, and emptied");
                 self.heard.clear();
@@ -409,6 +475,7 @@ impl Words for Both {
             }
             0x0c => self.line = value,
             0x10 => self.modem = value,
+            SCR => self.scratch = value,
             _ => panic!("wrote {at:#x}"),
         }
         Some(())
@@ -418,6 +485,65 @@ impl Words for Both {
 /// The adapter's side of [`Both`]: its line and its pins are one chip's, so both borrow it.
 #[derive(Clone)]
 struct Its(Rc<RefCell<Both>>);
+
+/// Both ends, with the adapter's program on its own, and its two ports to the computer.
+pub(super) struct World {
+    its: Its,
+    port: Box<dyn Usb>,
+    words: Socket,
+    adapter: Adapter,
+    /// The time in microseconds, for another thread to read.
+    pub(super) time: Arc<AtomicU64>,
+}
+
+impl World {
+    pub(super) fn new(both: Both, port: impl Usb + 'static, words: UnixStream) -> Self {
+        Self {
+            its: Its(Rc::new(RefCell::new(both))),
+            port: Box::new(port),
+            words: Socket::new(words),
+            adapter: Adapter::default(),
+            time: Arc::default(),
+        }
+    }
+
+    pub(super) fn both(&self) -> std::cell::RefMut<'_, Both> {
+        self.its.0.borrow_mut()
+    }
+
+    /// A turn of the adapter's goes by, [`A_TURN`] ticks.
+    pub(super) fn turn(&mut self) {
+        let (ticks, slow) = {
+            let mut both = self.both();
+            for _ in 0..A_TURN {
+                both.tick();
+            }
+            if both.wrong == Wrong::Silent {
+                return;
+            }
+            (both.ticks, both.slow)
+        };
+        self.time.store(ticks * 2 / 3, Ordering::Relaxed);
+        let (mut wire, mut chip) = (self.its.clone(), self.its.clone());
+        let mut port = Slow(&mut *self.port, ticks, slow);
+        let mut words = Slow(&mut self.words, ticks, slow);
+        (self.adapter).turn(&mut wire, &mut port, &mut words, &mut chip);
+    }
+
+    /// Goes on until then, in ticks. Once nothing is on its way, nor `waits` at the adapter's port,
+    /// the rest of the time is over at once. The adapter's own clock stands for it.
+    pub(super) fn until(&mut self, then: u64, waits: impl Fn() -> bool) {
+        while self.both().ticks < then {
+            self.turn();
+            let mut both = self.both();
+            if both.is_quiet() && !waits() {
+                let left = then.saturating_sub(both.ticks);
+                both.ticks += left;
+                both.skipped += left;
+            }
+        }
+    }
+}
 
 impl Line for Its {
     fn take(&mut self, into: &mut [u8]) -> (usize, Option<Fault>) {
@@ -454,7 +580,8 @@ impl Line for Its {
 impl Chip for Its {
     fn now(&self) -> u32 {
         // 1,500,000 ticks a second.
-        (self.0.borrow().ticks * 2 / 3) as u32
+        let both = self.0.borrow();
+        ((both.ticks - both.skipped) * 2 / 3) as u32
     }
 
     fn radio_off(&mut self) -> bool {
@@ -470,9 +597,9 @@ impl Chip for Its {
     }
 }
 
-/// The adapter's first port over USB, at this tick, on which what the computer sends comes only
+/// One of the adapter's ports over USB, at this tick, on which what the computer sends comes only
 /// now and then: once in so many ticks.
-struct Slow<'a>(&'a mut Socket, u64, u64);
+struct Slow<'a>(&'a mut dyn Usb, u64, u64);
 
 impl Usb for Slow<'_> {
     fn open(&self) -> bool {
@@ -498,6 +625,10 @@ struct After {
     low: bool,
     fought: bool,
     unready: bool,
+    /// The port's speed, its line's setting, what it says to the other end and the byte left in it,
+    /// and how many bytes it has that nobody read.
+    port: [u32; 4],
+    unread: usize,
 }
 
 impl After {
@@ -509,15 +640,25 @@ impl After {
 
 /// How long a line typed at U-Boot's prompt takes at the least, in ticks: 0.4 ms. Its characters
 /// alone take 2 ms at 115,200 baud.
-const A_LINE: u32 = 600;
+pub(super) const A_LINE: u32 = 600;
 /// And a turn of the adapter's.
-const A_TURN: u32 = 15;
+pub(super) const A_TURN: u32 = 15;
 
 /// The wire check on both ends, wired so, as `with` has them besides.
 fn tried(
     test: &str,
     wired: Wired,
     wrong: Wrong,
+    with: impl FnOnce(&mut Both) + Send + 'static,
+) -> (Result<Found>, After) {
+    tried_then(test, wired, wrong, Then::PutBack, with)
+}
+
+fn tried_then(
+    test: &str,
+    wired: Wired,
+    wrong: Wrong,
+    then: Then,
     with: impl FnOnce(&mut Both) + Send + 'static,
 ) -> (Result<Found>, After) {
     let [(board, its_board), (line, its_line), (words, its_words)] =
@@ -527,24 +668,12 @@ fn tried(
     let ends = std::thread::spawn(move || {
         let mut both = Both::new(wired, wrong);
         with(&mut both);
-        let its = Its(Rc::new(RefCell::new(both)));
-        let (mut its_chip, mut its_wire) = (its.clone(), its.clone());
-        let (mut port, mut words) = (Socket::new(its_line), Socket::new(its_words));
-        let (mut adapter, mut board) = (Adapter::default(), its_board);
+        let mut world = World::new(both, Socket::new(its_line), its_words);
+        let mut board = its_board;
         board.set_nonblocking(true).unwrap();
         let (mut typed, mut hangs) = (String::new(), false);
-        let slow = its.0.borrow().slow;
-        let mut turn = |its: &Its| {
-            for _ in 0..A_TURN {
-                its.0.borrow_mut().tick();
-            }
-            if wrong != Wrong::Silent {
-                let mut port = Slow(&mut port, its.0.borrow().ticks, slow);
-                adapter.turn(&mut its_wire, &mut port, &mut words, &mut its_chip);
-            }
-        };
         while !over.load(Ordering::Relaxed) {
-            turn(&its);
+            world.turn();
             let mut keys = [0; 64];
             let count = match board.read(&mut keys) {
                 Ok(count) => count,
@@ -563,10 +692,10 @@ fn tried(
                     }
                     b'\r' => {
                         for _ in 0..A_LINE / A_TURN {
-                            turn(&its);
+                            world.turn();
                         }
                         let line = std::mem::take(&mut typed);
-                        let said = does(&mut *its.0.borrow_mut(), &line);
+                        let said = does(&mut *world.both(), &line);
                         hangs = said.is_none();
                         said.map_or(String::new(), |said| format!("\r\n{said}{PROMPT}"))
                     }
@@ -579,13 +708,15 @@ fn tried(
                 let _ = board.write_all(said.as_bytes());
             }
         }
-        let both = its.0.borrow();
+        let both = world.both();
         After {
             words: both.words.clone(),
             wrote: both.wrote.clone(),
             low: both.low,
             fought: both.fought,
             unready: both.unready,
+            port: [both.divisor, both.line, both.modem, both.scratch],
+            unread: both.heard.len(),
         }
     });
     let on = |stream: UnixStream, log: &str| {
@@ -597,7 +728,7 @@ fn tried(
         line: on(line, "line.raw"),
         words: on(words, "words.raw"),
     };
-    let found = wires::asked(on(board, "board-wires.raw"), &mut asking);
+    let found = wires::asked(on(board, "board-wires.raw"), &mut asking, then);
     // What was asked last of the adapter was answered, so it is done.
     done.store(true, Ordering::Relaxed);
     (found, ends.join().unwrap())
@@ -794,6 +925,63 @@ fn whatever_goes_wrong_is_said_and_every_word_is_put_back() {
         let said = found.expect_err("it was found right");
         assert!(said.contains(says), "{wrong:?}: {said}");
         assert!(!said.contains("; and "), "{wrong:?}: {said}");
+        assert!(after.is_as_before(&before(*wrong)), "{wrong:?}");
+    });
+}
+
+/// For a brain the port is left on once all went right: at its speed, saying "wait", with nothing
+/// in it but the byte that was left for the guard. The three pins are the port's, and no other word
+/// is changed.
+#[test]
+fn for_a_brain_the_port_stays_on_and_says_wait() {
+    at_once(&[0x01, 0x80, 0xff], |at, byte| {
+        let test = format!("wires_left_on_{at}");
+        let then = Then::StaysOn(*byte);
+        let (found, after) = tried_then(&test, RIGHT, Wrong::Nothing, then, |_| ());
+        assert_eq!(found.map(|found| found.to_board), Ok(256));
+        assert!(!after.fought && !after.unready && !after.low);
+        assert_eq!(after.port, [1, 3, 0, u32::from(*byte)]);
+        assert_eq!(after.unread, 0);
+        let mut words = before(Wrong::Nothing);
+        for (at, word) in [
+            (CLOCKS_AT, 0x8000_0000),
+            (CLOCKS_AT + 4, 0x8000_0000),
+            (RESETS_ASSERTED_AT, 0xff85_efcc),
+            (RESETS_RELEASED_AT, 0x007a_1033),
+            (DRIVES_AT, 0x0000_0001),
+            (CARRIES_AT, 0x4413_435e),
+            (HEARS_AT, 0x3e00_0000),
+            (pad_at(61), 9),
+            (pad_at(63), 9),
+        ] {
+            assert_ne!(words.insert(at, word), Some(word), "{at:#x}");
+        }
+        assert_eq!(after.words, words);
+    });
+}
+
+/// And if anything was wrong, it is not left on.
+#[test]
+fn a_port_that_was_to_stay_on_is_put_back_if_anything_is_wrong() {
+    let all = [
+        (RIGHT, Wrong::NeverWaits, "the adapter sent all the same"),
+        (RIGHT, Wrong::FromBoard(200), "the first 200 were right"),
+        (
+            RIGHT,
+            Wrong::Stays(SECOND + SCR, 0),
+            "the byte 0xa5 was left in the port, and it has 0x00",
+        ),
+        (
+            [Some(63), Some(60), Some(61)],
+            Wrong::Nothing,
+            "to be on pin 37 alone, and the board finds it on pin 35",
+        ),
+    ];
+    at_once(&all, |at, (wired, wrong, says)| {
+        let test = format!("wires_not_left_on_{at}");
+        let (found, after) = tried_then(&test, *wired, *wrong, Then::StaysOn(0xa5), |_| ());
+        let said = found.expect_err("it was found right");
+        assert!(said.contains(says), "{wrong:?}: {said}");
         assert!(after.is_as_before(&before(*wrong)), "{wrong:?}");
     });
 }

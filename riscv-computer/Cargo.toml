@@ -18,3 +18,26 @@ sel4-capdl-initializer-types = { git = "https://github.com/seL4/rust-sel4", rev 
 
 [profile.release]
 panic = "abort"
+
+# The table at this computer's end of the brain's line is to answer in time (xtask/src/table.rs),
+# and the pretend board of its test goes through a massage bit by bit (xtask/src/tests/line.rs):
+# that test took 45 s with these unoptimized and 22 s with them optimized (2026-12-31, one run
+# each). The checks for overflow and debug assertions stay on. The repo's own workspace has the
+# brain's crates so too, and there is no Kani in this one, whose compiler has crashed on one
+# optimized.
+[profile.dev.package.xtask]
+opt-level = 1
+[profile.dev.package.tentzhen-dock]
+opt-level = 3
+[profile.dev.package.tentzhen-line-adapter]
+opt-level = 3
+[profile.dev.package.tentzhen-massage]
+opt-level = 3
+[profile.dev.package.tentzhen-touch]
+opt-level = 3
+[profile.dev.package.tentzhen-masseur]
+opt-level = 3
+[profile.dev.package.tentzhen-massage-parts]
+opt-level = 3
+[profile.dev.package.tentzhen-menu]
+opt-level = 3

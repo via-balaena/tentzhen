@@ -1362,8 +1362,43 @@ record = "2026-12-31-pico2w-line-adapter-two-wires"
 
 [[stage.claim]]
 id = "brain-for-the-board"
-says = "The brain, with the pretend table on the chip, is built for the VisionFive 2 on the verified kernel and on the debug kernel. Its description keeps to its policy for the board on the platform seL4's build lists, with its clock at the chip's timer, and the image is one U-Boot can place."
+says = "The brain, with the pretend table on the chip or at the end of a line, is built for the VisionFive 2 on the verified kernel and on the debug kernel. Its description keeps to its policy for the board on the platform seL4's build lists, with its clock at the chip's timer, and the image is one U-Boot can place."
 test = "xtask the_brain_is_built_for_the_board_under_the_board_s_policy"
+
+[[stage.claim]]
+id = "brain-line-policy"
+says = "The brain whose table is at the end of a line has a policy that is the board's but for the table: the guard alone has the second serial port, the table and the two pages it shared are gone, and the table's time in the schedule is the guard's. Neither policy holds the other's description."
+test = "tentzhen-system the_line_s_policy_is_the_board_s_with_a_port_in_the_table_s_place"
+
+[[stage.claim]]
+id = "brain-line-left-on"
+says = "For that brain the build tool leaves the second port on once the four wires were found right: at its speed, saying wait, with nothing in it but one byte left for the guard's number. The pins are the port's and no other word is changed. On a pretend board."
+test = "xtask for_a_brain_the_port_stays_on_and_says_wait"
+
+[[stage.claim]]
+id = "brain-line-put-back"
+says = "If one of four things is wrong there, a wire, a byte, the adapter's stopping or the byte left for the guard, the port and the pins are put back as they were. On a pretend board."
+test = "xtask a_port_that_was_to_stay_on_is_put_back_if_anything_is_wrong"
+
+[[stage.claim]]
+id = "brain-line-run"
+says = "The build tool's run of that brain, with the table played on the Mac, tried whole from U-Boot's prompt on a pretend board that runs the brain's panel, guard and app, the port and the wires bit by bit and the adapter's own program: a key stops hands that press on someone, and the table has the Stop within 24 ms. Then a massage goes on through all six of its apps to its end. No byte is lost, no message cut short, and none of the judge's lines is crossed. seL4 is not in it, nor how fast the board, the adapter and the Mac are."
+test = "xtask the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage"
+
+[[stage.claim]]
+id = "brain-line-breaks"
+says = "On the same pretend board nothing is started if RAM holds another image, or if the adapter doesn't stop when it is told to wait. If either of the two wires that carry bytes comes off while a hand presses, the run is over and the hands have let go within five seconds, with nobody harmed."
+test = "xtask a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run"
+
+[[stage.claim]]
+id = "brain-line-held"
+says = "The same run fails if by the table's word it was not at rest ten seconds after the key, had no Stop after it, harmed somebody or never pressed, and if the guard's longest turn is as long as its 6 ms. Tried with a table whose word is made up."
+test = "xtask a_brain_with_a_line_is_held_to_what_the_table_saw"
+
+[[stage.claim]]
+id = "brain-line-table"
+says = "The Mac's table is off until the first whole message comes: somebody lies down on it three seconds after that, however long it waited."
+test = "xtask the_table_s_clock_begins_with_the_first_message"
 
 [[stage.claim]]
 id = "brain-board-policy"

@@ -53,6 +53,7 @@ pub mod exchange;
 pub mod firmware;
 pub mod guard;
 pub mod ports;
+pub mod table;
 pub mod turns;
 pub mod uimage;
 pub mod wires;
@@ -263,6 +264,9 @@ pub enum System {
     /// The Takeover's control: the app that is taken over, in a partition that can write the
     /// guard's page for the machine too, under a policy that allows it that.
     BrainReached,
+    /// The brain with its machine at the end of a serial line (stage 3), for the board alone, which
+    /// has a second port: the guard holds it, and there is no table.
+    BrainOnALine,
 }
 
 impl System {
@@ -279,6 +283,7 @@ impl System {
             System::Brain => "brain",
             System::BrainTaken => "brain-taken",
             System::BrainReached => "brain-reached",
+            System::BrainOnALine => "brain-line",
         }
     }
 
@@ -289,7 +294,9 @@ impl System {
             System::Step3 => "tentzhen-step3",
             System::Step4 | System::Step4Turned => "tentzhen-step4",
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => "tentzhen-guard1",
-            System::Brain | System::BrainTaken | System::BrainReached => "tentzhen-brain",
+            System::Brain | System::BrainTaken | System::BrainReached | System::BrainOnALine => {
+                "tentzhen-brain"
+            }
         }
     }
 
@@ -311,6 +318,8 @@ impl System {
             // The other two are built for QEMU alone ([`System::for_the_board`]).
             (System::Brain | System::BrainTaken, _) => policy::BRAIN,
             (System::BrainReached, _) => policy::BRAIN_REACHED,
+            // And this for the board alone ([`System::for_qemu`]).
+            (System::BrainOnALine, _) => policy::BRAIN_LINE_STAR64,
         }
     }
 
@@ -356,6 +365,10 @@ impl System {
                 tentzhen_system::brain(image, sizes, machine.places(), app)
                     .map(|(spec, _)| (spec, vec![], vec![]))
             }
+            System::BrainOnALine => {
+                tentzhen_system::brain_on_a_line(image, sizes, machine.places())
+                    .map(|(spec, _)| (spec, vec![], vec![]))
+            }
         }
     }
 
@@ -386,7 +399,8 @@ impl System {
             | System::Guard1
             | System::Guard1Takeover
             | System::Brain
-            | System::BrainTaken => kernel != Kernel::WithFpu,
+            | System::BrainTaken
+            | System::BrainOnALine => kernel != Kernel::WithFpu,
         }
     }
 
@@ -399,11 +413,17 @@ impl System {
         )
     }
 
+    /// Whether it is built for QEMU: the brain with a line isn't, since QEMU's machine has one
+    /// serial port.
+    pub fn for_qemu(self) -> bool {
+        self != System::BrainOnALine
+    }
+
     /// Whether it is one of the brain's, whose runs are [`brain`]'s.
     pub fn is_the_brain_s(self) -> bool {
         matches!(
             self,
-            System::Brain | System::BrainTaken | System::BrainReached
+            System::Brain | System::BrainTaken | System::BrainReached | System::BrainOnALine
         )
     }
 
@@ -417,7 +437,8 @@ impl System {
             | System::Step4Turned
             | System::Brain
             | System::BrainTaken
-            | System::BrainReached => false,
+            | System::BrainReached
+            | System::BrainOnALine => false,
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => true,
         }
     }
@@ -498,7 +519,8 @@ impl System {
             | System::Guard1Breached
             | System::Brain
             | System::BrainTaken
-            | System::BrainReached => None,
+            | System::BrainReached
+            | System::BrainOnALine => None,
         }
     }
 
@@ -1475,6 +1497,9 @@ static BUILDING: Mutex<()> = Mutex::new(());
 
 /// Builds `system`'s image for QEMU's `kernel`.
 pub fn build(env: &Env, kernel: Kernel, system: System) -> Result<Built> {
+    if !system.for_qemu() {
+        return Err(format!("{} is built for the board alone", system.name()));
+    }
     let _one_at_a_time = BUILDING.lock().unwrap_or_else(|e| e.into_inner());
     let (image, probes, counters) = assemble(env, kernel, Machine::Virt, system)?;
     let dir = system.dir(env, kernel, Machine::Virt);

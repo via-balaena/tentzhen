@@ -7,7 +7,8 @@
 //! no other of the three. The adapter's other two only listen, so that once this one is right none
 //! of the board's can meet one that drives. Then the board's port is switched on, and bytes go both
 //! ways at 1,500,000 baud, those to the board held back by its wire first. In the end every word
-//! that was written is as it was.
+//! that was written is as it was. Or, for a brain whose guard is to have the port, it is left on
+//! ([`Then::StaysOn`]), which it is only once all of that went right.
 //!
 //! What is written is in the chip's registers alone, and gone when the power is. Where they are is
 //! Linux's `pinctrl-starfive-jh7110.c` and `pinctrl-starfive-jh7110-sys.c` (v6.18), and which
@@ -21,7 +22,7 @@ use tentzhen_line_adapter::{Status, Word};
 use crate::adapter::Asking;
 use crate::guard::{Conversation, PROMPT_WITHIN, run_and_log};
 use crate::ports::{
-    DATA, ECHO_WITHIN, FASTEST, LSR, LSR_DAMAGED, LSR_LOST, LSR_WAITS, MCR, QUEUES, QUEUES_ON,
+    DATA, ECHO_WITHIN, FASTEST, LSR, LSR_DAMAGED, LSR_LOST, LSR_WAITS, MCR, QUEUES, QUEUES_ON, SCR,
     SECOND, joined, left_off, switched_off, switched_on, word, write,
 };
 use crate::{Env, Kernel, Result};
@@ -72,6 +73,16 @@ pub const PIECE: usize = 16;
 /// How long the adapter may take to pass on what the board sent.
 const PASSED_WITHIN: Duration = Duration::from_millis(500);
 
+/// What becomes of the port and the pins once the wires were found right.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Then {
+    /// They are as they were.
+    PutBack,
+    /// The port stays on, at 1,500,000 baud, and says "wait". This byte is left in it for the
+    /// brain's guard, whose number in Hello begins with it.
+    StaysOn(u8),
+}
+
 /// What a run found: that every value a byte has went each way.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Found {
@@ -108,8 +119,9 @@ struct Before {
 }
 
 /// Tries the wires, with U-Boot at its prompt and the adapter's program running. The second port is
-/// to be off and none of the three pins driven, or nothing is written.
-pub fn ask(board: &mut Conversation, adapter: &mut Asking) -> Result<Found> {
+/// to be off and none of the three pins driven, or nothing is written. If anything goes wrong all
+/// is put back, whatever was to come `then`.
+pub fn ask(board: &mut Conversation, adapter: &mut Asking, then: Then) -> Result<Found> {
     adapter.is_there()?;
     adapter.status(Word::Board)?;
     board.typed("\x03", PROMPT_WITHIN)?;
@@ -134,8 +146,21 @@ pub fn ask(board: &mut Conversation, adapter: &mut Asking) -> Result<Found> {
     let found = found_right(board, adapter).and_then(|()| {
         on = true;
         switched_on(board, left)?;
-        talked(board, adapter, &before)
+        let found = talked(board, adapter, &before)?;
+        if let Then::StaysOn(byte) = then {
+            write(board, SECOND + SCR, byte.into())?;
+            let kept = word(board, SECOND + SCR)?;
+            if kept != u32::from(byte) {
+                return Err(format!(
+                    "the byte {byte:#04x} was left in the port, and it has {kept:#04x}"
+                ));
+            }
+        }
+        Ok(found)
     });
+    if found.is_ok() && then != Then::PutBack {
+        return found;
+    }
     // A board that hangs is asked for its prompt once, and not for each word.
     let there = match found {
         Ok(_) => Ok(()),
@@ -394,14 +419,14 @@ pub fn board(board: &Path, line: &Path, words: &Path) -> Result<Vec<String>> {
     let (env, _) = Env::new()?;
     let log = env.out.join("board-wires.raw");
     let c = Conversation::on(board, Kernel::Verified, log)?;
-    asked(c, &mut Asking::on(line, words)?).map(|found| found.lines())
+    asked(c, &mut Asking::on(line, words)?, Then::PutBack).map(|found| found.lines())
 }
 
 /// [`ask`], with what the board's port gave kept as the conversation's log, whatever came of it.
-pub fn asked(mut c: Conversation, adapter: &mut Asking) -> Result<Found> {
+pub fn asked(mut c: Conversation, adapter: &mut Asking, then: Then) -> Result<Found> {
     let log = c.log.clone();
     let mut found = None;
-    let went = ask(&mut c, adapter).map(|all| found = Some(all));
+    let went = ask(&mut c, adapter, then).map(|all| found = Some(all));
     run_and_log(went, c.end_raw(), &log)?;
     found.ok_or_else(|| "nothing was found".into())
 }

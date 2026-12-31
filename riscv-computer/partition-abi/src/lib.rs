@@ -180,7 +180,8 @@ pub const fn channel_pages(first: u64, channel: u64) -> [u64; 2] {
 /// the brain's parts, the first of its pages is at [`ARG_PAGE`], and each next one
 /// [`CHANNEL_STRIDE`] on, in the order its module here has them ([`panel`]).
 pub const ROLE_PANEL: u64 = 18;
-/// Its guard ([`guard`]), which holds a clock and no other device.
+/// Its guard ([`guard`]), which holds a clock and no other device: the machine is in a partition
+/// beside it. With the machine at the end of a serial line it is [`ROLE_LINE_GUARD`].
 pub const ROLE_GUARD: u64 = 19;
 /// Its app ([`app`]), which holds no device and no clock.
 pub const ROLE_APP: u64 = 20;
@@ -190,8 +191,17 @@ pub const ROLE_TABLE: u64 = 21;
 /// the Takeover's control it is told besides where its partition maps the guard's page for the
 /// machine ([`ARG_REACHED`]).
 pub const ROLE_APP_TAKEN: u64 = 22;
-/// What that one is told besides, or 0: in the register a clock's address is in, for the roles that
-/// have one.
+/// The guard with the machine at the end of a serial line: it holds the line's port besides
+/// ([`ARG_UART`]), and the two pages that the machine would share with it are its own
+/// ([`guard::SAID`], [`guard::ANSWER`]).
+pub const ROLE_LINE_GUARD: u64 = 23;
+/// How long after a turn of a part's began its next may, in nanoseconds: more than a partition's
+/// time in the schedule, so that it takes one turn each time it runs, and less than from there to
+/// where its time in the next round begins, by enough for a turn that began late
+/// (`tentzhen-system` holds each schedule of the brain's to it).
+pub const BRAIN_APART: u64 = 9_000_000;
+/// What [`ROLE_APP_TAKEN`] is told besides, or 0: in the register a clock's address is in, for the
+/// roles that have one.
 pub const ARG_REACHED: usize = 4;
 /// How many pages the stack of each of the brain's parts has. By the sizes the compiler gives of
 /// each function's part of the stack, added along the longest chain of calls, the table's needs

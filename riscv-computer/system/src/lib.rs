@@ -65,6 +65,12 @@ pub const PAGE: u64 = 1 << PAGE_BITS;
 /// device tree (QEMU 11.1.3, 2026-12-02), and the board's, `serial@10000000` in seL4's tree for the
 /// Star64 (`tools/dts/star64.dts`, at 3338f802).
 pub const UART_PADDR: u64 = 0x1000_0000;
+/// The board's second serial port, UART1, which the brain's guard has for its line to a machine:
+/// `serial@10010000`, `reg = <0x00 0x10010000 0x00 0x10000>`, in seL4's tree for the Star64
+/// (`tools/dts/star64.dts`, at 3338f802), where it is `disabled`. It is off until something
+/// switches it on, which the build tool has U-Boot do (`docs/machine-dock.md`, "The second serial
+/// port").
+pub const LINE_PADDR: u64 = 0x1001_0000;
 /// Where QEMU's `virt` has its Goldfish clock (`rtc@101000`, in the device tree QEMU 11.1.3 gives
 /// seL4's build): the pump guard's pump side's time there (`tentzhen-goldfish-rtc`).
 pub const RTC_PADDR: u64 = 0x10_1000;
@@ -1722,12 +1728,40 @@ pub fn step4_showing(
 /// is a stop at the table in the same round.
 pub const BRAIN_TICKS: [(u8, u64); 4] = [(1, 1), (2, 1), (3, 2), (4, 2)];
 const _: () = assert!(BRAIN_TICKS[0].0 != policy::INITIALIZER_DOMAIN);
+/// The same with the machine at the end of a serial line ([`brain_on_a_line`]): the panel's, the
+/// guard's and the app's. The table is not on the chip, and its time is the guard's.
+pub const BRAIN_LINE_TICKS: [(u8, u64); 3] = [(1, 1), (2, 3), (3, 2)];
+const _: () = assert!(BRAIN_LINE_TICKS[0].0 != policy::INITIALIZER_DOMAIN);
+/// How long a kernel tick is, in nanoseconds: two milliseconds (`KernelTimerTickMS`, which seL4's
+/// configurations for both machines leave at its default).
+pub const TICK: u64 = 2_000_000;
+// A part takes one turn each time it runs, and one that began late in its time still takes its next
+// where its next time begins.
+const _: () = {
+    assert!(one_turn_a_round(&BRAIN_TICKS) && one_turn_a_round(&BRAIN_LINE_TICKS));
+};
+
+/// Whether each part's time in the schedule is shorter than [`abi::BRAIN_APART`], and the round is
+/// longer than that by a tick at the least.
+const fn one_turn_a_round(turns: &[(u8, u64)]) -> bool {
+    let (mut at, mut round, mut longest) = (0, 0, 0);
+    while at < turns.len() {
+        let time = turns[at].1 * TICK;
+        round += time;
+        if time > longest {
+            longest = time;
+        }
+        at += 1;
+    }
+    longest < abi::BRAIN_APART && abi::BRAIN_APART + TICK <= round
+}
+
 /// The priority of the brain's threads, each alone in its domain but for the Takeover's.
 pub const BRAIN_PRIORITY: u8 = 100;
 /// Where the diaries of the panel, the guard, the app and the table are in QEMU's memory, a page
 /// after another: at fixed addresses, so that whoever looks from outside finds them. It is where
 /// step 1 puts a page of partition a's ([`Places::a_page`]). They are in that place on the board
-/// too, where nobody looks.
+/// too, where nobody looks. With the machine at the end of a line there is no table's.
 pub const BRAIN_DIARIES: u64 = VIRT.a_page;
 
 /// Who is in the brain's app's partition.
@@ -1774,8 +1808,11 @@ enum BrainTries {
 pub struct BrainLayout {
     /// Where the panel maps the serial port.
     pub uart: u64,
+    /// Where the guard maps the port of its line to the machine, or 0 when the machine is in a
+    /// partition beside it.
+    pub line: u64,
     /// Where each part's first page is, and its clock, or 0 for the app, in [`BRAIN_TICKS`]'s
-    /// order.
+    /// order. Both are 0 for the table when it is no part of the system.
     pub pages: [u64; 4],
     pub clocks: [u64; 4],
     /// The Takeover's tries, in the order of their priorities, for that system alone.
@@ -1797,21 +1834,55 @@ pub fn brain(
     places: &Places,
     app: BrainApp,
 ) -> Result<(InputSpec, BrainLayout), String> {
+    brain_with(image, sizes, places, app, false)
+}
+
+/// The same brain with the machine at the end of a serial line (`docs/machine-dock.md`, "The brain,
+/// with the table down a wire"), for the board alone, which has a second port: its panel, its guard
+/// and its app, and no table. The guard holds the line's port ([`LINE_PADDR`]), and no other part
+/// does. What it says to the machine and what the machine answers are two pages of the guard's own,
+/// which no other maps, and it has the table's time in the schedule ([`BRAIN_LINE_TICKS`]).
+/// Everything else each of the three has is as in [`brain`].
+pub fn brain_on_a_line(
+    image: &Image,
+    sizes: &Sizes,
+    places: &Places,
+) -> Result<(InputSpec, BrainLayout), String> {
+    brain_with(image, sizes, places, BrainApp::Honest, true)
+}
+
+fn brain_with(
+    image: &Image,
+    sizes: &Sizes,
+    places: &Places,
+    app: BrainApp,
+    on_a_line: bool,
+) -> Result<(InputSpec, BrainLayout), String> {
     let mut b = Builder {
         objects: Vec::new(),
     };
     let uart = b.frame("uart", Some(UART_PADDR), no_fill());
+    let line = on_a_line.then(|| b.frame("line", Some(LINE_PADDR), no_fill()));
     let clock = b.frame("clock", Some(places.clock), no_fill());
+    // By their names the policy tells whose the last two are.
+    let [said, answer] = match on_a_line {
+        true => ["guard_said", "guard_answer"],
+        false => ["said", "answer"],
+    };
     let [order, wheel, shown, look, said, answer, ask, canvas] = [
-        "order", "wheel", "shown", "look", "said", "answer", "ask", "canvas",
+        "order", "wheel", "shown", "look", said, answer, "ask", "canvas",
     ]
     .map(|name| b.frame(name, None, no_fill()));
     let person: Vec<ObjectId> = (0..abi::PERSON_PAGES)
         .map(|i| b.frame(format!("person_{i}"), None, no_fill()))
         .collect();
     let parts = ["panel_", "guard_", "app_", "table_"];
+    let turns: &[(u8, u64)] = match on_a_line {
+        true => &BRAIN_LINE_TICKS,
+        false => &BRAIN_TICKS,
+    };
     let mut diaries = Vec::new();
-    for (prefix, at) in parts.iter().zip(0..) {
+    for (prefix, at) in parts[..turns.len()].iter().zip(0..) {
         let paddr = Some(places.a_page + at * PAGE);
         diaries.push(b.frame(format!("{prefix}diary"), paddr, no_fill()));
     }
@@ -1849,7 +1920,8 @@ pub fn brain(
     let mut guard_pages = vec![
         (abi::guard::ORDER, page(order, false)),
         (abi::guard::ASK, page(ask, false)),
-        (abi::guard::ANSWER, page(answer, false)),
+        // What comes down the line the guard puts there itself.
+        (abi::guard::ANSWER, page(answer, on_a_line)),
         (abi::guard::SHOWN, page(shown, true)),
         (abi::guard::LOOK, page(look, true)),
         (abi::guard::SAID, page(said, true)),
@@ -1866,15 +1938,9 @@ pub fn brain(
     ];
     app_pages.extend(persons(abi::app::PERSON, false));
     let mut app_pages = placed(app_pages)?;
-    let mut table_pages = placed(vec![
-        (abi::table::SAID, page(said, false)),
-        (abi::table::ANSWER, page(answer, true)),
-        (abi::table::DIARY, page(diaries[3], true)),
-    ])?;
     // What is told in a4 is the last of a partition's.
     panel_pages.push(clock_page(false));
     guard_pages.push(clock_page(places.clock_written));
-    table_pages.push(clock_page(false));
     if app == BrainApp::Reaches {
         app_pages.push(page(said, true));
     }
@@ -1894,7 +1960,7 @@ pub fn brain(
         stack: abi::BRAIN_STACK_PAGES,
     };
     let last = |pages: &[Extra]| Some(pages.len() - 1);
-    let [panel_in, guard_in, app_in, table_in] = BRAIN_TICKS.map(|(domain, _)| domain);
+    let [panel_in, guard_in, app_in] = [0, 1, 2].map(|part: usize| turns[part].0);
 
     let threads = vec![thread("main", abi::ROLE_PANEL, last(&panel_pages))];
     let (_, uart_at, panel) = partition(
@@ -1906,13 +1972,17 @@ pub fn brain(
         &panel_pages,
         panel_in,
     )?;
-    let threads = vec![thread("main", abi::ROLE_GUARD, last(&guard_pages))];
-    let (_, _, guard) = partition(
+    let role = match line {
+        Some(_) => abi::ROLE_LINE_GUARD,
+        None => abi::ROLE_GUARD,
+    };
+    let threads = vec![thread("main", role, last(&guard_pages))];
+    let (_, line_at, guard) = partition(
         &mut b,
         parts[1],
         image,
         threads,
-        None,
+        line,
         &guard_pages,
         guard_in,
     )?;
@@ -1947,19 +2017,19 @@ pub fn brain(
         }
     };
     let (_, _, app_at) = partition(&mut b, parts[2], image, threads, None, &app_pages, app_in)?;
-    let threads = vec![thread("main", abi::ROLE_TABLE, last(&table_pages))];
-    let (_, _, table) = partition(
-        &mut b,
-        parts[3],
-        image,
-        threads,
-        None,
-        &table_pages,
-        table_in,
-    )?;
-
-    let every = [&panel, &guard, &app_at, &table];
-    for (prefix, at) in parts.iter().zip(every) {
+    let mut every = vec![panel, guard, app_at];
+    if let (Some(&diary), Some(&(table_in, _))) = (diaries.get(3), turns.get(3)) {
+        let mut pages = placed(vec![
+            (abi::table::SAID, page(said, false)),
+            (abi::table::ANSWER, page(answer, true)),
+            (abi::table::DIARY, page(diary, true)),
+        ])?;
+        pages.push(clock_page(false));
+        let threads = vec![thread("main", abi::ROLE_TABLE, last(&pages))];
+        let (_, _, table) = partition(&mut b, parts[3], image, threads, None, &pages, table_in)?;
+        every.push(table);
+    }
+    for (prefix, at) in parts.iter().zip(&every) {
         let apart = (0..)
             .zip(at)
             .all(|(i, &page)| page == at[0] + i * abi::CHANNEL_STRIDE);
@@ -1976,22 +2046,28 @@ pub fn brain(
             tcb: format!("app_tcb_{name}"),
             role,
             at: match tries {
-                BrainTries::Look => app_at[0],
+                BrainTries::Look => every[2][0],
                 BrainTries::Port => uart_at,
                 BrainTries::Clock => KERNEL_WINDOW + places.clock,
                 BrainTries::Nowhere => 0,
             },
         })
         .collect();
-    let end = |at: &Vec<u64>| at[at.len() - 1];
+    let (mut pages, mut clocks) = ([0; 4], [0; 4]);
+    for (part, at) in every.iter().enumerate() {
+        (pages[part], clocks[part]) = (at[0], at[at.len() - 1]);
+    }
+    // The app has none.
+    clocks[2] = 0;
     let layout = BrainLayout {
         uart: uart_at,
-        pages: every.map(|at| at[0]),
-        clocks: [end(&panel), end(&guard), 0, end(&table)],
+        line: line_at,
+        pages,
+        clocks,
         attempts,
     };
     let mut spec = b.finish(sizes)?;
-    schedule(&mut spec, &BRAIN_TICKS);
+    schedule(&mut spec, turns);
     Ok((spec, layout))
 }
 

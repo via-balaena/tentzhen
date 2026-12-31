@@ -214,7 +214,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 5009
+lines = 5074
 
 [[entry]]
 id = "nine-p-layout"
@@ -302,7 +302,7 @@ code = [
     "firmware/menu/src/screen.rs",
     "firmware/pages/src/lib.rs",
 ]
-lines = 2070
+lines = 2088
 
 [[entry]]
 id = "pretend-machines"
@@ -406,7 +406,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2715
+lines = 2765
 
 [[entry]]
 id = "riscv-computer-build"
@@ -442,12 +442,16 @@ and for the brain that docks to machines types the keys of the person at its ter
 panel's screen, and takes from QEMU's memory what each part wrote of itself in its diary, by which \
 it says how long a stop took and whether anyone was harmed, and over the board's serial port \
 goes by the screen alone (tested against a pretend board that runs the brain's parts; what ran on \
-the board is in docs/machine-dock.md, "The brain, built for the board") (brain.rs), \
+the board is in docs/machine-dock.md, "The brain, built for the board"), or, for the brain whose \
+guard has the second port, plays the table at the other end of that line and takes from it when a \
+stop came and whether anyone was harmed (tested against a pretend board, port, wires and adapter; \
+it has not run on the board) (brain.rs, table.rs), \
 and asks the board's chip at U-Boot's prompt what its first two serial ports are, for which it \
 switches the second on and off again (tested against a pretend board; what it found on the board \
 is in docs/machine-dock.md, "The second serial port") (ports.rs), \
 and tries from the same prompt the wires between that port and the line adapter, for which it has \
-the port's pins drive once it has found the adapter's wire by listening, and puts them back \
+the port's pins drive once it has found the adapter's wire by listening, and puts them back, or \
+leaves the port on for that brain \
 (tested against a pretend board and adapter; what it found on the board is in docs/machine-dock.md, \
 "A Pico 2 W as the adapter") (wires.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
@@ -482,11 +486,12 @@ code = [
     "riscv-computer/xtask/src/lib.rs",
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/ports.rs",
+    "riscv-computer/xtask/src/table.rs",
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 6455
+lines = 6922
 
 [[entry]]
 id = "board-firmware"
@@ -599,6 +604,6 @@ code = [
 ]
 
 [count]
-unproved = 22795
+unproved = 23395
 proved = 457
 proof = 2445

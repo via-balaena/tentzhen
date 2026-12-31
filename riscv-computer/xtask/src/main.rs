@@ -6,7 +6,7 @@ use xtask::{Env, Kernel, System};
 
 const USAGE: &str = "usage: cargo xtask <command>
            [step0 | step1 | step3 | step4 | step4-turned | guard1 | guard1-takeover |
-            guard1-breached | brain | brain-taken | brain-reached],
+            guard1-breached | brain | brain-taken | brain-reached | brain-line],
        step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
@@ -44,6 +44,9 @@ const USAGE: &str = "usage: cargo xtask <command>
            brain-reached, on the verified kernel alone: the Takeover's control, whose app can
            write the guard's page for the machine; it passes when the run goes on after the
            key
+           brain-line, the brain whose guard has a second serial port to its machine, is for
+           board and board-debug alone, since QEMU's machine has one port: board-brain-line
+           runs it
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
@@ -70,7 +73,8 @@ const USAGE: &str = "usage: cargo xtask <command>
            target/xtask/star64/verified/guard1/image.uimage; its Takeover's:
            target/xtask/star64/verified/guard1-takeover/image.uimage; the Takeover's
            control's: target/xtask/star64/verified/guard1-breached/image.uimage; the brain's:
-           target/xtask/star64/verified/brain/image.uimage); it loads nothing
+           target/xtask/star64/verified/brain/image.uimage; and the brain's with a line:
+           target/xtask/star64/verified/brain-line/image.uimage); it loads nothing
   board-debug  the same on the debug kernel (under target/xtask/star64/debug), but for the
            Takeover's control, which is not built for it
   board-check <system> <verified | debug> <file>
@@ -126,6 +130,18 @@ const USAGE: &str = "usage: cargo xtask <command>
            and the guard's. It loads nothing. Before the start it has U-Boot write one word of
            the chip's reset controller, as board-guard does, and starts nothing where
            board-guard starts nothing
+  board-brain-line <serial port> <the line's serial port> <the second serial port>
+           with the image of the brain whose guard has a line, as board brain-line last built it,
+           in the board's RAM at 0xa0000000 and U-Boot at its prompt, and the Pico 2 W and its
+           wires as board-wires has them: find the wires right as board-wires does, leave the
+           second port on, start the brain, and play the massage table to it over the line, for
+           about three minutes. The brain is worked as board-brain works it. It prints what
+           board-brain does, and when the table had the Stop after the key, how hard anybody was
+           pressed on, whether anybody was harmed, and how the line went. What went over the line
+           is kept as brain-line.txt beside the image. It loads nothing. It has U-Boot write what
+           board-guard and board-wires do, and the byte the second port keeps for its owner,
+           0x1001001c; if a wire isn't right it puts all but the timer's word back, and it starts
+           nothing then, nor where board-guard starts nothing
   board-wires <serial port> <the line's serial port> <the second serial port>
            with U-Boot at its prompt on the first, and on the other two a Raspberry Pi Pico 2 W
            that runs pico/line-adapter, with its GP4, GP5, GP6 and a ground wired to pins 37, 35,
@@ -151,10 +167,10 @@ const USAGE: &str = "usage: cargo xtask <command>
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
-    // The first asks the chip, and no system of ours is in it. The second is the brain's alone. The
-    // others ask a Pico.
+    // The first asks the chip, and no system of ours is in it. The next two are the brain's alone.
+    // The others ask a Pico.
     let named = match command.as_str() {
-        "board-ports" | "board-brain" | "board-wires" | "adapter-test" => None,
+        "board-ports" | "board-brain" | "board-brain-line" | "board-wires" | "adapter-test" => None,
         _ => args.next(),
     };
     let system = match named.as_deref() {
@@ -169,6 +185,7 @@ fn main() -> ExitCode {
         Some("brain") => System::Brain,
         Some("brain-taken") => System::BrainTaken,
         Some("brain-reached") => System::BrainReached,
+        Some("brain-line") => System::BrainOnALine,
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
@@ -314,10 +331,14 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
-        "board-wires" => match (args.next(), args.next(), args.next()) {
+        "board-wires" | "board-brain-line" => match (args.next(), args.next(), args.next()) {
             (Some(board), Some(line), Some(words)) => {
                 let [board, line, words] = [&board, &line, &words].map(std::path::Path::new);
-                xtask::wires::board(board, line, words).map(|lines| print(&lines))
+                let run = match command.as_str() {
+                    "board-wires" => xtask::wires::board,
+                    _ => xtask::brain::line,
+                };
+                run(board, line, words).map(|lines| print(&lines))
             }
             _ => {
                 eprintln!("{USAGE}");

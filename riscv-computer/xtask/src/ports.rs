@@ -51,6 +51,8 @@ pub const QUEUES: u64 = 0x08;
 pub const LCR: u64 = 0x0c;
 pub const MCR: u64 = 0x10;
 pub const LSR: u64 = 0x14;
+/// The scratch register, which keeps a byte and does nothing with it.
+pub const SCR: u64 = 0x1c;
 /// How the port is, how many bytes wait to be sent, and how many that were received wait: three
 /// words in a row, each 0 on a port made without them.
 pub const LEVELS: u64 = 0x7c;

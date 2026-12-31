@@ -164,7 +164,7 @@ pub fn qemu_args(built: &Built) -> Vec<OsString> {
 pub struct Conversation {
     /// QEMU, in a run on it.
     child: Option<Child>,
-    to_port: Box<dyn std::io::Write>,
+    to_port: Box<dyn std::io::Write + Send>,
     from_port: mpsc::Receiver<(Instant, Vec<u8>)>,
     pub line: Line,
     /// Reads that are whole and that [`Conversation::asked`] hasn't given yet, each with when its
@@ -225,7 +225,7 @@ impl Conversation {
     /// `from`.
     pub fn over(
         child: Option<Child>,
-        to_port: impl std::io::Write + 'static,
+        to_port: impl std::io::Write + Send + 'static,
         mut from: impl std::io::Read + Send + 'static,
         kernel: Kernel,
         log: PathBuf,
@@ -636,7 +636,8 @@ pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
             | System::Step4Turned
             | System::Brain
             | System::BrainTaken
-            | System::BrainReached,
+            | System::BrainReached
+            | System::BrainOnALine,
             _,
         ) => Err(
             "board-guard runs the guard, its Takeover and the Takeover's control, and no other \
@@ -655,17 +656,32 @@ pub const PROMPT_WITHIN: Duration = Duration::from_secs(20);
 /// ([`timer_out_of_reset`]); and U-Boot is to have copied its device tree to where `bootm` is
 /// given it ([`fdt_moved`]). Or nothing is started.
 pub(crate) fn board_start(c: &mut Conversation, image: &[u8]) -> Result<()> {
-    board_start_with(c, image, true)
+    board_start_with(c, image, true, |_| Ok(()))
+}
+
+/// [`board_start`], with `last` once everything else is ready, right before the image is started.
+/// If that goes wrong nothing is.
+pub(crate) fn board_start_after(
+    c: &mut Conversation,
+    image: &[u8],
+    last: impl FnOnce(&mut Conversation) -> Result<()>,
+) -> Result<()> {
+    board_start_with(c, image, true, last)
 }
 
 /// [`board_start`] for a system that reads no clock: the chip's timer is left as it is, and
 /// U-Boot is given no word to write. What it is given still writes RAM: `fdt move` copies its
 /// device tree, and `bootm` the image.
 pub(crate) fn board_start_untimed(c: &mut Conversation, image: &[u8]) -> Result<()> {
-    board_start_with(c, image, false)
+    board_start_with(c, image, false, |_| Ok(()))
 }
 
-fn board_start_with(c: &mut Conversation, image: &[u8], timer: bool) -> Result<()> {
+fn board_start_with(
+    c: &mut Conversation,
+    image: &[u8],
+    timer: bool,
+    last: impl FnOnce(&mut Conversation) -> Result<()>,
+) -> Result<()> {
     if image.is_empty() {
         return Err("the image built is empty: nothing was started".into());
     }
@@ -685,6 +701,7 @@ fn board_start_with(c: &mut Conversation, image: &[u8], timer: bool) -> Result<(
         timer_out_of_reset(c)?;
     }
     fdt_moved(&fdt, &c.typed(&fdt, PROMPT_WITHIN)?)?;
+    last(c).map_err(|e| format!("{e}: nothing was started"))?;
     c.send(bootm.as_bytes())
 }
 

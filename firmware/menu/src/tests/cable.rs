@@ -30,7 +30,7 @@ use crate::cable::{Cable, Lost, Port, TURN};
 use crate::guard::Place;
 use crate::outside::{AppPages, AppPart, TablePages, TablePart};
 use crate::panel::{CLEAN, Damaged, NEXT};
-use crate::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart};
+use crate::parts::{GuardPages, GuardPart, LINE as SAYS_LINE, PERSON_PAGES, PanelPages, PanelPart};
 use crate::world::ROUND;
 
 /// A page, as each of the two that share it has it.
@@ -459,8 +459,9 @@ impl<'m, 'a> Board<'m, 'a> {
             model.line.works
         };
         let (guard, pages, cable, port) = &mut self.guard;
-        cable.turn(port, pages, |port, pages| {
+        cable.turn(port, pages, |port, pages, counts| {
             port.model.borrow_mut().passes(works);
+            guard.line = Some(counts);
             guard.turn(port.now() / 1_000, pages);
         });
         let (app, pages) = &mut self.app;
@@ -472,6 +473,18 @@ impl<'m, 'a> Board<'m, 'a> {
         while self.round < until {
             self.round(&[]);
         }
+    }
+
+    /// What the screen says of the line, while nothing runs: how often the port lost bytes, and
+    /// how many messages were cut.
+    fn says_of_the_line(&self) -> [u32; 2] {
+        let row = self.terminal.cells[crate::screen::HEIGHT - 2];
+        let row = std::str::from_utf8(&row).unwrap();
+        let says = row
+            .strip_prefix(std::str::from_utf8(SAYS_LINE).unwrap())
+            .unwrap();
+        let (lost, cut) = says.split_once("; messages cut").unwrap();
+        [lost, cut].map(|count| count.trim().parse().unwrap())
     }
 
     /// Whether the run is on for so long, with the key for the next part every five seconds.
@@ -558,6 +571,11 @@ fn massage(line: Line, person: u64) -> Came {
         board.round(&[Ok(b'z')]);
         board.go(500);
         assert!(!model.borrow().table.diary.run);
+        // The screen is drawn a few cells at a time.
+        board.go(1_000);
+        let [lost, unsent] = board.says_of_the_line();
+        let counts = board.guard.2.counts;
+        assert_eq!([lost, unsent], [counts.lost, counts.unsent], "{line:?}");
         let stopped = model.borrow().stopped.unwrap();
         How::WentOn {
             key: (stopped - at) / US,
@@ -701,6 +719,16 @@ fn a_line_that_fails_ends_the_run_and_none_begins_by_itself() {
         board.go(1_000);
         assert_eq!(board.panel.0.shown.place, Place::Ready, "{wrong:?}");
         assert!(!model.borrow().table.diary.run, "{wrong:?}");
+        // And the screen says what of it the port could tell.
+        let [lost, unsent] = board.says_of_the_line();
+        assert_eq!(
+            [lost > 0, unsent > 0],
+            [
+                matches!(wrong, Wrong::NoWire | Wrong::Babbles),
+                *wrong == Wrong::Jammed
+            ],
+            "{wrong:?}: {lost} {unsent}"
+        );
     });
 }
 
@@ -764,6 +792,6 @@ fn a_clock_that_goes_back_ends_the_turn() {
     let model = model(&memory, AS_PLANNED, 1);
     let mut board = Board::new(&memory, &model);
     let (guard, pages, cable, _) = &mut board.guard;
-    cable.turn(&mut Back(1_000), pages, |_, pages| guard.turn(12, pages));
+    cable.turn(&mut Back(1_000), pages, |_, pages, _| guard.turn(12, pages));
     assert_eq!((guard.diary.turns, cable.counts.unsent), (1, 1));
 }

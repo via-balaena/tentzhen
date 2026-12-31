@@ -1,8 +1,8 @@
 # A brain that docks to machines
 
 **Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed"). Of
-the stages below, the first is written, and the second is begun: its parts run on the Mac, in one
-program with pretend machines ("What is built"). No brain and no machine is built.** Every other
+the stages below, the first is written, the second runs on QEMU, and the third is begun: the brain
+ran on the VisionFive 2 once, with a pretend table on its chip. No machine is built.** Every other
 claim here is `unknown` until a stage earns it a grade (`verification.md`). It rests on what project
 #7 has shown so far (`riscv-computer.md`, "Step 4 has begun"), and it is part of that project.
 
@@ -518,8 +518,8 @@ before, until one is missed.
 **What it doesn't show.** The plan's own numbers are guesses, but for the 0.6 ms, which is the
 guard's longest turn on QEMU. A real adapter and the Mac have since taken less than the plan has
 ("A Pico 2 W as the adapter"). How long the board's guard and a look at its port take there is
-`unknown`. A real line's noise is not in it. The guard's end has not run on seL4, where
-the schedule is still the one with the table on the chip.
+`unknown`. A real line's noise is not in it. The guard's end has not run on seL4 yet ("The brain,
+with the table down a wire").
 
 ## The brain, built for the board
 
@@ -583,6 +583,56 @@ type, so two ends built from different shapes notice. Hello's version does that.
 of the layout as written in words, so a changed layout is a new version. It is seen only while Stop,
 Status and "who are you" stay as they are, since those come before a Hello.
 
+## The brain, with the table down a wire
+
+The rest of stage 3 (2026-12-31): the table is no longer on the chip. The guard has the board's
+second port, and the Mac plays the table at the other end, through the Pico. It is written, built
+and tried on the Mac. It has not run on the board.
+
+**What is different on the board.** Three parts take turns and not four: in each 12 ms the panel has
+2, the guard 6 and the app 4. The guard maps the second port's registers where it had the table's
+pages, and nobody else does. QEMU's machine has one serial port, so this guard first runs on seL4 on
+the board itself. A part takes its next turn 9 ms after its last began, or later, and not 6: with 6
+ms of its own a guard would else take two in some rounds.
+
+**Who switches the port on.** The build tool, from U-Boot's prompt, once the image in RAM is known
+to be the one that was built. It finds the four wires right as `board-wires` does, and then leaves
+the port on, saying "wait". If anything is wrong it puts the port and the pins back and starts
+nothing.
+
+**Where the two numbers in Hello begin.** The table's is four bytes from the Mac's own source of
+random ones. The board has no such source. So the build tool leaves a byte in the port, in a
+register that does nothing but keep one, and the guard's number begins with it. The rest is the
+guard's clock. The byte comes from the Mac's clock, another every 64 s and the same again after four
+and a half hours. Two starts that far apart, to the minute, can begin with one number.
+
+**The Mac's table is the pretend one,** with its person and its judge, in a program and not on the
+chip. So a run says whether anybody was harmed, by the table's own word, which the run with the
+table on the chip could not.
+
+| what | grade | shown by |
+|---|---|---|
+| The brain with a line is built for the board on both kernels, under a policy of its own, and for QEMU not at all | `tested` | `the_brain_is_built_for_the_board_under_the_board_s_policy` |
+| That policy is the board's with the second port in the place of the table and its pages, and neither holds the other's description | `tested` | `the_line_s_policy_is_the_board_s_with_a_port_in_the_table_s_place` |
+| After the wire check the port stays on and says "wait", with nothing in it but the byte that was left, or all is put back if anything was wrong | `tested` | `for_a_brain_the_port_stays_on_and_says_wait`, `a_port_that_was_to_stay_on_is_put_back_if_anything_is_wrong` |
+| The whole run on a pretend board, from U-Boot's prompt on: a key stops the hands, and then a massage goes on through all six apps to its end. No byte is lost, and nobody is harmed | `tested` | `the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage` |
+| Another image in RAM, or a wire that isn't right, and nothing is started. With either of the two wires that carry bytes off while a hand presses, the hands let go and the run is over | `tested` | `a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run` |
+| A run fails if the table wasn't at rest ten seconds after the key, had no Stop after it, harmed anybody or never pressed | `tested` | `a_brain_with_a_line_is_held_to_what_the_table_saw` |
+
+The pretend board has the brain's own panel, guard and app, the port and the wires bit by bit, and
+the adapter's own program. The guard reaches the port with the driver it has on the board, and finds
+it as the wire check left it. The other side is the build tool as it is.
+
+`cargo xtask board-brain-line` is that run. It says when the table had the Stop after the key, how
+hard anybody was pressed on, and how the line went, and keeps every byte of it with its time. The
+screen says how many bytes the guard's port lost and how many of its messages were cut short.
+
+**What it doesn't show.** seL4 is not in it, nor how long the board's guard and a look at its port
+take. Nor is this computer's speed: the pretend board's clock stands while the Mac thinks. By hand,
+on a MacBook Pro that was doing little else, the table took 0.06 ms to answer at the longest, in two
+runs of 13,334 messages each. With the adapter's 0.37 ms that is far from the 7 it has. A busy Mac
+is `unknown`.
+
 ## The stages
 
 Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the board").
@@ -621,8 +671,9 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 ## Open
 
 - **The second serial port (stage 3).** It can be had on the board's 40-pin header, holds 16 bytes
-  each way, and is off until something switches it on ("The second serial port", above). Its RTS on
-  pin 38 has not been tried.
+  each way, and is off until something switches it on ("The second serial port", above). Its three
+  pins carried bytes both ways in one run, RTS among them ("A Pico 2 W as the adapter"). How soon
+  the Pico stops when the board says "wait" is `unknown`.
 - **How fast the line has to be (stage 3).** The brain hears only the answer to the last message it
   sent, and the guard's next turn comes 12 ms after the last. In a massage a target is 277 bytes on
   the line, its answer 237 and Hello 743 (`a_target_and_its_answer_are_too_long_for_a_slow_line`).
@@ -644,15 +695,12 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   on the Mac"). A Pico 2 W by itself does the first, and leaves the Mac's program over 6 ms of the
   second ("A Pico 2 W as the adapter"). On the wires to the board bytes went whole both ways. How
   long the two take there is `unknown`, and so it is with a busy Mac.
-- **A part's turn is to come once in a round (stage 3).** A part takes its next turn 6 ms after its
-  last began, or later. That is longer than any part's time now. A guard with 6 ms of each round, as
-  the line needs, would take two turns in some of them, so that number has to grow with it.
-- **Where the two numbers in Hello begin (stages 3 and 4).** Each has to begin anew at each start,
-  from something random or something stored, and neither end has a source for it yet. On the board
-  the brain's clock begins at nothing each time, so its number would be about the same at each
-  start, which does no harm only while the pretend table starts with it. The machine's is the one
-  that keeps it still: with the number it had before, an old talk that the line says again moves it,
-  whatever the brain's number is. The brain's keeps what the brain believes true
+- **Where the two numbers in Hello begin (stage 4 and later).** Each has to begin anew at each
+  start, from something random or something stored. With the Mac at the line both do ("The brain,
+  with the table down a wire"). A machine's own end has no source for it yet, nor has a brain that
+  starts by itself: its clock begins at nothing each time. The machine's is the one that keeps it
+  still: with the number it had before, an old talk that the line says again moves it, whatever the
+  brain's number is. The brain's keeps what the brain believes true
   (`with_its_number_the_same_again_an_old_answer_ends_its_stops`).
 - **The times (stage 2):** how long a target holds, how long the panel's count may stand still, and
   how long the keys must be quiet. Shorter stops sooner; too short, and one lost message ends the
