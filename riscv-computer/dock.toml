@@ -1522,7 +1522,12 @@ test = "xtask a_controller_s_trial_is_held_to_the_plan"
 
 [[stage.claim]]
 id = "controller-alone-on-the-pico"
-says = "On a Pico 2 W by itself, with a brain inside it, the lights' pins go off as the plan has it when the program hangs, its time stands still, the plug's pin reads open, the brain falls silent, the watchdog is off, the crystal stops or the ring does, ten times each, and its number is another at each of 90 starts."
+says = "On a Pico 2 W by itself, with a brain inside it, the lights' pins go off as the plan has it when the program hangs, its time stands still, the plug's pin reads open, the brain falls silent, the watchdog is off or the ring stops, ten times each, and its number is another at each of 90 starts."
+record = "2026-12-31-pico2w-controller-alone"
+
+[[stage.claim]]
+id = "controller-crystal-on-the-pico"
+says = "On the same, the lights' pins go off within 21 ms when the crystal stops. The one run that tried it lost its own time in each of ten tries, and shows nothing of it."
 
 [[stage.claim]]
 id = "controller-on-the-bench"

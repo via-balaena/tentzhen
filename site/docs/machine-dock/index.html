@@ -616,8 +616,7 @@ pump, since the brain has a file and an app for one. It has no motors yet: a lig
 carriage's would turn, and another while the pump's would.</p>
 <p>Its program is ours, in Rust: <code>firmware/controller</code>, which needs no chip, and <code>pico/controller</code>,
 which joins it to one. It keeps the dock's rules with the code that Kani checked (<code>firmware/dock</code>),
-and it is one loop that waits for nothing. <strong>It has run on a chip only within the trial below,
-twice, with its lights off throughout.</strong></p>
+and it is one loop that waits for nothing. <strong>It has run on a chip only within the trial below.</strong></p>
 <p><strong>Two clocks watch each other.</strong> The plan asks that the lights go out when the program hangs, and
 when its clock stops. The program and its time run off the board's crystal. The chip's watchdog
 turns every pin off when it isn't set again in time. As a rule it runs off the crystal as well, and
@@ -675,11 +674,10 @@ from the first act, as in the adapter (<code>the_controller_has_no_radio_in_it</
 coming, and a circuit cuts the motors' power when it stops, whatever stopped it (<a href="../prior-art/index.html"><code>prior-art.md</code></a>,
 "One brain, many machines"). That rests on no clock of the chip's at all, and takes a few parts.
 Whether a motor is to have one is stage 5's to settle.</p>
-<p><strong>What this doesn't show.</strong> The chip is made up, from its datasheet: that the real one has its two
-clocks so far apart, that its pins go off when the watchdog ends a program whose crystal has
-stopped, and how long a turn of the loop takes with the lights on are each <code>unknown</code> until it runs.
-With them off, a turn took 191 microseconds at the longest in the trial's first two runs, by the
-chip's own clock (lab log, entries 112 and 115), and with more than 213 the chip may lose a byte. A
+<p><strong>What this doesn't show.</strong> The chip is made up, from its datasheet. What the real one does when
+each of these fails is the trial's to say, below, and it hasn't yet said what comes of a crystal
+that stops. A turn took 191 microseconds at the longest in the trial's runs, by the chip's own clock
+(record <code>2026-12-31-pico2w-controller-alone</code>), and with more than 213 the chip may lose a byte. A
 pin that is stuck on, by a short or a burnt chip, is seen by nobody: the stop button still cuts it.
 And a program that is only in the chip's memory is not what starts after the watchdog: whatever is
 in its flash is.</p>
@@ -688,10 +686,9 @@ in its flash is.</p>
 out. <code>pico/controller-trial</code> is the controller as it is, with a small brain in the same chip that
 keeps both lights on. Then one thing fails, and the trial times when the lights' pins go off. It
 does so for nine kinds of failure, ten times each, and tells the Mac what it found. <strong>It has run
-twice on a Pico, and tried none of them:</strong> the two lights' pins were never both on (lab log, entries
-112 and 115). The first time there was no wire at GP10 or GP11, and the second time GP10 read as
-going to no ground. Now it waits for both. What those runs did show is that the chip starts it again
-from memory, and that the ring went at 11.3 MHz.</p>
+through once on a Pico, and eight of the nine went as the plan has it.</strong> The ninth, the crystal's,
+was not measured (record <code>2026-12-31-pico2w-controller-alone</code>). Two runs before it tried nothing,
+for a wire that was off, and now it waits for both.</p>
 <p><strong>Who holds the watch.</strong> A program that hangs can't time its own end, and the watchdog's reset ends
 everything but a few registers, the memory, and the chip's third clock. That one is made for
 sleeping, and goes on through a reset. It may be wrong by a fifth, so each time it is first held to
@@ -714,6 +711,20 @@ program goes on, its own time does, to the microsecond.</p>
 <tr><td>the crystal</td><td>it is switched off</td><td>the program, or the watchdog</td></tr>
 <tr><td>the ring</td><td>it is switched off</td><td>the program</td></tr>
 </tbody></table>
+<p><strong>What the Pico did</strong>, ten times each, <code>measured</code>:</p>
+<table><thead><tr><th>what failed</th><th>the lights' pins were off</th><th>by</th></tr></thead><tbody>
+<tr><td>the program</td><td>within 8.43 ms, and on until 8.36</td><td>the watchdog</td></tr>
+<tr><td>its time</td><td>within 8.50 ms, and on until 8.42</td><td>the watchdog</td></tr>
+<tr><td>the plug</td><td>after 9 microseconds at the most</td><td>the program</td></tr>
+<tr><td>the brain</td><td>after 88.2 to 98.9 ms</td><td>the last target running out</td></tr>
+<tr><td>the watchdog</td><td>after 0.69 to 1.60 ms</td><td>the program</td></tr>
+<tr><td>the ring</td><td>after 0.69 to 1.59 ms</td><td>the program</td></tr>
+<tr><td>the program, with the watchdog off</td><td>never, in the 300 ms it was watched</td><td></td></tr>
+<tr><td>the crystal</td><td><code>unknown</code></td><td></td></tr>
+</tbody></table>
+<p>A start took 12.1 to 12.2 ms. When the crystal was stopped, the first reading of the third clock was
+before the failure or far past it, each time, and the trial took its time as over. Why it read so is
+<code>unknown</code>. Another way to time that one is to be found.</p>
 <p>The last two may leave a chip dead that isn't as its datasheet says, so they come last. It also says
 how long the controller's longest turn took, how fast the ring went, and whether any of the 90
 starts had a number that one before had.</p>
@@ -734,7 +745,8 @@ too, and whether the lights are still on is the first thing to look at. Unpluggi
 <tr><td>The Mac holds it to the plan, and names each of 21 ways it may not be</td><td><code>tested</code></td><td><code>a_controller_s_trial_is_held_to_the_plan</code></td></tr>
 <tr><td>Lights that never come on are told with which wire is off, or which fault there is</td><td><code>tested</code></td><td><code>lights_that_never_come_on_are_told_with_what_the_controller_saw</code></td></tr>
 <tr><td>One that waits for a wire begins anew once both have been good for two seconds, and not before; the Mac waits with it</td><td><code>tested</code></td><td><code>a_trial_that_waits_for_a_wire_begins_anew_once_both_are_good</code>, <code>a_trial_is_watched_until_its_wires_are_good_and_it_is_over</code></td></tr>
-<tr><td>What the real chip does</td><td><code>unknown</code></td><td></td></tr>
+<tr><td>What the real chip does when each fails but the crystal</td><td><code>measured</code></td><td>record <code>2026-12-31-pico2w-controller-alone</code></td></tr>
+<tr><td>What it does when the crystal stops</td><td><code>unknown</code></td><td></td></tr>
 </tbody></table>
 <p><strong>What it can't show.</strong> It reads the pins, not the light. A start that finds a light on ends the
 trial, and none is made to on purpose: that it would be seen rests on the datasheet, and on the same

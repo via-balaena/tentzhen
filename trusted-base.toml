@@ -359,8 +359,8 @@ rp235x-hal: that a light is on only when the dock's rules gave it something to d
 that it sees the button and the plug however short they were, that it finds out when its time doesn't \
 go as the crystal does, that its number is new at each power-up, and that the watchdog turns the pins \
 off when nobody sets it. The first part's tests run on a computer, on a made-up chip. What is in \
-pico/ has run twice, in the trial, with its lights off throughout: that the chip does as the made-up \
-one, with its two clocks apart and its pins off after the watchdog, is read in the RP2350's datasheet. The stop button cuts what the lights share by itself, and rests on \
+pico/ has run on a chip in the trial alone. There the watchdog turned the pins off, and the program \
+went on with the ring stopped; what it does with the crystal stopped was not measured. The stop button cuts what the lights share by itself, and rests on \
 none of this."""
 code = [
     "firmware/controller/src/lib.rs",
@@ -379,8 +379,9 @@ pico/controller-trial; docs/machine-dock.md, "The trial of the Pico alone"), wit
 usb-device and usbd-serial: that it makes fail what it says, that what it reads of the lights' pins is \
 what they are at, that the chip's third clock goes on evenly through a watchdog's reset, for which it \
 is held to the crystal beforehand, and that it tells what it found. The first part's tests run on a \
-computer, on a made-up chip that knows what was so. What is in pico/ has run twice on a Pico, and its \
-lights never came on (lab log, entries 112 and 115). No machine has the trial in it."""
+computer, on a made-up chip that knows what was so. What is in pico/ has run once to its end on a \
+Pico, and could not read its third clock right once the crystal had stopped. No machine has the \
+trial in it."""
 code = [
     "firmware/controller-trial/src/lib.rs",
     "firmware/controller-trial/src/kept.rs",
