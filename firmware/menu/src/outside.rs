@@ -7,12 +7,10 @@ use tentzhen_massage::body::Make;
 use tentzhen_massage::room::Room;
 use tentzhen_massage::table::STEP;
 use tentzhen_ninep::page::Words;
-use tentzhen_pages::{find, find_over, leave, shared};
-use tentzhen_touch::had::Account;
-use tentzhen_touch::map::Map;
+use tentzhen_pages::{find, leave, shared};
 
 use crate::apps::{Apps, Canvas, Look};
-use crate::care::{Facts, Person};
+use crate::care::Known;
 use crate::parts::{Seen, Turned, Turns, hear, say};
 
 /// The pages the app shares.
@@ -44,11 +42,9 @@ pub struct AppPart {
     apps: Apps,
     canvas: Canvas,
     turned: Turned,
-    /// What the guard let it read of the person last, and whether it is all there.
-    person: (Facts, Account, Option<Map>),
-    whole: bool,
+    pub(crate) person: Known,
     pub diary: AppDiary,
-    found: [u32; 3],
+    found: [u32; 2],
 }
 
 impl AppPart {
@@ -61,15 +57,14 @@ impl AppPart {
                 more: 0,
                 next: 0,
             },
-            person: (Facts::NONE, Account::new(), None),
-            whole: false,
+            person: Known::NOTHING,
             diary: AppDiary {
                 turns: 0,
                 heard: 0,
                 wild: 0,
                 stack: 0,
             },
-            found: [0; 3],
+            found: [0; 2],
         }
     }
 
@@ -80,7 +75,7 @@ impl AppPart {
 
     /// A turn, if there is anything new to take one for. Says whether there was.
     pub fn turn<W: Words>(&mut self, pages: &mut AppPages<W>) -> bool {
-        let [look, wheel, person] = &mut self.found;
+        let [look, wheel] = &mut self.found;
         let Some(seen) = find::<Seen>(&pages.look, look) else {
             return false;
         };
@@ -88,9 +83,7 @@ impl AppPart {
         if let Some(found) = find(&pages.wheel, wheel) {
             self.turned = found;
         }
-        if let Some(whole) = find_over(&pages.person, person, &mut self.person) {
-            self.whole = whole;
-        }
+        self.person.finds(&pages.person);
         let Some((app, press)) = seen.live else {
             return true;
         };
@@ -103,12 +96,7 @@ impl AppPart {
             more: self.turned.more,
             next: self.turned.next,
         };
-        let (facts, had, map) = &self.person;
-        let person = (self.whole && seen.person).then_some(Person {
-            facts: *facts,
-            had,
-            map: map.as_ref(),
-        });
+        let person = self.person.person().filter(|_| seen.person);
         if person.is_some_and(|person| person.map.is_some()) {
             self.diary.heard = self.diary.heard.wrapping_add(1);
         }
@@ -162,7 +150,7 @@ pub struct TablePart {
     pub room: Room,
     pub diary: TableDiary,
     /// How long after its first turn they do, in milliseconds.
-    lies: u64,
+    pub(crate) lies: u64,
     first: Option<u64>,
     /// The time the room has come to.
     at: u64,

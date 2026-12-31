@@ -19,6 +19,7 @@ use tentzhen_dock::{Aims, Answer, Ended, Message, Readings, Things};
 use tentzhen_massage_parts::Wanted;
 use tentzhen_pages::shared;
 use tentzhen_touch::keeper;
+use tentzhen_touch::map::Rows;
 
 use crate::apps::App;
 use crate::care::{Care, Says, Touch, past_all};
@@ -191,6 +192,11 @@ impl Guard {
     /// What it keeps while the machine is one that touches people, which its app is let read.
     pub fn care(&self) -> Option<&Care> {
         self.care.as_ref()
+    }
+
+    /// The rows of the person's patches that are not as they were when this was asked last.
+    pub(crate) fn changed(&mut self) -> Rows {
+        self.care.as_mut().map_or(Rows::NONE, Care::changed)
     }
 
     /// The brain's file for the machine that is there, if it has one and the machine's things are

@@ -6,10 +6,11 @@
 
 use tentzhen_dock::Message;
 use tentzhen_massage_parts::{Felt, Tool, Wanted};
-use tentzhen_pages::{Pen, Put, Words, shared};
-use tentzhen_touch::had::Account;
+use tentzhen_ninep::page::{Long, Words};
+use tentzhen_pages::{Found, Strips, shared};
+use tentzhen_touch::had::{Account, Had};
 use tentzhen_touch::keeper::{End, Holds, Rule, Turn};
-use tentzhen_touch::map::{Lines, Map};
+use tentzhen_touch::map::{COLUMNS, Lines, Map, ROWS, Row, Rows};
 use tentzhen_touch::session::{Session, Stage};
 
 /// How much a notch of the wheel is, in thousandths of a newton, and between what it goes.
@@ -110,10 +111,76 @@ pub struct Person<'a> {
     pub map: Option<&'a Map>,
 }
 
-/// In the order it is read back in, as the three it is made of.
-impl Put for Person<'_> {
-    fn put<W: Words>(&self, pen: &mut Pen<W>) {
-        (self.facts, self.had, self.map).put(pen);
+/// How it lies in its pages: what goes for the whole of them in the head, and a strip for each row
+/// of patches, with what they have had and what the map says of them.
+pub(crate) const PERSON: Strips<ROWS> = Strips {
+    head: 32,
+    room: 8 * COLUMNS + 1 + 3 * COLUMNS + 2,
+};
+
+impl Person<'_> {
+    /// Leaves it for the app, with those rows that have `changed` since it was left last.
+    pub(crate) fn leave(&self, page: &mut impl Words, changed: Rows) -> Result<u32, Long> {
+        let Self { facts, had, map } = self;
+        let all = map.map(|map| (map.lines(), map.moved()));
+        let head = (*facts, (had.pumped, had.on_pad), all);
+        PERSON.leave(page, &head, changed.iter(), |row| {
+            (had.row(row), map.map(|map| map.row(row)))
+        })
+    }
+}
+
+/// What the app knows of the person: what the guard let it read last, put together again.
+pub(crate) struct Known {
+    facts: Facts,
+    had: Account,
+    map: Map,
+    /// Whether there is a map, and whether what is here is all there.
+    mapped: bool,
+    whole: bool,
+    found: Found<ROWS>,
+}
+
+impl Known {
+    pub(crate) const NOTHING: Self = Self {
+        facts: Facts::NONE,
+        had: Account::new(),
+        map: Map::blank(),
+        mapped: false,
+        whole: false,
+        found: Found::NOTHING,
+    };
+
+    /// Takes in what the guard has left since the last time, if it has.
+    pub(crate) fn finds(&mut self, page: &impl Words) {
+        type Head = (Facts, (i32, [i32; 2]), Option<(Lines, (i32, i32))>);
+        let Self { had, map, .. } = self;
+        let strip = |row, (new, on_map): ([Had; COLUMNS], Option<Row>)| {
+            had.set_row(row, &new);
+            if let Some(on_map) = on_map {
+                map.set_row(row, on_map);
+            }
+        };
+        let Some(head) = PERSON.find::<Head, _>(page, &mut self.found, strip) else {
+            return;
+        };
+        self.whole = head.is_some();
+        if let Some((facts, (pumped, on_pad), all)) = head {
+            self.facts = facts;
+            (self.had.pumped, self.had.on_pad) = (pumped, on_pad);
+            self.mapped = all.is_some();
+            if let Some((lines, moved)) = all {
+                self.map.set_all(lines, moved);
+            }
+        }
+    }
+
+    pub(crate) fn person(&self) -> Option<Person<'_>> {
+        self.whole.then_some(Person {
+            facts: self.facts,
+            had: &self.had,
+            map: self.mapped.then_some(&self.map),
+        })
     }
 }
 
@@ -158,6 +225,11 @@ impl Care {
 
     pub fn session(&self) -> &Session {
         &self.session
+    }
+
+    /// The rows of patches that are not as they were when this was asked last.
+    pub(crate) fn changed(&mut self) -> Rows {
+        self.session.keeper.changed()
     }
 
     /// What the app is let read.

@@ -419,7 +419,9 @@ fn why_text(why: Why) -> &'static [u8] {
             Ended::Wire => b"it was unplugged",
             Ended::Fault => b"the machine has a fault",
             Ended::Clock => b"the machine's clock went back",
-            Ended::Asked | Ended::Stop | Ended::None => b"the machine refused",
+            // The guard's own end of the wire has stopped it: too many of its messages in a row had
+            // no answer yet when it came to the next, or one had an answer that made no sense.
+            Ended::Asked | Ended::Stop | Ended::None => b"the brain and the machine lost touch",
         },
     }
 }

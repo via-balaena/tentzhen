@@ -24,18 +24,6 @@ fn read<T: Take>(words: &[u32]) -> Option<T> {
     find(&&cells[..], &mut 0)
 }
 
-/// The same, read where `place` is.
-fn read_over<T: Take>(words: &[u32], mut place: T) -> Option<T> {
-    let length = u32::try_from(words.len()).unwrap();
-    let page = [&[2, length], words].concat();
-    let cells: Vec<_> = page.into_iter().map(Cell::new).collect();
-    let page = &&cells[..];
-    let mut last = 0;
-    let whole = find_over(page, &mut last, &mut place).unwrap();
-    assert_eq!(find_over(page, &mut last, &mut place), None);
-    whole.then_some(place)
-}
-
 /// It is read back as it was, and no part of its words, nor one word more, is read as such a thing.
 fn goes_through<T: Put + Take + PartialEq + Debug>(what: &T) {
     let words = written(what);
@@ -45,19 +33,6 @@ fn goes_through<T: Put + Take + PartialEq + Debug>(what: &T) {
     }
     let more = [&words[..], &[0]].concat();
     assert_eq!(read::<T>(&more), None, "{what:?} and one more");
-}
-
-/// Each of the two is read where the other was as it is read by itself, and as little of it as is
-/// not enough by itself is not.
-fn goes_over<T: Put + Take + PartialEq + Debug>(one: &T, two: &T) {
-    let words = written(one);
-    let (one_s, two_s) = (|| read::<T>(&words).unwrap(), written(two));
-    assert_eq!(read_over(&two_s, one_s()).as_ref(), Some(two));
-    assert_eq!(read_over(&words, read::<T>(&two_s).unwrap()), Some(one_s()));
-    for end in 0..two_s.len() {
-        assert_eq!(read_over(&two_s[..end], one_s()), None);
-    }
-    assert_eq!(read_over(&[&two_s[..], &[0]].concat(), one_s()), None);
 }
 
 const THING: Thing = Thing {
@@ -84,18 +59,6 @@ fn what_is_left_is_found_as_it_was_and_no_other_length_is_it() {
         goes_through(&Aims::of(&vec![Aim { to: -1, fastest: 9 }; many]).unwrap());
         goes_through(&Readings::of(&vec![i32::MIN; many]).unwrap());
     }
-}
-
-#[test]
-fn a_thing_is_read_where_another_was() {
-    goes_over(&[1_u32, 2], &[3, 4]);
-    goes_over(&Some([1_u8; 3]), &None);
-    goes_over(&Some([1_u8; 3]), &Some([2; 3]));
-    goes_over(
-        &(Ended::Stop, Some(Does::Move), 7_u64),
-        &(Ended::None, Some(Does::Sense), 9),
-    );
-    goes_over(&THING, &Thing { low: 6, ..THING });
 }
 
 /// Every number an enum has is another, and every number it has not is none of it.
@@ -247,19 +210,187 @@ fn a_thing_that_is_written_over_while_it_is_read_is_not_found_until_it_is_whole(
             let found = find::<[u32; 4]>(&busy, &mut last);
             let whole = (after == 7).then_some([9; 4]);
             assert_eq!((found, last), (whole, if after == 7 { 4 } else { 2 }));
-            // Read where another was, it is said to be whole when it is.
-            let cells = [4, 4, 9, 9, 9, 9].map(Cell::new);
-            let busy_too = Busy {
-                cells: &cells,
-                after: Cell::new(after),
-                with,
-            };
-            let (mut place, mut last_too) = ([0; 4], 2);
-            let found = find_over(&busy_too, &mut last_too, &mut place);
-            assert_eq!((found, last_too), (Some(whole.is_some()), last));
-            assert!(whole.is_none_or(|whole| place == whole));
             let next = (with == 6).then_some([1; 4]);
             assert_eq!(find::<[u32; 4]>(&busy, &mut last), next);
         }
     }
+}
+
+/// Three strips of up to four words, and a head of up to two.
+const THREE: Strips<3> = Strips { head: 2, room: 4 };
+
+/// Both ends of a page of strips: what the writer has, and what the reader has read.
+struct Ends {
+    cells: Vec<Cell<u32>>,
+    head: u32,
+    has: [[u32; 4]; 3],
+    read: [[u32; 4]; 3],
+    found: Found<3>,
+}
+
+impl Ends {
+    fn new() -> Self {
+        Self {
+            cells: vec![Cell::new(0); THREE.size()],
+            head: 0,
+            has: [[0; 4]; 3],
+            read: [[u32::MAX; 4]; 3],
+            found: Found::NOTHING,
+        }
+    }
+
+    fn leaves(&mut self, changed: &[usize]) {
+        self.head += 1;
+        let mut page = &self.cells[..];
+        let changed = changed.iter().copied();
+        THREE
+            .leave(&mut page, &self.head, changed, |which| self.has[which])
+            .unwrap();
+    }
+
+    fn finds(&mut self, page: &impl Words) -> Option<Option<u32>> {
+        let strip = |which: usize, strip| self.read[which] = strip;
+        THREE.find(page, &mut self.found, strip)
+    }
+
+    /// The reader finds the head there is, and has every strip as the writer has it.
+    fn holds(&mut self) {
+        let cells = self.cells.clone();
+        assert_eq!(self.finds(&&cells[..]), Some(Some(self.head)));
+        assert_eq!(self.read, self.has);
+        assert_eq!(self.finds(&&cells[..]), None);
+    }
+}
+
+/// A page that counts the words that are read of it and written to it.
+struct Counted<'a>(&'a [Cell<u32>], Cell<usize>);
+
+impl Words for Counted<'_> {
+    fn size(&self) -> usize {
+        self.0.len()
+    }
+    fn read(&self, index: usize) -> u32 {
+        self.1.set(self.1.get() + 1);
+        self.0[index].get()
+    }
+    fn write(&mut self, index: usize, value: u32) {
+        self.1.set(self.1.get() + 1);
+        self.0[index].set(value);
+    }
+}
+
+#[test]
+fn only_the_strips_that_changed_are_written_and_read() {
+    let mut ends = Ends::new();
+    ends.has = [[1; 4], [2; 4], [3; 4]];
+    ends.leaves(&[0, 1, 2]);
+    ends.holds();
+    ends.has = [[4; 4], [5; 4], [6; 4]];
+    // The writer says that one did, and the others are not looked at.
+    let cells = ends.cells.clone();
+    let mut page = Counted(&cells, Cell::new(0));
+    THREE
+        .leave(&mut page, &9_u32, [1, 3], |_| [5_u32; 4])
+        .unwrap();
+    // The page's count is read once and written twice, and the head and its length are written.
+    // The strip's four words are, and its count is read and written.
+    assert_eq!(page.1.take(), 5 + 6);
+    assert_eq!(ends.finds(&page), Some(Some(9)));
+    assert_eq!(ends.read, [[1; 4], [5; 4], [3; 4]]);
+    // The page's count twice, the head and its length, a count for each strip, and four words.
+    assert_eq!(page.1.take(), 4 + 3 + 4);
+}
+
+/// Whatever changes from one time to the next, however many times the reader misses, and wherever
+/// the writer begins again while it reads, what it has once a whole thing was found is what the
+/// writer has.
+#[test]
+fn a_reader_that_misses_some_or_is_cut_off_has_all_of_it_the_next_time() {
+    let mut throw = 7_u32;
+    let mut next = move |below: usize| {
+        throw = throw.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+        usize::try_from(throw >> 8).unwrap() % below
+    };
+    let (mut cut, mut missed) = (0, 0);
+    let mut ends = Ends::new();
+    // The first time every strip is new, as when a writer begins.
+    ends.leaves(&[0, 1, 2]);
+    for round in 0..100_000 {
+        let changed: Vec<usize> = (0..3).filter(|_| next(3) == 0).collect();
+        for which in &changed {
+            ends.has[*which][next(4)] = u32::try_from(round).unwrap();
+        }
+        ends.leaves(&changed);
+        match next(3) {
+            0 => ends.holds(),
+            1 => missed += 1,
+            _ => {
+                // All of its words are others after some of them were read, and so is its count.
+                let cells = ends.cells.clone();
+                let with = cells[COUNT].get() + 1 + u32::from(next(2) == 0);
+                let busy = Busy {
+                    cells: &cells,
+                    after: Cell::new(1 + next(18)),
+                    with,
+                };
+                let found = ends.finds(&busy);
+                if busy.after.get() == 0 && found == Some(None) {
+                    cut += 1;
+                }
+            }
+        }
+    }
+    ends.leaves(&[]);
+    ends.holds();
+    assert!(cut > 10_000 && missed > 10_000, "{cut} {missed}");
+}
+
+#[test]
+fn a_strip_that_doesn_t_fit_isn_t_found_until_it_does() {
+    let mut ends = Ends::new();
+    ends.leaves(&[0, 1, 2]);
+    ends.holds();
+    let cells = ends.cells.clone();
+    let mut page = &cells[..];
+    let long = |which: usize| [Some(7_u32), Some(7), (which == 0).then_some(7)];
+    let find =
+        |found: &mut Found<3>| THREE.find::<u32, [Option<u32>; 3]>(&&cells[..], found, |_, _| {});
+    let mut found = Found::NOTHING;
+    assert_eq!(THREE.leave(&mut page, &1_u32, [0, 1], long), Err(Long));
+    assert_eq!(find(&mut found), None);
+    // Nor did it run on into the next, whose words are those it was given.
+    let next = THREE.at(1);
+    assert_eq!(cells[next].get(), 1);
+    // The next that is whole doesn't hide that it is not: that strip is no such thing.
+    THREE.leave(&mut page, &1_u32, [], long).unwrap();
+    assert_eq!(find(&mut found), Some(None));
+    THREE
+        .leave(&mut page, &2_u32, [0, 1, 2], |_| [None::<u32>; 3])
+        .unwrap();
+    assert_eq!(find(&mut found), Some(Some(2)));
+
+    // A head that is too long, and a page that is too short.
+    let none = |_: usize| 0_u32;
+    assert_eq!(THREE.leave(&mut page, &[1_u32; 3], [], none), Err(Long));
+    assert_eq!(find(&mut found), None);
+    let mut short = &cells[1..];
+    assert_eq!(THREE.leave(&mut short, &1_u32, [], none), Err(Long));
+    assert!(
+        THREE
+            .find::<u32, u32>(&short, &mut found, |_, _| {})
+            .is_none()
+    );
+}
+
+/// A strip's count goes round to 1 and never to 0, which is a reader's for one it has not read.
+#[test]
+fn a_strip_s_count_is_never_nothing() {
+    let mut ends = Ends::new();
+    ends.leaves(&[0, 1, 2]);
+    ends.cells[THREE.counts()].set(u32::MAX);
+    ends.holds();
+    ends.has[0] = [5; 4];
+    ends.leaves(&[0]);
+    assert_eq!(ends.cells[THREE.counts()].get(), 1);
+    ends.holds();
 }

@@ -299,7 +299,7 @@ code = [
     "firmware/menu/src/screen.rs",
     "firmware/pages/src/lib.rs",
 ]
-lines = 1775
+lines = 1906
 
 [[entry]]
 id = "pretend-machines"
@@ -323,7 +323,7 @@ code = [
     "firmware/menu/src/wild.rs",
     "firmware/menu/src/world.rs",
 ]
-lines = 1949
+lines = 1938
 
 [[entry]]
 id = "touch-rules"
@@ -344,7 +344,7 @@ code = [
     "firmware/touch/src/session.rs",
     "firmware/massage-parts/src/lib.rs",
 ]
-lines = 1959
+lines = 2069
 
 [[entry]]
 id = "verus"
@@ -563,6 +563,6 @@ code = [
 ]
 
 [count]
-unproved = 20453
+unproved = 20683
 proved = 457
 proof = 2445

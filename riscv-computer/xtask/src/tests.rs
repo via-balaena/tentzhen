@@ -7214,13 +7214,16 @@ fn a_key_stops_the_brain_s_table_in_the_same_round_and_nobody_is_harmed() {
     had_time_and_room(&seen.diaries);
 }
 
-/// On a processor half as fast, a massage with every app in it goes on until both hands leave, cut
-/// short by the key for the next part every five seconds, and the app takes a turn for each of the
-/// guard's. An app that is silent for longer than a target holds has its run end before that, and
-/// one that takes longer than a round misses a turn.
+/// On a processor a quarter as fast, a massage with every app in it goes on until both hands leave,
+/// cut short by the key for the next part every five seconds. The guard takes a turn for each of
+/// the table's and the app for each of the guard's, but for three at the most. The guard has every
+/// row to write when it first finds a table and when it first shows the app the map, and then its
+/// turn is cut in two. An app that is silent for longer than a target holds has its run end before
+/// that, and so has a guard that three times in a row has no answer yet when it comes to its next
+/// turn.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
-fn the_brain_s_app_keeps_up_on_a_processor_half_as_fast() {
+fn the_brain_keeps_up_on_a_processor_a_quarter_as_fast() {
     let kept = brain::keeps_up().unwrap();
     let all = [
         "cups",
@@ -7232,7 +7235,10 @@ fn the_brain_s_app_keeps_up_on_a_processor_half_as_fast() {
     ];
     assert!(all.iter().all(|app| kept.apps.contains(*app)), "{kept:?}");
     let (guard, app) = kept.turns();
-    assert!(guard > 5_000 && guard.abs_diff(app) <= 1, "{guard} {app}");
+    let table = kept.diaries.table.unwrap().turns.turns;
+    // They are read at one moment, which may be between one part's turn and the next's.
+    assert!(guard > 5_000 && guard.abs_diff(app) <= 3, "{guard} {app}");
+    assert!(guard.abs_diff(table) <= 3, "{guard} {table}");
 }
 
 /// Its Takeover: the app is taken over while its hands press on someone, and then asks for whatever
