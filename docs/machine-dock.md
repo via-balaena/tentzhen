@@ -374,6 +374,20 @@ example that joins the two (embassy-rs/embassy at 1e05210c,
 bytes each way, and a target is 277. Embassy takes work written with an AI, on terms; nothing is to
 be sent there.
 
+**Its radio is to stay off.** A machine's end is no place for one: whoever got in by it could answer
+as the machine does. The Wi-Fi and the Bluetooth are one chip apart, and one pin of the Pico's,
+GPIO23, feeds both of its switches (Raspberry Pi's schematic of the Pico 2 W, 2024-07-19, sheet 2).
+With both low "the regulators are disabled" (Infineon 002-30348 Rev. *B, table 1). That is how it
+starts: the pin is pulled down at reset (RP2350 datasheet, the pad's register), and in the chip as
+well.
+
+So the program is to hold that pin low, read it back and say so to the Mac, and have no radio driver
+in it, nor the chip's own program, which the Pico would have to load into it at each start. A check
+in the Quality Gate is to refuse a build that has either. The board's light is on that chip, so it
+stays dark too. This holds only for our program: whoever can hold the Pico's button and load another
+can switch the radio on. None of it is built, and that the chip is then off is not measured. A plain
+Pico 2 has no radio, and would do as well.
+
 **Why not Raspberry Pi's own,** debugprobe (MIT; at 262f9625). It can heed CTS, though not as it is
 set up for a Pico, and by its code it can pass on 1,600,000 baud's worth (computed). But one loop
 does both ways, and while CTS says "wait" and its queue is full, that loop stands still and reads
