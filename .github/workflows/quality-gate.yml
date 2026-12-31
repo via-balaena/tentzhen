@@ -75,7 +75,8 @@ jobs:
               # partitions run, the simulated well (crates/well), which the build tool plays as the
               # guard's controller, and the brain's parts with the pretend massage table
               # (firmware/menu, dock, pages, touch, masseur, massage, massage-parts), which the
-              # brain's partitions run; their manifests take their edition from the root
+              # brain's partitions run, and what the line adapter says (firmware/line-adapter),
+              # which the build tool reads; their manifests take their edition from the root
               # Cargo.toml; Cargo reads a .cargo folder in each folder above it, and
               # .gitattributes changes the bytes git checks out. That they read nothing else in
               # the repo is `unknown`.
@@ -83,7 +84,8 @@ jobs:
                 riscv-computer/* | firmware/pump-guard/* | firmware/ninep/* | \
                   firmware/console/* | crates/well/* | firmware/menu/* | firmware/dock/* | \
                   firmware/pages/* | firmware/touch/* | firmware/masseur/* | \
-                  firmware/massage/* | firmware/massage-parts/* | Cargo.toml | \
+                  firmware/massage/* | firmware/massage-parts/* | firmware/line-adapter/* | \
+                  Cargo.toml | \
                   .github/* | .cargo/* | .gitattributes) qemu=true ;;
               esac
               # The repo root is on the tests' import path (gateware/conftest.py), so a module or
@@ -156,6 +158,14 @@ jobs:
         run: |
           cargo build -p tentzhen-menu -p tentzhen-massage -p tentzhen-touch -p tentzhen-masseur \
             --target riscv64imac-unknown-none-elf --locked
+      # The line adapter is for a Raspberry Pi Pico 2 W's RISC-V cores, in a workspace of its own
+      # (docs/machine-dock.md, "A Pico 2 W as the adapter"). Nothing here runs it.
+      - name: The line adapter builds for the RP2350's RISC-V cores
+        run: |
+          cd pico
+          cargo fmt --check
+          cargo clippy --release --locked -- -D warnings
+          cargo build --release --locked
       - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97 # v7.0.0
         with:
           python-version: '3.14.7'

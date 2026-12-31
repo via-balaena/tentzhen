@@ -47,6 +47,7 @@ use serde_json::Value;
 use tentzhen_system::platform::{Platform, Ranges};
 use tentzhen_system::{Counter, Image, InputSpec, Places, Probe, Sizes, policy};
 
+pub mod adapter;
 pub mod brain;
 pub mod exchange;
 pub mod firmware;

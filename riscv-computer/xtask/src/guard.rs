@@ -279,7 +279,7 @@ impl Conversation {
     }
 
     /// What the port gives next, and when, waiting until `until` at most.
-    fn next(&mut self, until: Instant) -> Result<Option<(Instant, Vec<u8>)>> {
+    pub(crate) fn next(&mut self, until: Instant) -> Result<Option<(Instant, Vec<u8>)>> {
         let left = until.saturating_duration_since(Instant::now());
         match self.from_port.recv_timeout(left) {
             Ok((when, bytes)) => {

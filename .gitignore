@@ -1,4 +1,5 @@
 /target
+/pico/target
 /build/
 __pycache__/
 .venv/

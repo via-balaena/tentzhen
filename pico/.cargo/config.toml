@@ -1,0 +1,6 @@
+[build]
+target = "riscv32imac-unknown-none-elf"
+
+# The linker's script is rp-hal's, but for where the memory is (line-adapter/rp235x_riscv.x).
+[target.riscv32imac-unknown-none-elf]
+rustflags = ["-C", "link-arg=--nmagic", "-C", "link-arg=-Trp235x_riscv.x"]

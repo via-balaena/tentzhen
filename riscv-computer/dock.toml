@@ -1306,6 +1306,40 @@ says = "On the same line, each alone and with one person: a massage goes on with
 test = "tentzhen-menu how_slow_each_end_of_the_line_may_be"
 
 [[stage.claim]]
+id = "adapter-passes"
+says = "On the Mac, with both sides played: the line adapter passes on 50,000 bytes each way, in order and none lost, in pieces of any length up to 64, with either side taking any number in a turn, or none."
+test = "tentzhen-line-adapter every_byte_goes_on_in_order_both_ways"
+
+[[stage.claim]]
+id = "adapter-held-back"
+says = "On the same: while the line is told to wait and the adapter is full of what the computer sent, a message that comes down the line still goes on to the computer, whole. Once the line may send, all that waited goes, in order."
+test = "tentzhen-line-adapter while_the_line_is_held_back_what_comes_goes_on"
+
+[[stage.claim]]
+id = "adapter-stop-test"
+says = "On a pretend chip with a clock of its own, the adapter measures how soon its line stops once told to wait, to within a byte's time and two microseconds, for one that sends 0, 1, 10 or 40 more bytes."
+test = "tentzhen-line-adapter how_soon_the_line_stops_is_measured"
+
+[[stage.claim]]
+id = "adapter-found"
+says = "Over a pretend USB, a computer that asks what USB 2.0 has it ask finds the adapter, with two serial ports, and opens each alone. That a Mac asks the same is not in it."
+test = "tentzhen-line-adapter a_computer_finds_two_serial_ports"
+
+[[stage.claim]]
+id = "adapter-tried"
+says = "The build tool's trial of an adapter with no board, on a pretend chip that runs the adapter's own loop: 13 things that can be wrong with one are each said. How long a real adapter and this computer take is not in it."
+test = "xtask what_is_wrong_with_an_adapter_is_said"
+
+[[stage.claim]]
+id = "adapter-radio"
+says = "The program for the Pico 2 W drives the pin that feeds the radio's switches low before anything else and then only reads it. It names no other pin of the radio's, depends on no driver of it, and has less room than the radio's own program takes. Read in its source and its lockfile, not on a chip."
+test = "tentzhen-repo the_line_adapter_has_no_radio_in_it"
+
+[[stage.claim]]
+id = "adapter-measured"
+says = "On a Pico 2 W, with this Mac: a message's answer begins within 7 ms at the longest, the line stops within 0.25 ms of being told to, no byte is lost, and the pin of the radio's switches reads low."
+
+[[stage.claim]]
 id = "brain-for-the-board"
 says = "The brain, with the pretend table on the chip, is built for the VisionFive 2 on the verified kernel and on the debug kernel. Its description keeps to its policy for the board on the platform seL4's build lists, with its clock at the chip's timer, and the image is one U-Boot can place."
 test = "xtask the_brain_is_built_for_the_board_under_the_board_s_policy"

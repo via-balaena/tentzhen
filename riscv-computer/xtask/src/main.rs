@@ -126,6 +126,13 @@ const USAGE: &str = "usage: cargo xtask <command>
            and the guard's. It loads nothing. Before the start it has U-Boot write one word of
            the chip's reset controller, as board-guard does, and starts nothing where
            board-guard starts nothing
+  adapter-test <the line's serial port> <the second serial port>
+           with a Raspberry Pi Pico 2 W on USB that runs pico/line-adapter, a wire from its GP4 to
+           its GP5 and one from its GP7 to its GP6, and no board: send it 10,000 messages as long
+           as a massage's, time each until it is back, send it 100,000 bytes at once, and have it
+           measure 100 times how soon it stops when it is told to. It takes about a minute if each
+           message takes 6 ms, and fails if the guard's end of the line can't do with what it
+           found. It loads nothing
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
            boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
            recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and
@@ -134,9 +141,10 @@ const USAGE: &str = "usage: cargo xtask <command>
 fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
-    // The first asks the chip, and no system of ours is in it. The second is the brain's alone.
+    // The first asks the chip, and no system of ours is in it. The second is the brain's alone. The
+    // third asks a Pico.
     let named = match command.as_str() {
-        "board-ports" | "board-brain" => None,
+        "board-ports" | "board-brain" | "adapter-test" => None,
         _ => args.next(),
     };
     let system = match named.as_deref() {
@@ -290,6 +298,16 @@ fn main() -> ExitCode {
         "board-ports" => match args.next() {
             Some(port) => {
                 xtask::ports::board(std::path::Path::new(&port)).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
+        "adapter-test" => match (args.next(), args.next()) {
+            (Some(line), Some(words)) => {
+                let [line, words] = [&line, &words].map(std::path::Path::new);
+                xtask::adapter::board(line, words).map(|lines| print(&lines))
             }
             _ => {
                 eprintln!("{USAGE}");

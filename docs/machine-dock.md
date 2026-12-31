@@ -344,8 +344,8 @@ there is one on hand, so nothing is to be bought.
 
 ### A Pico 2 W as the adapter
 
-Looked up 2026-12-31, on paper alone: no Pico has been loaded with anything for this, and no wire is
-on.
+Looked up on paper, and its program written, 2026-12-31. No Pico has been loaded with anything for
+this, and no wire is on.
 
 | what the line asks | a Pico 2 W | where it says so |
 |---|---|---|
@@ -366,13 +366,28 @@ the port's RTS 67.
 | pin 38, GPIO61 | GP6, UART1's CTS | the guard's "send" and "wait" |
 | pin 39 | a GND | ground |
 
-**Its program is to be ours, in Rust on Embassy.** The language policy puts Tock first, but Tock has
-no driver for this chip's USB: `chips/rp2350` has none in tock/tock at 92e82eda, nor in the main
-branch of Jon's fork (both listed 2026-12-31). Embassy has the USB, a serial port with CTS, and an
-example that joins the two (embassy-rs/embassy at 1e05210c,
-`examples/rp235x/src/bin/usb_to_uart.rs`; MIT or Apache-2.0). The example has no CTS and keeps 64
-bytes each way, and a target is 277. Embassy takes work written with an AI, on terms; nothing is to
-be sent there.
+**Its program is ours, in Rust, on the chip's RISC-V cores** (`pico/line-adapter`), with no
+operating system. The chip has two kinds of core, and the boot ROM starts the kind a program is
+marked for. The language policy puts Tock first and then Embassy, but Tock's `chips/rp2350` is for
+the Arm cores and has no driver for this chip's USB (tock/tock at 92e82eda, and the branches of
+Jon's fork, listed 2026-12-31), and Embassy's `embassy-rp` 0.10.0 doesn't build for the RISC-V ones
+(tried the same day). `rp235x-hal` 0.4.0 does. One thing is given up by it: the chip can be told
+once and for good to start signed programs alone, and only its Arm cores do that (RP2350 datasheet,
+10.3).
+
+What it does with the bytes is in a crate that needs no chip (`firmware/line-adapter`), so its tests
+run on a computer. It is one loop that waits for nothing. It keeps 4,096 bytes each way. The
+computer finds two serial ports: the line, at 1,500,000 baud whatever it is set to, and a second one
+on which the adapter says how it is.
+
+| what, on the Mac, with the chip, the line and the computer played | grade | shown by |
+|---|---|---|
+| 50,000 bytes go on each way, in order, none lost, however few either side takes at a time | `tested` | `every_byte_goes_on_in_order_both_ways` |
+| While the guard says "wait", what it sends goes on to the computer | `tested` | `while_the_line_is_held_back_what_comes_goes_on` |
+| A computer that takes nothing holds up nothing, and what is lost is counted | `tested` | `a_computer_that_takes_nothing_holds_nothing_up` |
+| It measures how soon its own line stops | `tested` | `how_soon_the_line_stops_is_measured` |
+| A computer finds it, with its two ports | `tested` | `a_computer_finds_two_serial_ports` |
+| On a real Pico 2 W, and with a real Mac, any of it | `unknown` | |
 
 **Its radio is to stay off.** A machine's end is no place for one: whoever got in by it could answer
 as the machine does. The Wi-Fi and the Bluetooth are one chip apart, and one pin of the Pico's,
@@ -381,12 +396,13 @@ With both low "the regulators are disabled" (Infineon 002-30348 Rev. *B, table 1
 starts: the pin is pulled down at reset (RP2350 datasheet, the pad's register), and in the chip as
 well.
 
-So the program is to hold that pin low, read it back and say so to the Mac, and have no radio driver
-in it, nor the chip's own program, which the Pico would have to load into it at each start. A check
-in the Quality Gate is to refuse a build that has either. The board's light is on that chip, so it
-stays dark too. This holds only for our program: whoever can hold the Pico's button and load another
-can switch the radio on. None of it is built, and that the chip is then off is not measured. A plain
-Pico 2 has no radio, and would do as well.
+So the program holds that pin low before it does anything else, and says what the pin reads each
+time the Mac asks. It has no driver of the radio's. Nor has it room for the radio's own program,
+which the Pico would have to load into it at each start: that takes 231,077 bytes, and the linker
+gives ours 65,536. A test refuses a change to any of it (`the_line_adapter_has_no_radio_in_it`), and
+the Quality Gate builds the program. The board's light is on the radio's chip, so it stays dark.
+This holds only for our program: whoever can hold the Pico's button and load another can switch the
+radio on. That the radio is then off is not measured. A plain Pico 2 has none, and would do as well.
 
 **Why not Raspberry Pi's own,** debugprobe (MIT; at 262f9625). It can heed CTS, though not as it is
 set up for a Pico, and by its code it can pass on 1,600,000 baud's worth (computed). But one loop
@@ -399,10 +415,18 @@ among it.
 the board's port makes 1,500,000 or 750,000 there. It has no CTS, and its pins are at 5 V, which the
 board's are not to be given.
 
-**First without the board.** With one wire from the Pico's TX to its own RX, the Mac can send it a
-target's length and time each answer, thousands of times, and see what the longest is. A second wire
-to its CTS, from another of its pins, shows how late it stops. That needs Jon's approval to load the
-Pico, and no VisionFive 2.
+**First without the board.** Two wires on the Pico bring the line back to itself: GP4 to GP5, and
+GP7 to GP6. The Mac then sends it 10,000 messages as long as a massage's, times each until it is
+back, and has it measure 100 times how soon it stops. `cargo xtask adapter-test`, in
+`riscv-computer/`, does that, in a minute if each message takes 6 ms, and says whether the guard's
+end of the line can do with what it found. It was tried on pretend adapters: one that works, and 13
+that don't, each of which it finds out (`tested`: `an_adapter_that_works_is_found_to`,
+`what_is_wrong_with_an_adapter_is_said`).
+
+The program is built with `cargo build --release` in `pico/`. Raspberry Pi's `picotool` loads it
+into the chip's memory, once the Pico is plugged in with its button held. Nothing in its flash
+changes, and the program is gone when it is unplugged. Loading it needs Jon's approval, and no
+VisionFive 2.
 
 In stage 4 a Pico 2 W is the machine's own end. It can be this one, on the same four wires.
 
@@ -572,8 +596,9 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   between, 921,600 among them, it misses by far (computed).
 - **The line's other end (stage 3).** The guard's end needs an adapter that stops within 0.25 ms of
   being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
-  on the Mac"). By its papers a Pico 2 W does the first. How long the Mac's answers take at their
-  longest is `unknown` ("A Pico 2 W as the adapter").
+  on the Mac"). By its papers a Pico 2 W does the first. Its program and a test for it are written,
+  and no Pico has run them, so how long the Mac's answers take at their longest is `unknown` ("A
+  Pico 2 W as the adapter").
 - **A part's turn is to come once in a round (stage 3).** A part takes its next turn 6 ms after its
   last began, or later. That is longer than any part's time now. A guard with 6 ms of each round, as
   the line needs, would take two turns in some of them, so that number has to grow with it.

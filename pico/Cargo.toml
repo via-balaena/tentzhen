@@ -1,0 +1,18 @@
+# The programs for a Raspberry Pi Pico 2 W's RISC-V cores, with no operating system. A workspace of
+# its own, since nothing in it builds for a computer. What a program does is in a crate of
+# ../firmware that does, with its tests; what is here joins it to the chip.
+[workspace]
+resolver = "3"
+members = ["line-adapter"]
+
+[workspace.package]
+edition = "2024"
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/via-balaena/tentzhen"
+
+[profile.release]
+opt-level = 3
+debug = false
+lto = true
+codegen-units = 1
+panic = "abort"

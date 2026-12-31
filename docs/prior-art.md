@@ -1075,7 +1075,7 @@ Each is a candidate, to be proposed where it lands:
 | Kazumoto Kojima's i5ether | an Ethernet adapter for the extension board's P1; no license file, so we link to it and do not copy it | `scope.md` (planned) |
 | OpenDPS | the DPS5005's firmware | `lab/limits.toml`, `parts/dps5005.toml` |
 | Raspberry Pi debugprobe | the debug probe's firmware, on a Pico 2 (v1) or on Raspberry Pi's Debug Probe (v2) | `builds/debug-probe/v1.toml`, `builds/debug-probe/v2.toml` |
-| Embassy (MIT or Apache-2.0) | the program of the Pico 2 W that is to join the brain's second serial port to the Mac | `machine-dock.md`, "A Pico 2 W as the adapter" (planned) |
+| rp-hal's `rp235x-hal` (MIT or Apache-2.0); usb-device and usbd-serial (MIT) | the program of the Pico 2 W that is to join the brain's second serial port to the Mac, on the chip's RISC-V cores | `machine-dock.md`, "A Pico 2 W as the adapter" |
 | jlcparts | part data without an LCSC key | `roadmap.md` (planned) |
 | Red Pitaya's equalizer and decimation, Haasoscope Pro's FIR calibration, ngscopeclient's de-embed filter | equalizing and averaging each unit | `scope.md` (planned) |
 | WLED's JSON API; WLEDger, or InvenTree if WLEDger fails a measure | the parts wall's gateway answers the API; the store drives it | `makerspace.md` (planned) |

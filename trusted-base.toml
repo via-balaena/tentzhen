@@ -329,6 +329,25 @@ code = [
 lines = 1938
 
 [[entry]]
+id = "line-adapter"
+assumes = """
+The line adapter's program, ours, which nothing proves (firmware/line-adapter, pico/line-adapter; \
+docs/machine-dock.md, "A Pico 2 W as the adapter"), and the chip's library it is built on, \
+rp235x-hal, with usb-device and usbd-serial: that bytes go on whole, both ways, that the line stops \
+when the guard says "wait", that it says truly how soon that was and what it lost, and that the \
+radio's switch is held low from its first act. The first part's tests run on a computer. What is in \
+pico/ only builds: no Pico has run it. The brain takes no byte from the line on trust, since each \
+message has a check value and a talk's number, so a bad adapter can stop a run and not make one. \
+That a radio whose switch is low is off is its maker's word."""
+code = [
+    "firmware/line-adapter/src/lib.rs",
+    "firmware/line-adapter/src/ports.rs",
+    "pico/line-adapter/src/main.rs",
+    "pico/line-adapter/build.rs",
+]
+lines = 572
+
+[[entry]]
 id = "touch-rules"
 assumes = """
 The guard's rules for a machine that touches people, ours, which nothing proves (firmware/touch; \
@@ -445,6 +464,7 @@ options it changes and the second stage to holding the OpenSBI built, and holds 
 the bytes recorded in it (no test sees that it calls any of these five; the test that builds \
 compares the two files with the recorded bytes itself, and reads the script it changed)."""
 code = [
+    "riscv-computer/xtask/src/adapter.rs",
     "riscv-computer/xtask/src/brain.rs",
     "crates/well/src/controller.rs",
     "crates/well/src/levels.rs",
@@ -459,7 +479,7 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 5851
+lines = 6089
 
 [[entry]]
 id = "board-firmware"
@@ -572,6 +592,6 @@ code = [
 ]
 
 [count]
-unproved = 21588
+unproved = 22398
 proved = 457
 proof = 2445

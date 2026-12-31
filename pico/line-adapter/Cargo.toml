@@ -1,0 +1,19 @@
+[package]
+name = "line-adapter"
+version = "0.0.0"
+description = "Tentzhen's line adapter on a Raspberry Pi Pico 2 W: a serial line on one side, a computer's USB on the other, and the radio off"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Tock and Embassy don't run on the chip's RISC-V cores (docs/machine-dock.md, "A Pico 2 W as the
+# adapter"), so the chip's own library is used with no operating system (CLAUDE.md, "Language
+# policy"). No driver of the radio's is to be here, and a test holds the list as it is
+# (tentzhen-repo, `the_line_adapter_has_no_radio_in_it`).
+[dependencies]
+embedded-hal = "=1.0.0"
+nb = "=1.1.0"
+rp235x-hal = { version = "=0.4.0", features = ["rt", "critical-section-impl"] }
+tentzhen-line-adapter = { path = "../../firmware/line-adapter" }
+usb-device = "=0.3.3"
