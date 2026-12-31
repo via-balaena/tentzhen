@@ -1307,7 +1307,7 @@ test = "tentzhen-menu how_slow_each_end_of_the_line_may_be"
 
 [[stage.claim]]
 id = "brain-for-the-board"
-says = "The brain, with the pretend table on the chip, is built for the VisionFive 2 on the verified kernel and on the debug kernel. Its description keeps to its policy for the board on the platform seL4's build lists, with its clock at the chip's timer, and the image is one U-Boot can place. It has not run there."
+says = "The brain, with the pretend table on the chip, is built for the VisionFive 2 on the verified kernel and on the debug kernel. Its description keeps to its policy for the board on the platform seL4's build lists, with its clock at the chip's timer, and the image is one U-Boot can place."
 test = "xtask the_brain_is_built_for_the_board_under_the_board_s_policy"
 
 [[stage.claim]]
@@ -1334,6 +1334,11 @@ test = "tentzhen-ns16550 bytes_that_wait_go_in_order_as_the_port_takes_them"
 id = "brain-board-run"
 says = "The build tool's run of the brain on the board, tried on a pretend board that runs the brain's four parts: it starts only the image that was built, and works the brain by keys and what the screen says. A key stops hands that press on someone, and then a massage goes on through all six of its apps to its end. It fails if the keys do nothing or Stop doesn't, if the hands aren't seen to let go, if a run is over too soon in any of three places, and if the guard's longest turn is as long as its time."
 test = "xtask the_board_s_brain_is_worked_by_its_screen_alone"
+
+[[stage.claim]]
+id = "brain-on-the-board"
+says = "On the VisionFive 2, on seL4's verified kernel, in one run, with the pretend table on the chip: a key stopped hands that pressed on the pretend person, and the screen said so 482 ms after the key was sent. Then a massage went on through all six of its apps to its end. The guard's longest turn but its first took 319 microseconds of its 2,000, and the panel's 154. Whether the judge saw anyone harmed is not on the screen."
+record = "2026-12-31-vf2-brain-on-the-board"
 
 [[stage.claim]]
 id = "menu-partitions"

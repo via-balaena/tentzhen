@@ -392,8 +392,8 @@ the schedule is still the one with the table on the chip.
 
 Stage 3 is to have the Mac play the machine. Before that, stage 2's brain is built for the
 VisionFive 2 as it is, with the pretend table still on the chip (2026-12-31). That needs nothing
-bought: the keys and the screen are on the one serial port the lab has an adapter for. It has not
-run there.
+bought: the keys and the screen are on the one serial port the lab has an adapter for. It ran there
+once, the same day ("What the board did", below).
 
 **Two things differ from QEMU's.** The serial port's registers are four bytes apart. And the clock
 is the chip's timer, which stands still until a program starts it. The guard does, and it alone may
@@ -420,9 +420,16 @@ part gets a new way to another.
 `cargo xtask board-brain` is that run, which took 160 s of the pretend board's time. It fails too if
 a turn of the panel's or the guard's, but for its first, takes as long as its 2 ms.
 
-**What a run there won't show.** Whether the judge in the pretend room saw anyone harmed, and when
-the table's run was off: both are in the table's own diary, and not on the screen. The time from the
-key to the screen's word is this computer's, with the line both ways in it.
+**What the board did** (`measured`: `lab/records/2026-12-31-vf2-brain-on-the-board.toml`, one run,
+lab log 98 to 100). On the verified kernel, a key stopped hands that were pressing on the pretend
+person. The screen said so 482 ms after the key was sent, by the Mac's clock, with the line both
+ways in it; on the pretend board it was 516. Then a massage went on through all six of its apps to
+its end. The guard's longest turn took 0.32 ms of its 2, and the panel's 0.15. No letter was found
+missing on the screen.
+
+**What that run doesn't show.** Whether the judge in the pretend room saw anyone harmed, and when
+the table's run was off: both are in the table's own diary, and not on the screen. No real machine
+moved.
 
 ## Is the dock's language just Rust?
 
@@ -502,9 +509,6 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **The line's other end (stage 3).** The guard's end needs an adapter that stops within 0.25 ms of
   being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
   on the Mac"). Whether an adapter that can be bought does either is `unknown`.
-- **The first serial port's queue (stage 3).** The panel gives it 16 bytes at a time once it says
-  that it has none left. It is of the same kind as the second, which holds 16 (`measured`), and how
-  many it holds itself was not measured. If it holds fewer, letters will be missing on the screen.
 - **A part's turn is to come once in a round (stage 3).** A part takes its next turn 6 ms after its
   last began, or later. That is longer than any part's time now. A guard with 6 ms of each round, as
   the line needs, would take two turns in some of them, so that number has to grow with it.
@@ -536,8 +540,9 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **The guard's time (stage 3).** Of its 2 ms in a round, its longest turn takes 0.6 on QEMU at 2 ns
   an instruction, and took 0.9 before the strips. With hands on someone it takes about 0.3. Two
   turns have every row to write: when it first finds a table, and when it first shows the app the
-  map. At a quarter of the speed the schedule cuts those two (by hand, 2026-12-31). The board's own
-  is `unknown` until the brain runs there.
+  map. At a quarter of the speed the schedule cuts those two (by hand, 2026-12-31). On the board its
+  longest took 0.32 in one run ("The brain, built for the board"). What the line's work adds to it
+  there is `unknown`.
 - **The next machine (stage 2).** A massage table, as a pretend one, since this brain is for
   machines a person is with (`massage-table.md`, a draft). It asks more of the dock than the slider
   and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine

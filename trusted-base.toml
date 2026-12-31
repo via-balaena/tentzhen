@@ -420,8 +420,8 @@ against the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 
 and for the brain that docks to machines types the keys of the person at its terminal, reads the \
 panel's screen, and takes from QEMU's memory what each part wrote of itself in its diary, by which \
 it says how long a stop took and whether anyone was harmed, and over the board's serial port \
-goes by the screen alone (tested against a pretend board that runs the brain's parts; it has not \
-run on the board) (brain.rs), \
+goes by the screen alone (tested against a pretend board that runs the brain's parts; what ran on \
+the board is in docs/machine-dock.md, "The brain, built for the board") (brain.rs), \
 and asks the board's chip at U-Boot's prompt what its first two serial ports are, for which it \
 switches the second on and off again (tested against a pretend board; what it found on the board \
 is in docs/machine-dock.md, "The second serial port") (ports.rs), \
