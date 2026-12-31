@@ -615,10 +615,11 @@ To find out, before the stage that needs it:
   timer, and then no partition holds what could move a port's pins. Whether U-Boot listens on any
   port but the debug port is `unknown`.
 - **Reading (stage 1).** Our serial driver reads by polling (`riscv-computer/ns16550`, "What is
-  built"), and the pump side calls it in its domain's turns; on QEMU its replies came whole
-  ("Stage 1 on QEMU"). How many bytes the board's port
-  keeps between turns is `unknown`, and so is whether its firmware leaves the port's queue on. A
-  byte the port loses is reported, and the round then says silent.
+  built"), and the pump side calls it in its domain's turns; on QEMU its replies came whole ("Stage
+  1 on QEMU"). The firmware built from source leaves the queues of the board's first port on
+  (`measured`: `lab/records/2026-12-31-vf2-second-serial-port.toml`). How many bytes they keep
+  between turns is `unknown`: the second port, which gives the same version of itself, keeps 16 (the
+  same record). A byte the port loses is reported, and the round then says silent.
 - **Time (stage 1).** A reply's time-out in stage 1, and the expiry and the rest time in stage 3,
   need a time source the outside program can't read. Chosen (Jon, 2026-12-25): a timer of the pump
   side's own, a device no other partition is given, read by polling with no interrupt. The chip's

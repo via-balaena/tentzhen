@@ -1,0 +1,27 @@
+measures = "What the firmware built from source leaves the VisionFive 2's second serial port at, what the first two ports say of themselves, and how many bytes the second holds each way, joined to itself inside the chip"
+setup = "The board after the reset Jon said was made, and the firmware files of 2026-12-28-vf2-step4-as-merged-on-the-board, the same bytes, loaded into RAM the same way (lab log seq 96). Nothing else was loaded and nothing was started. Then cargo xtask board-ports at main de28b41, once, at U-Boot's prompt (seq 97): it reads words with md.l and writes them with mw.l, and types Enter only once U-Boot has given a line back as it was typed. What was wired to the header was not looked at; Jon was told that the run needs no new wires. The second port was joined to itself (bit 4 of its modem control register) before a byte was sent, and no word of the pins was written"
+log = { first = "4f278749a90fce40f2549ffc78ac840d42288ad316453f307de9f37d73056471", last = "4c7a929011699f5bf371ccc1131477a59790779f5de090e76ecdcedee8df4fe7" }
+toolchain = { tentzhen = "de28b41", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+boot_hart = "OpenSBI's boot hart was 2 in this start"
+second_port_left = "off: its two clocks' words, 0x1302024c and 0x13020250, were 0; bits 21 and 22 of 0x13020300 were set, which holds its two resets, and those of 0x13020310 were not, which says neither was released"
+pins_left = "0x1304003c 01000101, 0x1304007c 5f135d5e, 0x130400b4 00000000, 0x13040210 00000009, 0x1304021c 00000001. The first has a byte for each of GPIO60 to 63, the lowest GPIO60's: 1 for GPIO60 and for GPIO63, which is GPOEN_DISABLE in U-Boot's jh7110-pinfunc.h, so by that neither pin drove"
+switched_on = "with bit 31 set in the two clocks' words and bits 21 and 22 of 0x13020300 cleared, 0x13020310 read 007a1033: both released"
+what_they_say = "the word at 0xf4 from each port's first, where a DesignWare port may say how it was made, read 0 at both. The next, its version, read 3331342a at both: the letters 314*"
+first_port_queues = "on: its interrupt identification register read c1. How many bytes they hold was not measured"
+second_port_received = "16 bytes: of 400 sent to itself with the divisor at 1 it gave back the first 16, in order, and then said none waited. Its line status said, once, that a byte had been lost, and its receive level read 16"
+second_port_to_send = "16 bytes: with the divisor at 65535, about 23 baud if its clock is 24 MHz, it took 17 before it said it had no room, and its transmit level read 16. That the seventeenth was the one on its way out is not measured"
+speed = "the divisor of 1 is 1,500,000 baud if the port's clock is 24 MHz, as the manual has it. No clock and no speed was measured"
+second_port_after = "the three words written outside the port read back as they were before"
+line = "510 commands, 75 md.l and 435 mw.l, each given back as it was typed; none was typed again"
+by_the_mac = "date printed 10:02:32Z before the build tool's command and 10:02:36Z after it, each to the second"
+check = "a second script, which reads the recording alone, gave the same words and counts. The recording is 20684 bytes, kept on Jon's Mac"
+not_tried = "a second run; the same under the firmware the board came with; the second port with its pins set or a wire on it; the first port's size; the other four ports; a port touched while it is off"

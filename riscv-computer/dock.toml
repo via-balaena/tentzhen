@@ -1281,6 +1281,11 @@ says = "On the same pretend board: when one of the lines the build tool types th
 test = "xtask a_line_that_came_to_the_board_changed_is_typed_again_and_not_carried_out"
 
 [[stage.claim]]
+id = "board-port-holds"
+says = "On the VisionFive 2, under the firmware built from source, in one run, the second serial port held 16 bytes that came in and 16 that were to go out. It was joined to itself inside the chip: of 400 bytes sent it gave back the first 16, in order, and said that a byte was lost. The register in which it could say how it was made read 0. That needs no wire, and no speed was measured."
+record = "2026-12-31-vf2-second-serial-port"
+
+[[stage.claim]]
 id = "menu-partitions"
 says = "On seL4, each app has a partition of its own with its own pages and nothing else, an app that was not started asks, before and after, and nothing reaches the machine, and each part stopped alone stops the machine."
 

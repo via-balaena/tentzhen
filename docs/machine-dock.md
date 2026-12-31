@@ -298,8 +298,8 @@ speed, 8 ns an instruction, and nothing slower was tried. How fast the board is 
 
 ## The second serial port
 
-Read 2026-12-31, for stage 3, in StarFive's papers and in Linux v6.18's drivers. Of all this only
-the resets were seen on the board.
+Read 2026-12-31, for stage 3, in StarFive's papers and in Linux v6.18's drivers, and the same day on
+the board, in one run ("What the board said", below).
 
 | what | how it is | where it says so |
 |---|---|---|
@@ -314,12 +314,17 @@ let it go before seL4 starts (`pump-guard.md`, "Who sets the timer up"). The sam
 a few words written at U-Boot's prompt, gone when the power is. The guard's partition then gets the
 port's page and neither the clocks' nor the pins', so a guard gone wrong can't move them.
 
-**What is to be read first,** at U-Boot's prompt and with no wire on the header: what the firmware
-leaves the clocks and the pins at; the register that says how much each of the two ports holds; and,
-with the second joined to itself inside the chip, how many bytes wait in it before one is lost. That
-says which speed, which adapter and which schedule to build for. `cargo xtask board-ports` asks all
-of it, once the firmware is in the board's RAM, and then switches the port off as it was. It has
-been run on a pretend board alone, which does what the papers say:
+**What the board said** (`measured`: `lab/records/2026-12-31-vf2-second-serial-port.toml`, one run,
+under the firmware built from source). The second port holds 16 bytes that came in and 16 that are
+to go out, and not the 256 and 384 that the datasheet gives as the most. It was joined to itself
+inside the chip, which needs no wire: of 400 bytes it gave back the first 16. The register in which
+such a port may say how it was made reads 0, at the first port and at the second, so the chip
+doesn't say it can hold a sender back by itself. The firmware leaves the second port's two clocks
+off and its two resets held, and by its words neither of its pins drives. The first port's queues
+are on, and how much they hold was not measured.
+
+`cargo xtask board-ports` asked it, at U-Boot's prompt, and switched the port off as it was. Before
+that it was tried on a pretend board, which does what the papers say:
 
 | what, on the pretend board | grade | shown by |
 |---|---|---|
@@ -329,13 +334,12 @@ been run on a pretend board alone, which does what the papers say:
 | Sixteen things that can go wrong in the chip are each said, and it is switched off again if it can be | `tested` | `whatever_goes_wrong_is_said_and_the_second_port_is_switched_off` |
 | A line that comes to U-Boot changed is not carried out, and is typed again | `tested` | `a_line_that_came_to_the_board_changed_is_typed_again_and_not_carried_out` |
 
-It types about 1,700 lines, which takes 10 s on the line at 115,200 baud (computed) and more with
-what each waits. What the chip does when a port that is off is touched is `unknown`; the pretend
-board hangs, and the tool doesn't touch one.
+On the board it typed 510 lines in about 4 s. What the chip does when a port that is off is touched
+is `unknown`; the pretend board hangs, and the tool doesn't touch one.
 
 **What it needs then.** A second USB serial adapter: the lab's Debug Probe has one port, and the
-panel's keys and screen are on it. It has to do the speed chosen, and have CTS and RTS if Hello
-needs them. None is to be bought before the reading.
+panel's keys and screen are on it. It has to do the speed chosen, and have CTS and RTS if the guard
+is to hold the machine back with them ("Open"). None is to be bought before that is chosen.
 
 ## Is the dock's language just Rust?
 
@@ -413,16 +417,19 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   asks who is there for ever. So the last two would do, if the Mac and the cable's adapter are quick
   enough, which is `unknown`. They are the most UART1 can do: its clock is 24 MHz, and the speeds
   between, 921,600 among them, it misses by far (computed).
-- **How much the board's port holds (stage 3).** What comes between the guard's turns waits in the
-  port, or is lost. QEMU's holds 16 bytes. StarFive's datasheet (1.67) gives "up to" 256 to send and
-  384 received, and not which of the six ports has how many. The chip may say so itself: Linux reads
-  the size from a register of the port, at 0xf4 (`8250_dwlib.c`). An answer of 237 would fit in 256,
-  and Hello, which comes whole, in neither. For Hello there are two wires more that hold the sender
-  back, CTS and RTS, which UART1 has (`jh7110-pinfunc.h`), or a longer turn for the guard.
-- **How the guard sends (stage 3).** Our driver waits for the port to be empty before each byte
-  (`riscv-computer/ns16550`), so a target of 277 takes the guard 1.8 ms of its 2 at 1,500,000 baud
-  (computed), and its turn has 0.6 ms of work in it at the most on QEMU. It has to fill what the
-  port holds and go on.
+- **How the guard hears and sends through a port that holds 16 bytes (stage 3).** At 1,500,000 baud
+  16 bytes come in 0.11 ms, and at 750,000 in 0.21 (computed), and the guard is away for 10 ms of
+  each 12. So what the machine sends while it is away is lost but for the first 16 bytes, and in its
+  turn it has to look at the port that often, between the pieces of its other work. That is 0.6 ms
+  at the most on QEMU, whose port holds 16 bytes too but keeps the sender waiting when it is full,
+  as a bare line doesn't. A target of 277 bytes and an answer of 237 take 1.8 ms of its 2 at
+  1,500,000 baud if they go at the same time, and 3.4 if one waits for the other (computed). Our
+  driver waits for the port to be empty before each byte (`riscv-computer/ns16550`), so it has to
+  fill what the port holds and go on. Two ways are known, and neither is chosen: a longer turn for
+  the guard; or two more wires, CTS and RTS, which UART1 has (`jh7110-pinfunc.h`), with the guard
+  itself letting the machine send in its turn and holding it back for the rest. Then Hello, of 743
+  bytes, could come over several turns. How many bytes an adapter still sends once it is held back
+  is `unknown`.
 - **Where the two numbers in Hello begin (stages 3 and 4).** Each has to begin anew at each start,
   from something random or something stored, and neither end has a source for it yet. The machine's
   is the one that keeps it still: with the number it had before, an old talk that the line says
