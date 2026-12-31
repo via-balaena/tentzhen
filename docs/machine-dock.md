@@ -339,8 +339,58 @@ is `unknown`; the pretend board hangs, and the tool doesn't touch one.
 
 **What it needs then.** A second USB serial adapter: the lab's Debug Probe has one port, and the
 panel's keys and screen are on it. It has to do 1,500,000 baud at 3.3 V, and hold back what it sends
-when its CTS pin says so ("The line, on the Mac"). Which header pin gives the board's RTS is not
-chosen. None is to be bought before how fast such an adapter and the Mac are is looked up.
+when its CTS pin says so ("The line, on the Mac"). By its papers a Pico 2 W can be that adapter, and
+there is one on hand, so nothing is to be bought.
+
+### A Pico 2 W as the adapter
+
+Looked up 2026-12-31, on paper alone: no Pico has been loaded with anything for this, and no wire is
+on.
+
+| what the line asks | a Pico 2 W | where it says so |
+|---|---|---|
+| 1,500,000 baud | its serial port goes to a sixteenth of its clock, "7.8 Mbaud at 125 MHz" | RP2350 datasheet, build-date 2026-11-19, 12.1 |
+| stops within 0.25 ms of being told | it looks at CTS "before transmitting each byte", and ends the byte it is on: 0.007 ms at this speed (computed) | the same, 12.1.4.2 |
+| 3.3 V | its pins are supplied with 3.3 V | Pico 2 W datasheet, release 3 |
+| a message's answer begins within 7 ms, with the Mac in it | `unknown`. `board-ports` typed 510 commands in 3 to 5 s, each with two waits for U-Boot's answer, so with the bytes' own time taken off one took 1.2 to 3.1 ms on average (computed), through the Debug Probe at 115,200 baud. The longest was not kept | `lab/records/2026-12-31-vf2-second-serial-port.toml` |
+
+**The wires,** four of them. The three signals on the board's side are GPIO60, 61 and 63, whose
+bytes are in the same two words of the chip's, so the third adds no word to write. Linux v6.18's
+tree for the VisionFive 2 gives none of the three to anything, and its `jh7110-pinfunc.h` numbers
+the port's RTS 67.
+
+| from the board's header | to the Pico | what goes along it |
+|---|---|---|
+| pin 35, GPIO63 | GP5, UART1's RX | what the guard sends |
+| pin 37, GPIO60 | GP4, UART1's TX | what the table answers |
+| pin 38, GPIO61 | GP6, UART1's CTS | the guard's "send" and "wait" |
+| pin 39 | a GND | ground |
+
+**Its program is to be ours, in Rust on Embassy.** The language policy puts Tock first, but Tock has
+no driver for this chip's USB: `chips/rp2350` has none in tock/tock at 92e82eda, nor in the main
+branch of Jon's fork (both listed 2026-12-31). Embassy has the USB, a serial port with CTS, and an
+example that joins the two (embassy-rs/embassy at 1e05210c,
+`examples/rp235x/src/bin/usb_to_uart.rs`; MIT or Apache-2.0). The example has no CTS and keeps 64
+bytes each way, and a target is 277. Embassy takes work written with an AI, on terms; nothing is to
+be sent there.
+
+**Why not Raspberry Pi's own,** debugprobe (MIT; at 262f9625). It can heed CTS, though not as it is
+set up for a Pico, and by its code it can pass on 1,600,000 baud's worth (computed). But one loop
+does both ways, and while CTS says "wait" and its queue is full, that loop stands still and reads
+nothing. If an answer was late, what the guard sends meanwhile would be lost past 32 bytes, a Stop
+among it.
+
+**An Arduino Nano can't do it.** Its ATmega328P runs at 16 MHz, from which its serial port makes
+2,000,000 or 1,000,000 baud and nothing between (its datasheet, 7810D, tables 19-1 and 19-12), and
+the board's port makes 1,500,000 or 750,000 there. It has no CTS, and its pins are at 5 V, which the
+board's are not to be given.
+
+**First without the board.** With one wire from the Pico's TX to its own RX, the Mac can send it a
+target's length and time each answer, thousands of times, and see what the longest is. A second wire
+to its CTS, from another of its pins, shows how late it stops. That needs Jon's approval to load the
+Pico, and no VisionFive 2.
+
+In stage 4 a Pico 2 W is the machine's own end. It can be this one, on the same four wires.
 
 ### The line, on the Mac
 
@@ -488,8 +538,8 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 ## Open
 
 - **The second serial port (stage 3).** It can be had on the board's 40-pin header, holds 16 bytes
-  each way, and is off until something switches it on ("The second serial port", above). Which of
-  the header's pins gives its RTS is not chosen.
+  each way, and is off until something switches it on ("The second serial port", above). Its RTS on
+  pin 38 has not been tried.
 - **How fast the line has to be (stage 3).** The brain hears only the answer to the last message it
   sent, and the guard's next turn comes 12 ms after the last. In a massage a target is 277 bytes on
   the line, its answer 237 and Hello 743 (`a_target_and_its_answer_are_too_long_for_a_slow_line`).
@@ -508,7 +558,8 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   between, 921,600 among them, it misses by far (computed).
 - **The line's other end (stage 3).** The guard's end needs an adapter that stops within 0.25 ms of
   being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
-  on the Mac"). Whether an adapter that can be bought does either is `unknown`.
+  on the Mac"). By its papers a Pico 2 W does the first. How long the Mac's answers take at their
+  longest is `unknown` ("A Pico 2 W as the adapter").
 - **A part's turn is to come once in a round (stage 3).** A part takes its next turn 6 ms after its
   last began, or later. That is longer than any part's time now. A guard with 6 ms of each round, as
   the line needs, would take two turns in some of them, so that number has to grow with it.

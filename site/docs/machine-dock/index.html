@@ -341,8 +341,48 @@ that it was tried on a pretend board, which does what the papers say:</p>
 is <code>unknown</code>; the pretend board hangs, and the tool doesn't touch one.</p>
 <p><strong>What it needs then.</strong> A second USB serial adapter: the lab's Debug Probe has one port, and the
 panel's keys and screen are on it. It has to do 1,500,000 baud at 3.3 V, and hold back what it sends
-when its CTS pin says so ("The line, on the Mac"). Which header pin gives the board's RTS is not
-chosen. None is to be bought before how fast such an adapter and the Mac are is looked up.</p>
+when its CTS pin says so ("The line, on the Mac"). By its papers a Pico 2 W can be that adapter, and
+there is one on hand, so nothing is to be bought.</p>
+<h3 id="a-pico-2-w-as-the-adapter">A Pico 2 W as the adapter</h3>
+<p>Looked up 2026-12-31, on paper alone: no Pico has been loaded with anything for this, and no wire is
+on.</p>
+<table><thead><tr><th>what the line asks</th><th>a Pico 2 W</th><th>where it says so</th></tr></thead><tbody>
+<tr><td>1,500,000 baud</td><td>its serial port goes to a sixteenth of its clock, "7.8 Mbaud at 125 MHz"</td><td>RP2350 datasheet, build-date 2026-11-19, 12.1</td></tr>
+<tr><td>stops within 0.25 ms of being told</td><td>it looks at CTS "before transmitting each byte", and ends the byte it is on: 0.007 ms at this speed (computed)</td><td>the same, 12.1.4.2</td></tr>
+<tr><td>3.3 V</td><td>its pins are supplied with 3.3 V</td><td>Pico 2 W datasheet, release 3</td></tr>
+<tr><td>a message's answer begins within 7 ms, with the Mac in it</td><td><code>unknown</code>. <code>board-ports</code> typed 510 commands in 3 to 5 s, each with two waits for U-Boot's answer, so with the bytes' own time taken off one took 1.2 to 3.1 ms on average (computed), through the Debug Probe at 115,200 baud. The longest was not kept</td><td><code>lab/records/2026-12-31-vf2-second-serial-port.toml</code></td></tr>
+</tbody></table>
+<p><strong>The wires,</strong> four of them. The three signals on the board's side are GPIO60, 61 and 63, whose
+bytes are in the same two words of the chip's, so the third adds no word to write. Linux v6.18's
+tree for the VisionFive 2 gives none of the three to anything, and its <code>jh7110-pinfunc.h</code> numbers
+the port's RTS 67.</p>
+<table><thead><tr><th>from the board's header</th><th>to the Pico</th><th>what goes along it</th></tr></thead><tbody>
+<tr><td>pin 35, GPIO63</td><td>GP5, UART1's RX</td><td>what the guard sends</td></tr>
+<tr><td>pin 37, GPIO60</td><td>GP4, UART1's TX</td><td>what the table answers</td></tr>
+<tr><td>pin 38, GPIO61</td><td>GP6, UART1's CTS</td><td>the guard's "send" and "wait"</td></tr>
+<tr><td>pin 39</td><td>a GND</td><td>ground</td></tr>
+</tbody></table>
+<p><strong>Its program is to be ours, in Rust on Embassy.</strong> The language policy puts Tock first, but Tock has
+no driver for this chip's USB: <code>chips/rp2350</code> has none in tock/tock at 92e82eda, nor in the main
+branch of Jon's fork (both listed 2026-12-31). Embassy has the USB, a serial port with CTS, and an
+example that joins the two (embassy-rs/embassy at 1e05210c,
+<code>examples/rp235x/src/bin/usb_to_uart.rs</code>; MIT or Apache-2.0). The example has no CTS and keeps 64
+bytes each way, and a target is 277. Embassy takes work written with an AI, on terms; nothing is to
+be sent there.</p>
+<p><strong>Why not Raspberry Pi's own,</strong> debugprobe (MIT; at 262f9625). It can heed CTS, though not as it is
+set up for a Pico, and by its code it can pass on 1,600,000 baud's worth (computed). But one loop
+does both ways, and while CTS says "wait" and its queue is full, that loop stands still and reads
+nothing. If an answer was late, what the guard sends meanwhile would be lost past 32 bytes, a Stop
+among it.</p>
+<p><strong>An Arduino Nano can't do it.</strong> Its ATmega328P runs at 16 MHz, from which its serial port makes
+2,000,000 or 1,000,000 baud and nothing between (its datasheet, 7810D, tables 19-1 and 19-12), and
+the board's port makes 1,500,000 or 750,000 there. It has no CTS, and its pins are at 5 V, which the
+board's are not to be given.</p>
+<p><strong>First without the board.</strong> With one wire from the Pico's TX to its own RX, the Mac can send it a
+target's length and time each answer, thousands of times, and see what the longest is. A second wire
+to its CTS, from another of its pins, shows how late it stops. That needs Jon's approval to load the
+Pico, and no VisionFive 2.</p>
+<p>In stage 4 a Pico 2 W is the machine's own end. It can be this one, on the same four wires.</p>
 <h3 id="the-line-on-the-mac">The line, on the Mac</h3>
 <p>The guard's end of the line is written (<code>firmware/menu/src/cable.rs</code>, 2026-12-31), and runs on the
 Mac against a pretend line, through the driver the board is to have. QEMU can't show this: its
@@ -464,8 +504,8 @@ leave 13.</li>
 <ul>
 <li>
 <p><strong>The second serial port (stage 3).</strong> It can be had on the board's 40-pin header, holds 16 bytes
-each way, and is off until something switches it on ("The second serial port", above). Which of
-the header's pins gives its RTS is not chosen.</p>
+each way, and is off until something switches it on ("The second serial port", above). Its RTS on
+pin 38 has not been tried.</p>
 </li>
 <li>
 <p><strong>How fast the line has to be (stage 3).</strong> The brain hears only the answer to the last message it
@@ -486,7 +526,8 @@ between, 921,600 among them, it misses by far (computed).</p>
 <li>
 <p><strong>The line's other end (stage 3).</strong> The guard's end needs an adapter that stops within 0.25 ms of
 being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
-on the Mac"). Whether an adapter that can be bought does either is <code>unknown</code>.</p>
+on the Mac"). By its papers a Pico 2 W does the first. How long the Mac's answers take at their
+longest is <code>unknown</code> ("A Pico 2 W as the adapter").</p>
 </li>
 <li>
 <p><strong>A part's turn is to come once in a round (stage 3).</strong> A part takes its next turn 6 ms after its
