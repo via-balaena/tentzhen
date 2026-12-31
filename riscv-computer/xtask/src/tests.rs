@@ -7216,6 +7216,33 @@ fn a_key_stops_the_brain_s_table_in_the_same_round_and_nobody_is_harmed() {
     had_time_and_room(&seen.diaries);
 }
 
+/// A wait on the brain's run is over by the table's clock, however slow this computer is, and by
+/// this computer's only once the table's has stood still for two minutes. It begins at the table's
+/// first turn.
+#[test]
+fn a_slow_computer_doesn_t_end_a_wait_and_a_clock_that_stands_still_does() {
+    let start = Instant::now();
+    let at = |s| start + Duration::from_secs(s);
+    // A tenth as fast as the table's clock: 80 s of it take over 13 minutes.
+    let mut wait = brain::Wait::new(80_000, 0, start);
+    assert_eq!(wait.over(0, at(100)), None);
+    for s in 0..=800 {
+        assert_eq!(wait.over(5_000 + 100 * s, at(100 + s)), None, "{s}");
+    }
+    let why = wait.over(85_001, at(901)).unwrap();
+    assert_eq!(why, "not within 80001 ms of the table's clock");
+
+    let mut wait = brain::Wait::new(80_000, 5_000, start);
+    assert_eq!(wait.over(6_000, at(110)), None);
+    assert_eq!(wait.over(6_000, at(110) + brain::STILL), None);
+    let why = wait.over(6_000, at(111) + brain::STILL).unwrap();
+    let still = "the table's clock stood still for 121s, 1000 ms into the wait";
+    assert_eq!(why, still);
+    // And one that never began.
+    let mut wait = brain::Wait::new(80_000, 0, start);
+    assert!(wait.over(0, at(1) + brain::STILL).is_some());
+}
+
 /// On a processor a quarter as fast, a massage with every app in it goes on until both hands leave,
 /// cut short by the key for the next part every five seconds. The guard takes a turn for each of
 /// the table's and the app for each of the guard's, but for three at the most. The guard has every

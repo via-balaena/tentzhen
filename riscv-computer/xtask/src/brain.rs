@@ -45,8 +45,47 @@ const RAM: u64 = 0x8000_0000;
 /// How long a round of the schedule is, in milliseconds.
 pub const ROUND: u64 = 12;
 
-/// How long any one thing is waited for, by this computer's clock.
-const WITHIN: Duration = Duration::from_secs(120);
+/// How long the table's clock may stand still, by this computer's. A thing is waited for by the
+/// table's clock, so that a slow computer has the time it needs. Each wait had 120 s of this
+/// computer's too, and three on the gate's were ended by it with 34 to 45 s of their 80 gone
+/// (2026-12-31, the gate's run 52932556289).
+pub const STILL: Duration = Duration::from_secs(120);
+
+/// A wait of `ms` by the table's clock, which begins at the table's first turn.
+pub struct Wait {
+    ms: u64,
+    from: u64,
+    /// What the table's clock said last, and since when by this computer's.
+    last: (u64, Instant),
+}
+
+impl Wait {
+    pub fn new(ms: u64, now: u64, real: Instant) -> Self {
+        Self {
+            ms,
+            from: now,
+            last: (now, real),
+        }
+    }
+
+    /// Why it is over, if it is, with the table's clock at `now` and this computer's at `real`.
+    pub fn over(&mut self, now: u64, real: Instant) -> Option<String> {
+        if self.from == 0 {
+            self.from = now;
+        }
+        if now != self.last.0 {
+            self.last = (now, real);
+        }
+        let waited = now.saturating_sub(self.from);
+        if waited > self.ms {
+            return Some(format!("not within {waited} ms of the table's clock"));
+        }
+        let still = real.saturating_duration_since(self.last.1);
+        (still > STILL).then(|| {
+            format!("the table's clock stood still for {still:?}, {waited} ms into the wait")
+        })
+    }
+}
 
 /// QEMU's arguments: the guard's runs', with its memory in the file `ram`, which this tool reads,
 /// and its time the count of instructions.
@@ -286,23 +325,14 @@ impl Sitting {
 
     /// Waits until `so` is, by the table's clock for `ms` at most.
     fn until(&mut self, what: &str, ms: u64, so: impl Fn(&Self) -> bool) -> Result<()> {
-        let real = Instant::now() + WITHIN;
-        let mut from = self.diaries.now();
+        let mut wait = Wait::new(ms, self.diaries.now(), Instant::now());
         loop {
             self.look()?;
             if so(self) {
                 return Ok(());
             }
-            let now = self.diaries.now();
-            if from == 0 {
-                // The table's first turn.
-                from = now;
-            }
-            if now > from + ms || Instant::now() > real {
-                return Err(format!(
-                    "not within {} ms of the table's clock: {what}\n{self}",
-                    now - from
-                ));
+            if let Some(why) = wait.over(self.diaries.now(), Instant::now()) {
+                return Err(format!("{why}: {what}\n{self}"));
             }
         }
     }
