@@ -2,12 +2,12 @@
 //! the Pico alone"), read from the Pico 2 W that ran `pico/controller-trial` and held to the plan.
 //! It loads nothing.
 
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
 use tentzhen_controller::{LONGEST, RING, SETS};
 use tentzhen_controller_trial::{
-    Blind, Fails, Found, HOLDS, LOOKS, NONE, Result as Came, Saw, TIMES, Wrong,
+    Ask, Blind, Fails, Found, HOLDS, LOOKS, NONE, Result as Came, Saw, TIMES, Wrong,
 };
 
 use crate::guard::Conversation;
@@ -45,8 +45,11 @@ fn most(what: Fails) -> u32 {
     }
 }
 
-pub fn says(what: Fails) -> &'static str {
+/// With the brain `far`, at the other end of the line, it is the line that is cut and not the brain
+/// that falls silent.
+pub fn says(what: Fails, far: bool) -> &'static str {
     match what {
+        Fails::Silent if far => "the line was cut",
         Fails::Nothing => "started again on purpose",
         Fails::Unwatched => "the program hung, with the watchdog off",
         Fails::Hung => "the program hung",
@@ -107,7 +110,7 @@ pub fn wrong(found: &Found) -> Vec<String> {
         wrong.push(format!("a turn took {} microseconds", found.turn));
     }
     for (what, came) in Fails::ALL.into_iter().zip(&found.results) {
-        let mut say = |why: String| wrong.push(format!("{}: {why}", says(what)));
+        let mut say = |why: String| wrong.push(format!("{}: {why}", says(what, found.far)));
         if came.times != TIMES {
             if !early {
                 say(format!("tried {} times and not {TIMES}", came.times));
@@ -164,15 +167,21 @@ pub fn wrong(found: &Found) -> Vec<String> {
     wrong
 }
 
+/// Which of the controller's two wires goes to no ground.
+pub(crate) fn off(plug: bool, row: bool) -> Vec<String> {
+    let mut off = Vec::new();
+    if plug {
+        off.push("the plug's wire, from GP10 (pin 14), goes to no ground".to_owned());
+    }
+    if row {
+        off.push("the lights' shared row, at GP11 (pin 15), goes to no ground".into());
+    }
+    off
+}
+
 /// What the controller saw while its lights stayed off.
 fn dark(saw: &Saw) -> String {
-    let mut seen = Vec::new();
-    if saw.open {
-        seen.push("the plug's wire, from GP10 (pin 14), goes to no ground".to_owned());
-    }
-    if saw.button {
-        seen.push("the lights' shared row, at GP11 (pin 15), goes to no ground".into());
-    }
+    let mut seen = off(saw.open, saw.button);
     if saw.fault > 0 {
         seen.push(format!("the controller has the fault {}", saw.fault));
     }
@@ -254,7 +263,7 @@ pub fn lines(found: &Found) -> Vec<String> {
             ),
             _ => format!("still on after {}, {never} times of {times}", ms(*on)),
         };
-        lines.push(format!("{}: {how}", says(what)));
+        lines.push(format!("{}: {how}", says(what, found.far)));
     }
     lines.extend(blind(&found.blind));
     let wrong = wrong(found);
@@ -265,9 +274,9 @@ pub fn lines(found: &Found) -> Vec<String> {
     lines
 }
 
-/// Asks the Pico for what it found.
+/// Asks the Pico for what it found, over the second of its two ports.
 pub fn ask(port: &mut Conversation) -> Result<Found> {
-    port.send(b"?")?;
+    port.send(&[Ask::Tell.letter()])?;
     let until = Instant::now() + SAID_WITHIN;
     let mut said = Vec::new();
     while !said.ends_with(b"end\r\n") {
@@ -296,7 +305,7 @@ pub fn watched(
     let (mut said, mut fails) = (String::new(), 0);
     loop {
         let now = match look() {
-            Some(Ok(found)) if found.wrong != Some(Wrong::Wires) => return Ok(found),
+            Some(Ok(found)) if found.far || found.wrong != Some(Wrong::Wires) => return Ok(found),
             Some(Ok(found)) => {
                 fails = 0;
                 format!("it waits for its wires: {}", dark(&found.saw))
@@ -324,14 +333,12 @@ pub fn watched(
     }
 }
 
-/// [`watched`] over the Pico's serial port, the device file `port`. It is an error if what it found
-/// isn't as the plan has it, which it says.
-pub fn board(port: &Path) -> Result<Vec<String>> {
-    let (env, _) = Env::new()?;
-    let log = env.out.join("controller-trial.raw");
+/// Asks for it over the device file `port`, or gives nothing while that isn't there. What it says
+/// is kept in the file `log`.
+pub(crate) fn looks(port: &Path, log: PathBuf) -> impl FnMut() -> Option<Result<Found>> {
     // One conversation for as long as the port stays.
     let mut open = None;
-    let look = || {
+    move || {
         if !port.exists() {
             open = None;
             return None;
@@ -346,7 +353,14 @@ pub fn board(port: &Path) -> Result<Vec<String>> {
         let found = ask(&mut with);
         open = found.is_ok().then_some(with);
         Some(found)
-    };
+    }
+}
+
+/// [`watched`] over the second of the Pico's serial ports, the device file `port`. It is an error
+/// if what it found isn't as the plan has it, which it says.
+pub fn board(port: &Path) -> Result<Vec<String>> {
+    let (env, _) = Env::new()?;
+    let look = looks(port, env.out.join("controller-trial.raw"));
     let found = watched(look, |now| println!("{now}"), WAITS, BETWEEN)?;
     match wrong(&found).is_empty() {
         true => Ok(lines(&found)),

@@ -3230,10 +3230,12 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     /// So does the radio of the machine's end, and of the trial of it. The chip's setup, which both
     /// have, drives the pin low in `wires` and never touches it again, and each program calls that
     /// before anything else, but that the trial first looks at the lights' two pins, and drives
-    /// none: taking the pins resets them all, so a light left on could not be seen after. The
-    /// unsafe code is five writes of a number to a register, of the clocks' and the watchdog's; in
-    /// the trial, those of the words the boot ROM reads, the piece of memory that is kept through a
-    /// start, and the watchdog taken again to start it anew; and in each program the attribute that places what the boot ROM reads.
+    /// none: taking the pins resets them all, so a light left on could not be seen after. Between
+    /// two runs the trial is a line adapter, and the radio's pin can only be read then. The unsafe
+    /// code is five writes of a number to a register, of the clocks' and the watchdog's; in the
+    /// trial, those of the words the boot ROM reads, the piece of memory that is kept through a
+    /// start, and the watchdog taken again to start it anew; and in each program the attribute that
+    /// places what the boot ROM reads.
     #[test]
     fn the_controller_has_no_radio_in_it() {
         depend_on_these_alone([
@@ -3245,39 +3247,54 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
                 "pico/controller-trial",
                 vec![
                     "controller",
+                    "nb",
                     "rp235x-hal",
                     "tentzhen-controller",
                     "tentzhen-controller-trial",
+                    "tentzhen-line-adapter",
                     "usb-device",
-                    "usbd-serial",
                 ],
             ),
             ("firmware/controller", vec!["tentzhen-dock"]),
             (
                 "firmware/controller-trial",
-                vec!["tentzhen-controller", "tentzhen-dock"],
+                vec![
+                    "tentzhen-controller",
+                    "tentzhen-dock",
+                    "tentzhen-line-adapter",
+                ],
             ),
         ]);
         let chip = radio_is_off_first_in(
             "pico/controller/src/lib.rs",
             ("pub fn wires(", 1),
-            "_radio",
+            "radio",
             &[
                 "firmware/controller/src/lib.rs",
                 "firmware/controller/src/slider.rs",
                 "firmware/controller-trial/src/lib.rs",
+                "firmware/controller-trial/src/between.rs",
                 "firmware/controller-trial/src/kept.rs",
                 "firmware/controller-trial/src/found.rs",
             ],
         );
-        assert_eq!(chip.matches("Gpio23").count(), 2, "its type and its import");
+        assert_eq!(
+            chip.matches("Gpio23").count(),
+            3,
+            "its types and its import"
+        );
+        // Where it is kept with a controller and with none, and where the second is made of the
+        // first, which only gives it to be read.
+        let kept = "radio: Pin<Gpio23, FunctionSioOutput, PullDown>, }";
+        assert_eq!(chip.matches(kept).count(), 2);
         for once in [
-            "_radio: Pin<Gpio23, FunctionSioOutput, PullDown>, }",
-            "pump: pins.gpio13, _radio, }",
+            "pump: pins.gpio13, radio, }",
+            "radio: self.radio, }; (joined(self.tx, self.rx, self.cts), idle)",
+            "pub fn radio_off(&mut self) -> bool { self.radio.as_input().is_low().unwrap_or(false) }",
         ] {
             assert_eq!(chip.matches(once).count(), 1, "{once}");
         }
-        assert_eq!(chip.to_lowercase().matches("radio").count(), 3);
+        assert_eq!(chip.to_lowercase().matches("radio").count(), 8);
         for write in [
             "unsafe { w.count().bits(cycles) }",
             "unsafe { w.load().bits(COUNTS) }",
@@ -3319,7 +3336,10 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
                 let main = main.to_lowercase();
                 assert!(!main.contains(&format!("gpio{pin}")), "{path}: {pin}");
             }
-            assert_eq!(main.to_lowercase().matches("radio").count(), 0, "{path}");
+            let reads = "fn radio_off(&mut self) -> bool { self.idle.radio_off() }";
+            assert_eq!(main.matches(reads).count(), looks, "{path}");
+            let named = main.to_lowercase().matches("radio").count();
+            assert_eq!(named, 2 * looks, "{path}");
             assert_eq!(main.matches("unsafe").count(), unsafes, "{path}");
             for way in ["include", "asm!", "extern", "#[path"] {
                 assert!(!main.contains(way), "{path}: {way}");
@@ -3328,6 +3348,11 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         for build in ["pico/controller/build.rs", "pico/controller-trial/build.rs"] {
             let build = code_of(build);
             assert!(build.contains("let script = \"../line-adapter/rp235x_riscv.x\";"));
+        }
+        // The made-up chip that its tests have, which nothing here reads, is in no program.
+        for of in ["", "controller/", "controller-trial/", "line-adapter/"] {
+            let manifest = fs::read_to_string(root().join(format!("pico/{of}Cargo.toml"))).unwrap();
+            assert!(!manifest.contains("made-up"), "pico/{of}");
         }
     }
 

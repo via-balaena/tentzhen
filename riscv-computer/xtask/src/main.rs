@@ -159,12 +159,21 @@ const USAGE: &str = "usage: cargo xtask <command>
            measure 100 times how soon it stops when it is told to. It takes about a minute if each
            message takes 6 ms, and fails if the guard's end of the line can't do with what it
            found. It loads nothing
-  controller-trial <serial port>
-           with a Raspberry Pi Pico 2 W on USB that runs pico/controller-trial, and no board: say
+  controller-trial <the second serial port>
+           with a Raspberry Pi Pico 2 W on USB that runs pico/controller-trial: say
            which of its wires it waits for, if it does, until it has begun by itself and is over.
            Then read what it found, and hold it to what the plan says. It fails if a light was
            on for longer than that after any of the failures, or if the trial's own controls did
            not come out as they have to. It loads nothing
+  board-controller <serial port> <the line's serial port> <the second serial port>
+           with the board and its image as board-brain-line has them, and on the other two ports the
+           Pico 2 W that runs pico/controller-trial, whose own trial is over: find the four wires
+           right as board-wires does, leave the board's second port on, start the brain, have the
+           Pico begin its trial again with that brain in place of its own, and press the key that
+           starts each of its 90 runs, for two and a half minutes. Then read what the Pico found, and
+           hold it and what the brain's screen said to the plan. It loads nothing. It has U-Boot
+           write what board-brain-line does, and starts nothing where that starts nothing, nor if
+           either of the Pico's own wires is off
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
            boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
            recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and
@@ -176,8 +185,8 @@ fn main() -> ExitCode {
     // The first asks the chip, and no system of ours is in it. The next two are the brain's alone.
     // The others ask a Pico.
     let named = match command.as_str() {
-        "board-ports" | "board-brain" | "board-brain-line" | "board-wires" | "adapter-test"
-        | "controller-trial" => None,
+        "board-ports" | "board-brain" | "board-brain-line" | "board-wires" | "board-controller"
+        | "adapter-test" | "controller-trial" => None,
         _ => args.next(),
     };
     let system = match named.as_deref() {
@@ -338,20 +347,23 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
-        "board-wires" | "board-brain-line" => match (args.next(), args.next(), args.next()) {
-            (Some(board), Some(line), Some(words)) => {
-                let [board, line, words] = [&board, &line, &words].map(std::path::Path::new);
-                let run = match command.as_str() {
-                    "board-wires" => xtask::wires::board,
-                    _ => xtask::brain::line,
-                };
-                run(board, line, words).map(|lines| print(&lines))
+        "board-wires" | "board-brain-line" | "board-controller" => {
+            match (args.next(), args.next(), args.next()) {
+                (Some(board), Some(line), Some(words)) => {
+                    let [board, line, words] = [&board, &line, &words].map(std::path::Path::new);
+                    let run = match command.as_str() {
+                        "board-wires" => xtask::wires::board,
+                        "board-controller" => xtask::joined::board,
+                        _ => xtask::brain::line,
+                    };
+                    run(board, line, words).map(|lines| print(&lines))
+                }
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
             }
-            _ => {
-                eprintln!("{USAGE}");
-                return ExitCode::FAILURE;
-            }
-        },
+        }
         "adapter-test" => match (args.next(), args.next()) {
             (Some(line), Some(words)) => {
                 let [line, words] = [&line, &words].map(std::path::Path::new);

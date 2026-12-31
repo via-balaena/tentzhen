@@ -348,7 +348,7 @@ code = [
     "pico/line-adapter/src/main.rs",
     "pico/line-adapter/build.rs",
 ]
-lines = 603
+lines = 606
 
 [[entry]]
 id = "controller"
@@ -369,27 +369,30 @@ code = [
     "pico/controller/src/main.rs",
     "pico/controller/build.rs",
 ]
-lines = 511
+lines = 532
 
 [[entry]]
 id = "controller-trial"
 assumes = """
 The trial of the machine's end on its own chip, ours, which nothing proves (firmware/controller-trial, \
-pico/controller-trial; docs/machine-dock.md, "The trial of the Pico alone"), with rp235x-hal, \
-usb-device and usbd-serial: that it makes fail what it says, that what it reads of the lights' pins is \
+pico/controller-trial; docs/machine-dock.md, "The trial of the Pico alone" and "The trial through the \
+board's brain"), with rp235x-hal, usb-device, usbd-serial and, between two runs, the line adapter's \
+code: that it makes fail what it says, that what it reads of the lights' pins is \
 what they are at, that the chip's third clock goes on evenly through a watchdog's reset and while the \
 crystal is stopped, for which it is held to the crystal beforehand, and that it tells what it found. \
 The first part's tests run on a computer, on a made-up chip that knows what was so. What is in pico/ \
 has run once to its end on a Pico, and could not read its third clock right once the crystal had \
-stopped. It has been changed for that, and has not run since. No machine has the trial in it."""
+stopped. It has been changed for that, and to run again with the board's brain, and has not run \
+since. No machine has the trial in it."""
 code = [
     "firmware/controller-trial/src/lib.rs",
+    "firmware/controller-trial/src/between.rs",
     "firmware/controller-trial/src/kept.rs",
     "firmware/controller-trial/src/found.rs",
     "pico/controller-trial/src/main.rs",
     "pico/controller-trial/build.rs",
 ]
-lines = 1063
+lines = 1280
 
 [[entry]]
 id = "touch-rules"
@@ -489,6 +492,10 @@ guard has the second port, plays the table at the other end of that line and tak
 stop came and whether anyone was harmed (tested against a pretend board, port, wires and adapter; \
 what ran on the board is in docs/machine-dock.md, "The brain, with the table down a wire") \
 (brain.rs, table.rs), \
+and holds what the trial of the machine's end found on its chip to the plan, and for that trial's \
+run with the board's brain presses the key for each of its runs and holds the screen's reasons to the \
+plan as well (tested against a pretend board and a made-up chip; the second has not run on the board: \
+docs/machine-dock.md, "The trial through the board's brain") (trial.rs, joined.rs), \
 and asks the board's chip at U-Boot's prompt what its first two serial ports are, for which it \
 switches the second on and off again (tested against a pretend board; what it found on the board \
 is in docs/machine-dock.md, "The second serial port") (ports.rs), \
@@ -526,6 +533,7 @@ code = [
     "riscv-computer/xtask/src/exchange.rs",
     "riscv-computer/xtask/src/firmware.rs",
     "riscv-computer/xtask/src/guard.rs",
+    "riscv-computer/xtask/src/joined.rs",
     "riscv-computer/xtask/src/lib.rs",
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/ports.rs",
@@ -535,7 +543,7 @@ code = [
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 7261
+lines = 7530
 
 [[entry]]
 id = "board-firmware"
@@ -622,6 +630,14 @@ proof = ["firmware/dock/src/spec.rs", "firmware/dock/src/lemmas.rs"]
 proof_lines = 1149
 
 [[untrusted]]
+id = "controller-trial-made-up"
+because = """
+The made-up chip that the trial of the machine's end is tested on, for the trial's own tests and the \
+build tool's. It is built only for tests, and no program for a chip has it. A mistake in it can let a \
+test pass that should not, as one in a test can."""
+code = ["firmware/controller-trial/src/made_up.rs"]
+
+[[untrusted]]
 id = "brain-apps"
 because = """
 The apps of the brain that docks to machines, the massage among them. The guard checks each thing \
@@ -648,6 +664,6 @@ code = [
 ]
 
 [count]
-unproved = 25308
+unproved = 25818
 proved = 457
 proof = 2445

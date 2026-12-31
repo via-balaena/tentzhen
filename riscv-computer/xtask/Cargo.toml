@@ -43,6 +43,9 @@ tentzhen-turns = { path = "../turns" }
 tentzhen-well = { path = "../../crates/well", default-features = false }
 
 [dev-dependencies]
+# The made-up chip that the trial's own tests have, for its run with the board's brain
+# (src/tests/joined.rs).
+tentzhen-controller-trial = { path = "../../firmware/controller-trial", features = ["made-up"] }
 # The brain's own driver for its line's port, for the pretend board whose brain has a line
 # (src/tests/line.rs).
 tentzhen-ns16550 = { path = "../ns16550" }

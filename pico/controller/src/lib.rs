@@ -184,7 +184,7 @@ pub struct Wires {
     button: Unused<Gpio11>,
     carriage: Unused<Gpio12>,
     pump: Unused<Gpio13>,
-    _radio: Pin<Gpio23, FunctionSioOutput, PullDown>,
+    radio: Pin<Gpio23, FunctionSioOutput, PullDown>,
 }
 
 /// To be called before anything else.
@@ -197,7 +197,7 @@ pub fn wires(
     let pins = hal::gpio::Pins::new(io, pads, hal::Sio::new(sio).gpio_bank0, resets);
     // Before anything else: this pin feeds both switches of the radio's chip, the Wi-Fi's and the
     // Bluetooth's, and low is off. Nothing below drives it.
-    let _radio = pins.gpio23.into_push_pull_output_in_state(PinState::Low);
+    let radio = pins.gpio23.into_push_pull_output_in_state(PinState::Low);
     Wires {
         tx: pins.gpio4,
         rx: pins.gpio5,
@@ -206,16 +206,47 @@ pub fn wires(
         button: pins.gpio11,
         carriage: pins.gpio12,
         pump: pins.gpio13,
-        _radio,
+        radio,
     }
 }
 
+/// The line's three pins, for the chip's serial port.
+fn joined(
+    tx: Unused<Gpio4>,
+    rx: Unused<Gpio5>,
+    cts: Unused<Gpio6>,
+) -> impl ValidUartPinout<pac::UART1> {
+    let tx: Pin<_, FunctionUart, PullNone> = tx.reconfigure();
+    let rx: Pin<_, FunctionUart, PullUp> = rx.reconfigure();
+    let cts: Pin<_, FunctionUart, PullUp> = cts.reconfigure();
+    hal::uart::Pins::default().tx(tx).rx(rx).cts(cts)
+}
+
+/// What is left of the pins while no controller has them, besides the line's. The lights' two are
+/// as a reset leaves them, and drive nothing.
+pub struct Idle {
+    pub plug: Closed<Gpio10>,
+    pub button: Closed<Gpio11>,
+    radio: Pin<Gpio23, FunctionSioOutput, PullDown>,
+}
+
 impl Wires {
-    /// The plug's wire and the button's, to be looked at with no controller. The radio's pin is held
-    /// low as before: nothing here lets a pin go.
-    pub fn sensed(self) -> (Closed<Gpio10>, Closed<Gpio11>) {
-        let plug = Closed::new(self.plug.reconfigure());
-        (plug, Closed::new(self.button.reconfigure()))
+    /// The pins with no controller: the line's three for the serial port, and the rest. The radio's
+    /// is held low as before, and can only be read.
+    pub fn idle(self) -> (impl ValidUartPinout<pac::UART1>, Idle) {
+        let idle = Idle {
+            plug: Closed::new(self.plug.reconfigure()),
+            button: Closed::new(self.button.reconfigure()),
+            radio: self.radio,
+        };
+        (joined(self.tx, self.rx, self.cts), idle)
+    }
+}
+
+impl Idle {
+    /// Whether the pin that switches the radio on is low, read just now.
+    pub fn radio_off(&mut self) -> bool {
+        self.radio.as_input().is_low().unwrap_or(false)
     }
 }
 
@@ -289,10 +320,7 @@ pub fn start(wires: Wires, mut parts: Parts) -> (Pico, impl Line) {
     while parts.resets.reset_done().read().timer1().bit_is_clear() {}
     parts.timer.source().write(|w| w.clk_sys().clk_sys());
 
-    let tx: Pin<_, FunctionUart, PullNone> = wires.tx.reconfigure();
-    let rx: Pin<_, FunctionUart, PullUp> = wires.rx.reconfigure();
-    let cts: Pin<_, FunctionUart, PullUp> = wires.cts.reconfigure();
-    let joined = hal::uart::Pins::default().tx(tx).rx(rx).cts(cts);
+    let joined = joined(wires.tx, wires.rx, wires.cts);
     let format = UartConfig::new(BAUD.Hz(), DataBits::Eight, None, StopBits::One);
     let uart = UartPeripheral::new(parts.uart, joined, &mut parts.resets)
         .enable(format, clocks.peripheral_clock.freq());

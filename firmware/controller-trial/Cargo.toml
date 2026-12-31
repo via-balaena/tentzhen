@@ -7,6 +7,12 @@ edition.workspace = true
 license.workspace = true
 repository.workspace = true
 
+[features]
+# The made-up chip, for the tests of the build tool, which go through the board's brain. No program
+# for a chip has it (`the_controller_has_no_radio_in_it`, crates/repo).
+made-up = []
+
 [dependencies]
 tentzhen-controller = { path = "../controller" }
 tentzhen-dock = { path = "../dock" }
+tentzhen-line-adapter = { path = "../line-adapter" }

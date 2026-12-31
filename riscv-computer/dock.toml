@@ -1530,6 +1530,35 @@ id = "controller-crystal-on-the-pico"
 says = "On the same, the lights' pins go off within 21 ms when the crystal stops. The one run that tried it lost its own time in each of ten tries, and shows nothing of it. The trial has since been given another way to time it, which has not run on a chip."
 
 [[stage.claim]]
+id = "controller-trial-between"
+says = "Between two runs the trial's program is the line adapter, tells what was found, and begins a run with the board's brain only when it is told to and both of its own wires go to a ground."
+test = "tentzhen-controller-trial between_two_runs_it_is_the_adapter_and_tells_what_was_found_and_begins_the_next"
+
+[[stage.claim]]
+id = "controller-trial-joined"
+says = "The trial goes through the board's brain on a pretend board, whose panel, guard and app are the brain's own, with the trial's own program at the other end of a line that goes bit by bit: a key starts each of 90 runs, the lights' pins are off as soon as the plan has it, and the screen says why each run was over. That holds with the program stopped by the crystal or going on without it, with the wire to the board low while the chip starts, and with that wire loose for a quarter of a second before a key."
+test = "xtask a_controller_s_trial_goes_through_the_board_s_brain"
+
+[[stage.claim]]
+id = "controller-trial-joined-refused"
+says = "On the same: with another image in the board's memory, a wire that isn't right, one of the Pico's own two off, or a run by itself that ended early, no brain is started."
+test = "xtask a_controller_s_trial_with_a_wire_off_starts_no_brain"
+
+[[stage.claim]]
+id = "controller-trial-joined-wrong"
+says = "On the same: a watchdog five times too slow, a light that never comes on or comes on again, a restart where none should be, a key that nobody pressed and an answer from another run are each found, and the Pico is asked when the brain stops short."
+test = "xtask a_controller_s_trial_that_goes_wrong_with_the_brain_says_where"
+
+[[stage.claim]]
+id = "controller-trial-joined-held"
+says = "What the brain's screen says of each kind of failure is held to that kind's own words, and an error at either end is one of the whole."
+test = "xtask what_the_brain_s_screen_says_of_a_trial_is_held_to_the_plan"
+
+[[stage.claim]]
+id = "controller-through-the-board"
+says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, with the brain there and a key for each run, the lights' pins go off as the plan has it for each failure that the Pico makes, and the brain's screen says why."
+
+[[stage.claim]]
 id = "controller-on-the-bench"
 says = "On a Pico 2 W joined to the VisionFive 2, with a light for each motor, the lights go out for each of stage 4's failures alone, each timed, and its number is another each time it powers up."
 

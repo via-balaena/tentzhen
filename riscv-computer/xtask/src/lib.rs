@@ -52,6 +52,7 @@ pub mod brain;
 pub mod exchange;
 pub mod firmware;
 pub mod guard;
+pub mod joined;
 pub mod ports;
 pub mod table;
 pub mod trial;

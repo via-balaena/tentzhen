@@ -2842,6 +2842,7 @@ version = "0.0.0"
 dependencies = [
  "tentzhen-controller",
  "tentzhen-dock",
+ "tentzhen-line-adapter",
 ]
 
 [[package]]

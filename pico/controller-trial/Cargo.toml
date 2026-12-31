@@ -12,8 +12,9 @@ repository.workspace = true
 # what was found.
 [dependencies]
 controller = { path = "../controller" }
+nb = "=1.1.0"
 rp235x-hal = { version = "=0.4.0", features = ["rt", "critical-section-impl"] }
 tentzhen-controller = { path = "../../firmware/controller" }
 tentzhen-controller-trial = { path = "../../firmware/controller-trial" }
-usb-device = { version = "=0.3.3", features = ["control-buffer-256"] }
-usbd-serial = "=0.2.2"
+tentzhen-line-adapter = { path = "../../firmware/line-adapter" }
+usb-device = "=0.3.3"

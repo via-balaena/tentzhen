@@ -43,8 +43,10 @@ pub(crate) enum At {
     Button,
     Heard,
     Fault,
-    /// The next start is to begin anew.
+    /// The next start is to begin anew, with the brain in here, or with the board's ([`FAR`]).
     Again,
+    /// The brain is the board's.
+    Far,
     /// What the third clock read once the crystal had stopped and the pins were off, and at the
     /// start after that, both from the failure on.
     Read,
@@ -52,6 +54,9 @@ pub(crate) enum At {
     /// The results, [`EACH`] words for each of [`Fails::ALL`], and then the numbers.
     Results,
 }
+
+/// In [`At::Again`].
+pub(crate) const FAR: u32 = 2;
 
 const MARK: u32 = 0x7e57_ab1e;
 const EACH: usize = 9;
@@ -114,13 +119,15 @@ impl Kept {
     }
 
     /// Whether it waits for a wire. Once both are good, [`again`](Self::again) and a start of the
-    /// chip's begin it anew.
+    /// chip's begin it anew. One with the board's brain waits for none: the computer that works
+    /// that brain is to be there when it begins.
     pub fn waits(&self) -> bool {
-        self.get(At::Wrong) == Wrong::Wires as u32
+        self.get(At::Wrong) == Wrong::Wires as u32 && self.get(At::Far) == 0
     }
 
-    pub fn again(&self) {
-        self.set(At::Again, 1);
+    /// The next start begins anew: with the board's brain if it is `far`, or with the one in here.
+    pub fn again(&self, far: bool) {
+        self.set(At::Again, if far { FAR } else { 1 });
     }
 
     /// What is to fail next, unless all have been tried or something was wrong.
@@ -238,6 +245,7 @@ impl Kept {
 
     pub fn found(&self) -> Found {
         Found {
+            far: self.get(At::Far) == 1,
             wrong: Wrong::of(self.get(At::Wrong)),
             starts: self.get(At::Starts),
             same: self.get(At::Same),

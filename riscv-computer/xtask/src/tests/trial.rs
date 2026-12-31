@@ -28,7 +28,7 @@ fn came(program: bool, latest: u32) -> Came {
     }
 }
 
-fn good() -> Found {
+pub(super) fn good() -> Found {
     let results = Fails::ALL.map(|what| match what {
         Fails::Nothing => came(false, 6_000),
         Fails::Unwatched => Came {
@@ -45,6 +45,7 @@ fn good() -> Found {
         },
     });
     Found {
+        far: false,
         wrong: None,
         saw: Saw::default(),
         blind: Blind {
@@ -209,6 +210,12 @@ fn a_trial_is_watched_until_its_wires_are_good_and_it_is_over() {
         ..good()
     };
     assert_eq!(watch(vec![Some(Ok(relit))]).0, Ok(relit));
+    // So is one with the board's brain, which waits for no wire.
+    let Some(Ok(far)) = waits(true, false) else {
+        unreachable!()
+    };
+    let far = Found { far: true, ..far };
+    assert_eq!(watch(vec![Some(Ok(far))]).0, Ok(far));
     assert_eq!(watch(vec![no(), no(), no()]).0, Err("no answer".to_owned()));
     // It doesn't wait for ever.
     let ends = watched(
@@ -266,7 +273,7 @@ fn pico(text: String) -> crate::Result<Found> {
     let pico = std::thread::spawn(move || {
         let mut asked = [0; 1];
         theirs.read_exact(&mut asked).unwrap();
-        assert_eq!(&asked, b"?");
+        assert_eq!(&asked, b"t");
         for piece in text.as_bytes().chunks(63) {
             theirs.write_all(piece).unwrap();
         }

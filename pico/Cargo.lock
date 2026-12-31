@@ -114,11 +114,12 @@ name = "controller-trial"
 version = "0.0.0"
 dependencies = [
  "controller",
+ "nb 1.1.0",
  "rp235x-hal",
  "tentzhen-controller",
  "tentzhen-controller-trial",
+ "tentzhen-line-adapter",
  "usb-device",
- "usbd-serial",
 ]
 
 [[package]]
@@ -958,6 +959,7 @@ version = "0.0.0"
 dependencies = [
  "tentzhen-controller",
  "tentzhen-dock",
+ "tentzhen-line-adapter",
 ]
 
 [[package]]

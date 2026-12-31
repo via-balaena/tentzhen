@@ -97,6 +97,8 @@ pub const NONE: u32 = 1 << 31;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Found {
+    /// The brain was the board's, and not the one in here.
+    pub far: bool,
     pub wrong: Option<Wrong>,
     pub saw: Saw,
     pub blind: Blind,
@@ -120,9 +122,12 @@ impl fmt::Display for Found {
         let [slowest, fastest] = self.ring;
         write!(
             f,
-            "trial; wrong {wrong}; starts {}; same {}; turn {}; slowest {slowest}; fastest \
+            "trial; far {}; wrong {wrong}; starts {}; same {}; turn {}; slowest {slowest}; fastest \
              {fastest}\r\n",
-            self.starts, self.same, self.turn
+            u32::from(self.far),
+            self.starts,
+            self.same,
+            self.turn
         )?;
         write!(
             f,
@@ -159,7 +164,11 @@ impl fmt::Display for Found {
 }
 
 /// The numbers of `line`, which begins with `name` and has one after each of `names`.
-fn numbers<const N: usize>(line: &str, name: &str, names: [&str; N]) -> Option<[u32; N]> {
+pub(crate) fn numbers<const N: usize>(
+    line: &str,
+    name: &str,
+    names: [&str; N],
+) -> Option<[u32; N]> {
     let mut fields = line.split("; ");
     let mut numbers = [0; N];
     if fields.next()? != name {
@@ -176,8 +185,11 @@ impl Found {
     /// Reads what [`Found`] writes.
     pub fn read(text: &str) -> Option<Self> {
         let mut lines = text.lines();
-        let names = ["wrong", "starts", "same", "turn", "slowest", "fastest"];
-        let [wrong, starts, same, turn, slowest, fastest] = numbers(lines.next()?, "trial", names)?;
+        let names = [
+            "far", "wrong", "starts", "same", "turn", "slowest", "fastest",
+        ];
+        let [far, wrong, starts, same, turn, slowest, fastest] =
+            numbers(lines.next()?, "trial", names)?;
         let names = ["open", "button", "heard", "fault"];
         let [open, button, heard, fault] = numbers(lines.next()?, "saw", names)?;
         let [read, start] = numbers(lines.next()?, "blind", ["read", "start"])?;
@@ -221,10 +233,11 @@ impl Found {
             };
         }
         let of = Wrong::of(wrong);
-        let whether = open <= 1 && button <= 1 && heard <= 1;
+        let whether = far <= 1 && open <= 1 && button <= 1 && heard <= 1;
         let ends = lines.next()? == END && lines.next().is_none();
         let read = ends && whether && (wrong == 0) == of.is_none();
         read.then_some(Self {
+            far: far == 1,
             wrong: of,
             saw: Saw {
                 open: open == 1,

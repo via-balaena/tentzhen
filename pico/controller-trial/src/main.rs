@@ -2,23 +2,29 @@
 //! alone"). What it does is `firmware/controller-trial`'s, and the controller and its chip are the
 //! ones `pico/controller` has. After each failure the chip starts this again from its memory, and
 //! never what is in its flash: the watchdog's registers say so to the boot ROM (RP2350 datasheet,
-//! 5.2.4 and 5.2.5). The last start sets nothing going but the USB, and tells a computer what was
-//! found, again for each byte that the computer sends.
+//! 5.2.4 and 5.2.5). Between two runs it is the line adapter, with a second port that also tells
+//! what was found and begins the run with the board's brain.
 
 #![no_std]
 #![no_main]
 
-use controller::{CRYSTAL, Parts, Pico, Wires, number, resets_all, start, wires};
+use controller::{CRYSTAL, Idle, Parts, Pico, number, resets_all, start, wires};
 use rp235x_hal as hal;
 use tentzhen_controller::slider::Lights;
-use tentzhen_controller::{Chip, Controller};
-use tentzhen_controller_trial::{Bench, Fails, First, Kept, Next, Page, Trial, WORDS, Watch};
+use tentzhen_controller::{BAUD, Chip, Controller};
+use tentzhen_controller_trial::{Bench, Between, Fails, First, Kept, Next, Trial, WORDS};
+use tentzhen_line_adapter::{self as adapter, Fault, ports::Ports};
 
+use hal::Clock;
+use hal::fugit::RateExtU32;
 use hal::gpio::InputOverride;
 use hal::pac;
 use hal::powman::{AotClockSource, FractionalFrequency, Powman};
-use usb_device::{bus::UsbBusAllocator, prelude::*};
-use usbd_serial::{SerialPort, USB_CLASS_CDC};
+use hal::timer::CopyableTimer0;
+use hal::uart::{
+    DataBits, Enabled, ReadErrorType, StopBits, UartConfig, UartPeripheral, ValidUartPinout,
+};
+use usb_device::bus::UsbBusAllocator;
 
 /// What the boot ROM reads to know that this is a program, and for which cores.
 #[unsafe(link_section = ".start_block")]
@@ -211,8 +217,12 @@ fn main() -> ! {
             true,
             &mut chip.RESETS,
         );
-        let now = || time.get_counter_low();
-        tell(kept, wires, now, &UsbBusAllocator::new(bus));
+        let (pins, idle) = wires.idle();
+        let format = UartConfig::new(BAUD.Hz(), DataBits::Eight, None, StopBits::One);
+        let uart = UartPeripheral::new(chip.UART1, pins, &mut chip.RESETS)
+            .enable(format, clocks.peripheral_clock.freq());
+        let line = Uart(uart.ok().unwrap());
+        between(kept, line, Rest { time, idle }, &UsbBusAllocator::new(bus));
         resets_all(&chip.PSM);
         // SAFETY: what had it, for the clocks' setup, is gone.
         let watchdog = unsafe { pac::WATCHDOG::steal() };
@@ -243,46 +253,78 @@ fn main() -> ! {
     }
 }
 
-/// Tells what was found for each byte that comes, for as long as there is power. A trial that waits
-/// for its wires tells how they are now, and this ends once both have been good for long enough: it
-/// is to begin anew then.
-fn tell(kept: &Kept, wires: Wires, now: impl Fn() -> u32, bus: &UsbBusAllocator<hal::usb::UsbBus>) {
-    let mut found = kept.found();
-    let (mut plug, mut button) = wires.sensed();
-    let mut watch = Watch::default();
-    let mut page = Page::of(found);
-    let mut serial = SerialPort::new(bus);
-    let names = StringDescriptors::default()
-        .manufacturer("tentzhen.com")
-        .product("Tentzhen controller trial");
-    // The number is one of those V-USB lets any device of this kind use, as the line adapter's is
-    // (`firmware/line-adapter`'s `ports`), and it is told apart by its names.
-    let mut device = UsbDeviceBuilder::new(bus, UsbVidPid(0x16c0, 0x05e1))
-        .strings(&[names])
-        .unwrap()
-        .device_class(USB_CLASS_CDC)
-        .build();
-    // Nothing is told before it is asked for.
-    let mut gone = page.bytes().len();
-    loop {
-        device.poll(&mut [&mut serial]);
-        if kept.waits() {
-            (found.saw.open, found.saw.button) = (plug.open(), button.open());
-            if watch.good(now(), found.saw.open || found.saw.button) {
-                kept.again();
-                return;
+/// The line, as the adapter has it. A copy of `pico/line-adapter`'s, which is left as it was when
+/// it was tried on the board.
+struct Uart<P: ValidUartPinout<pac::UART1>>(UartPeripheral<Enabled, pac::UART1, P>);
+
+impl<P: ValidUartPinout<pac::UART1>> adapter::Line for Uart<P> {
+    fn take(&mut self, into: &mut [u8]) -> (usize, Option<Fault>) {
+        match self.0.read_raw(into) {
+            Ok(count) => (count, None),
+            Err(nb::Error::WouldBlock) => (0, None),
+            Err(nb::Error::Other(e)) => {
+                let fault = match e.err_type {
+                    ReadErrorType::Overrun => Fault::Lost,
+                    _ => Fault::Damaged,
+                };
+                (e.discarded.len(), Some(fault))
             }
         }
-        let mut asked = [0; 16];
-        if serial.read(&mut asked).is_ok_and(|count| count > 0) {
-            page = Page::of(found);
-            gone = 0;
+    }
+
+    fn give(&mut self, bytes: &[u8]) -> usize {
+        match self.0.write_raw(bytes) {
+            Ok(left) => bytes.len() - left.len(),
+            Err(_) => 0,
         }
-        let left = page.bytes().get(gone..).unwrap_or(&[]);
-        if !left.is_empty()
-            && let Ok(more) = serial.write(left)
-        {
-            gone += more;
+    }
+
+    fn low(&mut self, low: bool) {
+        match low {
+            true => self.0.lowlevel_break_start(),
+            false => self.0.lowlevel_break_stop(),
+        }
+    }
+}
+
+/// The rest of the chip, as the adapter has it. It has no wires of its own, and drives none.
+struct Rest {
+    time: hal::Timer<CopyableTimer0>,
+    idle: Idle,
+}
+
+impl adapter::Chip for Rest {
+    fn now(&self) -> u32 {
+        self.time.get_counter_low()
+    }
+
+    fn radio_off(&mut self) -> bool {
+        self.idle.radio_off()
+    }
+
+    fn own(&mut self, _: bool) {}
+
+    fn wait(&mut self, _: bool) {}
+}
+
+/// Is the adapter, tells what was found, and begins the next run, for as long as there is power
+/// ([`Between`]). It ends when the chip is to start again for one.
+fn between(
+    kept: &Kept,
+    mut line: impl adapter::Line,
+    mut rest: Rest,
+    bus: &UsbBusAllocator<hal::usb::UsbBus>,
+) {
+    let mut ports = Ports::named(bus, "Tentzhen controller trial").ok().unwrap();
+    let mut between = Between::new(kept);
+    loop {
+        ports.poll();
+        let off = [rest.idle.plug.open(), rest.idle.button.open()];
+        let Ports {
+            line: port, words, ..
+        } = &mut ports;
+        if between.turn(kept, &mut line, port, words, &mut rest, off) == Next::Again {
+            return;
         }
     }
 }

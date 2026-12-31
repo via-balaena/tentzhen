@@ -1,5 +1,9 @@
 //! A trial of the machine's end on its own chip (docs/machine-dock.md, "The trial of the Pico
 //! alone"). The controller runs as it is, with a small brain beside it that keeps both lights on.
+//! Or the board's brain does, at the other end of the line, and then nobody here starts a run: a
+//! key there has to, after every start of the chip's ("The trial through the board's brain").
+//! Between the two the chip is the line adapter ([`Between`]).
+//!
 //! Then one thing fails, and what the lights' two pins read is looked at until they are off. The
 //! chip then starts again from its memory, for the next. When all have been tried it says what it
 //! found ([`Found`]).
@@ -22,13 +26,17 @@
 #![no_std]
 #![forbid(unsafe_code)]
 
+mod between;
 mod found;
 mod kept;
+#[cfg(any(test, feature = "made-up"))]
+pub mod made_up;
 
+pub use between::{Ask, Between, Goes};
 pub use found::{Blind, Found, NONE, Page, Result, Saw, Wrong};
 pub use kept::{Kept, WORDS};
 
-use kept::At;
+use kept::{At, FAR};
 use tentzhen_controller::slider::Lights;
 use tentzhen_controller::{Chip, Controller, Line};
 use tentzhen_dock::brain::{End, State};
@@ -112,6 +120,8 @@ pub const TIMES: u32 = 10;
 pub const LIT: u32 = 300_000;
 pub const WATCHES: u32 = 300_000;
 pub const COMES_ON: u32 = 3_000_000;
+/// The same with the board's brain, which starts up first, and waits for a key each time.
+pub const FAR_COMES_ON: u32 = 30_000_000;
 /// How often the pins are looked at when there is no clock to say how long.
 pub const LOOKS: u32 = 50_000;
 /// A time from here on, in microseconds, is none: the clock read what can't be.
@@ -152,6 +162,8 @@ pub enum Next {
 pub struct Trial<'a> {
     kept: &'a Kept,
     what: Fails,
+    /// The brain is the board's, and what the one in here says goes nowhere.
+    far: bool,
     brain: Brain,
     /// The third clock and the program's when it began.
     began: Option<(u32, u32)>,
@@ -174,7 +186,11 @@ impl<'a> Trial<'a> {
                 kept.begin();
                 kept.wrong(Wrong::Forgot);
             }
-            true if kept.get(At::Again) == 1 => kept.begin(),
+            true if kept.get(At::Again) > 0 => {
+                let far = kept.get(At::Again) == FAR;
+                kept.begin();
+                kept.set(At::Far, far.into());
+            }
             true => {}
         }
         if any(first.lit) {
@@ -204,6 +220,7 @@ impl<'a> Trial<'a> {
         Some(Self {
             kept,
             what,
+            far: kept.get(At::Far) == 1,
             brain: Brain::new(number),
             began: None,
             lit: None,
@@ -222,28 +239,26 @@ impl<'a> Trial<'a> {
     ) -> Next {
         let now = micros(chip);
         let (_, since) = *self.began.get_or_insert_with(|| (chip.third(), now));
-        if self
-            .brain
-            .said
-            .is_none_or(|said| now.wrapping_sub(said) >= ROUND)
-        {
+        let last = self.brain.said;
+        if last.is_none_or(|said| now.wrapping_sub(said) >= ROUND) {
             self.brain.said = Some(now);
             self.brain.round();
         }
         if !(self.failed.is_some() && self.what.hangs()) {
-            let mut inside = Inside {
+            let mut ends = Ends {
                 line,
                 brain: &mut self.brain,
+                far: self.far,
             };
             match self.failed {
-                Some(_) => controller.turn(&mut inside, chip),
+                Some(_) => controller.turn(&mut ends, chip),
                 None => {
                     let mut looks = Looks {
                         chip,
                         kept: self.kept,
                     };
                     let from = micros(&looks);
-                    controller.turn(&mut inside, &mut looks);
+                    controller.turn(&mut ends, &mut looks);
                     self.kept.most(At::Turn, micros(chip).wrapping_sub(from));
                 }
             }
@@ -261,14 +276,15 @@ impl<'a> Trial<'a> {
         let Lights { carriage, pump } = chip.lit();
         if !(carriage && pump) {
             self.lit = None;
-            if now.wrapping_sub(since) > COMES_ON {
+            let long = if self.far { FAR_COMES_ON } else { COMES_ON };
+            if now.wrapping_sub(since) > long {
                 let wires = self.kept.get(At::Open) + self.kept.get(At::Button) > 0;
                 self.kept.wrong(match wires {
                     true => Wrong::Wires,
                     false => Wrong::Dark,
                 });
-                let heard = self.brain.end.last().is_some();
-                self.kept.set(At::Heard, u32::from(heard));
+                let told = self.brain.told;
+                self.kept.set(At::Heard, u32::from(told.is_some()));
                 self.kept.set(At::Fault, self.brain.fault().into());
                 self.kept.set(At::Goes, 0);
                 return Next::Again;
@@ -435,10 +451,13 @@ impl<C: Chip> Chip for Looks<'_, C> {
     }
 }
 
-/// A brain with one thing to say: go to the end of the rail, with the pump on.
+/// A brain with one thing to say: go to the end of the rail, with the pump on. It hears what the
+/// controller says to the board's brain too.
 struct Brain {
     end: End,
     ear: Ear,
+    /// The fault that the controller told of last, or 0, if it has told how it is.
+    told: Option<u16>,
     goes: [u8; LINE],
     long: usize,
     gone: usize,
@@ -452,6 +471,7 @@ impl Brain {
         Self {
             end: End::new(number),
             ear: Ear::new(),
+            told: None,
             goes: [0; LINE],
             long: 0,
             gone: 0,
@@ -486,21 +506,39 @@ impl Brain {
         (self.gone, self.long) = (0, long.unwrap_or(0));
     }
 
+    fn hears(&mut self, bytes: &[u8]) {
+        for byte in bytes {
+            if let Some(frame) = self.ear.take(*byte)
+                && let Ok(message) = Message::read(frame)
+            {
+                if let Message::Status { said, .. } = &message {
+                    self.told = Some(said.fault);
+                }
+                self.end.hear(&message);
+            }
+        }
+    }
+
     fn fault(&self) -> u16 {
-        self.end.last().map_or(0, |(said, _)| said.fault)
+        self.told.unwrap_or(0)
     }
 }
 
-/// The line, whose other end is the brain in here. The real one is asked too, and what comes there
-/// is let go, so that a turn takes no less than it would.
-struct Inside<'a, L: Line> {
+/// The line, whose other end is the brain in here, or the board's. With the one in here the real
+/// line is asked too, and what comes there is let go, so that a turn takes no less than it would.
+struct Ends<'a, L: Line> {
     line: &'a mut L,
     brain: &'a mut Brain,
+    far: bool,
 }
 
-impl<L: Line> Line for Inside<'_, L> {
+impl<L: Line> Line for Ends<'_, L> {
     fn take(&mut self, into: &mut [u8]) -> usize {
-        self.line.take(into);
+        let came = self.line.take(into);
+        if self.far {
+            // One that is silent is cut off here: what it says comes, and nobody hears it.
+            return if self.brain.silent { 0 } else { came };
+        }
         let Brain {
             goes, long, gone, ..
         } = self.brain;
@@ -514,14 +552,12 @@ impl<L: Line> Line for Inside<'_, L> {
     }
 
     fn give(&mut self, bytes: &[u8]) -> usize {
-        for byte in bytes {
-            if let Some(frame) = self.brain.ear.take(*byte)
-                && let Ok(message) = Message::read(frame)
-            {
-                self.brain.end.hear(&message);
-            }
-        }
-        bytes.len()
+        let gone = match self.far {
+            true => self.line.give(bytes),
+            false => bytes.len(),
+        };
+        self.brain.hears(bytes.get(..gone).unwrap_or(bytes));
+        gone
     }
 }
 

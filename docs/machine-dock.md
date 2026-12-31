@@ -819,18 +819,19 @@ The last two may leave a chip dead that isn't as its datasheet says, so they com
 how long the controller's longest turn took, how fast the ring went, and whether any of the 90
 starts had a number that one before had.
 
-**What it needs** is a Pico 2 W on the Mac's USB and the wires above, but none to the board, and the
-plug's wire to a ground of the Pico's own (pin 13). The lights are for a person to see. Without
-them, a wire from GP11 (pin 15) to a ground will do. It is loaded into the chip's memory as the
-adapter is, and needs Jon's approval as that does. `picotool info -a` is to say first what is in the
-flash, without writing: were the restart from memory not to work, that is what would start. It took
-50 seconds on the made-up chip, and only then does the Mac find its serial port. `cargo xtask
-controller-trial <serial port>`, in `riscv-computer/`, reads what it found and says what isn't as
-the plan has it. If the lights stay off for a wire, it tries nothing, and `controller-trial` says
-which it is and how both are now. Once both have been good for two seconds the trial begins anew by
-itself, so one load is enough. If they stay off for another reason, it says what fault the
-controller has. If the port never comes, the chip stopped in one of the tries: that is a finding
-too, and whether the lights are still on is the first thing to look at. Unplugging it ends it.
+**What it needs** is a Pico 2 W on the Mac's USB and the wires above, with the plug's wire to a
+ground of the Pico's own (pin 13). The four to the board can be on or off. The lights are for a
+person to see. Without them, a wire from GP11 (pin 15) to a ground will do. It is loaded into the
+chip's memory as the adapter is, and needs Jon's approval as that does. `picotool info -a` is to say
+first what is in the flash, without writing: were the restart from memory not to work, that is what
+would start. It took 50 seconds on the made-up chip, and only then does the Mac find its two serial
+ports: between two runs it is the line adapter, for what comes next. `cargo xtask controller-trial
+<the second serial port>`, in `riscv-computer/`, reads what it found and says what isn't as the plan
+has it. If the lights stay off for a wire, it tries nothing, and `controller-trial` says which it is
+and how both are now. Once both have been good for two seconds the trial begins anew by itself, so
+one load is enough. If they stay off for another reason, it says what fault the controller has. If
+the port never comes, the chip stopped in one of the tries: that is a finding too, and whether the
+lights are still on is the first thing to look at. Unplugging it ends it.
 
 | what | grade | shown by |
 |---|---|---|
@@ -846,7 +847,54 @@ too, and whether the lights are still on is the first thing to look at. Unpluggi
 **What it can't show.** It reads the pins, not the light. A start that finds a light on ends the
 trial, and none is made to on purpose: that it would be seen rests on the datasheet, and on the same
 register showing both lights on while the program runs. It pulls no real wire and presses no real
-button, and its brain is not the board's: a hand, the four wires and the VisionFive 2 come after it.
+button, and its brain is not the board's: the four wires and the VisionFive 2 come next, and a hand
+after them.
+
+## The trial through the board's brain
+
+The same trial, with the brain on the VisionFive 2 in place of the one in the Pico: the keys, the
+panel, the guard, the app and the four wires are the real machine's. The Pico still makes its own
+program and clocks fail, ten times each. **It is written and tried on the Mac, on a pretend board
+and a made-up chip. It has not run on the board.**
+
+**One load of the Pico does both.** Once its run by itself is over it is the line adapter, so the
+Mac finds the four wires right with the check that "A Pico 2 W as the adapter" has. Then the Mac
+starts the brain and tells the Pico to begin again, with the board's brain this time.
+
+**A key starts each of the 90 runs.** The chip starts anew after each failure, with a new number,
+and the dock's rule is that only a person starts a machine. So the brain has to find it, and wait.
+The Mac is that person: it waits until the screen says "Enter starts", lets 0.7 seconds pass, in
+which no run may begin, and presses the key. Both lights are on while the carriage goes out, and the
+failure comes 0.3 seconds in.
+
+**Two ends are asked, and neither knows the other's answer.** The Pico says how soon its lights went
+off, by the same clocks and to the same limits as by itself. The brain's screen says why the run was
+over, and each failure has its own words:
+
+| what fails | what the screen is to say |
+|---|---|
+| the plug | "it was unplugged" |
+| the watchdog, or the ring | "the machine has a fault" |
+| the line, which the Pico no longer listens to | "the machine stopped answering" |
+| anything that starts the chip again, or hangs it | that, or "the brain and the machine lost touch" |
+
+`cargo xtask board-controller <the board's serial port> <the Pico's first> <the Pico's second>`, in
+`riscv-computer/`, does all of it, in two and a half minutes by the pretend board's clock. It starts
+nothing if the image in the board's memory is another, if a wire is found to be off, or if the
+Pico's own run ended early. If the brain stops short, the Pico is asked all the same.
+
+| what | grade | shown by |
+|---|---|---|
+| The whole of it, on a pretend board that runs the brain's own parts, with the trial's own program at the other end of a line that goes bit by bit: 90 runs, each by a key, all as the plan has it. So too with the wire low while the chip starts, and with a wire that is loose for a moment | `tested` | `a_controller_s_trial_goes_through_the_board_s_brain` |
+| It starts no brain where it is to start none: five ways | `tested` | `a_controller_s_trial_with_a_wire_off_starts_no_brain` |
+| A slow watchdog, a dead light, a light that comes on again, a restart where none should be and a key that nobody pressed are each found | `tested` | `a_controller_s_trial_that_goes_wrong_with_the_brain_says_where` |
+| Any other words on the screen are said to be wrong | `tested` | `what_the_brain_s_screen_says_of_a_trial_is_held_to_the_plan` |
+| Between two runs the Pico is the adapter, and begins one with the board only when told to, with both of its own wires good | `tested` | `between_two_runs_it_is_the_adapter_and_tells_what_was_found_and_begins_the_next` |
+| The same on the VisionFive 2 and a Pico | `unknown` | |
+
+**What it can't show.** Stage 4 also asks for what fails on the brain's side: its power cut, and the
+panel, the guard or the whole brain hung. Nothing here does that on the board. The plug is a pin
+that is told to read open, and the line is cut by the Pico's own program, not by a hand.
 
 ## The stages
 
@@ -857,7 +905,7 @@ Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the b
 | 1. The words | the six messages, in Rust, as fixed bytes ending in a check value, and the two ends' rules about runs, on the Mac | **One reading:** a Verus proof that the reader takes a frame as the layout has it and no other way. **By hand:** frames written out by hand, and the crate built for both chips. **Damage:** a frame with a byte changed, lost or added is refused, the bytes that mark a frame's ends among them. **A bad line:** the two ends talk over a stream that loses, cuts, repeats and delays bytes, and the machine never moves outside a run. **Swapped:** the other machine is there between one message and the next, with the same count, and refuses. **Button and plug:** pressed and let go, or open for less than one message, and nothing moves until a Start | nothing bought |
 | 2. The menu, on QEMU | a panel that takes keys, a guard, the checkup, the apps, and a pretend machine in a part of its own | **Limits:** a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. **By value:** the Targets that arrive are judged by what they say, not by how the machine moved. **Takeover,** on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. **One live:** an app that was not started asks, before and after, and nothing reaches the machine. **Policy:** the description gives each app its files and nothing else. **Hung:** the guard, the panel and the app, each stopped alone, and the machine stops. **Controls:** a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test | stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read |
 | 3. The brain on the board | stage 2's brain on the VisionFive 2: first with the pretend table still on the chip ("The brain, built for the board"), and then with the Mac playing the machine down a second serial port | measurement records, with the time from the key to the Stop on the line | a second serial port ("Open"); Jon's approval for each run |
-| 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug. First on the Mac, on a made-up chip ("The machine's end, with lights"), then on the Pico by itself ("The trial of the Pico alone") | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
+| 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug. First on the Mac, on a made-up chip ("The machine's end, with lights"), then on the Pico by itself ("The trial of the Pico alone"), then with the board's brain ("The trial through the board's brain"), and then by hand | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
 | 5. One small motor | one axis on the bench, on a low-voltage supply | the same, with the motor turning, and the button pressed and let go with the controller's program running and hung | its limits in `lab/limits.toml`; Jon's approval |
 | 6. A path | two axes and a pen on the bench. A new message gives a short piece of a line: a few points, each with its time. The controller goes through them by its own clock, so that the axes arrive together | **First on the Mac:** the reader's proof takes in the new message; on a bad line, after a person's stop, the machine is driven for less than two holds, as in stage 1; and a path that ends with none after it ends the run. **Limits:** the guard's proof takes in every point, and the speed from each to the next. **On the bench:** how far the drawn line is from the one asked for, measured at more than one speed | stage 5; a second motor; its limits in `lab/limits.toml`; Jon's approval |
 | later | starting by itself; a screen and a wheel; new apps with no rebuild; settings and patterns kept as data, played inside the guard's limits | — | a write to the board's storage, which is Jon's to approve; namespaces that change while running (`riscv-computer.md`, "The steps") |

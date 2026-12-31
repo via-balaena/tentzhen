@@ -1,6 +1,7 @@
 use super::*;
 
 mod adapter;
+mod joined;
 mod line;
 mod ports;
 mod trial;
