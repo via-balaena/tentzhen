@@ -2384,8 +2384,8 @@ const VIRTIO: u64 = UART_PADDR + PAGE;
 
 /// The board's memory and devices as seL4's build for the Star64 lists them, with 4 GB of RAM
 /// (read 2026-12-25), and of its tree's nodes the two the pump guard's policy names, the serial
-/// port and the timer, and the clock controller, which it doesn't, each of whose registers are
-/// 64 KiB. xtask's
+/// port and the timer, the second serial port, which the brain's guard has for a line to a machine,
+/// and the clock controller, which no policy names. The registers of each are 64 KiB. xtask's
 /// `the_check_reads_the_board_s_platform_from_sel4_s_build` holds the build to these values.
 fn star64() -> Platform {
     let node = |path: &str, at: &[u64]| {
@@ -2403,6 +2403,7 @@ fn star64() -> Platform {
         ],
         nodes: BTreeMap::from([
             node("/soc/serial@10000000", &[UART_PADDR]),
+            node("/soc/serial@10010000", &[LINE_PADDR]),
             node(
                 "/soc/clock-controller",
                 &[0x1302_0000, 0x1023_0000, 0x1700_0000],
@@ -5760,6 +5761,155 @@ fn the_board_s_brain_policy_is_qemu_s_but_for_the_clock() {
     assert_eq!(
         policy::check(&spec, &on_qemu, &qemu()),
         Err("{\"not in the policy\": [(\"guard\", Write, \"clock\")]}".into())
+    );
+}
+
+/// With the machine at the end of a line the board's brain is the one with the table on the chip,
+/// but that there is no table; that the guard alone has the second serial port, where the panel has
+/// the first; that the two pages the table shared are the guard's own, and no other part maps them;
+/// and that the table's time is the guard's. Everything else the panel, the guard and the app have
+/// is where it was. The policy differs from the other's in those places and no other, and neither
+/// holds the other's description.
+#[test]
+fn the_line_s_policy_is_the_board_s_with_a_port_in_the_table_s_place() {
+    let policy = policy::load(policy::BRAIN_LINE_STAR64).unwrap();
+    let on_chip = policy::load(policy::BRAIN_STAR64).unwrap();
+    let gone = ["table", "said", "answer"];
+    let labels = |p: &policy::Policy, but: &[&str]| -> Vec<String> {
+        let kept = p.label.iter().filter(|l| !but.contains(&l.name.as_str()));
+        kept.map(|l| format!("{l:?}")).collect()
+    };
+    assert_eq!(
+        labels(&policy, &["line", "guard"]),
+        labels(&on_chip, &[&gone[..], &["guard"]].concat())
+    );
+    let label = |p: &policy::Policy, name: &str| {
+        let label = p.label.iter().find(|label| label.name == name);
+        format!("{:?}", label.unwrap())
+    };
+    let longer = label(&on_chip, "guard")
+        .replace("runs: Some(1)", "runs: Some(3)")
+        .replace("waits: Some(5)", "waits: Some(3)");
+    assert_eq!(label(&policy, "guard"), longer);
+    let line = label(&on_chip, "serial")
+        .replace("\"serial\"", "\"line\"")
+        .replace("\"uart\"", "\"line\"")
+        .replace("serial@10000000", "serial@10010000");
+    assert_eq!(label(&policy, "line"), line);
+    let allows = |p: &policy::Policy, but: &[&str]| -> Vec<String> {
+        let names = |a: &policy::Allow| but.contains(&&*a.from) || but.contains(&&*a.to);
+        let kept = p.allow.iter().filter(|a| !names(a));
+        kept.map(|a| format!("{a:?}")).collect()
+    };
+    assert_eq!(allows(&policy, &["line"]), allows(&on_chip, &gone));
+    let of_the_line = policy
+        .allow
+        .iter()
+        .filter(|a| a.to == "line" || a.from == "line");
+    let of_the_line: Vec<String> = of_the_line.map(|a| format!("{a:?}")).collect();
+    assert_eq!(
+        of_the_line,
+        ["Allow { from: \"guard\", to: \"line\", auth: [Read, Write] }"]
+    );
+
+    let (spec, layout) = brain_on_a_line(&image(), &Sizes::new(false), &STAR64).unwrap();
+    assert_eq!(policy::check(&spec, &policy, &star64()), Ok(()));
+    let (chip, chip_layout) =
+        brain(&image(), &Sizes::new(false), &STAR64, BrainApp::Honest).unwrap();
+    let parts = &BRAIN_PARTS[..3];
+    let maps = |spec: &InputSpec, part: &str| -> Vec<(u64, String, bool, bool)> {
+        let maps = mappings_of(spec, &format!("{part}_vspace")).into_iter();
+        maps.map(|(at, cap)| {
+            let name = object(spec, cap.object).name.clone().unwrap();
+            (at, name, cap.rights.write, cap.cached)
+        })
+        .collect()
+    };
+    for part in parts {
+        let mut was = maps(&chip, part);
+        if *part == "guard" {
+            for (at, name, write, _) in &mut was {
+                match name.as_str() {
+                    "said" => *name = "guard_said".into(),
+                    "answer" => (*name, *write) = ("guard_answer".into(), true),
+                    _ => assert_ne!(*at, layout.line, "nothing was there"),
+                }
+            }
+            was.push((layout.line, "line".into(), true, false));
+            was.sort();
+        }
+        assert_eq!(maps(&spec, part), was, "{part}");
+    }
+    let named_so = |name: &str| spec.objects.iter().any(|o| o.name.as_deref() == Some(name));
+    assert!(named_so("guard_vspace") && !named_so("table_vspace"));
+    let table = |o: &NamedObject<Data>| {
+        let name = o.name.as_deref().unwrap_or_default();
+        name.starts_with("table") || ["said", "answer"].contains(&name)
+    };
+    assert!(chip.objects.iter().any(table) && !spec.objects.iter().any(table));
+    let at = |name: &str| named(&spec, name).paddr().map(|at| at.0);
+    assert_eq!(
+        [at("uart"), at("line"), at("clock")],
+        [Some(0x1000_0000), Some(0x1001_0000), Some(0x1305_0000)]
+    );
+    for (n, part) in (0..).zip(parts) {
+        assert_eq!(at(&format!("{part}_diary")), Some(STAR64.a_page + n * PAGE));
+    }
+
+    // Each is told of what it has, and the guard that it is one with a line.
+    let [panel, guard, app, _] = chip_layout.pages;
+    let clocks = [chip_layout.clocks[0], chip_layout.clocks[1]];
+    assert_eq!(layout.pages, [panel, guard, app, 0]);
+    assert_eq!(layout.clocks, [clocks[0], clocks[1], 0, 0]);
+    assert_eq!((layout.uart, layout.line), (chip_layout.uart, layout.uart));
+    assert_eq!((chip_layout.line, layout.attempts.len()), (0, 0));
+    let told = |part: &str| {
+        let Object::Tcb(tcb) = named(&spec, &format!("{part}_tcb_main")) else {
+            panic!()
+        };
+        let args = [abi::ARG_ROLE, abi::ARG_UART, abi::ARG_PAGE, abi::ARG_CLOCK];
+        args.map(|arg| tcb.extra.gprs[arg].0)
+    };
+    assert_eq!(told("panel"), [18, layout.uart, panel, clocks[0]]);
+    assert_eq!(told("guard"), [23, layout.line, guard, clocks[1]]);
+    assert_eq!(told("app"), [20, 0, app, 0]);
+    assert_eq!(
+        spec.domain_schedule,
+        Some(vec![turn_of(1, 1), turn_of(2, 3), turn_of(3, 2)])
+    );
+
+    // Neither policy holds the other's description, nor the line's if the port is another's.
+    let under = |spec, policy| policy::check(spec, policy, &star64()).unwrap_err();
+    assert_eq!(under(&chip, &policy), "table_diary: in no label");
+    assert_eq!(under(&spec, &on_chip), "line: in no label");
+    let turned = |from: &str, to: &str| {
+        assert_eq!(policy::BRAIN_LINE_STAR64.matches(from).count(), 1, "{from}");
+        let policy = policy::load(&policy::BRAIN_LINE_STAR64.replace(from, to)).unwrap();
+        policy::check(&spec, &policy, &star64()).unwrap_err()
+    };
+    let guard_s = "from = \"guard\"\nto = \"line\"\nauth = [\"Read\", \"Write\"]";
+    assert_eq!(
+        turned(guard_s, &guard_s.replace("guard", "app")),
+        "{\"in the policy, used by nothing\": [(\"app\", Write, \"line\"), (\"app\", Read, \"line\")], \
+         \"not in the policy\": [(\"guard\", Write, \"line\"), (\"guard\", Read, \"line\")]}"
+    );
+    assert_eq!(
+        turned("/soc/serial@10010000", "/soc/clock-controller"),
+        "line: at 0x10010000..0x10011000, outside RAM and the devices line names"
+    );
+    // `runs` is the least there is to be, and `waits` the most.
+    assert_eq!(
+        turned("runs = 3\nwaits = 3", "runs = 4\nwaits = 3"),
+        "guard's domain runs 3 ticks a round, and is to run 4"
+    );
+    assert_eq!(
+        turned("runs = 3\nwaits = 3", "runs = 3\nwaits = 2"),
+        "guard's domain waits 3 ticks between two turns, and is to wait 2 at the most"
+    );
+    let one_port = policy::BRAIN_LINE_STAR64.replace("serial@10010000", "serial@10000000");
+    assert_eq!(
+        policy::load(&one_port).map(|_| ()),
+        Err("device /soc/serial@10000000: named by serial and by line: once, by one label".into())
     );
 }
 

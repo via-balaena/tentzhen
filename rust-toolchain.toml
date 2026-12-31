@@ -5,6 +5,11 @@ components = ["rustfmt", "clippy"]
 # The RP2350's Cortex-M33 cores, the target upstream Tock builds its Pico 2 board for: the
 # Quality Gate builds firmware/enforcer and firmware/verifier for it, with no standard library.
 # And a 64-bit RISC-V core with none, for what the dock says (firmware/dock), whose other end is a
-# partition on the VisionFive 2: project #7's own compiler builds what runs there.
-targets = ["thumbv8m.main-none-eabi", "riscv64imac-unknown-none-elf"]
+# partition on the VisionFive 2: project #7's own compiler builds what runs there. And the RP2350's
+# own RISC-V cores, for pico/.
+targets = [
+    "thumbv8m.main-none-eabi",
+    "riscv64imac-unknown-none-elf",
+    "riscv32imac-unknown-none-elf",
+]
 profile = "minimal"

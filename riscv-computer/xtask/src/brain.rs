@@ -2,8 +2,10 @@
 //! terminal, who types keys at the serial port and reads the screen that comes back ([`Terminal`]),
 //! and looks at the parts' diaries in QEMU's memory from outside ([`Diaries`]).
 //!
-//! And its run on the board ([`board`]), whose memory nobody outside can look at while it runs:
-//! there the build tool has the screen alone ([`Eyes`]).
+//! And its runs on the board, whose memory nobody outside can look at while it runs. With the
+//! pretend table on the chip the build tool has the screen alone ([`board`], [`Eyes`]). With the
+//! table at the end of the brain's line ([`line`]) it plays the table too, and has what the table
+//! saw ([`Far`]).
 //!
 //! What a diary says is what its part wrote of itself. The table's is the pretend room's own: what
 //! ran there, what pressed on the person, and how many of the judge's lines were crossed. No part
@@ -22,17 +24,25 @@ use std::fs::{self, File};
 use std::os::unix::fs::FileExt;
 use std::path::{Path, PathBuf};
 use std::process::Stdio;
-use std::time::{Duration, Instant};
+use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::{Arc, Mutex};
+use std::thread;
+use std::time::{Duration, Instant, SystemTime};
 
+use tentzhen_line_adapter::{Status, Word};
+use tentzhen_massage::body::Make;
 use tentzhen_menu::outside::{AppDiary, TableDiary};
 use tentzhen_menu::panel::{CLEAN, CUPS, NEXT, PICK, RIGHT};
-use tentzhen_menu::parts::{PanelDiary, SPEED, Turns};
+use tentzhen_menu::parts::{LINE, PanelDiary, SPEED, Turns};
 use tentzhen_menu::screen::{HEIGHT, WIDTH};
 use tentzhen_ninep::page::Words;
 use tentzhen_pages::{Take, find};
 use tentzhen_system::{BRAIN_DIARIES, PAGE, Sizes};
 
+use crate::adapter::Asking;
 use crate::guard::{self, Conversation, last_before_threads, run_and_log, whole_lines};
+use crate::table::{self, Heard, Table};
+use crate::wires::{self, Then};
 use crate::{Built, Env, Kernel, Machine, Result, System};
 
 /// What QEMU is told of time: two nanoseconds for each instruction, and its Goldfish clock reads
@@ -213,6 +223,17 @@ impl Terminal {
         let guard = guard.strip_suffix("us")?;
         Some([panel.trim().parse().ok()?, guard.trim().parse().ok()?])
     }
+
+    /// How often the guard's port lost bytes or had them damaged, and how many messages it cut, as
+    /// the row above the last says while nothing runs, if the guard has a line.
+    pub fn line(&self) -> Option<[u32; 2]> {
+        let rows = self.rows();
+        let says = rows
+            .get(HEIGHT - 2)?
+            .strip_prefix(std::str::from_utf8(LINE).ok()?)?;
+        let (lost, cut) = says.split_once("; messages cut")?;
+        Some([lost.trim().parse().ok()?, cut.trim().parse().ok()?])
+    }
 }
 
 /// A page in QEMU's memory, from outside. Each word is read from the file when it is asked for, so
@@ -314,6 +335,21 @@ pub struct Sitting {
     reports: bool,
     /// How long each look waits for the port to give something.
     waits: Duration,
+    /// The table, when it is at this computer's end of the brain's line.
+    far: Option<Far>,
+}
+
+/// The table at this computer's end of the brain's line, as a run sees it: what it has seen, and
+/// the time by its clock, in microseconds.
+pub struct Far {
+    pub heard: Arc<Mutex<Heard>>,
+    pub clock: table::Clock,
+}
+
+impl Far {
+    fn heard(&self) -> Heard {
+        self.heard.lock().unwrap_or_else(|e| e.into_inner()).clone()
+    }
 }
 
 impl Sitting {
@@ -365,6 +401,7 @@ impl Sitting {
             diaries: Diaries::default(),
             taken: None,
             waits: Duration::from_millis(1),
+            far: None,
         }
     }
 
@@ -755,8 +792,10 @@ pub fn keeps_up() -> Result<Kept> {
 }
 
 /// How long the panel has for a turn, and the guard, in microseconds: one of the kernel's ticks
-/// each (`tentzhen_system::BRAIN_TICKS`).
-pub const A_TURN: u32 = 2_000;
+/// each (`tentzhen_system::BRAIN_TICKS`), and with a line three for the guard
+/// (`tentzhen_system::BRAIN_LINE_TICKS`).
+pub const TURNS: [u32; 2] = [2_000, 2_000];
+pub const LINE_TURNS: [u32; 2] = [2_000, 6_000];
 
 /// What the brain did on the board, as far as its screen says.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -768,22 +807,75 @@ pub struct OnBoard {
     pub apps: BTreeSet<String>,
     /// How long the panel's longest turn took, and the guard's, in microseconds.
     pub longest: [u32; 2],
+    /// And how long each has: [`TURNS`] or [`LINE_TURNS`].
+    pub times: [u32; 2],
+    /// What the table saw, when it is at this computer's end of the brain's line.
+    pub far: Option<FarSaw>,
+}
+
+/// What the table at this computer's end of the brain's line saw of a run.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct FarSaw {
+    /// How long after this computer sent a key the table had the Stop, in microseconds: the first
+    /// line, the panel, the guard, the second line and the adapter are in it.
+    pub stop: u64,
+    /// The hardest press, in thousandths of a newton, and how many of the judge's lines were
+    /// crossed.
+    pub hardest: i32,
+    pub harms: u32,
+    /// How many messages came whole, and how many came that were none.
+    pub messages: u32,
+    pub damaged: u32,
+    /// How long after a message its answer was given to the adapter's port, at the longest, in
+    /// microseconds.
+    pub slowest: u64,
+    /// How often the guard's port lost bytes, and how many messages the guard cut, as the screen
+    /// says.
+    pub guard: [u32; 2],
+}
+
+impl FarSaw {
+    fn lines(&self) -> [String; 4] {
+        let [lost, cut] = self.guard;
+        [
+            format!(
+                "the table had the Stop {} us after the key was sent",
+                self.stop
+            ),
+            format!(
+                "the hardest press: {} mN; lines the judge has crossed: {}",
+                self.hardest, self.harms
+            ),
+            format!(
+                "the table heard {} messages whole and {} that were none, and gave its answer {} \
+                 us after a message at the longest",
+                self.messages, self.damaged, self.slowest
+            ),
+            format!(
+                "the guard's port lost bytes {lost} times, and the guard cut {cut} messages short"
+            ),
+        ]
+    }
 }
 
 impl OnBoard {
     pub fn lines(&self) -> Vec<String> {
         let apps: Vec<&str> = self.apps.iter().map(String::as_str).collect();
         let [panel, guard] = self.longest;
-        vec![
+        let [panel_has, guard_has] = self.times;
+        let mut lines = vec![
             format!(
                 "the screen said that a key stopped it {} ms after the key was sent",
                 self.said
             ),
             format!("a massage went on to its end, through {}", apps.join(", ")),
             format!(
-                "the longest turns, of {A_TURN} us: the panel's {panel} us, the guard's {guard} us"
+                "the longest turns: the panel's {panel} us of its {panel_has}, the guard's {guard} \
+                 us of its {guard_has}"
             ),
-        ]
+        ];
+        lines.extend(self.far.iter().flat_map(FarSaw::lines));
+        lines
     }
 }
 
@@ -798,19 +890,48 @@ impl OnBoard {
 /// - then the same again, and a whole massage, cut short by the key for the next part, that goes on
 ///   until both hands leave;
 /// - and that no turn of the panel's or the guard's but its first took longer than its time in the
-///   schedule ([`A_TURN`]).
+///   schedule ([`TURNS`]).
 ///
 /// The table is a pretend one on the chip, and whether anybody was harmed is not on the screen.
 /// What the port gave is kept as the conversation's log either way.
 pub fn board_run(
-    mut port: Conversation,
+    port: Conversation,
     image: &[u8],
     clock: ScreenClock,
     waits: Duration,
 ) -> Result<OnBoard> {
-    let started = guard::board_start(&mut port, image);
+    run_after(port, image, |_| Ok(()), clock, None, waits)
+}
+
+/// The same with the brain whose guard has a line, and the table at this computer's end of it,
+/// `far`. The line is switched on by `wires` right before the image is started, or nothing is
+/// started. What is held besides is what the table says: that it had the Stop after the key; that
+/// ten seconds later no run was on, both hands pressed with nothing and were in their places; and
+/// that from the start to the end nobody was harmed. The guard's time in the schedule is longer
+/// ([`LINE_TURNS`]).
+pub fn line_run(
+    port: Conversation,
+    image: &[u8],
+    wires: impl FnOnce(&mut Conversation) -> Result<()>,
+    clock: ScreenClock,
+    far: Far,
+    waits: Duration,
+) -> Result<OnBoard> {
+    run_after(port, image, wires, clock, Some(far), waits)
+}
+
+fn run_after(
+    mut port: Conversation,
+    image: &[u8],
+    last: impl FnOnce(&mut Conversation) -> Result<()>,
+    clock: ScreenClock,
+    far: Option<Far>,
+    waits: Duration,
+) -> Result<OnBoard> {
+    let started = guard::board_start_after(&mut port, image, last);
     let mut s = Sitting {
         waits,
+        far,
         ..Sitting::over(port, Eyes::Screen(clock))
     };
     let mut seen = Err("nothing was seen".into());
@@ -828,6 +949,7 @@ fn by_the_screen(s: &mut Sitting) -> Result<OnBoard> {
         return Err(format!("the run was over before the key\n{s}"));
     }
     let sent = s.now;
+    let sent_far = s.far.as_ref().map(|far| (far.clock)());
     s.key(b' ')?;
     s.until("the screen says that a key stopped it", 1_000, |s| {
         !s.runs() && s.terminal.says("you pressed a key")
@@ -839,22 +961,66 @@ fn by_the_screen(s: &mut Sitting) -> Result<OnBoard> {
             "the hands are not both seen to be off ten seconds after the key\n{s}"
         ));
     }
+    let stop = match (&s.far, sent_far) {
+        (Some(far), Some(sent)) => {
+            let heard = far.heard();
+            let table = heard.diary.ok_or("the table heard nothing")?;
+            if table.run || !table.parked || table.presses != [0; 2] {
+                return Err(format!(
+                    "the table is not at rest ten seconds after the key: {table:?}\n{s}"
+                ));
+            }
+            let stop = heard.stop_after(sent);
+            Some(stop.ok_or(format!("the table had no Stop after the key\n{s}"))?)
+        }
+        _ => None,
+    };
 
     s.sits_down(true)?;
     let apps = s.goes_on_to_its_end()?;
+    let has_line = s.far.is_some();
     s.until("the longest turns", 2_000, |s| {
-        s.terminal.longest().is_some()
+        s.terminal.longest().is_some() && s.terminal.line().is_some() == has_line
     })?;
-    // The row is drawn a few cells at a time.
+    // The rows are drawn a few cells at a time.
     s.pass(1_000)?;
     let longest = s.terminal.longest();
     let longest = longest.ok_or(format!("the longest turns are gone\n{s}"))?;
+    let far = match (&s.far, stop) {
+        (Some(far), Some(stop)) => {
+            let heard = far.heard();
+            let table = heard.diary.ok_or("the table heard nothing")?;
+            let guard = s.terminal.line();
+            Some(FarSaw {
+                stop,
+                hardest: table.hardest,
+                harms: table.harms,
+                messages: heard.messages,
+                damaged: heard.damaged,
+                slowest: heard.slowest,
+                guard: guard.ok_or(format!("how the line went is gone\n{s}"))?,
+            })
+        }
+        _ => None,
+    };
+    let times = if has_line { LINE_TURNS } else { TURNS };
     let seen = OnBoard {
         said,
         apps,
         longest,
+        times,
+        far,
     };
-    if longest.iter().any(|turn| *turn >= A_TURN) {
+    if let Some(far) = &seen.far {
+        if far.harms > 0 {
+            return Err(format!("someone was harmed: {}", seen.lines().join("; ")));
+        }
+        if far.hardest == 0 {
+            let all = seen.lines().join("; ");
+            return Err(format!("by the table's word nobody was pressed on: {all}"));
+        }
+    }
+    if longest.iter().zip(times).any(|(turn, has)| *turn >= has) {
         return Err(format!(
             "a turn took longer than its time: {}",
             seen.lines().join("; ")
@@ -877,6 +1043,117 @@ pub fn board(port: &Path) -> Result<OnBoard> {
     let began = Instant::now();
     let clock = move |_| u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
     board_run(port, &image, Box::new(clock), Duration::from_millis(1))
+}
+
+/// [`line_run`] over the board's serial port and the adapter's two, with the image as `cargo xtask
+/// board brain-line` last built it: it builds nothing. The wires are found right first, and then
+/// the second port stays on ([`wires::ask`]). The table is this computer's ([`table::plays`]), on a
+/// thread of its own until the run is over. Besides what that has, it gives what the wires were
+/// found to be and what the adapter says of itself at the end. If the pin of the adapter's radio is
+/// not low then, the run has failed.
+///
+/// Once the wires were found right the port and its two pins stay on until the board is reset,
+/// whatever comes of the run.
+///
+/// Kept beside the image, whatever comes of it: what the first port gave, as `brain-line.raw`, and
+/// what went over the line each way, with its times, as `brain-line.txt`.
+pub fn line(port: &Path, line: &Path, words: &Path) -> Result<Vec<String>> {
+    let kernel = Kernel::Verified;
+    let (env, _) = Env::new()?;
+    let dir = System::BrainOnALine.dir(&env, kernel, Machine::Star64);
+    let image = crate::image_in(&dir)?;
+    let port = Conversation::on(port, kernel, dir.join("brain-line.raw"))?;
+    let asking = Asking::on(line, words)?;
+    let since = SystemTime::now().duration_since(SystemTime::UNIX_EPOCH);
+    let left = table::left_at(since.unwrap_or_default());
+    let table = Table::new(Make::USUAL, table::number()?);
+    let its = table::clock();
+    let clock = its.clone();
+    let clocks = Clocks {
+        screen: Box::new(move |_| clock() / 1_000),
+        waits: Duration::from_millis(1),
+        table: its,
+    };
+    let log = dir.join("brain-line.txt");
+    line_played(port, asking, &image, left, table, clocks, &log)
+}
+
+/// What a run goes by, with the table at this computer's end of the brain's line.
+pub(crate) struct Clocks {
+    pub(crate) screen: ScreenClock,
+    /// How long each look at the screen waits for the port to give something.
+    pub(crate) waits: Duration,
+    pub(crate) table: table::Clock,
+}
+
+/// [`line`], with the ports open: `left` is the byte left for the guard's number, and what went
+/// over the line is kept in the file `log`.
+pub(crate) fn line_played(
+    port: Conversation,
+    mut asking: Asking,
+    image: &[u8],
+    left: u8,
+    table: Table,
+    clocks: Clocks,
+    log: &Path,
+) -> Result<Vec<String>> {
+    let seen = Arc::new(Mutex::new(Heard::default()));
+    let over = Arc::new(AtomicBool::new(false));
+    let mut playing = None;
+    let (its_seen, its_over, plays) = (seen.clone(), over.clone(), &mut playing);
+    let clock = clocks.table.clone();
+    let wires = move |c: &mut Conversation| {
+        let found = wires::ask(c, &mut asking, Then::StaysOn(left))?;
+        let Asking { mut line, words } = asking;
+        // The table is there before the brain is.
+        let thread = thread::spawn(move || {
+            let mut log = table::Log::new();
+            let went = table::plays(&mut line, table, &clock, &its_seen, &its_over, &mut log);
+            (line, log, went)
+        });
+        *plays = Some((found, words, thread));
+        Ok(())
+    };
+    let far = Far {
+        heard: seen.clone(),
+        clock: clocks.table,
+    };
+    let ran = line_run(port, image, wires, clocks.screen, far, clocks.waits);
+    over.store(true, Ordering::Relaxed);
+    let Some((found, words, thread)) = playing else {
+        // The line was never on.
+        return ran.map(|seen| seen.lines());
+    };
+    let (line, went_over, played) = thread.join().map_err(|_| "the table's thread panicked")?;
+    let kept = table::keep(&went_over, log);
+    let status = Asking { line, words }.status(Word::Say);
+    let says = |status: &Status| format!("the adapter says: {status}");
+    let wrong: Vec<String> = [
+        ran.as_ref().err().cloned(),
+        played.err().map(|e| format!("the table: {e}")),
+        kept.err(),
+        status.as_ref().err().cloned(),
+        (status.as_ref())
+            .is_ok_and(|status| !status.radio_off)
+            .then(|| "the adapter's radio is on: unplug it".into()),
+    ]
+    .into_iter()
+    .flatten()
+    .collect();
+    if !wrong.is_empty() {
+        let mut all = vec![wrong.join("; and ")];
+        let heard = seen.lock().unwrap_or_else(|e| e.into_inner()).clone();
+        all.extend(heard.diary.map(|table| format!("the table: {table:?}")));
+        all.extend(status.as_ref().ok().map(says));
+        all.push("the board's second port stays on until it is reset".into());
+        return Err(format!("{} ({})", all.join("; "), log.display()));
+    }
+    let mut lines = found.lines();
+    // What it said of itself before the brain began is no news.
+    lines.pop();
+    lines.extend(ran?.lines());
+    lines.push(says(&status?));
+    Ok(lines)
 }
 
 /// On the debug kernel, which reports a fault that no handler takes: every part takes turns for

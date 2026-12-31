@@ -1,0 +1,6 @@
+part = "PICO-2-W"
+kind = "product"
+is = "microcontroller board, Raspberry Pi RP2350 with a CYW43439 radio"
+
+# The line adapter's board (docs/machine-dock.md, "A Pico 2 W as the adapter"), with its radio held
+# off. The enforcer's and the fab verifier's boards have no radio, so it is neither's.

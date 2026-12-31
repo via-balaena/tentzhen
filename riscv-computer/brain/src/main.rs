@@ -4,10 +4,13 @@
 //! part it is.
 //!
 //! - The panel holds the serial port, for the keys and the screen, and a clock.
-//! - The guard holds a clock and no other device. It alone writes the page the machine reads.
+//! - The guard holds a clock and no other device. It alone writes the page the machine reads. Or,
+//!   with the machine at the end of a serial line, it holds that line's port too, and what it says
+//!   goes down the line (`brain_on_a_line`, in `tentzhen-system`).
 //! - The app holds no device and no clock. It takes a turn when the guard has left it something.
 //! - The pretend massage table holds a clock, and has a pretend person on it. It is in the place of
-//!   a machine at the dock, whose words come by a page here and are to come by a wire.
+//!   a machine at the dock, whose words come by a page here. With the machine at the end of a line
+//!   there is none.
 //!
 //! What each part does is `firmware/menu`'s (`parts`, `outside`), which its tests run on a computer
 //! too, with the same pages. This program finds the pages, reads the clock and moves the bytes.
@@ -28,6 +31,7 @@ use core::fmt::Write;
 use core::sync::atomic::{AtomicUsize, Ordering};
 
 use tentzhen_massage::body::Make;
+use tentzhen_menu::cable::{Cable, Lost};
 use tentzhen_menu::outside::{AppPages, AppPart, TablePages, TablePart};
 use tentzhen_menu::panel::Damaged;
 use tentzhen_menu::parts::{
@@ -60,9 +64,6 @@ const _: () = assert!(abi::PERSON_PAGES == PERSON_PAGES as u64);
 const WORDS: usize = 1_024;
 /// The most keys the panel takes in a turn, which is what the port holds.
 const KEYS: usize = 16;
-/// How long after the last turn began the next may, in nanoseconds: more than a partition's time in
-/// the schedule, and less than a round. So a part takes one turn each time it runs.
-const APART: u64 = 6_000_000;
 /// How many times round a loop it waits between two looks at the clock.
 const LOOKS: u32 = 1_000;
 /// How long after its first turn someone lies down on the table, in milliseconds, so that the
@@ -88,7 +89,8 @@ _start:
     main = sym partition_main,
 );
 
-/// Where the serial port is mapped, for the panic handler: 0 in all but the panel.
+/// Where the panel's serial port is mapped, for the panic handler: 0 in all the others. What the
+/// guard's port carries is for a machine, and no place for words.
 static UART: AtomicUsize = AtomicUsize::new(0);
 
 /// Room that is too much for a thread's stack.
@@ -101,6 +103,7 @@ unsafe impl<T> Sync for Room<T> {}
 static PANEL: Room<PanelPart> = Room(UnsafeCell::new(PanelPart::new()));
 static APP: Room<AppPart> = Room(UnsafeCell::new(AppPart::new()));
 static GUARD: Room<Option<GuardPart>> = Room(UnsafeCell::new(None));
+static CABLE: Room<Cable> = Room(UnsafeCell::new(Cable::new()));
 static TABLE: Room<Option<TablePart>> = Room(UnsafeCell::new(None));
 
 /// Takes a0 to a4, the registers the description sets, and reads each by the constant the
@@ -113,11 +116,16 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, top: u
         args[abi::ARG_PAGE],
         args[abi::ARG_CLOCK],
     );
-    UART.store(uart as usize, Ordering::Relaxed);
+    if role == abi::ROLE_PANEL {
+        UART.store(uart as usize, Ordering::Relaxed);
+    }
     let stack = Stack::below(top);
     match role {
         abi::ROLE_PANEL if uart != 0 && page != 0 && clock != 0 => panel(uart, page, clock, stack),
         abi::ROLE_GUARD if uart == 0 && page != 0 && clock != 0 => guard(page, clock, stack),
+        abi::ROLE_LINE_GUARD if uart != 0 && page != 0 && clock != 0 => {
+            line_guard(uart, page, clock, stack)
+        }
         abi::ROLE_APP if uart == 0 && page != 0 && clock == 0 => app(page, stack),
         abi::ROLE_TABLE if uart == 0 && page != 0 && clock != 0 => table(page, clock, stack),
         abi::ROLE_APP_TAKEN if uart == 0 && page != 0 => taken(page, args[abi::ARG_REACHED], stack),
@@ -284,10 +292,12 @@ impl Rounds {
         let now = self.clock.now();
         // A clock that went back says nothing of how long it has been.
         let apart = self.began.and_then(|began| now.checked_sub(began));
-        apart.is_none_or(|apart| apart >= APART).then(|| {
-            self.began = Some(now);
-            (now / 1_000_000, self.took)
-        })
+        apart
+            .is_none_or(|apart| apart >= abi::BRAIN_APART)
+            .then(|| {
+                self.began = Some(now);
+                (now / 1_000_000, self.took)
+            })
     }
 
     fn done(&mut self) {
@@ -385,11 +395,8 @@ fn panel(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
     }
 }
 
-fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
-    // SAFETY: the description maps the clock's registers here, to be read, and on the board to be
-    // written too, in this partition alone.
-    let mut rounds = Rounds::by(unsafe { Clock::started(clock) });
-    let mut pages = GuardPages {
+fn guard_pages(page: u64) -> GuardPages<Pages> {
+    GuardPages {
         order: Pages::at(page, abi::guard::ORDER),
         ask: Pages::at(page, abi::guard::ASK),
         answer: Pages::at(page, abi::guard::ANSWER),
@@ -397,7 +404,14 @@ fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
         look: Pages::at(page, abi::guard::LOOK),
         person: Pages::many(page, abi::guard::PERSON, PERSON_PAGES),
         said: Pages::at(page, abi::guard::SAID),
-    };
+    }
+}
+
+fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
+    // SAFETY: the description maps the clock's registers here, to be read, and on the board to be
+    // written too, in this partition alone.
+    let mut rounds = Rounds::by(unsafe { Clock::started(clock) });
+    let mut pages = guard_pages(page);
     let mut diary = Pages::at(page, abi::guard::DIARY);
     // The dock's number, to be new at each start: the time's low half. The board's clock begins at
     // nothing each time, so there it is about the same at each, which is right only while the
@@ -409,6 +423,74 @@ fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
         if let Some((now, took)) = rounds.due() {
             note(&mut part.diary, took, &mut stack);
             part.turn(now, &mut pages);
+            let _ = leave(&mut diary, &part.diary);
+            rounds.done();
+        }
+        a_while();
+    }
+}
+
+/// The line's port and the guard's clock, as the guard's end of the line has them.
+struct Wire<'a> {
+    port: &'a mut Uart<Port>,
+    clock: &'a mut Clock,
+}
+
+impl tentzhen_menu::cable::Port for Wire<'_> {
+    fn get(&mut self) -> Result<Option<u8>, Lost> {
+        self.port.get().map_err(|_| Lost)
+    }
+
+    fn fill(&mut self, bytes: &[u8]) -> usize {
+        self.port.fill(bytes)
+    }
+
+    fn lets_send(&mut self, may: bool) {
+        self.port.lets_send(may);
+    }
+
+    fn now(&mut self) -> u64 {
+        self.clock.now() / 1_000
+    }
+}
+
+/// The guard with the machine at the end of a serial line, whose port is at `uart`: the same part
+/// as [`guard`]'s, with [`Cable`]'s turn around each of its turns. The port's speed and its pins
+/// are set before seL4 starts, and this doesn't touch them.
+fn line_guard(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
+    // SAFETY: the description maps the line's port's registers here, in this partition alone, for
+    // its life, and the partition has one thread.
+    let mut port = Uart::new(unsafe { Port::new(uart as *mut u8) });
+    // The machine waits until it is listened to.
+    port.lets_send(false);
+    port.queues();
+    // SAFETY: as in `guard`.
+    let mut rounds = Rounds::by(unsafe { Clock::started(clock) });
+    let mut pages = guard_pages(page);
+    let mut diary = Pages::at(page, abi::guard::DIARY);
+    // The dock's number, to be new at each start. The clock begins at nothing each time, so its top
+    // byte is the one that was left in the port for it: starts with other bytes are 16 million
+    // numbers apart, and it takes a new one only when it asks who is there.
+    let number = u32::from(port.left()) << 24 | rounds.clock.now() as u32 & 0x00ff_ffff;
+    // SAFETY: this thread alone reaches the two, and holds no other reference to either.
+    let (part, cable) = unsafe {
+        (
+            (&mut *GUARD.0.get()).insert(GuardPart::new(number)),
+            &mut *CABLE.0.get(),
+        )
+    };
+    loop {
+        if let Some((_, took)) = rounds.due() {
+            note(&mut part.diary, took, &mut stack);
+            let mut wire = Wire {
+                port: &mut port,
+                clock: &mut rounds.clock,
+            };
+            cable.turn(&mut wire, &mut pages, |wire, pages, counts| {
+                part.line = Some(counts);
+                // After it has listened, which takes a while.
+                part.turn(wire.clock.now() / 1_000_000, pages);
+            });
             let _ = leave(&mut diary, &part.diary);
             rounds.done();
         }

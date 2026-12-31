@@ -21,12 +21,14 @@
 use tentzhen_dock::line::{Ear, LINE, put};
 use tentzhen_dock::{FRAME, Message};
 use tentzhen_ninep::page::{self, Words};
+use tentzhen_pages::shared;
 
 use crate::parts::GuardPages;
 
 // All in microseconds.
-/// How long the guard has the processor for in each round. In the brain on QEMU it is 2 ms, and the
-/// pretend table has 4. With the table at the other end of a line, those are the guard's too.
+/// How long the guard has the processor for in each round. With the pretend table on the same chip
+/// it is 2 ms, and the table has 4. With the table at the other end of a line, those are the
+/// guard's too.
 pub const TURN: u64 = 6_000;
 /// How long it listens in a turn, at the most.
 pub const LISTENS: u64 = 3_000;
@@ -58,7 +60,7 @@ pub trait Port {
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Lost;
 
-/// What it counts, for its diary.
+/// What it counts, for the screen ([`GuardPart::line`](crate::parts::GuardPart::line)).
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Default)]
 pub struct Counts {
     /// The messages that came whole.
@@ -68,6 +70,8 @@ pub struct Counts {
     /// The messages that could not be sent whole in time.
     pub unsent: u32,
 }
+
+shared!(struct Counts { heard, lost, unsent });
 
 pub struct Cable {
     ear: Ear,
@@ -90,12 +94,12 @@ impl Cable {
     }
 
     /// One turn, with `guard` as the guard's own
-    /// ([`GuardPart::turn`](crate::parts::GuardPart::turn)).
+    /// ([`GuardPart::turn`](crate::parts::GuardPart::turn)), which is given the counts so far.
     pub fn turn<P: Port, W: Words>(
         &mut self,
         port: &mut P,
         pages: &mut GuardPages<W>,
-        guard: impl FnOnce(&mut P, &mut GuardPages<W>),
+        guard: impl FnOnce(&mut P, &mut GuardPages<W>, Counts),
     ) {
         let began = port.now();
         self.listens(port, &mut pages.answer, began);
@@ -103,7 +107,7 @@ impl Cable {
             self.waits -= 1;
             return;
         }
-        guard(port, pages);
+        guard(port, pages, self.counts);
         self.says(port, &pages.said, began);
     }
 

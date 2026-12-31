@@ -214,7 +214,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 5009
+lines = 5074
 
 [[entry]]
 id = "nine-p-layout"
@@ -302,7 +302,7 @@ code = [
     "firmware/menu/src/screen.rs",
     "firmware/pages/src/lib.rs",
 ]
-lines = 2070
+lines = 2088
 
 [[entry]]
 id = "pretend-machines"
@@ -327,6 +327,28 @@ code = [
     "firmware/menu/src/world.rs",
 ]
 lines = 1938
+
+[[entry]]
+id = "line-adapter"
+assumes = """
+The line adapter's program, ours, which nothing proves (firmware/line-adapter, pico/line-adapter; \
+docs/machine-dock.md, "A Pico 2 W as the adapter"), and the chip's library it is built on, \
+rp235x-hal, with usb-device and usbd-serial: that bytes go on whole, both ways, that the line stops \
+when the guard says "wait", that it says truly how soon that was and what it lost, that it holds \
+its wire to the board low only while it is told to, and that the radio's switch is held low from \
+its first act. The first part's tests run on a computer. What is in pico/ has run on one Pico 2 W, \
+three times: with its line joined to itself, before it could hold that wire low; on four wires to \
+the board's second serial port, 256 bytes each way; and on the same wires for one massage of the \
+brain's. The brain takes no byte from the line on trust, since each \
+message has a check value and a talk's number, so a bad adapter can stop a run and not make one. \
+That a radio whose switch is low is off is its maker's word."""
+code = [
+    "firmware/line-adapter/src/lib.rs",
+    "firmware/line-adapter/src/ports.rs",
+    "pico/line-adapter/src/main.rs",
+    "pico/line-adapter/build.rs",
+]
+lines = 603
 
 [[entry]]
 id = "touch-rules"
@@ -385,7 +407,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2715
+lines = 2765
 
 [[entry]]
 id = "riscv-computer-build"
@@ -421,10 +443,19 @@ and for the brain that docks to machines types the keys of the person at its ter
 panel's screen, and takes from QEMU's memory what each part wrote of itself in its diary, by which \
 it says how long a stop took and whether anyone was harmed, and over the board's serial port \
 goes by the screen alone (tested against a pretend board that runs the brain's parts; what ran on \
-the board is in docs/machine-dock.md, "The brain, built for the board") (brain.rs), \
+the board is in docs/machine-dock.md, "The brain, built for the board"), or, for the brain whose \
+guard has the second port, plays the table at the other end of that line and takes from it when a \
+stop came and whether anyone was harmed (tested against a pretend board, port, wires and adapter; \
+what ran on the board is in docs/machine-dock.md, "The brain, with the table down a wire") \
+(brain.rs, table.rs), \
 and asks the board's chip at U-Boot's prompt what its first two serial ports are, for which it \
 switches the second on and off again (tested against a pretend board; what it found on the board \
 is in docs/machine-dock.md, "The second serial port") (ports.rs), \
+and tries from the same prompt the wires between that port and the line adapter, for which it has \
+the port's pins drive once it has found the adapter's wire by listening, and puts them back, or \
+leaves the port on for that brain \
+(tested against a pretend board and adapter; what it found on the board is in docs/machine-dock.md, \
+"A Pico 2 W as the adapter") (wires.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
 line's mark, and holds each client's lines to its name and what the description's view of the \
 console is to give it, on QEMU and, for step 4, over the board's \
@@ -445,6 +476,7 @@ options it changes and the second stage to holding the OpenSBI built, and holds 
 the bytes recorded in it (no test sees that it calls any of these five; the test that builds \
 compares the two files with the recorded bytes itself, and reads the script it changed)."""
 code = [
+    "riscv-computer/xtask/src/adapter.rs",
     "riscv-computer/xtask/src/brain.rs",
     "crates/well/src/controller.rs",
     "crates/well/src/levels.rs",
@@ -456,10 +488,12 @@ code = [
     "riscv-computer/xtask/src/lib.rs",
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/ports.rs",
+    "riscv-computer/xtask/src/table.rs",
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
+    "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 5851
+lines = 6938
 
 [[entry]]
 id = "board-firmware"
@@ -572,6 +606,6 @@ code = [
 ]
 
 [count]
-unproved = 21588
+unproved = 23411
 proved = 457
 proof = 2445

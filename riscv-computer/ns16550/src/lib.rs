@@ -66,8 +66,9 @@ pub const LSR_DR: u8 = 0x01;
 /// first and the last; the middle two are the chip's (`UART_LSR_PE`, `UART_LSR_FE`).
 pub const LSR_BROKEN: u8 = 0x1e;
 /// The scratch register, read and written: it keeps the last byte written to it, from 0 at reset,
-/// and the chip does nothing else with it (`s->scr` in `serial.c`). The driver doesn't use it;
-/// step 1's partitions do, to leave a mark in the port and look for it (`tentzhen-step1`).
+/// and the chip does nothing else with it (`s->scr` in `serial.c`). Step 1's partitions leave a
+/// mark in the port by it and look for it (`tentzhen-step1`), and to the brain's guard whoever set
+/// its port up leaves a byte in it ([`Uart::left`]).
 pub const SCR: usize = 7;
 
 /// A 16550's registers, by offset.
@@ -190,6 +191,11 @@ impl<R: Registers> Uart<R> {
         let was = self.regs.read(MCR);
         let rts = if may { MCR_RTS } else { 0 };
         self.regs.write(MCR, was & !MCR_RTS | rts);
+    }
+
+    /// The byte that whoever set the port up left in it, at [`SCR`].
+    pub fn left(&mut self) -> u8 {
+        self.regs.read(SCR)
     }
 
     /// The next byte received, if one waits, without waiting for one. When the chip says a byte
@@ -624,6 +630,22 @@ mod tests {
                 chip.going.clear();
             }
         }
+    }
+
+    /// What was left in the port is read, and nothing is written.
+    #[test]
+    fn it_reads_the_byte_that_was_left_in_it() {
+        struct Left;
+        impl Registers for Left {
+            fn read(&mut self, offset: usize) -> u8 {
+                assert_eq!(offset, SCR);
+                0xa5
+            }
+            fn write(&mut self, offset: usize, _: u8) {
+                panic!("wrote {offset}");
+            }
+        }
+        assert_eq!(Uart::new(Left).left(), 0xa5);
     }
 
     #[test]

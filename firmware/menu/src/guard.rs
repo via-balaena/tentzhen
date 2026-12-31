@@ -22,6 +22,7 @@ use tentzhen_touch::keeper;
 use tentzhen_touch::map::Rows;
 
 use crate::apps::App;
+use crate::cable::Counts;
 use crate::care::{Care, Says, Touch, past_all};
 use crate::kinds::Kind;
 
@@ -124,6 +125,9 @@ pub struct Shown {
     /// timed them ([`Turns::longest`](crate::parts::Turns::longest)). The guard's rules have no
     /// clock so fine, and say 0.
     pub longest: u32,
+    /// How its line to the machine has gone, when there is one
+    /// ([`GuardPart::line`](crate::parts::GuardPart::line)). The guard's rules know of none.
+    pub line: Option<Counts>,
 }
 
 shared!(enum Want { 0u8 Stop, 1u8 Run { app, press } });
@@ -134,7 +138,7 @@ shared!(enum Why {
 });
 shared!(enum Place { 0u8 Nobody, 1u8 Settling, 2u8 Ready, 3u8 Live });
 shared!(struct Shown {
-    place, machine, kind, things, readings, live, open, done, why, fault, touch, longest,
+    place, machine, kind, things, readings, live, open, done, why, fault, touch, longest, line,
 });
 
 impl Shown {
@@ -152,6 +156,7 @@ impl Shown {
         fault: false,
         touch: None,
         longest: 0,
+        line: None,
     };
 }
 
@@ -411,6 +416,7 @@ impl Guard {
             fault: self.end.last().is_some_and(|(said, _)| said.fault != 0),
             touch: self.care.as_ref().map(Care::shown),
             longest: 0,
+            line: None,
         }
     }
 }

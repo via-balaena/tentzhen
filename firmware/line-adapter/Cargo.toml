@@ -1,0 +1,15 @@
+[package]
+name = "tentzhen-line-adapter"
+version = "0.0.0"
+description = "What Tentzhen's line adapter does, a Raspberry Pi Pico 2 W between a serial line and a computer's USB: it passes bytes both ways, waits for neither, and measures how soon it stops when told to"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# USB, as a device and as serial ports, for any chip that has a driver for its own USB. Two serial
+# ports describe themselves in 141 bytes, and usb-device keeps 128 for that unless it is told to
+# keep 256.
+[dependencies]
+usb-device = { version = "=0.3.3", features = ["control-buffer-256"] }
+usbd-serial = "=0.2.2"

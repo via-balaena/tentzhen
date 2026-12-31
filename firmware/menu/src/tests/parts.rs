@@ -710,6 +710,7 @@ fn every_part_s_things_fit_in_their_pages() {
         why: Some(crate::guard::Why::Touch(
             tentzhen_touch::keeper::End::Refused(tentzhen_touch::keeper::Rule::Arm),
         )),
+        line: Some(crate::cable::Counts::default()),
         ..shown
     };
     let shown = full(parts.guard.0.guard.shown());

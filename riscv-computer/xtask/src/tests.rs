@@ -1,6 +1,9 @@
 use super::*;
 
+mod adapter;
+mod line;
 mod ports;
+mod wires;
 
 /// Step 0's test (`docs/riscv-computer.md`, "The steps"): seL4 with the verified configuration's
 /// options and the fast path off boots on QEMU, rust-sel4's capDL initializer starts the partition,
@@ -227,10 +230,10 @@ fn the_guard_is_built_for_the_board_under_the_board_s_policy() {
 
 /// The platform the policy check holds the board's descriptions to is read from seL4's build for
 /// the Star64, the same for both kernels: its RAM, in the board's first 4 GB, in two parts; the
-/// memory seL4 hands out as device memory, which leaves out the timer and the interrupt
-/// controller it keeps; and, among the tree's nodes, the serial port, the chip's timer and its
-/// clock controller, each of their registers 64 KiB: what tentzhen-system's tests of the guard's
-/// policy for the board rest on (their `star64`).
+/// memory seL4 hands out as device memory, which leaves out the timer and the interrupt controller
+/// it keeps; and, among the tree's nodes, the serial port, the chip's timer and its clock
+/// controller, and the second serial port, each of their registers 64 KiB: what tentzhen-system's
+/// tests of the guard's policy for the board rest on (their `star64`).
 #[test]
 #[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_check_reads_the_board_s_platform_from_sel4_s_build() {
@@ -254,6 +257,7 @@ fn the_check_reads_the_board_s_platform_from_sel4_s_build() {
         );
         for (path, at) in [
             ("/soc/serial@10000000", &[tentzhen_system::UART_PADDR][..]),
+            ("/soc/serial@10010000", &[tentzhen_system::LINE_PADDR]),
             (
                 "/soc/clock-controller",
                 &[0x1302_0000, 0x1023_0000, 0x1700_0000],
@@ -263,18 +267,23 @@ fn the_check_reads_the_board_s_platform_from_sel4_s_build() {
             let regs: Vec<Range<u64>> = at.iter().map(|&a| a..a + 0x1_0000).collect();
             assert_eq!(p.nodes[path], regs, "{path}");
         }
-        // No other node's registers are in the timer's first page, the one the pump side maps.
-        let timer = tentzhen_system::TIMER_PADDR;
-        let in_page: Vec<&String> = p
-            .nodes
-            .iter()
-            .filter(|(_, regs)| {
-                regs.iter()
-                    .any(|r| r.start < timer + tentzhen_system::PAGE && timer < r.end)
-            })
-            .map(|(path, _)| path)
-            .collect();
-        assert_eq!(in_page, ["/soc/timer@13050000"], "{}", kernel.name());
+        // No other node's registers are in the timer's first page, the one the pump side maps, nor
+        // in the second port's, which the brain's guard maps when it has a line.
+        for (at, path) in [
+            (tentzhen_system::TIMER_PADDR, "/soc/timer@13050000"),
+            (tentzhen_system::LINE_PADDR, "/soc/serial@10010000"),
+        ] {
+            let in_page: Vec<&String> = p
+                .nodes
+                .iter()
+                .filter(|(_, regs)| {
+                    regs.iter()
+                        .any(|r| r.start < at + tentzhen_system::PAGE && at < r.end)
+                })
+                .map(|(path, _)| path)
+                .collect();
+            assert_eq!(in_page, [path], "{}", kernel.name());
+        }
     }
 }
 
@@ -3758,6 +3767,24 @@ struct StandIn {
     timekeeper: Option<Vec<(Duration, Vec<u8>)>>,
 }
 
+/// The line from the build tool to a stand-in. A byte is at the other end once it is written, with
+/// no thread between that a busy computer could keep from running.
+struct ToBoard(std::sync::mpsc::Sender<u8>);
+
+impl std::io::Write for ToBoard {
+    fn write(&mut self, bytes: &[u8]) -> std::io::Result<usize> {
+        for byte in bytes {
+            let gone = |_| std::io::Error::from(std::io::ErrorKind::BrokenPipe);
+            self.0.send(*byte).map_err(gone)?;
+        }
+        Ok(bytes.len())
+    }
+
+    fn flush(&mut self) -> std::io::Result<()> {
+        Ok(())
+    }
+}
+
 /// What the port gives before the stand-in's U-Boot gives its first prompt, and what it answers
 /// `fdt move`.
 #[derive(Clone, Copy)]
@@ -3835,6 +3862,9 @@ impl Timer {
 /// The commands a stand-in was typed.
 type Typed = std::sync::Arc<Mutex<Vec<String>>>;
 
+/// The bytes the build tool sends a stand-in.
+type FromTool = std::sync::mpsc::Receiver<u8>;
+
 impl StandIn {
     /// How long after its first read it sends [`StandIn::late`]: inside the watch's patience,
     /// so no frame comes with it.
@@ -3843,37 +3873,28 @@ impl StandIn {
     /// Starts it, and gives a conversation with it, which keeps its log at `log`, and the
     /// commands it is typed, each without its end, as they come.
     fn start(self, log: &Path) -> (guard::Conversation, Typed) {
-        self.starts(log, Self::runs)
+        self.starts(log, |its, to_tool, _, bytes, timer, typed| {
+            its.runs(to_tool, bytes, timer, typed)
+        })
     }
 
     /// The same, with `runs` for what runs once U-Boot has started the image: it is given the
-    /// line to the build tool, the bytes from it, the timer as U-Boot left it, and where the
-    /// commands go.
+    /// line to the build tool, how many bytes went down it so far, the bytes from it, the timer as
+    /// U-Boot left it, and where the commands go.
     fn starts(
         self,
         log: &Path,
-        runs: impl FnOnce(Self, std::io::PipeWriter, std::sync::mpsc::Receiver<u8>, Timer, Typed)
-        + Send
-        + 'static,
+        runs: impl FnOnce(Self, std::io::PipeWriter, usize, FromTool, Timer, Typed) + Send + 'static,
     ) -> (guard::Conversation, Typed) {
-        use std::io::{Read as _, Write as _};
-        let (mut from_tool, to_board) = std::io::pipe().unwrap();
+        use std::io::Write as _;
         let (from_board, mut to_tool) = std::io::pipe().unwrap();
         let typed = Typed::default();
         let (commands, kernel) = (typed.clone(), self.kernel);
         let mut timer = self.timer;
         let (sent, bytes) = std::sync::mpsc::channel();
         std::thread::spawn(move || {
-            let mut byte = [0];
-            while let Ok(1) = from_tool.read(&mut byte) {
-                if sent.send(byte[0]).is_err() {
-                    break;
-                }
-            }
-        });
-        std::thread::spawn(move || {
             // U-Boot.
-            let mut command = Vec::new();
+            let (mut command, mut said_so_far) = (Vec::new(), 0);
             loop {
                 let Ok(byte) = bytes.recv() else { return };
                 let answer = match byte {
@@ -3915,6 +3936,7 @@ impl StandIn {
                                 if to_tool.write_all(boot.as_bytes()).is_err() {
                                     return;
                                 }
+                                said_so_far += boot.len();
                                 break;
                             }
                             _ => format!("Unknown command '{line}' - try 'help'\r\n"),
@@ -3930,11 +3952,12 @@ impl StandIn {
                 if to_tool.write_all(answer.as_bytes()).is_err() {
                     return;
                 }
+                said_so_far += answer.len();
             }
 
-            runs(self, to_tool, bytes, timer, commands);
+            runs(self, to_tool, said_so_far, bytes, timer, commands);
         });
-        let c = guard::Conversation::over(None, to_board, from_board, kernel, log.into());
+        let c = guard::Conversation::over(None, ToBoard(sent), from_board, kernel, log.into());
         (c, typed)
     }
 
@@ -3942,7 +3965,7 @@ impl StandIn {
     fn runs(
         self,
         mut to_tool: std::io::PipeWriter,
-        bytes: std::sync::mpsc::Receiver<u8>,
+        bytes: FromTool,
         timer: Timer,
         commands: Typed,
     ) {
@@ -7343,8 +7366,10 @@ fn an_app_that_can_write_the_guard_s_page_keeps_the_table_going() {
 #[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_brain_is_built_for_the_board_under_the_board_s_policy() {
     let (env, _) = Env::new().unwrap();
-    for kernel in [Kernel::Verified, Kernel::Debug] {
-        let dir = build_board(&env, kernel, System::Brain).unwrap();
+    let all = [System::Brain, System::BrainOnALine];
+    let each = |kernel| all.map(|system| (kernel, system));
+    for (kernel, system) in [each(Kernel::Verified), each(Kernel::Debug)].concat() {
+        let dir = build_board(&env, kernel, system).unwrap();
         is_an_image_u_boot_can_place(&dir, &env.kernel_dir(kernel, Machine::Star64));
         let spec = fs::read_to_string(dir.join("spec.json")).unwrap();
         let spec: Value = serde_json::from_str(&spec).unwrap();
@@ -7355,23 +7380,28 @@ fn the_brain_is_built_for_the_board_under_the_board_s_policy() {
                 Some((o["name"].as_str().unwrap(), at))
             })
             .collect();
+        let mut its = vec![
+            ("uart", tentzhen_system::UART_PADDR),
+            ("clock", tentzhen_system::TIMER_PADDR),
+            ("panel_diary", 0x6000_0000),
+            ("guard_diary", 0x6000_1000),
+            ("app_diary", 0x6000_2000),
+        ];
+        match system {
+            System::Brain => its.push(("table_diary", 0x6000_3000)),
+            _ => its.insert(1, ("line", tentzhen_system::LINE_PADDR)),
+        }
+        assert_eq!(fixed, its, "{} {}", kernel.name(), system.name());
+    }
+    for system in all {
         assert_eq!(
-            fixed,
-            [
-                ("uart", tentzhen_system::UART_PADDR),
-                ("clock", tentzhen_system::TIMER_PADDR),
-                ("panel_diary", 0x6000_0000),
-                ("guard_diary", 0x6000_1000),
-                ("app_diary", 0x6000_2000),
-                ("table_diary", 0x6000_3000),
-            ],
-            "{}",
-            kernel.name()
+            build_board(&env, Kernel::WithFpu, system).unwrap_err(),
+            format!("{} isn't run on the with-fpu kernel", system.name())
         );
     }
     assert_eq!(
-        build_board(&env, Kernel::WithFpu, System::Brain).unwrap_err(),
-        "brain isn't run on the with-fpu kernel"
+        build(&env, Kernel::Verified, System::BrainOnALine).err(),
+        Some("brain-line is built for the board alone".to_string())
     );
 }
 
@@ -7392,25 +7422,46 @@ fn what_the_brain_s_taken_over_app_is_not_allowed_is_reported_stopped() {
     brain::faults(System::BrainTaken).unwrap();
 }
 
-/// The brain's three systems are built from one program, the first two under one policy on QEMU.
-/// The first alone is built for the board, under a policy of its own. Their runs are [`brain`]'s:
-/// nothing else runs them.
+/// The brain's four systems are built from one program, the first two under one policy on QEMU.
+/// The first is built for the board too, under a policy of its own. The last, whose guard has a
+/// line, is built for the board alone, under another. Their runs are [`brain`]'s: nothing else runs
+/// them.
 #[test]
-fn the_brain_s_systems_have_their_own_names_and_one_program_and_one_is_for_the_board() {
-    let all = [System::Brain, System::BrainTaken, System::BrainReached];
+fn the_brain_s_systems_have_their_own_names_and_one_program_and_two_are_for_the_board() {
+    let line = System::BrainOnALine;
+    let all = [
+        System::Brain,
+        System::BrainTaken,
+        System::BrainReached,
+        line,
+    ];
     assert_eq!(
         all.map(System::name),
-        ["brain", "brain-taken", "brain-reached"]
+        ["brain", "brain-taken", "brain-reached", "brain-line"]
     );
     assert_eq!(
-        all.map(|system| system.policy(Machine::Virt)),
-        [policy::BRAIN, policy::BRAIN, policy::BRAIN_REACHED]
+        all.map(|system| system.for_qemu().then(|| system.policy(Machine::Virt))),
+        [
+            Some(policy::BRAIN),
+            Some(policy::BRAIN),
+            Some(policy::BRAIN_REACHED),
+            None
+        ]
     );
-    assert_eq!(System::Brain.policy(Machine::Star64), policy::BRAIN_STAR64);
+    assert_eq!(
+        all.map(|system| system
+            .for_the_board()
+            .then(|| system.policy(Machine::Star64))),
+        [
+            Some(policy::BRAIN_STAR64),
+            None,
+            None,
+            Some(policy::BRAIN_LINE_STAR64)
+        ]
+    );
     for system in all {
         assert_eq!(system.partition(), "tentzhen-brain");
         assert!(system.is_the_brain_s() && !system.is_the_guard_s());
-        assert_eq!(system.for_the_board(), system == System::Brain);
         assert!(system.shows().is_none() && !system.runs_on(Kernel::WithFpu));
         assert!(system.runs_on(Kernel::Verified));
         assert_eq!(
@@ -7432,13 +7483,14 @@ fn the_brain_s_systems_have_their_own_names_and_one_program_and_one_is_for_the_b
     assert!(
         others
             .iter()
-            .all(|system| !system.is_the_brain_s() && system.for_the_board())
+            .all(|system| !system.is_the_brain_s() && system.for_the_board() && system.for_qemu())
     );
     assert!(!System::Step4Turned.for_the_board());
     assert_eq!(
         brain::faults(System::BrainReached),
         Err("brain-reached isn't run on the debug kernel".to_string())
     );
+    assert!(brain::faults(line).is_err());
 }
 
 /// What is wrong with a stand-in for a board that runs the brain.
@@ -7447,6 +7499,8 @@ enum BrainWith {
     Nothing,
     /// Its guard says that its longest turn took this long, in microseconds.
     AGuardOf(u32),
+    /// The same, and it says besides how a line went.
+    ALine(u32),
     /// Its panel takes no key.
     NoKeys,
     /// Its panel takes no Stop.
@@ -7459,6 +7513,18 @@ enum BrainWith {
     ATableThatStops(u32),
     /// Its table stands still once somebody has been pressed on and the panel wants no run.
     ATableThatStaysAsItIs,
+}
+
+/// What a panel sends in a turn.
+struct Bytes(Vec<u8>);
+
+impl tentzhen_menu::screen::Out for Bytes {
+    fn put(&mut self, byte: u8) {
+        self.0.push(byte);
+    }
+    fn room(&self) -> usize {
+        tentzhen_menu::parts::SENDS - self.0.len()
+    }
 }
 
 /// A stand-in for a board that runs the brain: U-Boot's part is [`StandIn`]'s, and then the brain's
@@ -7477,17 +7543,8 @@ fn a_board_with_the_brain(
     use std::cell::Cell;
     use std::io::Write as _;
     use tentzhen_menu::outside::{AppPages, AppPart, TablePages, TablePart};
-    use tentzhen_menu::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart, SENDS};
+    use tentzhen_menu::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart};
 
-    struct Bytes(Vec<u8>);
-    impl tentzhen_menu::screen::Out for Bytes {
-        fn put(&mut self, byte: u8) {
-            self.0.push(byte);
-        }
-        fn room(&self) -> usize {
-            SENDS - self.0.len()
-        }
-    }
     let stand_in = StandIn {
         uboot: UBoot::FROM_SOURCE,
         kernel: Kernel::Verified,
@@ -7499,8 +7556,10 @@ fn a_board_with_the_brain(
         timekeeper: None,
     };
     let (started, starts) = std::sync::mpsc::channel();
-    let (c, typed) = stand_in.starts(log, move |_, to_tool, bytes, timer, _| {
-        started.send((to_tool, bytes, timer.counts())).unwrap();
+    let (c, typed) = stand_in.starts(log, move |_, to_tool, said, bytes, timer, _| {
+        started
+            .send((to_tool, said, bytes, timer.counts()))
+            .unwrap();
     });
 
     // A page each, but for the person's, for as long as the test runs.
@@ -7536,20 +7595,24 @@ fn a_board_with_the_brain(
     let usual = tentzhen_massage::body::Make::USUAL;
     let mut table = Box::new(TablePart::new(usual, 2, 3_000));
     let mut table_pages = TablePages { said, answer };
-    let (mut line, mut now, mut before, mut sent) = (None, 0, None, 0);
+    let (mut line, mut now, mut sent) = (None, 0, 0);
     let (mut next, mut pressed) = (0, 0);
     panel.diary.turns.longest = 412;
     guard.diary.longest = match with {
-        BrainWith::AGuardOf(longest) => longest,
+        BrainWith::AGuardOf(longest) | BrainWith::ALine(longest) => longest,
         _ => 1_234,
     };
+    guard.line = matches!(with, BrainWith::ALine(_)).then_some(tentzhen_menu::cable::Counts {
+        heard: 9_999,
+        lost: 3,
+        unsent: 1,
+    });
     let clock = move |came: usize| {
-        let (to_tool, bytes, counts) = line.get_or_insert_with(|| {
+        let (to_tool, said, bytes, counts) = line.get_or_insert_with(|| {
             let long = Duration::from_secs(20);
             starts.recv_timeout(long).expect("the image was started")
         });
-        // What U-Boot said came before the first look.
-        if came < *before.get_or_insert(came) + sent || !*counts {
+        if came < *said + sent || !*counts {
             return now;
         }
         // The first turn is at 0, as on the board, whose clock begins there.
@@ -7631,7 +7694,7 @@ fn the_board_s_brain_is_worked_by_its_screen_alone() {
     assert!(raw.windows(4).any(|w| w == b"\x1b[2J"));
     assert_eq!(
         seen.lines()[2],
-        "the longest turns, of 2000 us: the panel's 412 us, the guard's 1234 us"
+        "the longest turns: the panel's 412 us of its 2000, the guard's 1234 us of its 2000"
     );
 
     let (went, typed, _) = run(crc ^ 1, BrainWith::Nothing);
@@ -7672,6 +7735,138 @@ fn the_board_s_brain_is_worked_by_its_screen_alone() {
                 let e = went.unwrap_err();
                 assert!(e.starts_with(why), "{with:?}: {e}");
                 assert!(e.contains(&log.display().to_string()), "{with:?}: {e}");
+            });
+        }
+    });
+}
+
+/// The run with the table at this computer's end of a line ([`brain::line_run`]) holds the brain to
+/// what the table says too. Here the table is the one on the stand-in's chip, and what this
+/// computer's is to have seen is made up: the brain with a line and a table that hears it are run
+/// whole in [`line`].
+///
+/// Refused, each with the brain's part of the run gone well: a table that heard nothing, that is
+/// not at rest ten seconds after the key, that had no Stop after it, that harmed someone, or that
+/// never pressed; a guard whose longest turn is as long as its time, which is 6 ms here; a brain
+/// that says nothing of a line; and wires that aren't right, with nothing started.
+#[test]
+fn a_brain_with_a_line_is_held_to_what_the_table_saw() {
+    use crate::table::Heard;
+    use tentzhen_menu::outside::{TableDiary, TablePart};
+    let image = b"the brain's image, as the build left it";
+    let run = |name: &str, with, heard: Heard, wires: Result<()>| {
+        let log = log_in(&format!("a_brain_with_a_line_{name}"));
+        let (c, typed, clock) = a_board_with_the_brain(uimage::crc32(image), with, &log);
+        let far = brain::Far {
+            heard: std::sync::Arc::new(Mutex::new(heard)),
+            clock: std::sync::Arc::new(|| 1_000),
+        };
+        let went = brain::line_run(c, image, |_| wires, clock, far, Duration::ZERO);
+        let typed = typed.lock().unwrap().clone();
+        (went, typed)
+    };
+    let table = TableDiary {
+        parked: true,
+        hardest: 8_000,
+        ..TablePart::new(tentzhen_massage::body::Make::USUAL, 1, 0).diary
+    };
+    let saw = |table: TableDiary| Heard {
+        messages: 70,
+        damaged: 2,
+        stops: vec![900, 4_000, 9_000],
+        slowest: 250,
+        diary: Some(table),
+    };
+    let good = saw(table);
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let (went, typed) = run("good", BrainWith::ALine(5_999), good.clone(), Ok(()));
+            assert_eq!(typed, typed_for(image.len()));
+            let went = went.unwrap();
+            assert_eq!((went.longest, went.times), ([412, 5_999], [2_000, 6_000]));
+            let far = brain::FarSaw {
+                stop: 3_000,
+                hardest: 8_000,
+                harms: 0,
+                messages: 70,
+                damaged: 2,
+                slowest: 250,
+                guard: [3, 1],
+            };
+            assert_eq!(went.far, Some(far));
+        });
+        scope.spawn(|| {
+            let wires = Err("a wire is off".to_string());
+            let (went, typed) = run("wires", BrainWith::ALine(1), good.clone(), wires);
+            let e = went.unwrap_err();
+            assert!(e.starts_with("a wire is off: nothing was started"), "{e}");
+            let all = typed_for(image.len());
+            assert_eq!(typed, all[..all.len() - 1]);
+        });
+        let at_rest = "the table is not at rest ten seconds after the key";
+        let refused = [
+            ("heard_nothing", Heard::default(), "the table heard nothing"),
+            ("runs", saw(TableDiary { run: true, ..table }), at_rest),
+            (
+                "is_out",
+                saw(TableDiary {
+                    parked: false,
+                    ..table
+                }),
+                at_rest,
+            ),
+            (
+                "presses",
+                saw(TableDiary {
+                    presses: [0, 1],
+                    ..table
+                }),
+                at_rest,
+            ),
+            (
+                "had_no_stop",
+                Heard {
+                    stops: vec![999],
+                    ..good.clone()
+                },
+                "the table had no Stop after the key",
+            ),
+            (
+                "harms",
+                saw(TableDiary { harms: 1, ..table }),
+                "someone was harmed: ",
+            ),
+            (
+                "never_pressed",
+                saw(TableDiary {
+                    hardest: 0,
+                    ..table
+                }),
+                "by the table's word nobody was pressed on: ",
+            ),
+        ];
+        for (name, heard, why) in refused {
+            scope.spawn(move || {
+                let (went, _) = run(name, BrainWith::ALine(1), heard, Ok(()));
+                let e = went.unwrap_err();
+                assert!(e.starts_with(why), "{name}: {e}");
+            });
+        }
+        for (with, why) in [
+            (
+                BrainWith::ALine(6_000),
+                "a turn took longer than its time: ",
+            ),
+            (
+                BrainWith::Nothing,
+                "not within 2004 ms of this computer's clock: the longest turns",
+            ),
+        ] {
+            let good = good.clone();
+            scope.spawn(move || {
+                let (went, _) = run(&format!("{with:?}"), with, good, Ok(()));
+                let e = went.unwrap_err();
+                assert!(e.starts_with(why), "{with:?}: {e}");
             });
         }
     });

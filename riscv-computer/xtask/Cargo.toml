@@ -19,6 +19,12 @@ tentzhen-console = { path = "../../firmware/console" }
 tentzhen-pump-guard = { path = "../../firmware/pump-guard" }
 # The rate of the board's timer, which step 3's timekeeper reads there (src/turns.rs).
 tentzhen-jh7110-timer = { path = "../jh7110-timer" }
+# The dock's messages and how they go on the line, and who lies on the pretend table, for the build
+# tool to play the table at its end of the brain's line (src/table.rs).
+tentzhen-dock = { path = "../../firmware/dock" }
+tentzhen-massage = { path = "../../firmware/massage" }
+# What the line adapter takes and says, for the build tool to try one with (src/adapter.rs).
+tentzhen-line-adapter = { path = "../../firmware/line-adapter" }
 # The brain's parts' diaries, the keys its panel takes and the size of its screen, for the build
 # tool to work it with as a person would, and to read what its parts did (src/brain.rs).
 tentzhen-menu = { path = "../../firmware/menu" }
@@ -33,5 +39,6 @@ tentzhen-turns = { path = "../turns" }
 tentzhen-well = { path = "../../crates/well", default-features = false }
 
 [dev-dependencies]
-# Who lies on the pretend table of the pretend board that runs the brain.
-tentzhen-massage = { path = "../../firmware/massage" }
+# The brain's own driver for its line's port, for the pretend board whose brain has a line
+# (src/tests/line.rs).
+tentzhen-ns16550 = { path = "../ns16550" }

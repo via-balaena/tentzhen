@@ -1306,9 +1306,99 @@ says = "On the same line, each alone and with one person: a massage goes on with
 test = "tentzhen-menu how_slow_each_end_of_the_line_may_be"
 
 [[stage.claim]]
+id = "adapter-passes"
+says = "On the Mac, with both sides played: the line adapter passes on 50,000 bytes each way, in order and none lost, in pieces of any length up to 64, with either side taking any number in a turn, or none."
+test = "tentzhen-line-adapter every_byte_goes_on_in_order_both_ways"
+
+[[stage.claim]]
+id = "adapter-held-back"
+says = "On the same: while the line is told to wait and the adapter is full of what the computer sent, a message that comes down the line still goes on to the computer, whole. Once the line may send, all that waited goes, in order."
+test = "tentzhen-line-adapter while_the_line_is_held_back_what_comes_goes_on"
+
+[[stage.claim]]
+id = "adapter-stop-test"
+says = "On a pretend chip with a clock of its own, the adapter measures how soon its line stops once told to wait, to within a byte's time and two microseconds, for one that sends 0, 1, 10 or 40 more bytes."
+test = "tentzhen-line-adapter how_soon_the_line_stops_is_measured"
+
+[[stage.claim]]
+id = "adapter-found"
+says = "Over a pretend USB, a computer that asks what USB 2.0 has it ask finds the adapter, with two serial ports, and opens each alone. That a Mac asks the same is not in it."
+test = "tentzhen-line-adapter a_computer_finds_two_serial_ports"
+
+[[stage.claim]]
+id = "adapter-tried"
+says = "The build tool's trial of an adapter with no board, on a pretend chip that runs the adapter's own loop: 13 things that can be wrong with one are each said. How long a real adapter and this computer take is not in it."
+test = "xtask what_is_wrong_with_an_adapter_is_said"
+
+[[stage.claim]]
+id = "adapter-radio"
+says = "The program for the Pico 2 W drives the pin that feeds the radio's switches low before anything else and then only reads it. It names no other pin of the radio's, depends on no driver of it, and has less room than the radio's own program takes. Read in its source and its lockfile, not on a chip."
+test = "tentzhen-repo the_line_adapter_has_no_radio_in_it"
+
+[[stage.claim]]
+id = "wires-found"
+says = "The build tool's check of the four wires between the board and the adapter, on a pretend board and the adapter's own loop: of the 512 ways to join the adapter's three pins to the board's three, each to any of them, to several or to none, the right one is found right and the others are each found out. In none do two ends drive one wire, two of the board's own among them. It doesn't look for the ground wire, nor for a wire to anything but these six pins, such as a supply's."
+test = "xtask of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire"
+
+[[stage.claim]]
+id = "wires-in-use"
+says = "The same check writes nothing if the firmware left the second port out of reset or one of its three pins driven, or if the adapter is silent or its radio is on. On a pretend board."
+test = "xtask nothing_is_written_if_the_port_or_a_pin_is_in_use"
+
+[[stage.claim]]
+id = "wires-put-back"
+says = "Twenty-three things that can go wrong in the same check with the right wires are each said, and every word it wrote is then as it was. On a pretend board."
+test = "xtask whatever_goes_wrong_is_said_and_every_word_is_put_back"
+
+[[stage.claim]]
+id = "wires-measured"
+says = "On a VisionFive 2 and a Pico 2 W joined by the four wires, in one run from U-Boot's prompt: the adapter's wire was found on its pin by listening, 256 bytes went each way as they were sent, none came to the board while it said wait, and every word written outside the port was as it was before. The board's bytes went one at a time. The brain, and a message with no gap in it, are not in it."
+record = "2026-12-31-vf2-pico2w-four-wires"
+
+[[stage.claim]]
+id = "adapter-measured"
+says = "On a Pico 2 W with its line joined to itself, and a MacBook Pro that was doing little else, in one run: of 10,000 messages as long as a massage's each came back whole, and was away for 0.37 ms at the longest, less its bytes' own time. Told to wait, the line stopped within 7 microseconds, 100 times. No byte was lost, and the pin of the radio's switches read low. A real board's line, a busy Mac, and whether the radio is off are not in it."
+record = "2026-12-31-pico2w-line-adapter-two-wires"
+
+[[stage.claim]]
 id = "brain-for-the-board"
-says = "The brain, with the pretend table on the chip, is built for the VisionFive 2 on the verified kernel and on the debug kernel. Its description keeps to its policy for the board on the platform seL4's build lists, with its clock at the chip's timer, and the image is one U-Boot can place."
+says = "The brain, with the pretend table on the chip or at the end of a line, is built for the VisionFive 2 on the verified kernel and on the debug kernel. Its description keeps to its policy for the board on the platform seL4's build lists, with its clock at the chip's timer, and the image is one U-Boot can place."
 test = "xtask the_brain_is_built_for_the_board_under_the_board_s_policy"
+
+[[stage.claim]]
+id = "brain-line-policy"
+says = "The brain whose table is at the end of a line has a policy that is the board's but for the table: the guard alone has the second serial port, the table and the two pages it shared are gone, and the table's time in the schedule is the guard's. Neither policy holds the other's description."
+test = "tentzhen-system the_line_s_policy_is_the_board_s_with_a_port_in_the_table_s_place"
+
+[[stage.claim]]
+id = "brain-line-left-on"
+says = "For that brain the build tool leaves the second port on once the four wires were found right: at its speed, saying wait, with nothing in it but one byte left for the guard's number. The pins are the port's and no other word is changed. On a pretend board."
+test = "xtask for_a_brain_the_port_stays_on_and_says_wait"
+
+[[stage.claim]]
+id = "brain-line-put-back"
+says = "If one of four things is wrong there, a wire, a byte, the adapter's stopping or the byte left for the guard, the port and the pins are put back as they were. On a pretend board."
+test = "xtask a_port_that_was_to_stay_on_is_put_back_if_anything_is_wrong"
+
+[[stage.claim]]
+id = "brain-line-run"
+says = "The build tool's run of that brain, with the table played on the Mac, tried whole from U-Boot's prompt on a pretend board that runs the brain's panel, guard and app, the port and the wires bit by bit and the adapter's own program: a key stops hands that press on someone, and the table has the Stop within 24 ms. Then a massage goes on through all six of its apps to its end. No byte is lost, no message cut short, and none of the judge's lines is crossed. In one turn of the run the guard sends no target: the one in which it hears that the map is right. seL4 is not in it, nor how fast the board, the adapter and the Mac are."
+test = "xtask the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage"
+
+[[stage.claim]]
+id = "brain-line-breaks"
+says = "On the same pretend board nothing is started if RAM holds another image, or if the adapter doesn't stop when it is told to wait. If either of the two wires that carry bytes comes off while a hand presses, the run is over and the hands have let go within five seconds, with nobody harmed. If the adapter is gone, its radio's pin is not low at the end or what went over the line can't be kept, the run fails and says so. A run that fails once the port was on says that it stays on."
+test = "xtask a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run"
+
+[[stage.claim]]
+id = "brain-line-held"
+says = "The same run fails if by the table's word it was not at rest ten seconds after the key, had no Stop after it, harmed somebody or never pressed, and if the guard's longest turn is as long as its 6 ms. Tried with a table whose word is made up."
+test = "xtask a_brain_with_a_line_is_held_to_what_the_table_saw"
+
+[[stage.claim]]
+id = "brain-line-table"
+says = "The Mac's table is off until the first whole message comes: somebody lies down on it three seconds after that, however long it waited."
+test = "xtask the_table_s_clock_begins_with_the_first_message"
 
 [[stage.claim]]
 id = "brain-board-policy"
@@ -1339,6 +1429,11 @@ test = "xtask the_board_s_brain_is_worked_by_its_screen_alone"
 id = "brain-on-the-board"
 says = "On the VisionFive 2, on seL4's verified kernel, in one run, with the pretend table on the chip: a key stopped hands that pressed on the pretend person, and the screen said so 482 ms after the key was sent. Then a massage went on through all six of its apps to its end. The guard's longest turn but its first took 319 microseconds of its 2,000, and the panel's 154. Whether the judge saw anyone harmed is not on the screen."
 record = "2026-12-31-vf2-brain-on-the-board"
+
+[[stage.claim]]
+id = "brain-line-on-the-board"
+says = "On the VisionFive 2, on seL4's verified kernel, in one run, with the pretend table on a Mac at the other end of the second serial port's line and a Pico 2 W between: the table had the Stop 6.3 ms after the key was sent. Then a massage went on through all six of its apps to its end. Of 13,305 messages and as many answers none was lost, damaged or cut short by the counts of the guard, the adapter and the Mac, and by the table's word none of the judge's lines was crossed. The guard's longest turn but its first took 3,976 microseconds of its 6,000. A busy Mac, a wire that comes off and a real machine are not in it."
+record = "2026-12-31-vf2-brain-with-the-table-down-a-wire"
 
 [[stage.claim]]
 id = "menu-partitions"

@@ -1,0 +1,196 @@
+# The policy of the brain that docks to machines with its machine at the end of a serial line, on
+# the board (docs/machine-dock.md, stage 3): what each part may do to another, the domain each
+# part's threads run in, and how long each domain is to run and to wait. It is
+# brain-star64-policy.toml, the board's with the pretend table on the chip, but for what the line
+# changes (tentzhen-system's `the_line_s_policy_is_the_board_s_with_a_port_in_the_table_s_place`).
+# `policy::check`, in system/src/policy.rs, holds the description to it as it holds step 1's to
+# step1-policy.toml, which says how to read this file, and step 3's to step3-policy.toml, which says
+# what `runs` and `waits` are.
+#
+# Three partitions: the panel, the guard and the app. The rest are what they reach: the first serial
+# port, which is the panel's alone; the second, the line to the machine, which is the guard's alone;
+# the clock, which the panel and the guard read and the app can't; and the pages, each written by
+# one and read by one. The app writes two: what it asks, which the guard reads, and its picture,
+# which the panel reads. It has no way to the line but by what the guard makes of what it asks.
+#
+# What this policy does not say is that the app changes nothing on the line. The guard reads what
+# the app asks and writes what the machine hears, so by the policy alone what the app does may reach
+# the machine (`policy::changes`). That the guard lets through only what its rules allow is the
+# guard's to keep, and no part of what seL4's proof covers.
+#
+# Each part's diary, a page that no other part maps, is of that part's own label, and so are the two
+# pages in which the guard keeps what it says to the machine and what came back.
+
+# The panel: its thread, its CNode, its address space.
+[[label]]
+name = "panel"
+domain = 1
+objects = ["panel_*"]
+runs = 1
+waits = 5
+
+# The guard.
+[[label]]
+name = "guard"
+domain = 2
+objects = ["guard_*"]
+runs = 3
+waits = 3
+
+# The app. It is assumed hacked.
+[[label]]
+name = "app"
+domain = 3
+objects = ["app_*"]
+runs = 2
+waits = 4
+
+# The serial port's page: the board's first serial port, the one its firmware prints through, for
+# the keys and the screen.
+[[label]]
+name = "serial"
+objects = ["uart"]
+devices = ["/soc/serial@10000000"]
+
+# The second serial port's page: the line to the machine.
+[[label]]
+name = "line"
+objects = ["line"]
+devices = ["/soc/serial@10010000"]
+
+# The clock's page: the first page of the chip's timer, which holds the registers of its four
+# channels.
+[[label]]
+name = "clock"
+objects = ["clock"]
+devices = ["/soc/timer@13050000"]
+
+# What the panel wants, for the guard.
+[[label]]
+name = "order"
+objects = ["order"]
+
+# What the panel tells the app of its wheel.
+[[label]]
+name = "wheel"
+objects = ["wheel"]
+
+# What the guard says, for the panel to show.
+[[label]]
+name = "shown"
+objects = ["shown"]
+
+# What the guard tells the app of the machine.
+[[label]]
+name = "look"
+objects = ["look"]
+
+# What the guard lets the app read of the person: eleven pages.
+[[label]]
+name = "person"
+objects = ["person_*"]
+
+# What the app asks of the guard.
+[[label]]
+name = "ask"
+objects = ["ask"]
+
+# What the app draws, for the panel to show.
+[[label]]
+name = "canvas"
+objects = ["canvas"]
+
+# The panel's driver reads and writes the port.
+[[allow]]
+from = "panel"
+to = "serial"
+auth = ["Read", "Write"]
+
+# And the guard's the line's.
+[[allow]]
+from = "guard"
+to = "line"
+auth = ["Read", "Write"]
+
+# Two of them read the clock. The guard alone sets its channel and starts it, so no other can stop
+# the clock its rules go by.
+[[allow]]
+from = "panel"
+to = "clock"
+auth = ["Read"]
+
+[[allow]]
+from = "guard"
+to = "clock"
+auth = ["Read", "Write"]
+
+# Each page has one that writes it, which reads its count back to raise it, and one that reads it.
+[[allow]]
+from = "panel"
+to = "order"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "guard"
+to = "order"
+auth = ["Read"]
+
+[[allow]]
+from = "panel"
+to = "wheel"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "app"
+to = "wheel"
+auth = ["Read"]
+
+[[allow]]
+from = "guard"
+to = "shown"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "panel"
+to = "shown"
+auth = ["Read"]
+
+[[allow]]
+from = "guard"
+to = "look"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "app"
+to = "look"
+auth = ["Read"]
+
+[[allow]]
+from = "guard"
+to = "person"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "app"
+to = "person"
+auth = ["Read"]
+
+[[allow]]
+from = "app"
+to = "ask"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "guard"
+to = "ask"
+auth = ["Read"]
+
+[[allow]]
+from = "app"
+to = "canvas"
+auth = ["Read", "Write"]
+
+[[allow]]
+from = "panel"
+to = "canvas"
+auth = ["Read"]

@@ -26,6 +26,7 @@ use tentzhen_ninep::page::{self, Long, Words};
 use tentzhen_pages::{find, leave, shared};
 
 use crate::apps::{App, Canvas};
+use crate::cable::Counts;
 use crate::care::{PERSON, Says};
 use crate::guard::{Guard, Order, Shown, Want};
 use crate::kinds::KINDS;
@@ -195,7 +196,8 @@ impl PanelPart {
     }
 
     /// While nothing runs, the last row says how long the panel's longest turn took, and the
-    /// guard's: how near each is to its time in the schedule.
+    /// guard's: how near each is to its time in the schedule. The row above it says how the line to
+    /// the machine has gone, when there is one.
     fn speed(&mut self) {
         let row = HEIGHT - 1;
         for (column, text) in [(0, SPEED), (34, b"us; guard"), (54, b"us")] {
@@ -203,11 +205,21 @@ impl PanelPart {
         }
         self.screen.count(row, 23, self.diary.turns.longest);
         self.screen.count(row, 43, self.shown.longest);
+        if let Some(line) = &self.shown.line {
+            for (column, text) in [(0, LINE), (31, b"; messages cut")] {
+                self.screen.text(row - 1, column, text);
+            }
+            self.screen.count(row - 1, 21, line.lost);
+            self.screen.count(row - 1, 47, line.unsent);
+        }
     }
 }
 
 /// How the row that says how long the longest turns took begins.
 pub const SPEED: &[u8] = b"longest turns: panel";
+/// How the row begins that says how often the guard's port lost bytes, or had them damaged, and how
+/// many messages it could not send whole.
+pub const LINE: &[u8] = b"the line: bytes lost";
 
 impl Default for PanelPart {
     fn default() -> Self {
@@ -229,6 +241,9 @@ pub struct GuardPages<W> {
 pub struct GuardPart {
     pub guard: Guard,
     pub diary: Turns,
+    /// How its line to the machine has gone, when the machine is at the end of one
+    /// ([`crate::cable`]): the panel is told, and shows it.
+    pub line: Option<Counts>,
     order: Order,
     found: [u32; 3],
 }
@@ -239,6 +254,7 @@ impl GuardPart {
         Self {
             guard: Guard::new(KINDS, number),
             diary: Turns::default(),
+            line: None,
             order: Order {
                 beat: 0,
                 want: Want::Stop,
@@ -265,6 +281,7 @@ impl GuardPart {
 
         let shown = Shown {
             longest: self.diary.longest,
+            line: self.line,
             ..self.guard.shown()
         };
         let changed = self.guard.changed();

@@ -44,9 +44,9 @@ review's changes to the console, the server, the page and the channel, when each
 ("Step 4 has begun"). What the board is for first is a guard for a small town's pump, on the bench
 only (`pump-guard.md`; Jon, 2026-12-24). Jon wants it too as a brain that docks to machines, one at
 a time, with an app for each (2026-12-28; `machine-dock.md`, a plan whose first stage, what the dock
-says, is written, and whose second, the menu, is begun; it runs on QEMU, and ran once on the board,
-with a pretend machine on the chip). Every claim here about the computer itself is `unknown` until a
-step below earns it a grade (`verification.md`).
+says, is written, and whose second, the menu, is begun; it runs on QEMU, and ran twice on the board,
+with a pretend machine on the chip and then with one on a Mac, down a wire). Every claim here about
+the computer itself is `unknown` until a step below earns it a grade (`verification.md`).
 
 ## The goal, layer by layer
 

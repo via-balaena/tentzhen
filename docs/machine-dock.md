@@ -1,9 +1,10 @@
 # A brain that docks to machines
 
 **Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed"). Of
-the stages below, the first is written, and the second is begun: its parts run on the Mac, in one
-program with pretend machines ("What is built"). No brain and no machine is built.** Every other
-claim here is `unknown` until a stage earns it a grade (`verification.md`). It rests on what project
+the stages below, the first is written, the second runs on QEMU, and the third ran on the VisionFive
+2, once with a pretend table on its chip and once with that table on a Mac, down a wire. No machine
+is built.** Every other claim here is `unknown` until a stage earns it a grade (`verification.md`).
+It rests on what project
 #7 has shown so far (`riscv-computer.md`, "Step 4 has begun"), and it is part of that project.
 
 One small computer that plugs into a machine to run it, then unplugs and runs another. Jon,
@@ -339,8 +340,149 @@ is `unknown`; the pretend board hangs, and the tool doesn't touch one.
 
 **What it needs then.** A second USB serial adapter: the lab's Debug Probe has one port, and the
 panel's keys and screen are on it. It has to do 1,500,000 baud at 3.3 V, and hold back what it sends
-when its CTS pin says so ("The line, on the Mac"). Which header pin gives the board's RTS is not
-chosen. None is to be bought before how fast such an adapter and the Mac are is looked up.
+when its CTS pin says so ("The line, on the Mac"). By its papers a Pico 2 W can be that adapter, and
+there is one on hand, so nothing is to be bought.
+
+### A Pico 2 W as the adapter
+
+Looked up on paper, its program written, tried on a Pico 2 W by itself and then on four wires to the
+board, 2026-12-31. The brain's line went through it the same day ("The brain, with the table down a
+wire").
+
+| what the line asks | a Pico 2 W | where it says so |
+|---|---|---|
+| 1,500,000 baud | its serial port goes to a sixteenth of its clock, "7.8 Mbaud at 125 MHz" | RP2350 datasheet, build-date 2026-11-19, 12.1 |
+| stops within 0.25 ms of being told | it looks at CTS "before transmitting each byte", and ends the byte it is on: 0.007 ms at this speed (computed) | the same, 12.1.4.2 |
+| 3.3 V | its pins are supplied with 3.3 V | Pico 2 W datasheet, release 3 |
+| a message's answer begins within 7 ms, with the Mac in it | both ways through the adapter and a Mac that did little else took 0.37 ms at the longest of 10,000 (`measured`). What the Mac's program does to make an answer comes on top | `lab/records/2026-12-31-pico2w-line-adapter-two-wires.toml` |
+
+**The wires,** four of them. The three signals on the board's side are GPIO60, 61 and 63, whose
+bytes are in the same two words of the chip's, so the third adds no word to write. Linux v6.18's
+tree for the VisionFive 2 gives none of the three to anything, and its `jh7110-pinfunc.h` numbers
+the port's RTS 67.
+
+| from the board's header | to the Pico | what goes along it |
+|---|---|---|
+| pin 35, GPIO63 | GP5, UART1's RX | what the guard sends |
+| pin 37, GPIO60 | GP4, UART1's TX | what the table answers |
+| pin 38, GPIO61 | GP6, UART1's CTS | the guard's "send" and "wait" |
+| pin 39 | a GND | ground |
+
+**Its program is ours, in Rust, on the chip's RISC-V cores** (`pico/line-adapter`), with no
+operating system. The chip has two kinds of core, and the boot ROM starts the kind a program is
+marked for. The language policy puts Tock first and then Embassy, but Tock's `chips/rp2350` is for
+the Arm cores and has no driver for this chip's USB (tock/tock at 92e82eda, and the branches of
+Jon's fork, listed 2026-12-31), and Embassy's `embassy-rp` 0.10.0 doesn't build for the RISC-V ones
+(tried the same day). `rp235x-hal` 0.4.0 does. One thing is given up by it: the chip can be told
+once and for good to start signed programs alone, and only its Arm cores do that (RP2350 datasheet,
+10.3).
+
+What it does with the bytes is in a crate that needs no chip (`firmware/line-adapter`), so its tests
+run on a computer. It is one loop that waits for nothing. It keeps 4,096 bytes each way. The
+computer finds two serial ports: the line, at 1,500,000 baud whatever it is set to, and a second one
+on which the adapter says how it is.
+
+| what, on the Mac, with the chip, the line and the computer played | grade | shown by |
+|---|---|---|
+| 50,000 bytes go on each way, in order, none lost, however few either side takes at a time | `tested` | `every_byte_goes_on_in_order_both_ways` |
+| While the guard says "wait", what it sends goes on to the computer | `tested` | `while_the_line_is_held_back_what_comes_goes_on` |
+| A computer that takes nothing holds up nothing, and what is lost is counted | `tested` | `a_computer_that_takes_nothing_holds_nothing_up` |
+| It measures how soon its own line stops | `tested` | `how_soon_the_line_stops_is_measured` |
+| A computer finds it, with its two ports | `tested` | `a_computer_finds_two_serial_ports` |
+
+**Its radio is to stay off.** A machine's end is no place for one: whoever got in by it could answer
+as the machine does. The Wi-Fi and the Bluetooth are one chip apart, and one pin of the Pico's,
+GPIO23, feeds both of its switches (Raspberry Pi's schematic of the Pico 2 W, 2024-07-19, sheet 2).
+With both low "the regulators are disabled" (Infineon 002-30348 Rev. *B, table 1). That is how it
+starts: the pin is pulled down at reset (RP2350 datasheet, the pad's register), and in the chip as
+well.
+
+So the program holds that pin low before it does anything else, and says what the pin reads each
+time the Mac asks. It has no driver of the radio's. Nor has it room for the radio's own program,
+which the Pico would have to load into it at each start: that takes 231,077 bytes, and the linker
+gives ours 65,536. A test refuses a change to any of it (`the_line_adapter_has_no_radio_in_it`), and
+the Quality Gate builds the program. The board's light is on the radio's chip, so it stays dark.
+This holds only for our program: whoever can hold the Pico's button and load another can switch the
+radio on. On the Pico the pin read low (`measured`, the record below). That the radio is then off is
+not measured. A plain Pico 2 has none, and would do as well.
+
+**Why not Raspberry Pi's own,** debugprobe (MIT; at 262f9625). It can heed CTS, though not as it is
+set up for a Pico, and by its code it can pass on 1,600,000 baud's worth (computed). But one loop
+does both ways, and while CTS says "wait" and its queue is full, that loop stands still and reads
+nothing. If an answer was late, what the guard sends meanwhile would be lost past 32 bytes, a Stop
+among it.
+
+**An Arduino Nano can't do it.** Its ATmega328P runs at 16 MHz, from which its serial port makes
+2,000,000 or 1,000,000 baud and nothing between (its datasheet, 7810D, tables 19-1 and 19-12), and
+the board's port makes 1,500,000 or 750,000 there. It has no CTS, and its pins are at 5 V, which the
+board's are not to be given.
+
+**First without the board.** Two wires on the Pico bring the line back to itself: GP4 to GP5, and
+GP7 to GP6. The Mac then sends it 10,000 messages as long as a massage's, times each until it is
+back, and has it measure 100 times how soon it stops. `cargo xtask adapter-test`, in
+`riscv-computer/`, does that and says whether the guard's end of the line can do with what it found.
+It was tried on pretend adapters first: one that works, and 13 that don't, each of which it finds
+out (`tested`: `an_adapter_that_works_is_found_to`, `what_is_wrong_with_an_adapter_is_said`).
+
+On a Pico 2 W it ran once, for 20 s (`measured`,
+`lab/records/2026-12-31-pico2w-line-adapter-two-wires.toml`):
+
+| what | the guard's end needs | the Pico and the Mac |
+|---|---|---|
+| a message away, both ways, less its bytes' own time | 7 ms at the most | 0.37 ms at the longest, 0.16 ms on average |
+| the line stops once told to wait | within 0.25 ms | within 0.007 ms, 100 times |
+| bytes lost or damaged, of 2,670,000 | none | none |
+| from one turn of the adapter's to the next | 0.213 ms, or its chip may lose a byte | 0.013 ms at the longest |
+
+The Mac was doing little else. What a busy one does to the first row is `unknown`, and so is what a
+wire to the board does to any of them.
+
+The program is built with `cargo build --release` in `pico/`. Raspberry Pi's `picotool` loads it
+into the chip's memory, once the Pico is plugged in with its button held. Nothing in its flash
+changes, and the program is gone when it is unplugged. Loading it needs Jon's approval, and no
+VisionFive 2. A MacBook asks whether to allow a new accessory, and lists its serial ports only once
+someone says yes.
+
+**Then the four wires, before any brain.** `cargo xtask board-wires`, in `riscv-computer/`, tries
+them from U-Boot's prompt. A wire on the wrong pin could join two pins that both drive. So the board
+first only listens, while the Pico holds the wire on its GP4 low: that wire is to be on pin 37 and
+on no other of the board's three. The Pico's other two pins only listen, so once this wire is right
+none of the board's can meet one of the Pico's that drives. Then the board drives pin 38 alone, and
+pin 35 is not to follow it: were the two joined, both would drive one wire. Then 256 bytes go each
+way at 1,500,000 baud, and those to the board wait in the Pico until the board says "send". At the
+end every word that was written is put back and read again.
+
+| what, on a pretend board and adapter with each wire high or low bit by bit | grade | shown by |
+|---|---|---|
+| Of the 512 ways to join the Pico's three pins to the board's three, each to any of them, to several or to none, one is right and is found to be. The others are each found out. In none do two ends drive one wire, two of the board's own among them | `tested` | `of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire` |
+| If the port or one of its pins may be in use, or the Pico's radio is on, nothing is written | `tested` | `nothing_is_written_if_the_port_or_a_pin_is_in_use` |
+| Twenty-three things that can go wrong with the right wires are each said, and every word is as it was | `tested` | `whatever_goes_wrong_is_said_and_every_word_is_put_back` |
+| A word that can't be put back is named, and so is a board that hangs, where nothing is | `tested` | `what_is_not_as_it_was_is_said`, `a_board_that_hangs_is_said_to` |
+
+On the board it ran once, for 10 s, and found the wires right (`measured`,
+`lab/records/2026-12-31-vf2-pico2w-four-wires.toml`):
+
+| what | the board and the Pico |
+|---|---|
+| the wire on the Pico's GP4 | on pin 37: held low, that pin alone of the three read low |
+| to the board, 16 bytes at once | 256 of 256 right, and none came while the board said "wait" |
+| from the board, one byte at a time | 256 of 256 right |
+| lost or damaged, by the Pico's count | none |
+| the nine words outside the port that were written | as they were before |
+
+Two steps came after that, from a review of the code, and have not run on the board: pin 38 drives
+alone first, and the Pico is asked whether it hears what it sends, which it does if its GP4 and GP5
+are joined.
+
+It doesn't look for the ground wire, nor for a wire on another pin than these six. One on the Pico's
+3.3 V reads like a free pin, and the board would drive against it. So the wires are looked at first.
+U-Boot sends its bytes one at a time, so a message as the brain
+sends it, with no gap between its bytes, is not tried by it. Nor is how soon the Pico stops when it
+is the board that says "wait". The brain has since sent its messages over these wires ("The brain,
+with the table down a wire"). The Pico's program has a word more for this than the one that was
+tried on two wires.
+
+In stage 4 a Pico 2 W is the machine's own end. It can be this one, on the same four wires.
 
 ### The line, on the Mac
 
@@ -354,7 +496,7 @@ run on seL4.
 **One wire more is enough there,** the board's RTS to the adapter's CTS. In each of its turns the
 guard lets the table send, listens until the answer is in, holds the table back, does its own work
 and sends. The other wire, by which the adapter would hold the guard back, is not used: the pretend
-adapter takes all it is sent, and whether a real one does is `unknown`.
+adapter takes all it is sent. The real one did in one run ("The brain, with the table down a wire").
 
 **And a longer turn.** An answer, a target and the guard's work take 4 ms (computed), and its turn
 is 2. On the board the table is no longer on the chip, so its 4 ms are free, and here the guard has
@@ -384,9 +526,10 @@ round of 12 ms. If they don't, each answer comes a little later in the guard's t
 before, until one is missed.
 
 **What it doesn't show.** The plan's own numbers are guesses, but for the 0.6 ms, which is the
-guard's longest turn on QEMU: how long a real adapter, the Mac, the board's guard and a look at its
-port take is `unknown`. A real line's noise is not in it. The guard's end has not run on seL4, where
-the schedule is still the one with the table on the chip.
+guard's longest turn on QEMU. A real adapter and the Mac have since taken less than the plan has
+("A Pico 2 W as the adapter"). A real line's noise is not in it. What the guard's end did on seL4 is
+below ("The brain, with the table down a wire"). How long a look at the port takes there is
+`unknown`.
 
 ## The brain, built for the board
 
@@ -450,6 +593,79 @@ type, so two ends built from different shapes notice. Hello's version does that.
 of the layout as written in words, so a changed layout is a new version. It is seen only while Stop,
 Status and "who are you" stay as they are, since those come before a Hello.
 
+## The brain, with the table down a wire
+
+The rest of stage 3 (2026-12-31): the table is no longer on the chip. The guard has the board's
+second port, and the Mac plays the table at the other end, through the Pico. It was tried whole on
+the Mac first, and then ran once on the board ("What the board did with it", below).
+
+**What is different on the board.** Three parts take turns and not four: in each 12 ms the panel has
+2, the guard 6 and the app 4. The guard maps the second port's registers where it had the table's
+pages, and nobody else does. QEMU's machine has one serial port, so this guard runs on seL4 on the
+board alone. A part takes its next turn 9 ms after its last began, or later, and not 6: with 6
+ms of its own a guard would else take two in some rounds.
+
+**Who switches the port on.** The build tool, from U-Boot's prompt, once the image in RAM is known
+to be the one that was built. It finds the four wires right as `board-wires` does, and then leaves
+the port on, saying "wait". If anything is wrong by then it puts the port and the pins back and
+starts nothing. After that the port and its two pins stay on until the board is reset, whatever
+comes of the run, and a run that fails says so.
+
+**Where the two numbers in Hello begin.** The table's is four bytes from the Mac's own source of
+random ones. The board has no such source. So the build tool leaves a byte in the port, in a
+register that does nothing but keep one, and the guard's number begins with it. The rest is the
+guard's clock. The byte comes from the Mac's clock, another every 64 s and the same again after four
+and a half hours. Two starts that far apart, to the minute, can begin with one number.
+
+**The Mac's table is the pretend one,** with its person and its judge, in a program and not on the
+chip. So a run says whether anybody was harmed, by the table's own word, which the run with the
+table on the chip could not.
+
+| what | grade | shown by |
+|---|---|---|
+| The brain with a line is built for the board on both kernels, under a policy of its own, and for QEMU not at all | `tested` | `the_brain_is_built_for_the_board_under_the_board_s_policy` |
+| That policy is the board's with the second port in the place of the table and its pages, and neither holds the other's description | `tested` | `the_line_s_policy_is_the_board_s_with_a_port_in_the_table_s_place` |
+| After the wire check the port stays on and says "wait", with nothing in it but the byte that was left, or all is put back if anything was wrong | `tested` | `for_a_brain_the_port_stays_on_and_says_wait`, `a_port_that_was_to_stay_on_is_put_back_if_anything_is_wrong` |
+| The whole run on a pretend board, from U-Boot's prompt on: a key stops the hands, and then a massage goes on through all six apps to its end. No byte is lost, and nobody is harmed | `tested` | `the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage` |
+| Another image in RAM, or a wire that isn't right, and nothing is started. With either of the two wires that carry bytes off while a hand presses, the hands let go and the run is over. If the adapter is gone or its radio's pin is not low at the end, the run fails | `tested` | `a_line_that_is_not_right_starts_nothing_and_one_that_breaks_ends_the_run` |
+| A run fails if the table wasn't at rest ten seconds after the key, had no Stop after it, harmed anybody or never pressed | `tested` | `a_brain_with_a_line_is_held_to_what_the_table_saw` |
+
+The pretend board has the brain's own panel, guard and app, the port and the wires bit by bit, and
+the adapter's own program. The guard reaches the port with the driver it has on the board, and finds
+it as the wire check left it. The other side is the build tool as it is.
+
+`cargo xtask board-brain-line` is that run. It says when the table had the Stop after the key, how
+hard anybody was pressed on, and how the line went, and keeps every byte of it with its time. The
+screen says how many bytes the guard's port lost and how many of its messages were cut short.
+
+**What the pretend board doesn't show.** seL4 is not in it, nor how long the board's guard takes.
+Nor is this computer's speed: the pretend board's clock stands while the Mac thinks.
+
+**What the board did with it** (`measured`:
+`lab/records/2026-12-31-vf2-brain-with-the-table-down-a-wire.toml`, one run, lab log 106 to 109). A
+key stopped the hands, and then a massage went on through all six apps to its end:
+
+| what | on the board |
+|---|---|
+| from the key to the Stop at the table | 6.3 ms, by the Mac's clock |
+| from the key to the screen's word that it stopped | 508 ms |
+| messages and answers | 13,305 of each: none lost, damaged or cut short, by the counts of the guard, the adapter and the Mac |
+| the hardest press on the pretend person | 8.7 N, and none of the judge's lines crossed, by the table's word |
+| the guard's longest turn | 4.0 ms of its 6, with the listening and the sending in it |
+| the Mac's longest time to an answer | 0.86 ms, and 0.08 on average |
+
+Once, 54.21 s after the run's first target, the guard sent no target in a turn. The pretend board
+has the same turn, at 54.25 s and with the same aims before it and after it. It is the one in which
+the helper's word that the map is right reaches the guard. Until then the guard moves the hands
+itself, and from then on the app does, which had no map before and has asked for nothing yet
+(`the_brain_and_its_table_at_the_end_of_a_line_go_through_a_massage` counts it). The table keeps to
+its last target meanwhile: the next came 24 ms after that one, and a target holds for 100.
+
+**What that run doesn't show.** It is one run and one key. A busy Mac, a wire that comes off while
+it runs and a real machine are not in it. Nor is a port that jams. The guard goes on trying to send
+until 5.8 ms of its 6 then. One turn in 256 looks through its stack first, which the pretend board
+leaves out, so such a turn may take longer than its 6: `unknown`. No real machine moved.
+
 ## The stages
 
 Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the board").
@@ -488,8 +704,10 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 ## Open
 
 - **The second serial port (stage 3).** It can be had on the board's 40-pin header, holds 16 bytes
-  each way, and is off until something switches it on ("The second serial port", above). Which of
-  the header's pins gives its RTS is not chosen.
+  each way, and is off until something switches it on ("The second serial port", above). Its three
+  pins carried bytes both ways, RTS among them ("A Pico 2 W as the adapter"), and then a whole
+  massage ("The brain, with the table down a wire"). How soon the Pico stops when the board says
+  "wait" is `unknown`.
 - **How fast the line has to be (stage 3).** The brain hears only the answer to the last message it
   sent, and the guard's next turn comes 12 ms after the last. In a massage a target is 277 bytes on
   the line, its answer 237 and Hello 743 (`a_target_and_its_answer_are_too_long_for_a_slow_line`).
@@ -504,20 +722,20 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 
   When three answers in a row are late the guard stops the machine, and when Hello is, the brain
   asks who is there for ever. So the last two would do, if the Mac and the cable's adapter are quick
-  enough, which is `unknown`. They are the most UART1 can do: its clock is 24 MHz, and the speeds
+  enough. At 1,500,000 they were, in one run on the board ("The brain, with the table down a wire").
+  They are the most UART1 can do: its clock is 24 MHz, and the speeds
   between, 921,600 among them, it misses by far (computed).
 - **The line's other end (stage 3).** The guard's end needs an adapter that stops within 0.25 ms of
   being told, and an answer within 7 ms, through the adapter, the Mac's program and back ("The line,
-  on the Mac"). Whether an adapter that can be bought does either is `unknown`.
-- **A part's turn is to come once in a round (stage 3).** A part takes its next turn 6 ms after its
-  last began, or later. That is longer than any part's time now. A guard with 6 ms of each round, as
-  the line needs, would take two turns in some of them, so that number has to grow with it.
-- **Where the two numbers in Hello begin (stages 3 and 4).** Each has to begin anew at each start,
-  from something random or something stored, and neither end has a source for it yet. On the board
-  the brain's clock begins at nothing each time, so its number would be about the same at each
-  start, which does no harm only while the pretend table starts with it. The machine's is the one
-  that keeps it still: with the number it had before, an old talk that the line says again moves it,
-  whatever the brain's number is. The brain's keeps what the brain believes true
+  on the Mac"). A Pico 2 W by itself does the first, and leaves the Mac's program over 6 ms of the
+  second ("A Pico 2 W as the adapter"). On the wires to the board the two were quick enough for a
+  whole massage, once, with the Mac doing little else. A busy Mac is `unknown`.
+- **Where the two numbers in Hello begin (stage 4 and later).** Each has to begin anew at each
+  start, from something random or something stored. With the Mac at the line both do ("The brain,
+  with the table down a wire"). A machine's own end has no source for it yet, nor has a brain that
+  starts by itself: its clock begins at nothing each time. The machine's is the one that keeps it
+  still: with the number it had before, an old talk that the line says again moves it, whatever the
+  brain's number is. The brain's keeps what the brain believes true
   (`with_its_number_the_same_again_an_old_answer_ends_its_stops`).
 - **The times (stage 2):** how long a target holds, how long the panel's count may stand still, and
   how long the keys must be quiet. Shorter stops sooner; too short, and one lost message ends the
@@ -541,8 +759,9 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   an instruction, and took 0.9 before the strips. With hands on someone it takes about 0.3. Two
   turns have every row to write: when it first finds a table, and when it first shows the app the
   map. At a quarter of the speed the schedule cuts those two (by hand, 2026-12-31). On the board its
-  longest took 0.32 in one run ("The brain, built for the board"). What the line's work adds to it
-  there is `unknown`.
+  longest took 0.32 in one run ("The brain, built for the board"). With the line it has 6 ms, and
+  its longest took 4.0 there, the listening and the sending in it. How much of that is its own work
+  is `unknown`.
 - **The next machine (stage 2).** A massage table, as a pretend one, since this brain is for
   machines a person is with (`massage-table.md`, a draft). It asks more of the dock than the slider
   and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine
