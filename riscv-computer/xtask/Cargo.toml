@@ -25,6 +25,10 @@ tentzhen-dock = { path = "../../firmware/dock" }
 tentzhen-massage = { path = "../../firmware/massage" }
 # What the line adapter takes and says, for the build tool to try one with (src/adapter.rs).
 tentzhen-line-adapter = { path = "../../firmware/line-adapter" }
+# What the controller's trial says it found, and what its clocks and its watchdog are to keep to,
+# for the build tool to hold one to it (src/trial.rs).
+tentzhen-controller = { path = "../../firmware/controller" }
+tentzhen-controller-trial = { path = "../../firmware/controller-trial" }
 # The brain's parts' diaries, the keys its panel takes and the size of its screen, for the build
 # tool to work it with as a person would, and to read what its parts did (src/brain.rs).
 tentzhen-menu = { path = "../../firmware/menu" }

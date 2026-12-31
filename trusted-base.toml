@@ -356,19 +356,39 @@ assumes = """
 The first real machine's end, ours, which nothing proves (firmware/controller, pico/controller; \
 docs/machine-dock.md, "The machine's end, with lights"), and the chip's library it is built on, \
 rp235x-hal: that a light is on only when the dock's rules gave it something to drive to in that turn, \
-that it sees the button and the plug however short they were, that its time goes at its rate, that its \
-number is new at each power-up, and that the watchdog turns the pins off when nobody sets it. The \
-first part's tests run on a computer, on a made-up chip. What is in pico/ is built and has never run: \
-that the chip does as the made-up one, with its two clocks apart and its pins off after the watchdog, \
-is read in the RP2350's datasheet. The stop button cuts what the lights share by itself, and rests on \
+that it sees the button and the plug however short they were, that it finds out when its time doesn't \
+go as the crystal does, that its number is new at each power-up, and that the watchdog turns the pins \
+off when nobody sets it. The first part's tests run on a computer, on a made-up chip. What is in \
+pico/ is built and has never run: that the chip does as the made-up one, with its two clocks apart \
+and its pins off after the watchdog, is read in the RP2350's datasheet. The stop button cuts what the lights share by itself, and rests on \
 none of this."""
 code = [
     "firmware/controller/src/lib.rs",
     "firmware/controller/src/slider.rs",
+    "pico/controller/src/lib.rs",
     "pico/controller/src/main.rs",
     "pico/controller/build.rs",
 ]
-lines = 401
+lines = 502
+
+[[entry]]
+id = "controller-trial"
+assumes = """
+The trial of the machine's end on its own chip, ours, which nothing proves (firmware/controller-trial, \
+pico/controller-trial; docs/machine-dock.md, "The trial of the Pico alone"), with rp235x-hal, \
+usb-device and usbd-serial: that it makes fail what it says, that what it reads of the lights' pins is \
+what they are at, that the chip's third clock goes on evenly through a watchdog's reset, for which it \
+is held to the crystal beforehand, and that it tells what it found. The first part's tests run on a \
+computer, on a made-up chip that knows what was so. What is in pico/ is built and has never run. No \
+machine has the trial in it."""
+code = [
+    "firmware/controller-trial/src/lib.rs",
+    "firmware/controller-trial/src/kept.rs",
+    "firmware/controller-trial/src/found.rs",
+    "pico/controller-trial/src/main.rs",
+    "pico/controller-trial/build.rs",
+]
+lines = 903
 
 [[entry]]
 id = "touch-rules"
@@ -509,11 +529,12 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/ports.rs",
     "riscv-computer/xtask/src/table.rs",
+    "riscv-computer/xtask/src/trial.rs",
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 6938
+lines = 7137
 
 [[entry]]
 id = "board-firmware"
@@ -626,6 +647,6 @@ code = [
 ]
 
 [count]
-unproved = 23812
+unproved = 25015
 proved = 457
 proof = 2445

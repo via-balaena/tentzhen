@@ -1467,18 +1467,28 @@ test = "tentzhen-controller with_a_part_of_the_brain_hung_the_lights_go_off"
 
 [[stage.claim]]
 id = "controller-hung"
-says = "On the same: when the program hangs, when the crystal it runs off stops, or when its time stands still, the watchdog turns the lights off within 21 ms, with the ring it runs off anywhere in the range the datasheet gives. With no watchdog they stay on. That the chip's watchdog does so is read in its datasheet."
+says = "On the same: when the program hangs, when it stops with the crystal it runs off, or when its time stands still, the watchdog turns the lights off within 21 ms, with the ring it runs off anywhere in the range the datasheet gives. With no watchdog they stay on. That the chip's watchdog does so is read in its datasheet."
 test = "tentzhen-controller with_the_program_hung_or_its_clock_stopped_the_watchdog_turns_the_lights_off"
 
 [[stage.claim]]
+id = "controller-crystal"
+says = "On the same: when the crystal stops and the program goes on without it, at a tenth of its speed or at six times it, or at one of ten speeds between, the lights are off within 21 ms, whatever the crystal's count reads by then. The datasheet warns that the program's clock may go on so, and does not say what the count reads."
+test = "tentzhen-controller with_the_crystal_stopped_and_the_program_going_on_the_lights_go_off"
+
+[[stage.claim]]
 id = "controller-ring"
-says = "On the same: when the watchdog's own clock stops, or the watchdog is off, the program turns the lights off within about a millisecond and has a fault, which the brain shows, until it is powered up again."
+says = "On the same: when the watchdog's own clock stops, or the watchdog is off, the program turns the lights off within 2.1 ms and has a fault, which the brain shows, until it is powered up again."
 test = "tentzhen-controller with_the_watchdog_s_clock_stopped_the_program_turns_the_lights_off"
 
 [[stage.claim]]
 id = "controller-wrong-clock"
-says = "On the same: a clock of the program's that goes six times too fast or ten times too slow is found out. One five times too slow is not, with the ring at its slowest, and then the last target drives for half a second when the brain dies."
-test = "tentzhen-controller a_clock_six_times_too_fast_or_ten_times_too_slow_is_found_out"
+says = "On the same: a clock of the program's that goes a fifth too fast beside the crystal, or at six tenths of its speed, is found out, and so is one more wrong. One at seven tenths is not, and then the last target drives for up to 145 ms and not 100 when the brain dies."
+test = "tentzhen-controller a_program_s_clock_a_fifth_too_fast_or_four_tenths_too_slow_is_found_out"
+
+[[stage.claim]]
+id = "controller-wrong-crystal"
+says = "On the same: a crystal that goes six times too fast or ten times too slow is found out. One five times too slow is not, with the ring at its slowest, and then the last target drives for half a second when the brain dies."
+test = "tentzhen-controller a_crystal_six_times_too_fast_or_ten_times_too_slow_is_found_out"
 
 [[stage.claim]]
 id = "controller-number"
@@ -1494,6 +1504,25 @@ test = "tentzhen-controller a_program_that_takes_200_microseconds_for_a_turn_kee
 id = "controller-radio"
 says = "The controller's program drives the pin that feeds the radio's switches low before anything else and never touches it again. It names no other pin of the radio's, depends on no driver of it, and has less room than the radio's own program takes. Read in its source and its lockfile, not on a chip."
 test = "tentzhen-repo the_controller_has_no_radio_in_it"
+
+[[stage.claim]]
+id = "controller-trial"
+says = "The trial of the controller on its own chip, tried on a made-up chip that starts again as the real one is to: for nine kinds of failure, ten times each, when it says that the lights' pins went off is when their power went, but for what its clocks can't tell apart and how long a start takes. That holds with the ring near both ends of its range, the third clock a fifth too fast or too slow, and the program stopped by the crystal or going on without it. The trial has not run on a chip."
+test = "tentzhen-controller-trial what_a_trial_says_is_what_was_so_whatever_the_clocks_are"
+
+[[stage.claim]]
+id = "controller-trial-wrong"
+says = "The same trial, on a made-up chip that isn't as it should be: a plug that is off, a light that never comes on, that stays on through a start or comes on again, a start where none should be, a memory that forgets, a number that is given twice and a watchdog five times too slow each show in what it says."
+test = "tentzhen-controller-trial a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is"
+
+[[stage.claim]]
+id = "controller-trial-held"
+says = "The Mac holds what a trial found to the plan, and names each of 21 ways in which one may not be."
+test = "xtask a_controller_s_trial_is_held_to_the_plan"
+
+[[stage.claim]]
+id = "controller-alone-on-the-pico"
+says = "On a Pico 2 W by itself, with a brain inside it, the lights' pins go off as the plan has it when the program hangs, its time stands still, the plug's pin reads open, the brain falls silent, the watchdog is off, the crystal stops or the ring does, ten times each, and its number is another at each of 90 starts."
 
 [[stage.claim]]
 id = "controller-on-the-bench"

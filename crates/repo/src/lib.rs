@@ -1479,7 +1479,8 @@ mod tests {
                     "riscv-computer/Cargo.toml",
                     "riscv-computer/step0/Cargo.toml",
                     "pico/line-adapter/Cargo.toml",
-                    "pico/controller/Cargo.toml"
+                    "pico/controller/Cargo.toml",
+                    "pico/controller-trial/Cargo.toml"
                 ]
                 .iter()
                 .all(|want| found.iter().any(|(at, _)| at == want)),
@@ -3090,14 +3091,19 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     }
 
     /// What keeps the radio off in each of the Pico's programs (docs/machine-dock.md, "A Pico 2 W as
-    /// the adapter"). The program at `path` drives the pin that feeds the radio's switches low
-    /// before it does anything else, keeps it as `kept`, and never names it again. It names none of
-    /// the radio's other pins, and neither it nor the crate of `logic` it runs brings in another
-    /// file's bytes. The workspace depends on no driver of the radio's. The radio's chip starts only
-    /// with a program of its own, and the linker gives ours less room than that takes. The gate
-    /// builds them from the lockfile read here. Gives the program's code. Not seen: what the chip's
-    /// library writes to a pin by itself.
-    fn radio_is_off_first_in(path: &str, kept: &str, logic: &[&str]) -> String {
+    /// the adapter"). The code at `path` drives the pin that feeds the radio's switches low in
+    /// `first`, before it does anything else, keeps it as `kept`, and never names it again. It
+    /// names none of the radio's other pins, and neither it nor the crates of `logic` it runs bring in
+    /// another file's bytes. The workspace depends on no driver of the radio's. The radio's chip
+    /// starts only with a program of its own, and the linker gives ours less room than that takes.
+    /// The gate builds them from the lockfile read here. Gives the code at `path`. Not seen: what
+    /// the chip's library writes to a pin by itself.
+    fn radio_is_off_first_in(
+        path: &str,
+        (first, lets): (&str, usize),
+        kept: &str,
+        logic: &[&str],
+    ) -> String {
         let locked = manifest(&root().join("pico/Cargo.lock"));
         let locked: Vec<&str> = locked["package"]
             .as_array()
@@ -3125,10 +3131,10 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         let (before, after) = main
             .split_once(low.as_str())
             .expect("the program drives the radio's switch low");
-        let (_, before) = before.split_once("fn main() -> !").expect("it has a main");
+        let (_, before) = before.split_once(first).expect("it has that function");
         assert_eq!(
             before.matches("let ").count(),
-            3,
+            lets,
             "more than the chip and its pins comes before the radio's switch: {before}"
         );
         assert!(!after.contains("gpio23"));
@@ -3138,7 +3144,6 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
                 "{pin}"
             );
         }
-        assert!(main.contains("#[unsafe(link_section = \".start_block\")]"));
         let logic: String = logic.iter().map(|path| code_of(path)).collect();
         assert!(
             !logic
@@ -3163,7 +3168,7 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     }
 
     /// The crates of a program of the Pico's, and of the crate it runs.
-    fn depend_on_these_alone(crates: [(&str, Vec<&str>); 2]) {
+    fn depend_on_these_alone<const N: usize>(crates: [(&str, Vec<&str>); N]) {
         for (dir, on) in crates {
             assert_eq!(dependencies_of(dir, "dependencies"), on, "{dir}");
             assert_eq!(
@@ -3201,6 +3206,7 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         }
         let main = radio_is_off_first_in(
             "pico/line-adapter/src/main.rs",
+            ("fn main() -> !", 3),
             "radio",
             &[
                 "firmware/line-adapter/src/lib.rs",
@@ -3221,8 +3227,13 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         assert_eq!(main.matches("unsafe").count(), 1);
     }
 
-    /// So does the radio of the machine's end, whose program never touches the pin again. Its
-    /// unsafe code is four writes of a number to a register, of the watchdog's and the clocks'.
+    /// So does the radio of the machine's end, and of the trial of it. The chip's setup, which both
+    /// have, drives the pin low in `wires` and never touches it again, and each program calls that
+    /// before anything else, but that the trial first looks at the lights' two pins, and drives
+    /// none: taking the pins resets them all, so a light left on could not be seen after. The
+    /// unsafe code is five writes of a number to a register, of the clocks' and the watchdog's; in
+    /// the trial, those of the words the boot ROM reads, and the piece of memory that is kept
+    /// through a start; and in each program the attribute that places what the boot ROM reads.
     #[test]
     fn the_controller_has_no_radio_in_it() {
         depend_on_these_alone([
@@ -3230,29 +3241,92 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
                 "pico/controller",
                 vec!["embedded-hal", "nb", "rp235x-hal", "tentzhen-controller"],
             ),
+            (
+                "pico/controller-trial",
+                vec![
+                    "controller",
+                    "rp235x-hal",
+                    "tentzhen-controller",
+                    "tentzhen-controller-trial",
+                    "usb-device",
+                    "usbd-serial",
+                ],
+            ),
             ("firmware/controller", vec!["tentzhen-dock"]),
+            (
+                "firmware/controller-trial",
+                vec!["tentzhen-controller", "tentzhen-dock"],
+            ),
         ]);
-        let main = radio_is_off_first_in(
-            "pico/controller/src/main.rs",
+        let chip = radio_is_off_first_in(
+            "pico/controller/src/lib.rs",
+            ("pub fn wires(", 1),
             "_radio",
             &[
                 "firmware/controller/src/lib.rs",
                 "firmware/controller/src/slider.rs",
+                "firmware/controller-trial/src/lib.rs",
+                "firmware/controller-trial/src/kept.rs",
+                "firmware/controller-trial/src/found.rs",
             ],
         );
-        assert_eq!(main.matches("Gpio23").count(), 0);
-        assert_eq!(main.to_lowercase().matches("radio").count(), 1);
+        assert_eq!(chip.matches("Gpio23").count(), 2, "its type and its import");
+        for once in [
+            "_radio: Pin<Gpio23, FunctionSioOutput, PullDown>, }",
+            "pump: pins.gpio13, _radio, }",
+        ] {
+            assert_eq!(chip.matches(once).count(), 1, "{once}");
+        }
+        assert_eq!(chip.to_lowercase().matches("radio").count(), 3);
         for write in [
+            "unsafe { w.count().bits(cycles) }",
             "unsafe { w.load().bits(COUNTS) }",
             "unsafe { w.div().bits(0xaa00 + 8) }",
             "unsafe { w.proc0_cycles().bits(CYCLES) }",
             "unsafe { w.bits(0x01ff_ffff); w.rosc().clear_bit(); w.xosc().clear_bit() }",
         ] {
-            assert_eq!(main.matches(write).count(), 1, "{write}");
+            assert_eq!(chip.matches(write).count(), 1, "{write}");
         }
-        assert_eq!(main.matches("unsafe").count(), 5);
-        let build = code_of("pico/controller/build.rs");
-        assert!(build.contains("let script = \"../line-adapter/rp235x_riscv.x\";"));
+        assert_eq!(chip.matches("unsafe").count(), 5);
+
+        let look = "let lit = left(&chip.SIO, &chip.PADS_BANK0, &mut chip.RESETS); ";
+        for (path, look, unsafes) in [
+            ("pico/controller/src/main.rs", "", 1),
+            ("pico/controller-trial/src/main.rs", look, 3),
+        ] {
+            let main = code_of(path);
+            let (_, begins) = main.split_once("fn main() -> ! { ").expect("it has a main");
+            let first = "let mut chip = hal::pac::Peripherals::take().unwrap(); ";
+            let first = begins
+                .strip_prefix(first)
+                .or_else(|| begins.strip_prefix(&first.replace("hal::", "")));
+            let first = first.expect("it takes the chip first");
+            let wires = format!("{look}let wires = wires(");
+            assert!(first.starts_with(&wires), "{path}: {first:.120}");
+            // A pin by its number: only in the look, and only for whether it can be read.
+            let looks = usize::from(!look.is_empty());
+            assert_eq!(main.matches(".gpio(").count(), looks, "{path}");
+            assert_eq!(main.matches("LIGHTS").count(), 2 * looks, "{path}");
+            for once in [
+                "const LIGHTS: [usize; 2] = [12, 13];",
+                "pads.gpio(pin).modify(|_, w| w.ie().set_bit());",
+            ] {
+                assert_eq!(main.matches(once).count(), looks, "{path}: {once}");
+            }
+            for pin in ["23", "24", "25", "29"] {
+                let main = main.to_lowercase();
+                assert!(!main.contains(&format!("gpio{pin}")), "{path}: {pin}");
+            }
+            assert_eq!(main.to_lowercase().matches("radio").count(), 0, "{path}");
+            assert_eq!(main.matches("unsafe").count(), unsafes, "{path}");
+            for way in ["include", "asm!", "extern", "#[path"] {
+                assert!(!main.contains(way), "{path}: {way}");
+            }
+        }
+        for build in ["pico/controller/build.rs", "pico/controller-trial/build.rs"] {
+            let build = code_of(build);
+            assert!(build.contains("let script = \"../line-adapter/rp235x_riscv.x\";"));
+        }
     }
 
     /// The brain's panel, guard and apps are for partitions on seL4, and speak to a machine in the

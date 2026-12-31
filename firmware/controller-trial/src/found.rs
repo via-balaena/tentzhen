@@ -1,0 +1,204 @@
+//! What a trial found, and the lines of text that carry it to a computer.
+
+use core::fmt::{self, Write};
+
+use crate::Fails;
+
+/// What came of one kind of failure, over all its tries. Times are in microseconds from the
+/// failure, and say what the pins read.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Result {
+    pub times: u32,
+    /// The latest that a light was seen on.
+    pub on: u32,
+    /// How soon, and how late, both were seen off.
+    pub soonest: u32,
+    pub latest: u32,
+    /// How often the program saw them go off, how often only the next start did, and how often they
+    /// never went off while they were looked at.
+    pub program: u32,
+    pub start: u32,
+    pub never: u32,
+    /// How often the controller said that it had a fault, at the end.
+    pub faults: u32,
+}
+
+/// Why a trial ended before it had tried everything.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Wrong {
+    /// The lights never came on, or not both.
+    Dark = 1,
+    /// The chip started again where it shouldn't have.
+    Early,
+    /// A light was on at a start, before the program had done anything.
+    StillLit,
+    /// A light came on again after both had gone off.
+    Relit,
+    /// The memory didn't keep what was in it.
+    Forgot,
+}
+
+impl Wrong {
+    const ALL: [Wrong; 5] = [
+        Wrong::Dark,
+        Wrong::Early,
+        Wrong::StillLit,
+        Wrong::Relit,
+        Wrong::Forgot,
+    ];
+
+    pub(crate) fn of(word: u32) -> Option<Self> {
+        Wrong::ALL.into_iter().find(|wrong| *wrong as u32 == word)
+    }
+
+    pub fn says(self) -> &'static str {
+        match self {
+            Wrong::Dark => {
+                "the lights never both came on: is the wire at GP10 or the one at GP11 off?"
+            }
+            Wrong::Early => "the chip started again where it shouldn't have",
+            Wrong::StillLit => "a light was on at a start, before the program had done anything",
+            Wrong::Relit => "a light came on again after both had gone off",
+            Wrong::Forgot => "the memory didn't keep what was in it through a start",
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub struct Found {
+    pub wrong: Option<Wrong>,
+    /// How many starts there were, and how many of their numbers had been given before.
+    pub starts: u32,
+    pub same: u32,
+    /// The controller's longest turn, in microseconds.
+    pub turn: u32,
+    /// The ring at its slowest and its fastest, in thousands of cycles a second.
+    pub ring: [u32; 2],
+    /// One for each of [`Fails::ALL`].
+    pub results: [Result; Fails::ALL.len()],
+}
+
+/// The last line.
+const END: &str = "end";
+
+impl fmt::Display for Found {
+    fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
+        let wrong = self.wrong.map_or(0, |wrong| wrong as u32);
+        let [slowest, fastest] = self.ring;
+        write!(
+            f,
+            "trial; wrong {wrong}; starts {}; same {}; turn {}; slowest {slowest}; fastest \
+             {fastest}\r\n",
+            self.starts, self.same, self.turn
+        )?;
+        for (what, r) in Fails::ALL.iter().zip(&self.results) {
+            write!(
+                f,
+                "{}; times {}; on {}; soonest {}; latest {}; program {}; start {}; never {}; \
+                 faults {}\r\n",
+                what.name(),
+                r.times,
+                r.on,
+                r.soonest,
+                r.latest,
+                r.program,
+                r.start,
+                r.never,
+                r.faults
+            )?;
+        }
+        write!(f, "{END}\r\n")
+    }
+}
+
+/// The numbers of `line`, which begins with `name` and has one after each of `names`.
+fn numbers<const N: usize>(line: &str, name: &str, names: [&str; N]) -> Option<[u32; N]> {
+    let mut fields = line.split("; ");
+    let mut numbers = [0; N];
+    if fields.next()? != name {
+        return None;
+    }
+    for (number, name) in numbers.iter_mut().zip(names) {
+        let field = fields.next()?.strip_prefix(name)?.strip_prefix(' ')?;
+        *number = field.parse().ok()?;
+    }
+    fields.next().is_none().then_some(numbers)
+}
+
+impl Found {
+    /// Reads what [`Found`] writes.
+    pub fn read(text: &str) -> Option<Self> {
+        let mut lines = text.lines();
+        let names = ["wrong", "starts", "same", "turn", "slowest", "fastest"];
+        let [wrong, starts, same, turn, slowest, fastest] = numbers(lines.next()?, "trial", names)?;
+        let mut results = [Result {
+            times: 0,
+            on: 0,
+            soonest: 0,
+            latest: 0,
+            program: 0,
+            start: 0,
+            never: 0,
+            faults: 0,
+        }; Fails::ALL.len()];
+        for (what, result) in Fails::ALL.iter().zip(&mut results) {
+            let names = [
+                "times", "on", "soonest", "latest", "program", "start", "never", "faults",
+            ];
+            let [times, on, soonest, latest, program, start, never, faults] =
+                numbers(lines.next()?, what.name(), names)?;
+            *result = Result {
+                times,
+                on,
+                soonest,
+                latest,
+                program,
+                start,
+                never,
+                faults,
+            };
+        }
+        let of = Wrong::of(wrong);
+        let read = lines.next()? == END && lines.next().is_none() && (wrong == 0) == of.is_none();
+        read.then_some(Self {
+            wrong: of,
+            starts,
+            same,
+            turn,
+            ring: [slowest, fastest],
+            results,
+        })
+    }
+}
+
+/// Text for the computer. Every [`Found`] fits.
+pub struct Page {
+    bytes: [u8; 2_048],
+    length: usize,
+}
+
+impl Page {
+    pub fn of(what: impl fmt::Display) -> Self {
+        let mut page = Self {
+            bytes: [0; 2_048],
+            length: 0,
+        };
+        // It fails only on what doesn't fit, whose end is then missing.
+        let _ = write!(page, "{what}");
+        page
+    }
+
+    pub fn bytes(&self) -> &[u8] {
+        self.bytes.get(..self.length).unwrap_or(&[])
+    }
+}
+
+impl Write for Page {
+    fn write_str(&mut self, s: &str) -> fmt::Result {
+        let end = self.length + s.len();
+        let room = self.bytes.get_mut(self.length..end).ok_or(fmt::Error)?;
+        room.copy_from_slice(s.as_bytes());
+        self.length = end;
+        Ok(())
+    }
+}

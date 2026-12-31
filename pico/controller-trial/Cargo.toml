@@ -1,0 +1,19 @@
+[package]
+name = "controller-trial"
+version = "0.0.0"
+description = "The trial of Tentzhen's first real machine's end on its own Raspberry Pi Pico 2 W: the controller with its program and its clocks made to fail, how soon the lights go off, and what was found, told over USB"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No driver of the radio's is to be here, and a test holds the list as it is (tentzhen-repo,
+# `the_controller_has_no_radio_in_it`). The USB is for the last start alone, which tells a computer
+# what was found.
+[dependencies]
+controller = { path = "../controller" }
+rp235x-hal = { version = "=0.4.0", features = ["rt", "critical-section-impl"] }
+tentzhen-controller = { path = "../../firmware/controller" }
+tentzhen-controller-trial = { path = "../../firmware/controller-trial" }
+usb-device = { version = "=0.3.3", features = ["control-buffer-256"] }
+usbd-serial = "=0.2.2"

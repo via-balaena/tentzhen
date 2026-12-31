@@ -663,6 +663,21 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-controller"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+]
+
+[[package]]
+name = "tentzhen-controller-trial"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-controller",
+ "tentzhen-dock",
+]
+
+[[package]]
 name = "tentzhen-dock"
 version = "0.0.0"
 
@@ -932,6 +947,8 @@ dependencies = [
  "serde_json",
  "sha2",
  "tentzhen-console",
+ "tentzhen-controller",
+ "tentzhen-controller-trial",
  "tentzhen-dock",
  "tentzhen-jh7110-timer",
  "tentzhen-line-adapter",

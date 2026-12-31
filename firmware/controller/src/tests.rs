@@ -36,10 +36,16 @@ const RINGS: [u32; 3] = [RING[0], 11_000, RING[1]];
 
 /// The chip, and what is wired to it.
 struct Pico {
-    /// How long the crystal has run, in nanoseconds, by the program's clock.
+    /// How long the program's clock has run, in nanoseconds of its own.
     time: u64,
-    /// The program's clock goes this many times as fast as it should, in tenths.
-    rate: u64,
+    /// The crystal goes this many times as fast as it should, in tenths. 0 once it has stopped.
+    crystal: u64,
+    /// So does the program's clock, which goes as the crystal does unless this says otherwise.
+    clock: Option<u64>,
+    /// What the crystal has still to count, in nanoseconds of its own.
+    count: u64,
+    /// What reading the count says once the crystal has stopped, if not what it said then.
+    stuck: Option<bool>,
     /// The ring, in thousands of cycles a second. 0 once it stands still.
     ring: u32,
     /// The ring's cycles since the watchdog was set, in thousandths of a thousandth.
@@ -56,6 +62,17 @@ struct Pico {
 impl Chip for Pico {
     fn now(&self) -> u64 {
         self.time / 1_000
+    }
+
+    fn count(&mut self, micros: u16) {
+        self.count = u64::from(micros) * 1_000;
+    }
+
+    fn counts(&self) -> bool {
+        match self.stuck {
+            Some(says) if self.crystal == 0 => says,
+            _ => self.count > 0,
+        }
     }
 
     fn counted(&self) -> u32 {
@@ -215,7 +232,6 @@ struct Bench {
     hung: bool,
     /// It takes this many times [`TURN`] for a turn.
     slow: u64,
-    crystal: bool,
     /// The serial line's three wires are cut. The dock's one wire is not one of them.
     cut: bool,
     /// What the last Status said.
@@ -230,26 +246,29 @@ struct Bench {
 impl Bench {
     /// Everything just powered up and plugged in.
     fn new(ring: u32) -> Self {
+        let mut pico = Pico {
+            time: 0,
+            crystal: 10,
+            clock: None,
+            count: 0,
+            stuck: None,
+            ring,
+            cycles: 0,
+            watchdog: true,
+            pins: Lights::default(),
+            button: false,
+            open: false,
+            pressed: false,
+            opened: false,
+        };
         Self {
             at: 0,
             brain: Brain::new(),
-            pico: Pico {
-                time: 0,
-                rate: 10,
-                ring,
-                cycles: 0,
-                watchdog: true,
-                pins: Lights::default(),
-                button: false,
-                open: false,
-                pressed: false,
-                opened: false,
-            },
             uart: Uart::default(),
-            runs: Some(Controller::new(1_000, 0)),
+            runs: Some(Controller::new(1_000, &mut pico)),
+            pico,
             hung: false,
             slow: 1,
-            crystal: true,
             cut: false,
             said: None,
             along: 0,
@@ -294,7 +313,12 @@ impl Bench {
     }
 
     fn goes(&mut self, ms: u64) {
-        for _ in 0..ms * MS / TURN {
+        self.goes_on(ms * MS / TURN);
+    }
+
+    /// So many turns of the program's.
+    fn goes_on(&mut self, turns: u64) {
+        for _ in 0..turns {
             self.step();
         }
     }
@@ -340,12 +364,12 @@ impl Bench {
             self.runs = None;
         }
 
-        if self.crystal {
-            self.pico.time += TURN * self.pico.rate / 10;
-            let turns = self.at.is_multiple_of(self.slow * TURN);
-            if let Some(controller) = self.runs.as_mut().filter(|_| turns && !self.hung) {
-                controller.turn(&mut self.uart, &mut self.pico);
-            }
+        let Pico { crystal, clock, .. } = self.pico;
+        self.pico.time += TURN * clock.unwrap_or(crystal) / 10;
+        self.pico.count = self.pico.count.saturating_sub(TURN * crystal / 10);
+        let turns = self.at.is_multiple_of(self.slow * TURN);
+        if let Some(controller) = self.runs.as_mut().filter(|_| turns && !self.hung) {
+            controller.turn(&mut self.uart, &mut self.pico);
         }
         if self.lights() != Lights::default() {
             self.lit = Some(self.at);
@@ -361,19 +385,27 @@ impl Bench {
     }
 }
 
-/// For the ring at each of its speeds, and for a failure at any time in the brain's round, how long
-/// the lights stay on after it at the most, in microseconds.
-fn longest(fails: impl Fn(&mut Bench)) -> u64 {
-    let mut longest = 0;
-    for ring in RINGS {
-        for into in [0, 1, 3, 5, 8, 11] {
-            let mut bench = Bench::running(ring);
-            bench.goes(into);
-            longest = longest.max(bench.dark_after(&fails));
-            assert_eq!(bench.lights(), Lights::default());
+/// For the ring at each of its speeds, and for a failure at ten moments of the brain's round and of
+/// the millisecond between two looks at the clocks, how long the lights stay on after it at the
+/// most, in microseconds.
+fn longest(fails: impl Fn(&mut Bench) + Sync) -> u64 {
+    let after = |ring: u32, into: u64| {
+        let mut bench = Bench::running(ring);
+        bench.goes_on(into);
+        let after = bench.dark_after(&fails);
+        assert_eq!(bench.lights(), Lights::default());
+        after
+    };
+    std::thread::scope(|all| {
+        let mut each = Vec::new();
+        for ring in RINGS {
+            for into in [0, 9, 55, 104, 163, 262, 322, 419, 481, 597] {
+                each.push(all.spawn(move || after(ring, into)));
+            }
         }
-    }
-    longest
+        let each = each.into_iter().map(|one| one.join().unwrap());
+        each.max().unwrap()
+    })
 }
 
 /// A turn of the program's, in microseconds, and one more in which it was seen.
@@ -537,8 +569,10 @@ fn with_a_part_of_the_brain_hung_the_lights_go_off() {
 fn with_the_program_hung_or_its_clock_stopped_the_watchdog_turns_the_lights_off() {
     let ways: [(&str, Fails); 3] = [
         ("the program hangs", |bench| bench.hung = true),
-        ("the crystal stops", |bench| bench.crystal = false),
-        ("the time stands still", |bench| bench.pico.rate = 0),
+        ("the crystal stops, and the program with it", |bench| {
+            (bench.pico.crystal, bench.hung) = (0, true);
+        }),
+        ("the time stands still", |bench| bench.pico.clock = Some(0)),
     ];
     for (way, fails) in ways {
         let after = longest(fails);
@@ -559,8 +593,9 @@ fn with_the_watchdog_s_clock_stopped_the_program_turns_the_lights_off() {
         ("the watchdog is off", |bench| bench.pico.watchdog = false),
     ];
     for (way, fails) in ways {
+        // One that stops just before a look has counted enough for it, and is seen in the next.
         let after = longest(fails);
-        assert!(after <= SETS + TURNS, "{way}: {after}");
+        assert!(after <= 2 * (SETS + TURNS), "{way}: {after}");
     }
     let mut bench = Bench::running(11_000);
     bench.dark_after(|bench| bench.pico.ring = 0);
@@ -572,18 +607,57 @@ fn with_the_watchdog_s_clock_stopped_the_program_turns_the_lights_off() {
     assert!(bench.brain.shown.fault);
 }
 
-/// The ring's own range is five times wide, so a clock that is wrong by less may pass.
+/// The PLL may go on without the crystal, at any speed, and the program with it. What the crystal's
+/// count reads then is not known, so it is tried with each of the two it can read.
 #[test]
-fn a_clock_six_times_too_fast_or_ten_times_too_slow_is_found_out() {
-    let after = longest(|bench| bench.pico.rate = 60);
-    assert!(after <= SETS + TURNS, "{after}");
-    let after = longest(|bench| bench.pico.rate = 1);
-    assert!(after <= 10 * SETS + TURNS * 10, "{after}");
+fn with_the_crystal_stopped_and_the_program_going_on_the_lights_go_off() {
+    let tried = |clock: u64, stuck: Option<bool>| {
+        let after = longest(|bench| {
+            (bench.pico.crystal, bench.pico.clock) = (0, Some(clock));
+            bench.pico.stuck = stuck;
+            // A slower clock makes slower turns.
+            bench.slow = 10 / clock.min(10);
+        });
+        // Three looks by its own clock at the most, or the watchdog before that.
+        let looks = 3 * (SETS + TURNS) * 10 / clock;
+        let most = looks.min(u64::from(LONGEST)) + 10 * TURNS;
+        assert!(after <= most, "{clock} {stuck:?}: {after}");
+    };
+    for clock in [1, 2, 3, 5, 7, 9, 10, 11, 15, 20, 30, 60] {
+        for stuck in [None, Some(false), Some(true)] {
+            tried(clock, stuck);
+        }
+    }
+}
+
+/// The program's clock, held to the crystal: with the crystal right, one that is wrong by more than
+/// this is found out.
+#[test]
+fn a_program_s_clock_a_fifth_too_fast_or_four_tenths_too_slow_is_found_out() {
+    for clock in [1, 2, 4, 6, 12, 15, 20, 50, 60] {
+        let after = longest(|bench| bench.pico.clock = Some(clock));
+        let looks = 3 * (SETS + TURNS) * 10 / clock;
+        assert!(after <= looks, "{clock}: {after}");
+    }
+    // One less wrong passes, and with the brain dead the last target drives for that much longer.
+    let mut bench = Bench::running(11_000);
+    bench.pico.clock = Some(7);
+    let after = bench.dark_after(|bench| bench.brain.off = true);
+    assert!((120_000..=145_000).contains(&after), "{after}");
+}
+
+/// The crystal itself is held only to the ring, whose range is five times wide.
+#[test]
+fn a_crystal_six_times_too_fast_or_ten_times_too_slow_is_found_out() {
+    let after = longest(|bench| bench.pico.crystal = 60);
+    assert!(after <= 2 * (SETS + TURNS), "{after}");
+    let after = longest(|bench| bench.pico.crystal = 1);
+    assert!(after <= 20 * (SETS + TURNS), "{after}");
 
     // One five times too slow, with the ring at its slowest: nobody notices, and with the brain
     // dead the last target drives for five times as long.
     let mut bench = Bench::running(RING[0]);
-    bench.pico.rate = 2;
+    bench.pico.crystal = 2;
     let after = bench.dark_after(|bench| bench.brain.off = true);
     assert!((400_000..=510_000).contains(&after), "{after}");
 }
@@ -677,7 +751,7 @@ fn a_number_of_its_own_tells_one_power_up_from_the_next() {
     let quiet = || Bench::new(11_000).pico;
     let answer = |number: u32, says: &[Message]| -> Message {
         let (mut chip, mut line) = (quiet(), Uart::default());
-        let mut controller = Controller::new(number, 0);
+        let mut controller = Controller::new(number, &mut chip);
         let mut ear = Ear::new();
         let mut last = None;
         for message in says {

@@ -75,8 +75,9 @@ jobs:
               # partitions run, the simulated well (crates/well), which the build tool plays as the
               # guard's controller, and the brain's parts with the pretend massage table
               # (firmware/menu, dock, pages, touch, masseur, massage, massage-parts), which the
-              # brain's partitions run, and what the line adapter says (firmware/line-adapter),
-              # which the build tool reads; their manifests take their edition from the root
+              # brain's partitions run, and what the line adapter and the controller's trial say
+              # (firmware/line-adapter, controller-trial, and the controller it tries), which the
+              # build tool reads; their manifests take their edition from the root
               # Cargo.toml; Cargo reads a .cargo folder in each folder above it, and
               # .gitattributes changes the bytes git checks out. That they read nothing else in
               # the repo is `unknown`.
@@ -85,6 +86,7 @@ jobs:
                   firmware/console/* | crates/well/* | firmware/menu/* | firmware/dock/* | \
                   firmware/pages/* | firmware/touch/* | firmware/masseur/* | \
                   firmware/massage/* | firmware/massage-parts/* | firmware/line-adapter/* | \
+                  firmware/controller/* | firmware/controller-trial/* | \
                   Cargo.toml | \
                   .github/* | .cargo/* | .gitattributes) qemu=true ;;
               esac
@@ -158,9 +160,10 @@ jobs:
         run: |
           cargo build -p tentzhen-menu -p tentzhen-massage -p tentzhen-touch -p tentzhen-masseur \
             --target riscv64imac-unknown-none-elf --locked
-      # The line adapter and the machine's end are for a Raspberry Pi Pico 2 W's RISC-V cores, in a
-      # workspace of their own (docs/machine-dock.md, "A Pico 2 W as the adapter" and "The machine's
-      # end, with lights"). Nothing here runs them.
+      # The line adapter, the machine's end and the trial of it are for a Raspberry Pi Pico 2 W's
+      # RISC-V cores, in a workspace of their own (docs/machine-dock.md, "A Pico 2 W as the
+      # adapter", "The machine's end, with lights" and "The trial of the Pico alone"). Nothing here
+      # runs them.
       - name: The Pico's programs build for the RP2350's RISC-V cores
         run: |
           cd pico

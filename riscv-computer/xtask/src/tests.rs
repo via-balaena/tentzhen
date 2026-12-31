@@ -3,6 +3,7 @@ use super::*;
 mod adapter;
 mod line;
 mod ports;
+mod trial;
 mod wires;
 
 /// Step 0's test (`docs/riscv-computer.md`, "The steps"): seL4 with the verified configuration's

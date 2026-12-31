@@ -4,14 +4,17 @@
 //! it may move is the dock's to say ([`tentzhen_dock::machine`]). The program that runs this on the
 //! chip is `pico/controller`, and what is here needs no chip, so that its tests run on a computer.
 //!
-//! **Two clocks watch each other.** The program and its time run off the board's crystal. The
-//! chip's watchdog, which turns every pin off when it isn't set again in time, runs off a ring
-//! inside the chip that needs no crystal. So:
+//! **Two clocks watch each other.** The program and its time run off the board's crystal, by way of
+//! a PLL, which makes a faster clock of it. The chip's watchdog, which turns every pin off when it
+//! isn't set again in time, runs off a ring inside the chip that needs no crystal. So:
 //!
-//! - when the program hangs, or the crystal stops, or the time stands still, nobody sets the
-//!   watchdog, and it turns the lights off;
+//! - when the program hangs, or its time stands still, nobody sets the watchdog, and it turns the
+//!   lights off;
 //! - when the ring stops, the watchdog can turn nothing off. The program sees that its count stands
-//!   still, turns the lights off itself, and has a fault until it is powered up again.
+//!   still, turns the lights off itself, and has a fault until it is powered up again;
+//! - when the crystal stops, the PLL may stop, or go on without it at any speed (RP2350 datasheet,
+//!   6.5.3), and the program with it. So the program has the crystal itself count, and has a fault
+//!   when that and its own time don't fit.
 
 #![no_std]
 #![forbid(unsafe_code)]
@@ -41,7 +44,13 @@ pub const LONGEST: u32 = COUNTS * CYCLES as u32 * 1_000 / RING[0];
 /// How often the watchdog is looked at and set again, in microseconds.
 pub const SETS: u64 = 1_000;
 
-/// The one fault: the watchdog's count and the program's time don't fit each other.
+/// What the crystal itself is given to count, in microseconds, first one and then the other. By the
+/// next look, [`SETS`] later, it is to have gone through the first, and not through the second.
+/// All that can be read of it is whether it still counts, and what that says once the crystal has
+/// stopped is not known. Whichever it is, it is wrong for one of the two.
+pub const GIVEN: [u16; 2] = [900, 1_500];
+
+/// The one fault: the program's time doesn't fit the watchdog's count, or the crystal's.
 pub const CLOCKS: u16 = 1;
 
 /// The most bytes it takes from the line in a turn: all that the chip holds.
@@ -58,8 +67,12 @@ pub trait Line {
 
 /// The rest of the chip.
 pub trait Chip {
-    /// Microseconds since it was powered up, off the crystal.
+    /// Microseconds since it was powered up, by the program's own clock.
     fn now(&self) -> u64;
+    /// Has the crystal itself count so many microseconds, one of [`GIVEN`], from now.
+    fn count(&mut self, micros: u16);
+    /// Whether the crystal still counts them.
+    fn counts(&self) -> bool;
     /// How far the watchdog has counted, off the ring, since it was last set.
     fn counted(&self) -> u32;
     /// Sets the watchdog to [`COUNTS`] again.
@@ -80,17 +93,21 @@ pub struct Controller {
     answer: [u8; LINE],
     long: usize,
     gone: usize,
-    /// When the watchdog was last set, in microseconds, and when the slider last went on, in
-    /// milliseconds.
+    /// When the watchdog was last set, in microseconds, what the crystal was given to count then,
+    /// and when the slider last went on, in milliseconds.
     set: u64,
+    given: u16,
     went: u64,
     fault: u16,
 }
 
 impl Controller {
-    /// One that has just powered up, at `now` by [`Chip::now`], with the watchdog just set.
-    /// `number` is to be a new one each time ([`End::new`]).
-    pub fn new(number: u32, now: u64) -> Self {
+    /// One that has just powered up. `number` is to be a new one each time ([`End::new`]).
+    pub fn new(number: u32, chip: &mut impl Chip) -> Self {
+        let now = chip.now();
+        let [given, _] = GIVEN;
+        chip.set();
+        chip.count(given);
         Self {
             end: slider::end(number),
             slider: Slider::new(),
@@ -99,6 +116,7 @@ impl Controller {
             long: 0,
             gone: 0,
             set: now,
+            given,
             went: now / 1_000,
             fault: 0,
         }
@@ -136,18 +154,24 @@ impl Controller {
         self.gone += line.give(rest);
     }
 
-    /// Looks whether the watchdog counts as it should, and sets it again. If the program's time
-    /// stands still or goes back this does nothing, and the watchdog ends it.
+    /// Looks whether the watchdog and the crystal count as they should, and sets both again. If the
+    /// program's time stands still or goes back this does nothing, and the watchdog ends it.
     fn watch(&mut self, now: u64, chip: &mut impl Chip) {
         let passed = now.saturating_sub(self.set);
         if passed < SETS {
             return;
         }
-        if !fit(passed, chip.counted()) {
+        if !fit(passed, chip.counted()) || !steady(passed, self.given, chip.counts()) {
             self.fault = CLOCKS;
         }
         chip.set();
         self.set = now;
+        let [first, second] = GIVEN;
+        self.given = match self.given == first {
+            true => second,
+            false => first,
+        };
+        chip.count(self.given);
     }
 
     /// The last answer is the one that goes: one before it that is not all gone is cut short, and
@@ -170,6 +194,16 @@ fn fit(passed: u64, counted: u32) -> bool {
     let [slowest, fastest] = RING.map(|ring| passed.saturating_mul(u64::from(ring)));
     let counted = u64::from(counted);
     cycles(counted + APART) >= slowest && cycles(counted.saturating_sub(APART)) <= fastest
+}
+
+/// Whether the crystal can still count, or have gone through, the `given` microseconds in the
+/// `passed` ones of the program's own. A tenth either way is let go.
+fn steady(passed: u64, given: u16, counts: bool) -> bool {
+    let (passed, given) = (passed.saturating_mul(10), u64::from(given));
+    match counts {
+        true => passed <= given * 11,
+        false => passed >= given * 9,
+    }
 }
 
 #[cfg(test)]

@@ -159,6 +159,11 @@ const USAGE: &str = "usage: cargo xtask <command>
            measure 100 times how soon it stops when it is told to. It takes about a minute if each
            message takes 6 ms, and fails if the guard's end of the line can't do with what it
            found. It loads nothing
+  controller-trial <serial port>
+           with a Raspberry Pi Pico 2 W on USB that has run pico/controller-trial to its end, and no
+           board: read what it found, and hold it to what the plan says. It fails if a light was
+           on for longer than that after any of the failures, or if the trial's own controls did
+           not come out as they have to. It loads nothing
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
            boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
            recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and
@@ -170,7 +175,8 @@ fn main() -> ExitCode {
     // The first asks the chip, and no system of ours is in it. The next two are the brain's alone.
     // The others ask a Pico.
     let named = match command.as_str() {
-        "board-ports" | "board-brain" | "board-brain-line" | "board-wires" | "adapter-test" => None,
+        "board-ports" | "board-brain" | "board-brain-line" | "board-wires" | "adapter-test"
+        | "controller-trial" => None,
         _ => args.next(),
     };
     let system = match named.as_deref() {
@@ -349,6 +355,15 @@ fn main() -> ExitCode {
             (Some(line), Some(words)) => {
                 let [line, words] = [&line, &words].map(std::path::Path::new);
                 xtask::adapter::board(line, words).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
+        "controller-trial" => match args.next() {
+            Some(port) => {
+                xtask::trial::board(std::path::Path::new(&port)).map(|lines| print(&lines))
             }
             _ => {
                 eprintln!("{USAGE}");

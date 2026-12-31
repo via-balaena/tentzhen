@@ -54,6 +54,7 @@ pub mod firmware;
 pub mod guard;
 pub mod ports;
 pub mod table;
+pub mod trial;
 pub mod turns;
 pub mod uimage;
 pub mod wires;

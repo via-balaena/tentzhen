@@ -1,0 +1,166 @@
+//! What the Mac makes of a trial of the machine's end: one that is as the plan has it, and each way
+//! that one can be otherwise. The trials are made up here; `firmware/controller-trial`'s own tests
+//! run one through.
+
+use std::io::{Read as _, Write as _};
+use std::os::unix::net::UnixStream;
+
+use tentzhen_controller_trial::{Fails, Found, Result as Came, TIMES, Wrong};
+
+use super::log_in;
+use crate::Kernel;
+use crate::guard::Conversation;
+use crate::trial::{ask, lines, wrong};
+
+/// Seen off by the program, or by a start, this late.
+fn came(program: bool, latest: u32) -> Came {
+    Came {
+        times: TIMES,
+        on: latest.saturating_sub(100),
+        soonest: latest - latest / 10,
+        latest,
+        program: if program { TIMES } else { 0 },
+        start: if program { 0 } else { TIMES },
+        never: 0,
+        faults: 0,
+    }
+}
+
+fn good() -> Found {
+    let results = Fails::ALL.map(|what| match what {
+        Fails::Nothing => came(false, 6_000),
+        Fails::Unwatched => Came {
+            never: TIMES,
+            program: 0,
+            ..came(true, 300_000)
+        },
+        Fails::Hung | Fails::Still | Fails::Crystal => came(false, 14_000),
+        Fails::Plug => came(true, 40),
+        Fails::Silent => came(true, 98_000),
+        Fails::Watchdog | Fails::Ring => Came {
+            faults: TIMES,
+            ..came(true, 1_100)
+        },
+    });
+    Found {
+        wrong: None,
+        starts: 90,
+        same: 0,
+        turn: 31,
+        ring: [10_700, 10_900],
+        results,
+    }
+}
+
+fn at(found: &mut Found, what: Fails) -> &mut Came {
+    let which = Fails::ALL.iter().position(|one| *one == what).unwrap();
+    &mut found.results[which]
+}
+
+#[test]
+fn a_controller_s_trial_is_held_to_the_plan() {
+    assert_eq!(wrong(&good()), [""; 0]);
+    let said = lines(&good());
+    assert_eq!(said.last().unwrap(), "all of it is as the plan has it");
+    // 14 ms, less the 5.4 that a start takes at the least.
+    let hung = "the program hung: off within 8.60 ms; last seen on after 13.90 ms; seen off by the \
+                program 0 times and by a start 10";
+    assert!(said.iter().any(|line| line == hung), "{said:#?}");
+
+    type Change = fn(&mut Found);
+    let changes: [(&str, Change); 21] = [
+        ("ended early", |f| f.wrong = Some(Wrong::Relit)),
+        ("started 89 times", |f| f.starts = 89),
+        ("1 of its starts", |f| f.same = 1),
+        ("its ring", |f| f.ring[0] = 4_500),
+        ("its ring", |f| f.ring[1] = 24_100),
+        ("a turn took 214", |f| f.turn = 214),
+        ("started again on purpose: tried 9", |f| {
+            at(f, Fails::Nothing).times = 9;
+        }),
+        ("the others show nothing", |f| {
+            at(f, Fails::Unwatched).never = 9;
+        }),
+        ("the program hung: the lights stayed on 1 times", |f| {
+            at(f, Fails::Hung).never = 1;
+        }),
+        // The most is 20.868 ms and two counts, after a start's 5.4.
+        ("the program hung: a light may have been on for", |f| {
+            at(f, Fails::Hung).latest = 26_430;
+        }),
+        ("its time stood still: a light may have been on for", |f| {
+            at(f, Fails::Still).latest = 26_430;
+        }),
+        ("the crystal stopped: a light may have been on for", |f| {
+            at(f, Fails::Crystal).latest = 26_430;
+        }),
+        ("the crystal stopped: a light may have been on for", |f| {
+            *at(f, Fails::Crystal) = came(true, 21_030);
+        }),
+        ("the program hung: the program turned them off 1", |f| {
+            let hung = at(f, Fails::Hung);
+            (hung.program, hung.start) = (1, 9);
+        }),
+        ("the plug was pulled: a light may have been on for", |f| {
+            at(f, Fails::Plug).latest = 427;
+        }),
+        ("the plug was pulled: the program turned them off 9", |f| {
+            let plug = at(f, Fails::Plug);
+            (plug.program, plug.start) = (9, 1);
+        }),
+        ("the brain fell silent: a light may have been on for", |f| {
+            at(f, Fails::Silent).latest = 101_427;
+        }),
+        ("the brain fell silent: they went off after", |f| {
+            at(f, Fails::Silent).soonest = 49_999;
+        }),
+        ("the watchdog was off: a light may have been on for", |f| {
+            at(f, Fails::Watchdog).latest = 2_853;
+        }),
+        ("the ring stopped: a light may have been on for", |f| {
+            at(f, Fails::Ring).latest = 2_853;
+        }),
+        ("the ring stopped: it said that it had a fault 9", |f| {
+            at(f, Fails::Ring).faults = 9;
+        }),
+    ];
+    for (why, change) in changes {
+        let mut found = good();
+        change(&mut found);
+        let wrong = wrong(&found);
+        assert_eq!(wrong.len(), 1, "{why}: {wrong:?}");
+        assert!(wrong[0].contains(why), "{why}: {wrong:?}");
+        assert!(lines(&found).last().unwrap().starts_with("NOT AS PLANNED"));
+    }
+}
+
+/// A Pico that says `text` once it is asked.
+fn pico(text: String) -> crate::Result<Found> {
+    let (ours, mut theirs) = UnixStream::pair().unwrap();
+    let pico = std::thread::spawn(move || {
+        let mut asked = [0; 1];
+        theirs.read_exact(&mut asked).unwrap();
+        assert_eq!(&asked, b"?");
+        for piece in text.as_bytes().chunks(63) {
+            theirs.write_all(piece).unwrap();
+        }
+        // The port stays, as a Pico's does.
+        theirs
+    });
+    let to = Box::new(ours.try_clone().unwrap());
+    let log = log_in("controller-trial");
+    let mut port = Conversation::over(None, to, ours, Kernel::Verified, log);
+    let found = ask(&mut port);
+    drop(pico.join().unwrap());
+    found
+}
+
+#[test]
+fn a_trial_is_read_from_the_pico_whole_or_not_at_all() {
+    let text = good().to_string();
+    assert_eq!(pico(text.clone()), Ok(good()));
+    let cut = pico(text[..700].to_owned()).unwrap_err();
+    assert!(cut.contains("didn't say it to its end"), "{cut}");
+    let other = pico(text.replace("plug", "slug")).unwrap_err();
+    assert!(other.contains("is no trial's"), "{other}");
+}

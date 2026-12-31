@@ -1,0 +1,222 @@
+//! What a trial keeps from one start of the chip's to the next, in a piece of memory that no start
+//! touches: whole words, so that one that is cut short leaves none half written.
+
+use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
+
+use crate::found::{Found, Result, Wrong};
+use crate::{Fails, TIMES};
+use tentzhen_controller::CYCLES;
+
+/// A place in it.
+#[derive(Clone, Copy)]
+pub(crate) enum At {
+    /// It is this trial's, as [`MARK`] and its opposite say.
+    Mark,
+    Opposite,
+    /// How many starts there were, and what was wrong first.
+    Starts,
+    Wrong,
+    /// A try is going on.
+    Goes,
+    /// Of the one that goes on: whether it has failed, and when; when a light was last seen on;
+    /// whether both were seen off, and when. Each is by the clock that times it, and so many of
+    /// that clock's ticks were so many microseconds.
+    Failed,
+    When,
+    On,
+    IsOff,
+    Off,
+    Ticks,
+    Micros,
+    /// The controller's longest turn, in microseconds, when it last set the watchdog, and the
+    /// ring's slowest and fastest, in thousands of cycles a second.
+    Turn,
+    Set,
+    Slowest,
+    Fastest,
+    /// How many starts were given a number that one before had.
+    Same,
+    /// The results, [`EACH`] words for each of [`Fails::ALL`], and then the numbers.
+    Results,
+}
+
+const MARK: u32 = 0x7e57_ab1e;
+const EACH: usize = 8;
+const TRIED: usize = Fails::ALL.len();
+const NUMBERS: usize = At::Results as usize + EACH * TRIED;
+pub const WORDS: usize = NUMBERS + TRIED * TIMES as usize;
+
+/// The memory.
+pub struct Kept([AtomicU32; WORDS]);
+
+impl Kept {
+    pub const fn new() -> Self {
+        Self([const { AtomicU32::new(0) }; WORDS])
+    }
+
+    fn word(&self, at: usize) -> u32 {
+        self.0.get(at).map_or(0, |word| word.load(Relaxed))
+    }
+
+    fn put(&self, at: usize, word: u32) {
+        if let Some(place) = self.0.get(at) {
+            place.store(word, Relaxed);
+        }
+    }
+
+    pub(crate) fn get(&self, at: At) -> u32 {
+        self.word(at as usize)
+    }
+
+    pub(crate) fn set(&self, at: At, word: u32) {
+        self.put(at as usize, word);
+    }
+
+    pub(crate) fn most(&self, at: At, word: u32) {
+        self.set(at, self.get(at).max(word));
+    }
+
+    /// Everything anew.
+    pub(crate) fn begin(&self) {
+        for word in &self.0 {
+            word.store(0, Relaxed);
+        }
+        self.set(At::Slowest, u32::MAX);
+        self.set(At::Mark, MARK);
+        self.set(At::Opposite, !MARK);
+    }
+
+    /// Whether it is still what a trial kept.
+    pub(crate) fn whole(&self) -> bool {
+        self.get(At::Mark) == MARK && self.get(At::Opposite) == !MARK
+    }
+
+    /// The first that is wrong ends the trial.
+    pub(crate) fn wrong(&self, what: Wrong) {
+        if self.get(At::Wrong) == 0 {
+            self.set(At::Wrong, what as u32);
+        }
+    }
+
+    /// What is to fail next, unless all have been tried or something was wrong.
+    pub(crate) fn next(&self) -> Option<Fails> {
+        let tried = self.get(At::Starts) as usize;
+        match self.get(At::Wrong) {
+            0 => Fails::ALL.get(tried / TIMES as usize).copied(),
+            _ => None,
+        }
+    }
+
+    /// What the last start was to have fail.
+    pub(crate) fn going(&self) -> Option<Fails> {
+        let one = (self.get(At::Starts) as usize).checked_sub(1)?;
+        Fails::ALL.get(one / TIMES as usize).copied()
+    }
+
+    /// One more start, with this number.
+    pub(crate) fn numbered(&self, number: u32) {
+        let starts = self.get(At::Starts) as usize;
+        if (0..starts).any(|one| self.word(NUMBERS + one) == number) {
+            self.set(At::Same, self.get(At::Same) + 1);
+        }
+        self.put(NUMBERS + starts, number);
+        self.set(At::Starts, starts as u32 + 1);
+    }
+
+    /// The watchdog has `counted` so far by `now`, since it was last set.
+    pub(crate) fn ring(&self, counted: u32, now: u32) {
+        let passed = u64::from(now.wrapping_sub(self.get(At::Set)));
+        let cycles = u64::from(counted) * u64::from(CYCLES) * 1_000;
+        // The first look has nothing before it.
+        if self.get(At::Set) == 0 || passed == 0 {
+            return;
+        }
+        let ring = (cycles / passed) as u32;
+        self.most(At::Fastest, ring);
+        self.set(At::Slowest, self.get(At::Slowest).min(ring));
+    }
+
+    /// So many ticks of the clock that times this one, in microseconds.
+    pub(crate) fn long(&self, ticks: u32) -> u32 {
+        let micros = u64::from(ticks) * u64::from(self.get(At::Micros));
+        let ticks = u64::from(self.get(At::Ticks)).max(1);
+        u32::try_from(micros / ticks).unwrap_or(u32::MAX)
+    }
+
+    /// The one that went on is over. `program` says that the program saw it to its end, and not a
+    /// start after it. A tick either way is what the clock may be off by.
+    pub(crate) fn close(&self, program: bool, fault: u16) {
+        let Some(one) = (self.get(At::Starts) as usize).checked_sub(1) else {
+            return;
+        };
+        let which = one / TIMES as usize;
+        let mut result = self.result(which);
+        let when = self.get(At::When);
+        let on = self.get(At::On).wrapping_sub(when).saturating_sub(1);
+        result.times += 1;
+        result.on = result.on.max(self.long(on));
+        if program && self.get(At::IsOff) == 0 {
+            result.never += 1;
+        } else {
+            let off = self.get(At::Off).wrapping_sub(when).saturating_add(1);
+            let off = self.long(off);
+            result.soonest = result.soonest.min(off);
+            result.latest = result.latest.max(off);
+            match program {
+                true => result.program += 1,
+                false => result.start += 1,
+            }
+        }
+        result.faults += u32::from(fault != 0);
+        self.results(which, &result);
+        self.set(At::Failed, 0);
+    }
+
+    fn result(&self, which: usize) -> Result {
+        let word = |at: usize| self.word(At::Results as usize + EACH * which + at);
+        Result {
+            times: word(0),
+            on: word(1),
+            // Kept as its opposite, so that nothing yet is the latest there is.
+            soonest: !word(2),
+            latest: word(3),
+            program: word(4),
+            start: word(5),
+            never: word(6),
+            faults: word(7),
+        }
+    }
+
+    fn results(&self, which: usize, result: &Result) {
+        let words = [
+            result.times,
+            result.on,
+            !result.soonest,
+            result.latest,
+            result.program,
+            result.start,
+            result.never,
+            result.faults,
+        ];
+        for (at, word) in words.into_iter().enumerate() {
+            self.put(At::Results as usize + EACH * which + at, word);
+        }
+    }
+
+    pub fn found(&self) -> Found {
+        Found {
+            wrong: Wrong::of(self.get(At::Wrong)),
+            starts: self.get(At::Starts),
+            same: self.get(At::Same),
+            turn: self.get(At::Turn),
+            ring: [self.get(At::Slowest), self.get(At::Fastest)],
+            results: core::array::from_fn(|which| self.result(which)),
+        }
+    }
+}
+
+impl Default for Kept {
+    fn default() -> Self {
+        Self::new()
+    }
+}

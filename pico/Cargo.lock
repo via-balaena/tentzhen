@@ -110,6 +110,18 @@ dependencies = [
 ]
 
 [[package]]
+name = "controller-trial"
+version = "0.0.0"
+dependencies = [
+ "controller",
+ "rp235x-hal",
+ "tentzhen-controller",
+ "tentzhen-controller-trial",
+ "usb-device",
+ "usbd-serial",
+]
+
+[[package]]
 name = "cortex-m"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -937,6 +949,14 @@ dependencies = [
 name = "tentzhen-controller"
 version = "0.0.0"
 dependencies = [
+ "tentzhen-dock",
+]
+
+[[package]]
+name = "tentzhen-controller-trial"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-controller",
  "tentzhen-dock",
 ]
 
