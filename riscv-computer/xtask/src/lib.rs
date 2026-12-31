@@ -51,6 +51,7 @@ pub mod brain;
 pub mod exchange;
 pub mod firmware;
 pub mod guard;
+pub mod ports;
 pub mod turns;
 pub mod uimage;
 

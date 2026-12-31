@@ -306,6 +306,39 @@ goes on. A guard that was slowed on purpose had its turns cut too, and went on, 
 with such turns ends so. The screen now says that the brain and the machine lost touch
 (<code>a_table_that_answers_late_three_times_in_a_row_is_stopped</code>).</li>
 </ul>
+<h2 id="the-second-serial-port">The second serial port</h2>
+<p>Read 2026-12-31, for stage 3, in StarFive's papers and in Linux v6.18's drivers. Of all this only
+the resets were seen on the board.</p>
+<table><thead><tr><th>what</th><th>how it is</th><th>where it says so</th></tr></thead><tbody>
+<tr><td>the port</td><td>UART1, at 0x10010000, the same kind as the first, with its registers four bytes apart</td><td>seL4's tree for the Star64 (<code>tools/dts/star64.dts</code>, at 3338f802), where it is <code>disabled</code></td></tr>
+<tr><td>its pins</td><td>the board sends on GPIO63, pin 35 of the header, and hears on GPIO60, pin 37; ground is pin 39. The adapter's pins are to be 3.3 V</td><td>StarFive's guide to the header, 1.3, its figures 8-3 and 8-4</td></tr>
+<tr><td>its two clocks</td><td>off until something turns them on: bit 31 at 0x1302024c and 0x13020250</td><td>the chip's manual, preliminary V2, tables 148 and 149</td></tr>
+<tr><td>its two resets</td><td>held: bits 21 and 22 at 0x13020300, and 0x13020310 says when they are let go</td><td>the same, tables 193 and 197, and Linux's numbers for them, 85 and 86. On the board both are held, under the firmware built from source and under the one it came with (<code>measured</code>: the lab log's entries 51 and 38, the third word of each kind)</td></tr>
+<tr><td>which signal is on which pin</td><td>a byte for each pin at 0x1304003c and 0x1304007c, and the top byte at 0x130400b4 for what it hears</td><td>the same manual, and <code>pinctrl-starfive-jh7110.c</code></td></tr>
+</tbody></table>
+<p><strong>Who switches it on.</strong> The pump guard's timer was held in reset too, and the build tool has U-Boot
+let it go before seL4 starts (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>, "Who sets the timer up"). The same way would do here:
+a few words written at U-Boot's prompt, gone when the power is. The guard's partition then gets the
+port's page and neither the clocks' nor the pins', so a guard gone wrong can't move them.</p>
+<p><strong>What is to be read first,</strong> at U-Boot's prompt and with no wire on the header: what the firmware
+leaves the clocks and the pins at; the register that says how much each of the two ports holds; and,
+with the second joined to itself inside the chip, how many bytes wait in it before one is lost. That
+says which speed, which adapter and which schedule to build for. <code>cargo xtask board-ports</code> asks all
+of it, once the firmware is in the board's RAM, and then switches the port off as it was. It has
+been run on a pretend board alone, which does what the papers say:</p>
+<table><thead><tr><th>what, on the pretend board</th><th>grade</th><th>shown by</th></tr></thead><tbody>
+<tr><td>Ports of nine sizes, from 1 byte to 2,048, that say how they were made or don't, are found as they are. The second is switched off as it was, and nothing goes out of its pin</td><td><code>tested</code></td><td><code>a_board_s_ports_are_found_as_they_are_and_the_second_is_left_as_it_was</code></td></tr>
+<tr><td>It is touched only while it is on, and nothing else is written but its clocks and its resets</td><td><code>tested</code></td><td><code>the_second_port_is_touched_only_between_its_switching_on_and_off</code></td></tr>
+<tr><td>If the firmware left it out of reset, something may be using it, and nothing is written</td><td><code>tested</code></td><td><code>a_second_port_that_is_out_of_reset_is_not_touched</code></td></tr>
+<tr><td>Sixteen things that can go wrong in the chip are each said, and it is switched off again if it can be</td><td><code>tested</code></td><td><code>whatever_goes_wrong_is_said_and_the_second_port_is_switched_off</code></td></tr>
+<tr><td>A line that comes to U-Boot changed is not carried out, and is typed again</td><td><code>tested</code></td><td><code>a_line_that_came_to_the_board_changed_is_typed_again_and_not_carried_out</code></td></tr>
+</tbody></table>
+<p>It types about 1,700 lines, which takes 10 s on the line at 115,200 baud (computed) and more with
+what each waits. What the chip does when a port that is off is touched is <code>unknown</code>; the pretend
+board hangs, and the tool doesn't touch one.</p>
+<p><strong>What it needs then.</strong> A second USB serial adapter: the lab's Debug Probe has one port, and the
+panel's keys and screen are on it. It has to do the speed chosen, and have CTS and RTS if Hello
+needs them. None is to be bought before the reading.</p>
 <h2 id="is-the-docks-language-just-rust">Is the dock's language just Rust?</h2>
 <p>Jon asked, 2026-12-28. The types are: one crate, with no standard library, holds the six messages,
 and both ends are built from it. The bytes on the wire are written down beside it, because Rust
@@ -354,26 +387,56 @@ leave 13.</li>
 </ul>
 <h2 id="open">Open</h2>
 <ul>
-<li><strong>How much the board's port holds (stage 3).</strong> At 115,200 baud a 2 ms turn is time for 23 bytes
-(computed). What comes between the guard's turns waits in the port, or is lost. QEMU's holds 16
-bytes and the board's is <code>unknown</code> (<code>riscv-computer/ns16550</code>). The shortest Status there can be is
-33 bytes on the line, so no way of cutting Hello up would make every answer fit in 16. Hello comes
-whole. What is left is a port that holds more, a slower line, or wires that hold the sender back.</li>
-<li><strong>The brain's turn is to be longer than a message and its answer take (stage 3).</strong> In a talk it
-hears only the answer to the last message it sent. With shorter turns every answer is late, and it
-stops the machine: a test with too short a turn did just that. Hello is the longest, up to 81 ms,
-and if only that comes late the brain asks who is there for ever.</li>
-<li><strong>The second serial port (stage 3).</strong> seL4's device tree for the Star64 lists six and marks five
-<code>disabled</code>; the pump's guard needs one too (<a href="../pump-guard/index.html"><code>pump-guard.md</code></a>, "Open", "The ports").</li>
-<li><strong>Where the two numbers in Hello begin (stages 3 and 4).</strong> Each has to begin anew at each start,
+<li>
+<p><strong>The second serial port (stage 3).</strong> The chip has six, and the brain's panel has the first. By
+its papers the second, UART1, can be had on three pins in a row of the board's 40-pin header ("The
+second serial port", above). The board's firmware leaves it in reset, and what it leaves its
+clocks and pins at is <code>unknown</code> until they are read there.</p>
+</li>
+<li>
+<p><strong>How fast the line has to be (stage 3).</strong> The brain hears only the answer to the last message it
+sent, and the guard's next turn comes 12 ms after the last. In a massage a target is 277 bytes on
+the line, its answer 237 and Hello 743 (<code>a_target_and_its_answer_are_too_long_for_a_slow_line</code>).
+The times are computed:</p>
+<table><thead><tr><th>baud</th><th>a target and its answer</th><th>Hello</th></tr></thead><tbody>
+<tr><td>115,200</td><td>44.6 ms</td><td>64.5 ms</td></tr>
+<tr><td>500,000</td><td>10.3 ms</td><td>14.9 ms</td></tr>
+<tr><td>750,000</td><td>6.9 ms</td><td>9.9 ms</td></tr>
+<tr><td>1,500,000</td><td>3.4 ms</td><td>5.0 ms</td></tr>
+</tbody></table>
+<p>When three answers in a row are late the guard stops the machine, and when Hello is, the brain
+asks who is there for ever. So the last two would do, if the Mac and the cable's adapter are quick
+enough, which is <code>unknown</code>. They are the most UART1 can do: its clock is 24 MHz, and the speeds
+between, 921,600 among them, it misses by far (computed).</p>
+</li>
+<li>
+<p><strong>How much the board's port holds (stage 3).</strong> What comes between the guard's turns waits in the
+port, or is lost. QEMU's holds 16 bytes. StarFive's datasheet (1.67) gives "up to" 256 to send and
+384 received, and not which of the six ports has how many. The chip may say so itself: Linux reads
+the size from a register of the port, at 0xf4 (<code>8250_dwlib.c</code>). An answer of 237 would fit in 256,
+and Hello, which comes whole, in neither. For Hello there are two wires more that hold the sender
+back, CTS and RTS, which UART1 has (<code>jh7110-pinfunc.h</code>), or a longer turn for the guard.</p>
+</li>
+<li>
+<p><strong>How the guard sends (stage 3).</strong> Our driver waits for the port to be empty before each byte
+(<code>riscv-computer/ns16550</code>), so a target of 277 takes the guard 1.8 ms of its 2 at 1,500,000 baud
+(computed), and its turn has 0.6 ms of work in it at the most on QEMU. It has to fill what the
+port holds and go on.</p>
+</li>
+<li>
+<p><strong>Where the two numbers in Hello begin (stages 3 and 4).</strong> Each has to begin anew at each start,
 from something random or something stored, and neither end has a source for it yet. The machine's
 is the one that keeps it still: with the number it had before, an old talk that the line says
 again moves it, whatever the brain's number is. The brain's keeps what the brain believes true
-(<code>with_its_number_the_same_again_an_old_answer_ends_its_stops</code>).</li>
-<li><strong>The times (stage 2):</strong> how long a target holds, how long the panel's count may stand still, and
+(<code>with_its_number_the_same_again_an_old_answer_ends_its_stops</code>).</p>
+</li>
+<li>
+<p><strong>The times (stage 2):</strong> how long a target holds, how long the panel's count may stand still, and
 how long the keys must be quiet. Shorter stops sooner; too short, and one lost message ends the
-run. The first is to be chosen for each kind, in its file.</li>
-<li><strong>How a path is said (stage 6).</strong> A target is one place, so a machine that draws needs many of
+run. The first is to be chosen for each kind, in its file.</p>
+</li>
+<li>
+<p><strong>How a path is said (stage 6).</strong> A target is one place, so a machine that draws needs many of
 them. At 10 mm/s, 83 a second are 0.12 mm apart (computed), and how a corner comes out is
 <code>unknown</code>. Klipper and maxon's drives are sent their moves ahead of time and keep them in a queue
 (<a href="../prior-art/index.html"><code>prior-art.md</code></a>, "One brain, many machines"). Here a queue is what a stop must never leave behind,
@@ -381,23 +444,34 @@ so a path is to last no longer than a hold, and any stop drops all of it. Eight 
 things would be 173 bytes on the line, 15.0 ms at 115,200 baud (computed, with two bytes for each
 point's time). Not settled: whether the next path begins where the last one ends or takes over at
 once. Either way it has to be there in time, or the machine stops in the middle of a line. In
-stage 2 the guard's check of one place is to stand by itself, so that a path's points can use it.</li>
-<li><strong>The plug (stage 4).</strong> One wire is a loop through the brain's side, which opens when the plug
+stage 2 the guard's check of one place is to stand by itself, so that a path's points can use it.</p>
+</li>
+<li>
+<p><strong>The plug (stage 4).</strong> One wire is a loop through the brain's side, which opens when the plug
 leaves. An electric car's plug has its signal pin shorter than the others, so that it lets go
 first (Wikipedia, "SAE J1772"; the standard was not read). Which connector is not chosen, nor
-whether it carries the brain's power.</li>
-<li><strong>Starting by itself (later).</strong> Today the Mac loads the board's RAM each time. A brain that is
-carried has to start from its own storage.</li>
-<li><strong>The guard's time (stage 3).</strong> Of its 2 ms in a round, its longest turn takes 0.6 on QEMU at 2 ns
+whether it carries the brain's power.</p>
+</li>
+<li>
+<p><strong>Starting by itself (later).</strong> Today the Mac loads the board's RAM each time. A brain that is
+carried has to start from its own storage.</p>
+</li>
+<li>
+<p><strong>The guard's time (stage 3).</strong> Of its 2 ms in a round, its longest turn takes 0.6 on QEMU at 2 ns
 an instruction, and took 0.9 before the strips. With hands on someone it takes about 0.3. Two
 turns have every row to write: when it first finds a table, and when it first shows the app the
-map. At a quarter of the speed the schedule cuts those two (by hand, 2026-12-31).</li>
-<li><strong>The next machine (stage 2).</strong> A massage table, as a pretend one, since this brain is for
+map. At a quarter of the speed the schedule cuts those two (by hand, 2026-12-31).</p>
+</li>
+<li>
+<p><strong>The next machine (stage 2).</strong> A massage table, as a pretend one, since this brain is for
 machines a person is with (<a href="../massage-table/index.html"><code>massage-table.md</code></a>, a draft). It asks more of the dock than the slider
 and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine
-that lets go when a run ends. A pretend one is built (above), and no real one.</li>
-<li><strong>Order.</strong> The pump's guard and this share the serial line, the way it is watched, and the second
-port. Which goes on the board first is Jon's to say.</li>
+that lets go when a run ends. A pretend one is built (above), and no real one.</p>
+</li>
+<li>
+<p><strong>Order.</strong> The pump's guard and this share the serial line, the way it is watched, and the second
+port. Which goes on the board first is Jon's to say.</p>
+</li>
 </ul>
 <h2 id="how-it-was-reviewed">How it was reviewed</h2>
 <p>The first draft, which was not committed, was read once, cold, by a separate session that was given

@@ -296,6 +296,47 @@ speed, 8 ns an instruction, and nothing slower was tried. How fast the board is 
   with such turns ends so. The screen now says that the brain and the machine lost touch
   (`a_table_that_answers_late_three_times_in_a_row_is_stopped`).
 
+## The second serial port
+
+Read 2026-12-31, for stage 3, in StarFive's papers and in Linux v6.18's drivers. Of all this only
+the resets were seen on the board.
+
+| what | how it is | where it says so |
+|---|---|---|
+| the port | UART1, at 0x10010000, the same kind as the first, with its registers four bytes apart | seL4's tree for the Star64 (`tools/dts/star64.dts`, at 3338f802), where it is `disabled` |
+| its pins | the board sends on GPIO63, pin 35 of the header, and hears on GPIO60, pin 37; ground is pin 39. The adapter's pins are to be 3.3 V | StarFive's guide to the header, 1.3, its figures 8-3 and 8-4 |
+| its two clocks | off until something turns them on: bit 31 at 0x1302024c and 0x13020250 | the chip's manual, preliminary V2, tables 148 and 149 |
+| its two resets | held: bits 21 and 22 at 0x13020300, and 0x13020310 says when they are let go | the same, tables 193 and 197, and Linux's numbers for them, 85 and 86. On the board both are held, under the firmware built from source and under the one it came with (`measured`: the lab log's entries 51 and 38, the third word of each kind) |
+| which signal is on which pin | a byte for each pin at 0x1304003c and 0x1304007c, and the top byte at 0x130400b4 for what it hears | the same manual, and `pinctrl-starfive-jh7110.c` |
+
+**Who switches it on.** The pump guard's timer was held in reset too, and the build tool has U-Boot
+let it go before seL4 starts (`pump-guard.md`, "Who sets the timer up"). The same way would do here:
+a few words written at U-Boot's prompt, gone when the power is. The guard's partition then gets the
+port's page and neither the clocks' nor the pins', so a guard gone wrong can't move them.
+
+**What is to be read first,** at U-Boot's prompt and with no wire on the header: what the firmware
+leaves the clocks and the pins at; the register that says how much each of the two ports holds; and,
+with the second joined to itself inside the chip, how many bytes wait in it before one is lost. That
+says which speed, which adapter and which schedule to build for. `cargo xtask board-ports` asks all
+of it, once the firmware is in the board's RAM, and then switches the port off as it was. It has
+been run on a pretend board alone, which does what the papers say:
+
+| what, on the pretend board | grade | shown by |
+|---|---|---|
+| Ports of nine sizes, from 1 byte to 2,048, that say how they were made or don't, are found as they are. The second is switched off as it was, and nothing goes out of its pin | `tested` | `a_board_s_ports_are_found_as_they_are_and_the_second_is_left_as_it_was` |
+| It is touched only while it is on, and nothing else is written but its clocks and its resets | `tested` | `the_second_port_is_touched_only_between_its_switching_on_and_off` |
+| If the firmware left it out of reset, something may be using it, and nothing is written | `tested` | `a_second_port_that_is_out_of_reset_is_not_touched` |
+| Sixteen things that can go wrong in the chip are each said, and it is switched off again if it can be | `tested` | `whatever_goes_wrong_is_said_and_the_second_port_is_switched_off` |
+| A line that comes to U-Boot changed is not carried out, and is typed again | `tested` | `a_line_that_came_to_the_board_changed_is_typed_again_and_not_carried_out` |
+
+It types about 1,700 lines, which takes 10 s on the line at 115,200 baud (computed) and more with
+what each waits. What the chip does when a port that is off is touched is `unknown`; the pretend
+board hangs, and the tool doesn't touch one.
+
+**What it needs then.** A second USB serial adapter: the lab's Debug Probe has one port, and the
+panel's keys and screen are on it. It has to do the speed chosen, and have CTS and RTS if Hello
+needs them. None is to be bought before the reading.
+
 ## Is the dock's language just Rust?
 
 Jon asked, 2026-12-28. The types are: one crate, with no standard library, holds the six messages,
@@ -352,17 +393,36 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 
 ## Open
 
-- **How much the board's port holds (stage 3).** At 115,200 baud a 2 ms turn is time for 23 bytes
-  (computed). What comes between the guard's turns waits in the port, or is lost. QEMU's holds 16
-  bytes and the board's is `unknown` (`riscv-computer/ns16550`). The shortest Status there can be is
-  33 bytes on the line, so no way of cutting Hello up would make every answer fit in 16. Hello comes
-  whole. What is left is a port that holds more, a slower line, or wires that hold the sender back.
-- **The brain's turn is to be longer than a message and its answer take (stage 3).** In a talk it
-  hears only the answer to the last message it sent. With shorter turns every answer is late, and it
-  stops the machine: a test with too short a turn did just that. Hello is the longest, up to 81 ms,
-  and if only that comes late the brain asks who is there for ever.
-- **The second serial port (stage 3).** seL4's device tree for the Star64 lists six and marks five
-  `disabled`; the pump's guard needs one too (`pump-guard.md`, "Open", "The ports").
+- **The second serial port (stage 3).** The chip has six, and the brain's panel has the first. By
+  its papers the second, UART1, can be had on three pins in a row of the board's 40-pin header ("The
+  second serial port", above). The board's firmware leaves it in reset, and what it leaves its
+  clocks and pins at is `unknown` until they are read there.
+- **How fast the line has to be (stage 3).** The brain hears only the answer to the last message it
+  sent, and the guard's next turn comes 12 ms after the last. In a massage a target is 277 bytes on
+  the line, its answer 237 and Hello 743 (`a_target_and_its_answer_are_too_long_for_a_slow_line`).
+  The times are computed:
+
+  | baud | a target and its answer | Hello |
+  |---|---|---|
+  | 115,200 | 44.6 ms | 64.5 ms |
+  | 500,000 | 10.3 ms | 14.9 ms |
+  | 750,000 | 6.9 ms | 9.9 ms |
+  | 1,500,000 | 3.4 ms | 5.0 ms |
+
+  When three answers in a row are late the guard stops the machine, and when Hello is, the brain
+  asks who is there for ever. So the last two would do, if the Mac and the cable's adapter are quick
+  enough, which is `unknown`. They are the most UART1 can do: its clock is 24 MHz, and the speeds
+  between, 921,600 among them, it misses by far (computed).
+- **How much the board's port holds (stage 3).** What comes between the guard's turns waits in the
+  port, or is lost. QEMU's holds 16 bytes. StarFive's datasheet (1.67) gives "up to" 256 to send and
+  384 received, and not which of the six ports has how many. The chip may say so itself: Linux reads
+  the size from a register of the port, at 0xf4 (`8250_dwlib.c`). An answer of 237 would fit in 256,
+  and Hello, which comes whole, in neither. For Hello there are two wires more that hold the sender
+  back, CTS and RTS, which UART1 has (`jh7110-pinfunc.h`), or a longer turn for the guard.
+- **How the guard sends (stage 3).** Our driver waits for the port to be empty before each byte
+  (`riscv-computer/ns16550`), so a target of 277 takes the guard 1.8 ms of its 2 at 1,500,000 baud
+  (computed), and its turn has 0.6 ms of work in it at the most on QEMU. It has to fill what the
+  port holds and go on.
 - **Where the two numbers in Hello begin (stages 3 and 4).** Each has to begin anew at each start,
   from something random or something stored, and neither end has a source for it yet. The machine's
   is the one that keeps it still: with the number it had before, an old talk that the line says
