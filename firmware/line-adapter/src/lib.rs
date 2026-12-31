@@ -95,6 +95,8 @@ pub trait Line {
     fn take(&mut self, into: &mut [u8]) -> (usize, Option<Fault>);
     /// Gives it bytes to send, and says how many it had room for.
     fn give(&mut self, bytes: &[u8]) -> usize;
+    /// Holds the wire it sends on low, or no longer.
+    fn low(&mut self, low: bool);
 }
 
 /// The computer's port over USB.
@@ -208,10 +210,13 @@ pub enum Word {
     /// With the wires its own: run [`stop_test`] once. It answers with [`Stopped`], or says what
     /// went wrong.
     Stop,
+    /// Hold the wire to the board low until told [`Word::Board`], for the board to see which of its
+    /// pins that wire is on, and begin the count anew. It answers with a [`Status`].
+    Low,
 }
 
 impl Word {
-    pub const ALL: [Word; 4] = [Word::Say, Word::Own, Word::Board, Word::Stop];
+    pub const ALL: [Word; 5] = [Word::Say, Word::Own, Word::Board, Word::Stop, Word::Low];
 
     pub fn letter(self) -> u8 {
         match self {
@@ -219,6 +224,7 @@ impl Word {
             Word::Own => b'o',
             Word::Board => b'b',
             Word::Stop => b's',
+            Word::Low => b'l',
         }
     }
 
@@ -227,13 +233,35 @@ impl Word {
     }
 }
 
+/// What the adapter's wires are for.
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub enum Wires {
+    #[default]
+    Board,
+    /// Its own, for a test ([`Word::Own`]).
+    Own,
+    /// The board's, and the one it sends on is held low ([`Word::Low`]).
+    Low,
+}
+
+impl Wires {
+    const ALL: [Wires; 3] = [Wires::Board, Wires::Own, Wires::Low];
+
+    fn says(self) -> &'static str {
+        match self {
+            Wires::Board => "the board's",
+            Wires::Own => "its own",
+            Wires::Low => "held low",
+        }
+    }
+}
+
 /// How the adapter is.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Status {
     /// Whether the pin that switches the radio on was low when it was read just now.
     pub radio_off: bool,
-    /// Whether the wires are its own, for a test ([`Word::Own`]).
-    pub own: bool,
+    pub wires: Wires,
     pub counts: Counts,
     /// The longest there was from one turn's start to the next since the count began, in
     /// microseconds. The chip keeps 32 bytes that come, which take 213 microseconds, so a longer
@@ -242,7 +270,6 @@ pub struct Status {
 }
 
 const RADIO: [&str; 2] = ["ON", "off"];
-const WIRES: [&str; 2] = ["the board's", "its own"];
 
 impl fmt::Display for Status {
     fn fmt(&self, f: &mut fmt::Formatter<'_>) -> fmt::Result {
@@ -257,7 +284,7 @@ impl fmt::Display for Status {
             "radio {}; wires {}; came {came}; sent {sent}; lost {lost}; damaged {damaged}; \
              longest {}",
             RADIO[usize::from(self.radio_off)],
-            WIRES[usize::from(self.own)],
+            self.wires.says(),
             self.longest
         )
     }
@@ -265,21 +292,23 @@ impl fmt::Display for Status {
 
 /// The number that ends `field`, after `name`.
 fn number(field: Option<&str>, name: &str) -> Option<u32> {
-    field?.strip_prefix(name)?.strip_prefix(' ')?.parse().ok()
+    word(field, name)?.parse().ok()
 }
 
-fn which(field: Option<&str>, name: &str, of: [&str; 2]) -> Option<bool> {
-    let said = field?.strip_prefix(name)?.strip_prefix(' ')?;
-    of.iter().position(|o| *o == said).map(|at| at == 1)
+/// The word that ends `field`, after `name`.
+fn word<'a>(field: Option<&'a str>, name: &str) -> Option<&'a str> {
+    field?.strip_prefix(name)?.strip_prefix(' ')
 }
 
 impl Status {
     /// Reads what [`Status`] writes, without the line's end.
     pub fn read(line: &str) -> Option<Self> {
         let mut fields = line.split("; ");
+        let radio = word(fields.next(), "radio")?;
+        let wires = word(fields.next(), "wires")?;
         let status = Self {
-            radio_off: which(fields.next(), "radio", RADIO)?,
-            own: which(fields.next(), "wires", WIRES)?,
+            radio_off: RADIO.iter().position(|r| *r == radio)? == 1,
+            wires: Wires::ALL.into_iter().find(|w| w.says() == wires)?,
             counts: Counts {
                 came: number(fields.next(), "came")?,
                 sent: number(fields.next(), "sent")?,
@@ -460,7 +489,7 @@ impl Write for Text {
 pub struct Adapter {
     joined: Joined,
     answers: Queue,
-    own: bool,
+    wires: Wires,
     longest: u32,
     /// When the last turn began, if nothing was asked in it.
     last: Option<u32>,
@@ -502,18 +531,23 @@ impl Adapter {
     fn answer(&mut self, asked: Word, line: &mut impl Line, chip: &mut impl Chip) -> Text {
         match asked {
             Word::Stop => {
-                let tested = match self.own {
-                    true => stop_test(line, chip),
-                    false => Err(NoTest::Board),
+                let tested = match self.wires {
+                    Wires::Own => stop_test(line, chip),
+                    _ => Err(NoTest::Board),
                 };
                 return match tested {
                     Ok(stopped) => Text::line(stopped),
                     Err(why) => Text::line(why.says()),
                 };
             }
-            Word::Own | Word::Board => {
-                self.own = asked == Word::Own;
-                chip.own(self.own);
+            Word::Own | Word::Board | Word::Low => {
+                self.wires = match asked {
+                    Word::Own => Wires::Own,
+                    Word::Low => Wires::Low,
+                    _ => Wires::Board,
+                };
+                chip.own(self.wires == Wires::Own);
+                line.low(self.wires == Wires::Low);
                 self.joined = Joined::new();
                 self.longest = 0;
             }
@@ -521,7 +555,7 @@ impl Adapter {
         }
         Text::line(Status {
             radio_off: chip.radio_off(),
-            own: self.own,
+            wires: self.wires,
             counts: self.joined.counts,
             longest: self.longest,
         })

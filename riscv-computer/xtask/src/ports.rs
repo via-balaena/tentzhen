@@ -84,7 +84,8 @@ pub const FASTEST: u32 = 1;
 /// 23 baud, at which a byte takes 0.4 s: what is typed meanwhile waits.
 pub const SLOWEST: u32 = 0xffff;
 
-/// How long U-Boot may take to give a typed line back.
+/// How long U-Boot may take to give a typed line back, and then to carry it out: it did both for
+/// 510 lines in about 4 s.
 pub const ECHO_WITHIN: Duration = Duration::from_secs(2);
 /// How often a line is typed that comes back changed.
 pub const TRIES: usize = 3;
@@ -203,9 +204,9 @@ pub fn typed_whole(c: &mut Conversation, command: &str) -> Result<String> {
     for _ in 0..TRIES {
         back = given_back(c, command)?;
         if back == command {
-            return c.typed("\r", PROMPT_WITHIN);
+            return c.typed("\r", ECHO_WITHIN);
         }
-        c.typed("\x03", PROMPT_WITHIN)?;
+        c.typed("\x03", ECHO_WITHIN)?;
     }
     Err(format!(
         "U-Boot gave back {back:?} for {command:?}, the last of {TRIES} times, and it was not \
@@ -229,16 +230,16 @@ fn given_back(c: &mut Conversation, command: &str) -> Result<String> {
     Ok(String::from_utf8_lossy(&c.raw()[from..]).into_owned())
 }
 
-fn read(c: &mut Conversation, at: u64, count: usize) -> Result<Vec<u32>> {
+pub(crate) fn read(c: &mut Conversation, at: u64, count: usize) -> Result<Vec<u32>> {
     let answer = typed_whole(c, &format!("md.l {at:#x} {count:x}"))?;
     words_printed(&answer, at, count)
 }
 
-fn word(c: &mut Conversation, at: u64) -> Result<u32> {
+pub(crate) fn word(c: &mut Conversation, at: u64) -> Result<u32> {
     Ok(read(c, at, 1)?[0])
 }
 
-fn write(c: &mut Conversation, at: u64, value: u32) -> Result<()> {
+pub(crate) fn write(c: &mut Conversation, at: u64, value: u32) -> Result<()> {
     let answer = typed_whole(c, &format!("mw.l {at:#x} {value:#x}"))?;
     let said = answer.strip_suffix(crate::guard::PROMPT).unwrap_or(&answer);
     if !said.trim().is_empty() {
@@ -255,6 +256,20 @@ fn made(c: &mut Conversation, port: u64) -> Result<Made> {
     })
 }
 
+/// [`switches`], with the second port held in reset, as nothing else may be using it: if it isn't,
+/// nothing is to be written.
+pub(crate) fn left_off(c: &mut Conversation) -> Result<[u32; 4]> {
+    let left = switches(c)?;
+    let [_, _, asserted, released] = left;
+    if asserted & RESETS != RESETS || released & RESETS != 0 {
+        return Err(format!(
+            "the firmware left the second port out of reset: {RESETS_ASSERTED_AT:#x} reads \
+             {asserted:08x} and {RESETS_RELEASED_AT:#x} {released:08x}: nothing was written"
+        ));
+    }
+    Ok(left)
+}
+
 /// The second port's clocks, resets and what is released.
 fn switches(c: &mut Conversation) -> Result<[u32; 4]> {
     let clocks = read(c, CLOCKS_AT, 2)?;
@@ -262,20 +277,13 @@ fn switches(c: &mut Conversation) -> Result<[u32; 4]> {
     Ok([clocks[0], clocks[1], asserted, word(c, RESETS_RELEASED_AT)?])
 }
 
-/// Asks both ports, with U-Boot at its prompt. The second is to be held in reset, as nothing else
-/// may be using it, or nothing is written. Once it is switched on it is switched off again, back to
-/// the words that were read, whatever came between.
+/// Asks both ports, with U-Boot at its prompt. The second is to be held in reset ([`left_off`]).
+/// Once it is switched on it is switched off again, back to the words that were read, whatever came
+/// between.
 pub fn ask(c: &mut Conversation) -> Result<Found> {
     c.typed("\x03", PROMPT_WITHIN)?;
     let from = c.raw().len();
-    let left = switches(c)?;
-    let [apb, core, asserted, released] = left;
-    if asserted & RESETS != RESETS || released & RESETS != 0 {
-        return Err(format!(
-            "the firmware left the second port out of reset: {RESETS_ASSERTED_AT:#x} reads \
-             {asserted:08x} and {RESETS_RELEASED_AT:#x} {released:08x}: nothing was written"
-        ));
-    }
+    let left = left_off(c)?;
     let mut pins = [0; 5];
     for ((at, _), pin) in PINS_AT.iter().zip(&mut pins) {
         *pin = word(c, *at)?;
@@ -286,15 +294,7 @@ pub fn ask(c: &mut Conversation) -> Result<Found> {
     let first_queues = word(c, FIRST + QUEUES)? & IIR_QUEUES == IIR_QUEUES;
 
     let asked = switched_on(c, left).and_then(|()| measured(c));
-    // Its resets first, so that it is never without a clock and out of reset.
-    let put_back = write(c, RESETS_ASSERTED_AT, asserted)
-        .and_then(|()| write(c, CLOCKS_AT + 4, core))
-        .and_then(|()| write(c, CLOCKS_AT, apb))
-        .and_then(|()| match switches(c)? {
-            now if now == left => Ok(()),
-            now => Err(format!("they read {now:08x?}, and read {left:08x?} before")),
-        })
-        .map_err(|e| format!("the second port was not switched off as it was: {e}"));
+    let put_back = switched_off(c, left);
     let (second, received, said_received, to_send) = match (asked, put_back) {
         (Ok(asked), Ok(())) => asked,
         (Err(e), Ok(())) | (Ok(_), Err(e)) => return Err(e),
@@ -316,9 +316,23 @@ pub fn ask(c: &mut Conversation) -> Result<Found> {
     })
 }
 
+/// Puts the second port's switches back as they were.
+pub(crate) fn switched_off(c: &mut Conversation, left: [u32; 4]) -> Result<()> {
+    let [apb, core, asserted, _] = left;
+    // Its resets first, so that it is never without a clock and out of reset.
+    write(c, RESETS_ASSERTED_AT, asserted)
+        .and_then(|()| write(c, CLOCKS_AT + 4, core))
+        .and_then(|()| write(c, CLOCKS_AT, apb))
+        .and_then(|()| match switches(c)? {
+            now if now == left => Ok(()),
+            now => Err(format!("they read {now:08x?}, and read {left:08x?} before")),
+        })
+        .map_err(|e| format!("the second port was not switched off as it was: {e}"))
+}
+
 /// Turns the second port's clocks on and lets its resets go. Its registers are not to be touched
 /// before both are so.
-fn switched_on(c: &mut Conversation, [apb, core, asserted, _]: [u32; 4]) -> Result<()> {
+pub(crate) fn switched_on(c: &mut Conversation, [apb, core, asserted, _]: [u32; 4]) -> Result<()> {
     write(c, CLOCKS_AT, apb | CLOCK_ON)?;
     write(c, CLOCKS_AT + 4, core | CLOCK_ON)?;
     write(c, RESETS_ASSERTED_AT, asserted & !RESETS)?;
@@ -333,7 +347,7 @@ fn switched_on(c: &mut Conversation, [apb, core, asserted, _]: [u32; 4]) -> Resu
 }
 
 /// Joins the second port to itself and sets its speed, with its queues on and empty.
-fn joined(c: &mut Conversation, divisor: u32) -> Result<()> {
+pub(crate) fn joined(c: &mut Conversation, divisor: u32) -> Result<()> {
     // Joined first, so that nothing goes out.
     write(c, SECOND + MCR, MCR_LOOP)?;
     write(c, SECOND + LCR, LCR_DIVISOR | LCR_EIGHT)?;

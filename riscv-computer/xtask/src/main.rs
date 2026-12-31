@@ -126,6 +126,16 @@ const USAGE: &str = "usage: cargo xtask <command>
            and the guard's. It loads nothing. Before the start it has U-Boot write one word of
            the chip's reset controller, as board-guard does, and starts nothing where
            board-guard starts nothing
+  board-wires <serial port> <the line's serial port> <the second serial port>
+           with U-Boot at its prompt on the first, and on the other two a Raspberry Pi Pico 2 W
+           that runs pico/line-adapter, with its GP4, GP5, GP6 and a ground wired to pins 37, 35,
+           38 and 39 of the board's header: find the wire the Pico drives before the board drives
+           any pin, then send 256 bytes each way, those to the board held back by its wire first,
+           and put all back as it was. It loads and starts nothing. It has U-Boot write the
+           second port's registers, the three words of the chip's clock and reset controller that
+           board-ports writes, and six that set the pins, 0x1304003c, 0x1304007c, 0x130400b4,
+           0x13040210, 0x13040214 and 0x1304021c. It writes nothing if the firmware left that
+           port out of reset or one of the pins driven
   adapter-test <the line's serial port> <the second serial port>
            with a Raspberry Pi Pico 2 W on USB that runs pico/line-adapter, a wire from its GP4 to
            its GP5 and one from its GP7 to its GP6, and no board: send it 10,000 messages as long
@@ -142,9 +152,9 @@ fn main() -> ExitCode {
     let mut args = std::env::args().skip(1);
     let command = args.next().unwrap_or_default();
     // The first asks the chip, and no system of ours is in it. The second is the brain's alone. The
-    // third asks a Pico.
+    // others ask a Pico.
     let named = match command.as_str() {
-        "board-ports" | "board-brain" | "adapter-test" => None,
+        "board-ports" | "board-brain" | "board-wires" | "adapter-test" => None,
         _ => args.next(),
     };
     let system = match named.as_deref() {
@@ -298,6 +308,16 @@ fn main() -> ExitCode {
         "board-ports" => match args.next() {
             Some(port) => {
                 xtask::ports::board(std::path::Path::new(&port)).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
+        "board-wires" => match (args.next(), args.next(), args.next()) {
+            (Some(board), Some(line), Some(words)) => {
+                let [board, line, words] = [&board, &line, &words].map(std::path::Path::new);
+                xtask::wires::board(board, line, words).map(|lines| print(&lines))
             }
             _ => {
                 eprintln!("{USAGE}");

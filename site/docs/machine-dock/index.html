@@ -425,6 +425,26 @@ into the chip's memory, once the Pico is plugged in with its button held. Nothin
 changes, and the program is gone when it is unplugged. Loading it needs Jon's approval, and no
 VisionFive 2. A MacBook asks whether to allow a new accessory, and lists its serial ports only once
 someone says yes.</p>
+<p><strong>Then the four wires, before any brain.</strong> <code>cargo xtask board-wires</code>, in <code>riscv-computer/</code>, tries
+them from U-Boot's prompt. It was written 2026-12-31 and has not run on the board. A wire on the
+wrong pin could join two pins that both drive. So the board first only listens, while the Pico holds
+the wire on its GP4 low: that wire is to be on pin 37 and on no other of the board's three. The
+Pico's other two pins only listen, so once this wire is right none of the board's can meet one that
+drives. Then 256 bytes go each way at 1,500,000 baud, and those to the board wait in the Pico until
+the board says "send". At the end every word that was written is put back and read again.</p>
+<table><thead><tr><th>what, on a pretend board and adapter with each wire high or low bit by bit</th><th>grade</th><th>shown by</th></tr></thead><tbody>
+<tr><td>Of the 34 ways to wire the Pico's three pins to the board's three, or to leave some off, one is right and is found to be. The others are each found out. In none do two ends drive one wire</td><td><code>tested</code></td><td><code>of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire</code></td></tr>
+<tr><td>If the port or one of its pins may be in use, or the Pico's radio is on, nothing is written</td><td><code>tested</code></td><td><code>nothing_is_written_if_the_port_or_a_pin_is_in_use</code></td></tr>
+<tr><td>Twenty-one things that can go wrong with the right wires are each said, and every word is as it was</td><td><code>tested</code></td><td><code>whatever_goes_wrong_is_said_and_every_word_is_put_back</code></td></tr>
+<tr><td>A word that can't be put back is named, and so is a board that hangs, where nothing is</td><td><code>tested</code></td><td><code>what_is_not_as_it_was_is_said</code>, <code>a_board_that_hangs_is_said_to</code></td></tr>
+</tbody></table>
+<p>It doesn't look for the ground wire. U-Boot sends its bytes one at a time, so a message as the brain
+sends it, with no gap between its bytes, is not tried by it. Linux sets a switch at 0x130400dc
+before it uses these pins as inputs, for their interrupts by its comment, and the check doesn't:
+whether the pins' levels can be read without it is <code>unknown</code>. If they can't, the check ends there
+and drives nothing.</p>
+<p>The Pico's program has a word more for this than the one that ran on 2026-12-31, so it is to be
+loaded again.</p>
 <p>In stage 4 a Pico 2 W is the machine's own end. It can be this one, on the same four wires.</p>
 <h3 id="the-line-on-the-mac">The line, on the Mac</h3>
 <p>The guard's end of the line is written (<code>firmware/menu/src/cable.rs</code>, 2026-12-31), and runs on the

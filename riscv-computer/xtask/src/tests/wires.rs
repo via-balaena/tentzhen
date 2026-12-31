@@ -1,0 +1,861 @@
+//! The wire check tried on a pretend board joined to a pretend adapter (`crate::wires`): the board
+//! does what the chip's papers say its second port and its pins do, the adapter runs its own loop
+//! (`tentzhen_line_adapter::Adapter`), and between them is a wire for each pin, high or low, bit by
+//! bit. The two have one clock, their own, which goes on only as the test has it. It is what the
+//! papers say and not the chips.
+
+use std::cell::RefCell;
+use std::collections::{BTreeMap, VecDeque};
+use std::io::{ErrorKind, Read as _, Write as _};
+use std::os::unix::net::UnixStream;
+use std::rc::Rc;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::time::Duration;
+
+use tentzhen_line_adapter::{Adapter, Chip, Fault, Line, Usb};
+
+use super::adapter::Socket;
+use super::log_in;
+use super::ports::{Words, does};
+use crate::adapter::Asking;
+use crate::guard::{Conversation, PROMPT};
+use crate::ports::{CLOCKS_AT, RESETS, RESETS_ASSERTED_AT, RESETS_RELEASED_AT, SECOND};
+use crate::wires::{
+    self, CARRIES_AT, CARRIES_RTS, CARRIES_TX, DRIVES_AT, Found, HEARS_AT, LEVELS_AT, PINS, pad_at,
+    with_byte,
+};
+use crate::{Kernel, Result};
+
+/// Which of the board's pins the wire on each of the adapter's is on, if any: GP4's, GP5's, GP6's.
+type Wired = [Option<u32>; 3];
+const RIGHT: Wired = [Some(60), Some(63), Some(61)];
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum Wrong {
+    Nothing,
+    Radio,
+    /// The adapter says nothing.
+    Silent,
+    /// The firmware left this word so.
+    Left(u64, u32),
+    /// Something holds this pin low.
+    HeldLow(u32),
+    /// The adapter doesn't let its wire go again.
+    StaysLow,
+    /// The adapter sends, whatever CTS says.
+    NeverWaits,
+    /// The adapter's line goes at half the speed.
+    HalfSpeed,
+    /// This one of the bytes on the way to the board, or from it, has a bit changed.
+    ToBoard(usize),
+    FromBoard(usize),
+    /// This one comes to the board as it was sent, and its end is damaged.
+    Damages(usize),
+    /// This one from the board is lost.
+    Loses(usize),
+    /// The adapter sends this one twice.
+    Twice(usize),
+    /// A while after this one, the board hears another byte that nobody sent.
+    Another(usize),
+    /// The adapter hears a byte that nobody sent, and that is damaged, after this one.
+    Noise(usize),
+    /// Writes to this word change nothing, but for this many first.
+    Stays(u64, usize),
+    /// The board hangs at this line of those typed.
+    Hangs(usize),
+}
+
+/// What sends on a wire, a bit in each `each` ticks.
+#[derive(Default)]
+struct Sends {
+    waits: VecDeque<u8>,
+    /// The bits of the byte that is on its way, and how many ticks of it are over.
+    on_its_way: Option<(u32, u32)>,
+}
+
+impl Sends {
+    /// The wire's level for the next tick. It begins a byte only if it `may`.
+    fn tick(&mut self, each: u32, may: bool) -> bool {
+        if self.on_its_way.is_none() && may {
+            let byte = self.waits.pop_front();
+            self.on_its_way = byte.map(|byte| (u32::from(byte) << 1 | 1 << 9, 0));
+        }
+        let Some((bits, over)) = self.on_its_way else {
+            return true;
+        };
+        self.on_its_way = (over + 1 < 10 * each).then_some((bits, over + 1));
+        bits >> (over / each) & 1 == 1
+    }
+}
+
+/// What hears a wire, a bit in each `each` ticks.
+#[derive(Default)]
+struct Hears {
+    /// The bits heard of the byte that comes, and how many ticks of it are over.
+    comes: Option<(u32, u32)>,
+    /// It was low where a byte ends, and nothing is a byte until it is high again.
+    low: bool,
+}
+
+impl Hears {
+    /// A byte that ends with this tick, and whether it is whole.
+    fn tick(&mut self, each: u32, high: bool) -> Option<(u8, bool)> {
+        self.low &= !high;
+        if self.low || self.comes.is_none() && high {
+            return None;
+        }
+        let (mut bits, over) = self.comes.unwrap_or_default();
+        if over % each == each / 2 {
+            bits |= u32::from(high) << (over / each);
+        }
+        if over + 1 < 10 * each {
+            self.comes = Some((bits, over + 1));
+            return None;
+        }
+        self.comes = None;
+        let whole = bits >> 9 & 1 == 1;
+        self.low = !whole && !high;
+        Some(((bits >> 1) as u8, whole))
+    }
+}
+
+/// Both ends, and the wires.
+struct Both {
+    wrong: Wrong,
+    wired: Wired,
+    /// What the port hears while no pin is chosen for it.
+    unchosen: bool,
+    /// How many ticks there are from one time the adapter looks for the computer's bytes to the
+    /// next.
+    slow: u64,
+    ticks: u64,
+
+    /// The board's words, but for its port's.
+    words: BTreeMap<u64, u32>,
+    divisor: u32,
+    line: u32,
+    modem: u32,
+    sends: Sends,
+    hears: Hears,
+    /// What the port has heard, with what is wrong with each, and whether it lost one.
+    heard: VecDeque<(u8, u32)>,
+    lost: bool,
+    /// When [`Wrong::Another`]'s is heard.
+    another: Option<u64>,
+    /// How many bytes came to it, how many lines were carried out, and how many writes came to the
+    /// place that [`Wrong::Stays`] has.
+    came: usize,
+    lines: usize,
+    there: usize,
+    wrote: Vec<u64>,
+
+    adapter_sends: Sends,
+    adapter_hears: Hears,
+    adapter_heard: VecDeque<(u8, bool)>,
+    adapter_came: usize,
+    adapter_sent: usize,
+    /// What CTS said at the last tick, and the levels of the board's pins then.
+    adapter_waits: bool,
+    levels: [bool; 3],
+    low: bool,
+
+    /// Two ends drove one wire; a pin drove what isn't the port's, or while the port wasn't ready.
+    fought: bool,
+    unready: bool,
+}
+
+/// How many bytes each end's queues hold.
+const BOARD_HOLDS: usize = 16;
+const ADAPTER_HOLDS: usize = 32;
+/// A byte's break, and a stop bit that was low, in the port's status.
+const BREAK: u32 = 0x18;
+
+/// As the firmware leaves them (`lab/records/2026-12-31-vf2-second-serial-port.toml`), but for how
+/// GPIO61 is set, which was not read. GPIO62 drives, and is nobody's here.
+fn left() -> BTreeMap<u64, u32> {
+    [
+        (CLOCKS_AT, 0),
+        (CLOCKS_AT + 4, 0),
+        (RESETS_ASSERTED_AT, 0xffe5_efcc),
+        (RESETS_RELEASED_AT, 0x001a_1033),
+        (DRIVES_AT, 0x0100_0101),
+        (CARRIES_AT, 0x5f13_5d5e),
+        (HEARS_AT, 0),
+        (pad_at(60), 9),
+        (pad_at(61), 1),
+        (pad_at(63), 1),
+    ]
+    .into()
+}
+
+impl Both {
+    fn new(wired: Wired, wrong: Wrong) -> Self {
+        let mut words = left();
+        if let Wrong::Left(at, word) = wrong {
+            words.insert(at, word);
+        }
+        Self {
+            wrong,
+            wired,
+            unchosen: false,
+            slow: u64::from(A_TURN),
+            ticks: 0,
+            words,
+            divisor: 0,
+            line: 0,
+            modem: 0,
+            sends: Sends::default(),
+            hears: Hears::default(),
+            heard: VecDeque::new(),
+            lost: false,
+            another: None,
+            came: 0,
+            lines: 0,
+            there: 0,
+            wrote: Vec::new(),
+            adapter_sends: Sends::default(),
+            adapter_hears: Hears::default(),
+            adapter_heard: VecDeque::new(),
+            adapter_came: 0,
+            adapter_sent: 0,
+            adapter_waits: true,
+            levels: [true; 3],
+            low: false,
+            fought: false,
+            unready: false,
+        }
+    }
+
+    fn on(&self) -> bool {
+        self.words[&CLOCKS_AT] >> 31 == 1
+            && self.words[&(CLOCKS_AT + 4)] >> 31 == 1
+            && self.words[&RESETS_RELEASED_AT] & RESETS == RESETS
+    }
+
+    /// The port is on, has its speed and isn't joined to itself.
+    fn ready(&self) -> bool {
+        self.on() && self.divisor > 0 && self.line & 0x80 == 0 && self.modem & 0x10 == 0
+    }
+
+    /// The level of the board's pin, with what drives it: the board, by what it `carries`, the
+    /// adapter, or nothing, and then what pulls it.
+    fn level(&mut self, gpio: u32, tx: bool, gp4: bool) -> bool {
+        let byte = |word: u32| word >> (8 * (gpio - 60)) & 0xff;
+        let board = (byte(self.words[&DRIVES_AT]) == 0).then(|| {
+            self.unready |= !self.ready();
+            match byte(self.words[&CARRIES_AT]) {
+                CARRIES_TX => tx,
+                CARRIES_RTS => self.modem & 2 == 0,
+                _ => {
+                    self.unready = true;
+                    true
+                }
+            }
+        });
+        let adapter = (self.wired[0] == Some(gpio)).then_some(gp4);
+        self.fought |= board.is_some() && adapter.is_some();
+        let pulled = self.words[&pad_at(gpio)] & 8 != 0 || self.wired[1..].contains(&Some(gpio));
+        let level = match (board, adapter) {
+            (None, None) => pulled,
+            (board, adapter) => board.unwrap_or(true) && adapter.unwrap_or(true),
+        };
+        level && self.wrong != Wrong::HeldLow(gpio)
+    }
+
+    /// A bit's time goes by.
+    fn tick(&mut self) {
+        self.ticks += 1;
+        let tx = match self.ready() {
+            true => self.sends.tick(self.divisor, true),
+            false => true,
+        };
+        let low = self.low && self.adapter_sends.on_its_way.is_none();
+        let waits = self.adapter_waits;
+        let speed = if self.wrong == Wrong::HalfSpeed { 2 } else { 1 };
+        let gp4 = self.adapter_sends.tick(speed, !waits && !low) && !low;
+        let levels = PINS.map(|(gpio, ..)| self.level(gpio, tx, gp4));
+        let at = |gpio: Option<u32>| {
+            let place = PINS.iter().position(|(pin, ..)| Some(*pin) == gpio);
+            place.is_none_or(|place| levels[place])
+        };
+        self.adapter_waits = at(self.wired[2]) && self.wrong != Wrong::NeverWaits;
+
+        if let Some((byte, whole)) = self.adapter_hears.tick(speed, at(self.wired[1])) {
+            let place = self.adapter_came;
+            self.adapter_came += 1;
+            let byte = byte ^ u8::from(self.wrong == Wrong::FromBoard(place));
+            if self.adapter_heard.len() < ADAPTER_HOLDS && self.wrong != Wrong::Loses(place) {
+                self.adapter_heard.push_back((byte, whole));
+            }
+            if self.wrong == Wrong::Noise(place) {
+                self.adapter_heard.push_back((0, false));
+            }
+        }
+        if self.another.is_some_and(|at| at == self.ticks) {
+            self.heard.push_back((0xaa, 0));
+        }
+        if self.ready() {
+            let heard = match self.words[&HEARS_AT] >> 24 {
+                0 => self.unchosen,
+                pin => at(Some(pin - 2)),
+            };
+            if let Some((byte, whole)) = self.hears.tick(self.divisor, heard) {
+                let changed = self.wrong == Wrong::ToBoard(self.came);
+                let whole = whole && self.wrong != Wrong::Damages(self.came);
+                if self.wrong == Wrong::Another(self.came) {
+                    // Some of the others have been read by then, so that there is room for it.
+                    self.another = Some(self.ticks + 5 * u64::from(A_LINE));
+                }
+                self.came += 1;
+                match self.heard.len() < BOARD_HOLDS {
+                    true => (self.heard)
+                        .push_back((byte ^ u8::from(changed), if whole { 0 } else { BREAK })),
+                    false => self.lost = true,
+                }
+            }
+        }
+        self.levels = levels;
+    }
+}
+
+impl Words for Both {
+    fn typed(&mut self, _: &str) {
+        self.lines += 1;
+    }
+
+    fn read(&mut self, at: u64) -> Option<u32> {
+        if matches!(self.wrong, Wrong::Hangs(line) if line <= self.lines) {
+            return None;
+        }
+        if at == LEVELS_AT {
+            // Only of the pins that are read. The rest of the word is other pins'.
+            let levels = self.levels;
+            return Some(
+                PINS.iter()
+                    .zip(levels)
+                    .fold(0x0123, |word, ((gpio, ..), high)| {
+                        let reads = self.words[&pad_at(*gpio)] & 1 == 1;
+                        word | u32::from(high && reads) << (gpio - 32)
+                    }),
+            );
+        }
+        if !(SECOND..SECOND + 0x100).contains(&at) {
+            return Some(
+                *self
+                    .words
+                    .get(&at)
+                    .unwrap_or_else(|| panic!("read {at:#x}")),
+            );
+        }
+        if !self.on() {
+            return None;
+        }
+        Some(match at - SECOND {
+            0x00 if self.line & 0x80 != 0 => self.divisor & 0xff,
+            0x04 if self.line & 0x80 != 0 => self.divisor >> 8,
+            0x00 => self.heard.pop_front().map_or(0, |(byte, _)| byte.into()),
+            0x0c => self.line,
+            0x10 => self.modem,
+            0x14 => {
+                let first = self.heard.front().map_or(0, |(_, damaged)| 1 | damaged);
+                first | u32::from(std::mem::take(&mut self.lost)) << 1 | 0x60
+            }
+            _ => panic!("read {at:#x}"),
+        })
+    }
+
+    fn write(&mut self, at: u64, value: u32) -> Option<()> {
+        if matches!(self.wrong, Wrong::Hangs(line) if line <= self.lines) {
+            return None;
+        }
+        self.wrote.push(at);
+        if let Wrong::Stays(there, but) = self.wrong
+            && there == at
+        {
+            self.there += 1;
+            if self.there > but {
+                return Some(());
+            }
+        }
+        if !(SECOND..SECOND + 0x100).contains(&at) {
+            assert_ne!(at, RESETS_RELEASED_AT, "it is only read");
+            *self
+                .words
+                .get_mut(&at)
+                .unwrap_or_else(|| panic!("wrote {at:#x}")) = value;
+            if at == RESETS_ASSERTED_AT {
+                let released = self.words.get_mut(&RESETS_RELEASED_AT).unwrap();
+                *released = *released & !RESETS | !value & RESETS;
+                if value & RESETS != 0 {
+                    (self.divisor, self.line, self.modem) = (0, 0, 0);
+                    self.heard.clear();
+                    (self.sends, self.hears) = Default::default();
+                }
+            }
+            return Some(());
+        }
+        if !self.on() {
+            return None;
+        }
+        match at - SECOND {
+            0x00 if self.line & 0x80 != 0 => self.divisor = self.divisor & 0xff00 | value,
+            0x04 if self.line & 0x80 != 0 => self.divisor = self.divisor & 0xff | value << 8,
+            0x00 => self.sends.waits.push_back(value as u8),
+            0x08 => {
+                assert_eq!(value, 7, "its queues are on, and emptied");
+                self.heard.clear();
+                self.sends.waits.clear();
+            }
+            0x0c => self.line = value,
+            0x10 => self.modem = value,
+            _ => panic!("wrote {at:#x}"),
+        }
+        Some(())
+    }
+}
+
+/// The adapter's side of [`Both`]: its line and its pins are one chip's, so both borrow it.
+#[derive(Clone)]
+struct Its(Rc<RefCell<Both>>);
+
+impl Line for Its {
+    fn take(&mut self, into: &mut [u8]) -> (usize, Option<Fault>) {
+        let mut b = self.0.borrow_mut();
+        for (at, place) in into.iter_mut().enumerate() {
+            match b.adapter_heard.pop_front() {
+                Some((byte, true)) => *place = byte,
+                Some((_, false)) => return (at, Some(Fault::Damaged)),
+                None => return (at, None),
+            }
+        }
+        (into.len(), None)
+    }
+
+    fn give(&mut self, bytes: &[u8]) -> usize {
+        let mut b = self.0.borrow_mut();
+        let count = bytes.len().min(ADAPTER_HOLDS - b.adapter_sends.waits.len());
+        for byte in &bytes[..count] {
+            b.adapter_sends.waits.push_back(*byte);
+            if b.wrong == Wrong::Twice(b.adapter_sent) {
+                b.adapter_sends.waits.push_back(*byte);
+            }
+            b.adapter_sent += 1;
+        }
+        count
+    }
+
+    fn low(&mut self, low: bool) {
+        let mut b = self.0.borrow_mut();
+        b.low = low || b.low && b.wrong == Wrong::StaysLow;
+    }
+}
+
+impl Chip for Its {
+    fn now(&self) -> u32 {
+        // 1,500,000 ticks a second.
+        (self.0.borrow().ticks * 2 / 3) as u32
+    }
+
+    fn radio_off(&mut self) -> bool {
+        self.0.borrow().wrong != Wrong::Radio
+    }
+
+    fn own(&mut self, own: bool) {
+        assert!(!own, "its wires are the board's");
+    }
+
+    fn wait(&mut self, _: bool) {
+        panic!("its wires are the board's");
+    }
+}
+
+/// The adapter's first port over USB, at this tick, on which what the computer sends comes only
+/// now and then: once in so many ticks.
+struct Slow<'a>(&'a mut Socket, u64, u64);
+
+impl Usb for Slow<'_> {
+    fn open(&self) -> bool {
+        self.0.open()
+    }
+
+    fn take(&mut self, into: &mut [u8]) -> usize {
+        match self.1 % self.2 < u64::from(A_TURN) {
+            true => self.0.take(into),
+            false => 0,
+        }
+    }
+
+    fn give(&mut self, bytes: &[u8]) -> usize {
+        self.0.give(bytes)
+    }
+}
+
+/// What is left once a run is over.
+struct After {
+    words: BTreeMap<u64, u32>,
+    wrote: Vec<u64>,
+    low: bool,
+    fought: bool,
+    unready: bool,
+}
+
+impl After {
+    /// Nothing was driven that is not to be, and every word is as it was `before`.
+    fn is_as_before(&self, before: &BTreeMap<u64, u32>) -> bool {
+        !self.fought && !self.unready && !self.low && self.words == *before
+    }
+}
+
+/// How long a line typed at U-Boot's prompt takes at the least, in ticks: 0.4 ms. Its characters
+/// alone take 2 ms at 115,200 baud.
+const A_LINE: u32 = 600;
+/// And a turn of the adapter's.
+const A_TURN: u32 = 15;
+
+/// The wire check on both ends, wired so, as `with` has them besides.
+fn tried(
+    test: &str,
+    wired: Wired,
+    wrong: Wrong,
+    with: impl FnOnce(&mut Both) + Send + 'static,
+) -> (Result<Found>, After) {
+    let [(board, its_board), (line, its_line), (words, its_words)] =
+        [(); 3].map(|()| UnixStream::pair().unwrap());
+    let done = Arc::new(AtomicBool::new(false));
+    let over = done.clone();
+    let ends = std::thread::spawn(move || {
+        let mut both = Both::new(wired, wrong);
+        with(&mut both);
+        let its = Its(Rc::new(RefCell::new(both)));
+        let (mut its_chip, mut its_wire) = (its.clone(), its.clone());
+        let (mut port, mut words) = (Socket::new(its_line), Socket::new(its_words));
+        let (mut adapter, mut board) = (Adapter::default(), its_board);
+        board.set_nonblocking(true).unwrap();
+        let (mut typed, mut hangs) = (String::new(), false);
+        let slow = its.0.borrow().slow;
+        let mut turn = |its: &Its| {
+            for _ in 0..A_TURN {
+                its.0.borrow_mut().tick();
+            }
+            if wrong != Wrong::Silent {
+                let mut port = Slow(&mut port, its.0.borrow().ticks, slow);
+                adapter.turn(&mut its_wire, &mut port, &mut words, &mut its_chip);
+            }
+        };
+        while !over.load(Ordering::Relaxed) {
+            turn(&its);
+            let mut keys = [0; 64];
+            let count = match board.read(&mut keys) {
+                Ok(count) => count,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
+                Err(e) => panic!("{e}"),
+            };
+            if count == 0 {
+                std::thread::sleep(Duration::from_micros(20));
+            }
+            for key in &keys[..count] {
+                let said = match key {
+                    _ if hangs => continue,
+                    0x03 => {
+                        typed.clear();
+                        format!("<INTERRUPT>\r\n{PROMPT}")
+                    }
+                    b'\r' => {
+                        for _ in 0..A_LINE / A_TURN {
+                            turn(&its);
+                        }
+                        let line = std::mem::take(&mut typed);
+                        let said = does(&mut *its.0.borrow_mut(), &line);
+                        hangs = said.is_none();
+                        said.map_or(String::new(), |said| format!("\r\n{said}{PROMPT}"))
+                    }
+                    key => {
+                        typed.push(char::from(*key));
+                        char::from(*key).to_string()
+                    }
+                };
+                // The build tool's end is gone at a run's end.
+                let _ = board.write_all(said.as_bytes());
+            }
+        }
+        let both = its.0.borrow();
+        After {
+            words: both.words.clone(),
+            wrote: both.wrote.clone(),
+            low: both.low,
+            fought: both.fought,
+            unready: both.unready,
+        }
+    });
+    let on = |stream: UnixStream, log: &str| {
+        let to = stream.try_clone().unwrap();
+        let log = log_in(test).with_file_name(log);
+        Conversation::over(None, to, stream, Kernel::Verified, log)
+    };
+    let mut asking = Asking {
+        line: on(line, "line.raw"),
+        words: on(words, "words.raw"),
+    };
+    let found = wires::asked(on(board, "board-wires.raw"), &mut asking);
+    // What was asked last of the adapter was answered, so it is done.
+    done.store(true, Ordering::Relaxed);
+    (found, ends.join().unwrap())
+}
+
+fn before(wrong: Wrong) -> BTreeMap<u64, u32> {
+    Both::new(RIGHT, wrong).words
+}
+
+/// Tries each, four at a time.
+fn at_once<T: Sync>(all: &[T], one: impl Fn(usize, &T) + Sync) {
+    let next = AtomicUsize::new(0);
+    std::thread::scope(|s| {
+        for _ in 0..4 {
+            s.spawn(|| {
+                while let Some((at, each)) = {
+                    let at = next.fetch_add(1, Ordering::Relaxed);
+                    all.get(at).map(|each| (at, each))
+                } {
+                    one(at, each);
+                }
+            });
+        }
+    });
+}
+
+/// Every way to wire the adapter's three pins to the board's three, some of them or none: 34. One
+/// is right, and is found to be. Of the others each is found out, and what is said of it is so. In
+/// none do two ends ever drive one wire, and each leaves the board as it was.
+#[test]
+fn of_every_way_to_wire_it_one_is_right_and_none_has_two_ends_drive_a_wire() {
+    let pins = [None, Some(60), Some(61), Some(63)];
+    let mut all: Vec<Wired> = Vec::new();
+    for gp4 in pins {
+        for gp5 in pins {
+            for gp6 in pins {
+                let on: Vec<u32> = [gp4, gp5, gp6].into_iter().flatten().collect();
+                if (1..on.len()).all(|n| !on[..n].contains(&on[n])) {
+                    all.push([gp4, gp5, gp6]);
+                }
+            }
+        }
+    }
+    assert_eq!(all.len(), 34);
+    at_once(&all, |at, wired| {
+        let (found, after) = tried(&format!("wires_{at}"), *wired, Wrong::Nothing, |_| ());
+        assert!(after.is_as_before(&before(Wrong::Nothing)), "{wired:?}");
+        let says = match wired {
+            [Some(60), Some(63), Some(61)] => {
+                let found = found.unwrap();
+                assert_eq!((found.to_board, found.from_board), (256, 256));
+                let counts = found.status.counts;
+                assert_eq!((counts.came, counts.sent), (256, 256));
+                assert_eq!((counts.lost, counts.damaged), (0, 0));
+                return;
+            }
+            [None, ..] => "none of the board's three pins is: that wire is off, or on another pin",
+            [Some(61), ..] => "to be on pin 37 alone, and the board finds it on pin 38",
+            [Some(63), ..] => "to be on pin 37 alone, and the board finds it on pin 35",
+            [_, Some(61), _] => "the wire on pin 38 is on the adapter's GP5, and is to be on GP6",
+            [_, _, Some(61)] => "pin 35 and the adapter's GP5 are not joined",
+            _ => "pin 38 and the adapter's GP6 are not joined",
+        };
+        let said = found.expect_err("it was found right");
+        assert!(said.contains(says), "{wired:?}: {said}");
+    });
+}
+
+/// What the port hears while no pin is chosen is unknown: with either, and with bytes left in the
+/// adapter's chip that were for a board before, the wires are found right.
+#[test]
+fn what_was_there_before_is_not_taken_for_a_byte() {
+    at_once(
+        &[(false, 0), (true, 0), (false, 3), (true, 32)],
+        |at, &(unchosen, old)| {
+            let with = move |both: &mut Both| {
+                both.unchosen = unchosen;
+                // Not as the check sets it.
+                both.words.insert(pad_at(60), 3);
+                both.adapter_sends.waits = vec![0x55; old].into();
+            };
+            let (found, after) = tried(&format!("wires_before_{at}"), RIGHT, Wrong::Nothing, with);
+            assert_eq!(
+                found.map(|found| found.to_board),
+                Ok(256),
+                "{unchosen} {old}"
+            );
+            let mut before = before(Wrong::Nothing);
+            before.insert(pad_at(60), 3);
+            assert!(after.is_as_before(&before));
+        },
+    );
+}
+
+/// An adapter that has the bytes late, by the time of a few lines, is waited for: they are held
+/// back in its chip and not on their way there.
+#[test]
+fn an_adapter_that_is_slow_is_waited_for() {
+    let with = |both: &mut Both| both.slow = 6 * u64::from(A_LINE);
+    let (found, after) = tried("wires_slow", RIGHT, Wrong::Nothing, with);
+    let found = found.unwrap();
+    assert!(after.is_as_before(&before(Wrong::Nothing)));
+    let said = found.lines().join("\n");
+    for says in [
+        "256 bytes went to the board",
+        "256 bytes came from the board",
+    ] {
+        assert!(said.contains(says), "{said}");
+    }
+}
+
+/// If something may be using the port or a pin, or the adapter isn't as it is to be, no word is
+/// written.
+#[test]
+fn nothing_is_written_if_the_port_or_a_pin_is_in_use() {
+    let all = [
+        (Wrong::Silent, "gave \"\" to '?'"),
+        (Wrong::Radio, "radio is on: nothing was tried"),
+        (Wrong::Left(RESETS_ASSERTED_AT, 0xff85_efcc), "out of reset"),
+        (Wrong::Left(RESETS_RELEASED_AT, 0x007a_1033), "out of reset"),
+        (Wrong::Left(DRIVES_AT, 0x0100_0100), "GPIO60 is in use"),
+        (Wrong::Left(DRIVES_AT, 0x0100_0001), "GPIO61 is in use"),
+        (Wrong::Left(DRIVES_AT, 0x0700_0101), "GPIO63 is in use"),
+    ];
+    at_once(&all, |at, (wrong, says)| {
+        let (found, after) = tried(&format!("wires_in_use_{at}"), RIGHT, *wrong, |_| ());
+        let said = found.expect_err("it was found right");
+        assert!(said.contains(says), "{wrong:?}: {said}");
+        assert!(after.wrote.is_empty(), "{wrong:?}: {:x?}", after.wrote);
+    });
+}
+
+/// Each thing that can go wrong with the right wires is said, and the board is as it was after it.
+#[test]
+fn whatever_goes_wrong_is_said_and_every_word_is_put_back() {
+    let all = [
+        (
+            Wrong::HeldLow(60),
+            "pin 37 reads low before anything is said",
+        ),
+        (
+            Wrong::HeldLow(61),
+            "pin 38 reads low before anything is said",
+        ),
+        (
+            Wrong::HeldLow(63),
+            "pin 35 reads low before anything is said",
+        ),
+        (
+            Wrong::NeverWaits,
+            "said \"wait\", and the adapter sent all the same",
+        ),
+        (Wrong::HalfSpeed, "damaged"),
+        (Wrong::ToBoard(100), "heard 0x65 where 0x64 was sent"),
+        (
+            Wrong::FromBoard(200),
+            "256 bytes the board sent 256 came, and the first 200 were right",
+        ),
+        (
+            Wrong::Loses(7),
+            "256 bytes the board sent 255 came, and the first 7 were right",
+        ),
+        (
+            Wrong::Loses(255),
+            "256 bytes the board sent 255 came, and the first 255 were right",
+        ),
+        (Wrong::Another(255), "the board heard more than was sent"),
+        (
+            Wrong::Noise(9),
+            "every byte was right, and the adapter says",
+        ),
+        (Wrong::Damages(100), "its line's status is 0x79"),
+        (Wrong::Twice(20), "was lost"),
+        (Wrong::Twice(31), "was lost"),
+        (Wrong::Stays(CLOCKS_AT, 0), "did not come on"),
+        (Wrong::Stays(RESETS_ASSERTED_AT, 0), "did not come on"),
+        (
+            Wrong::Stays(HEARS_AT, 0),
+            "0x130400b4 was to be 3e000000 and reads 00000000",
+        ),
+        (
+            Wrong::Stays(CARRIES_AT, 0),
+            "0x1304007c was to be 4413435e and reads 5f135d5e",
+        ),
+        (
+            Wrong::Stays(DRIVES_AT, 0),
+            "0x1304003c was to be 00000001 and reads 01000101",
+        ),
+        (Wrong::Stays(SECOND + 0x0c, 0), "did not open its divisor"),
+        (Wrong::Stays(SECOND + 0x10, 0), "was not joined to itself"),
+    ];
+    at_once(&all, |at, (wrong, says)| {
+        let (found, after) = tried(&format!("wires_wrong_{at}"), RIGHT, *wrong, |_| ());
+        let said = found.expect_err("it was found right");
+        assert!(said.contains(says), "{wrong:?}: {said}");
+        assert!(!said.contains("; and "), "{wrong:?}: {said}");
+        assert!(after.is_as_before(&before(*wrong)), "{wrong:?}");
+    });
+}
+
+/// What can't be put back is said, each word of it, and the rest is put back all the same.
+#[test]
+fn what_is_not_as_it_was_is_said() {
+    let stay = [
+        (HEARS_AT, "0x130400b4 reads 3e000000 and was 00000000"),
+        (CARRIES_AT, "0x1304007c reads 4413435e and was 5f135d5e"),
+        (DRIVES_AT, "0x1304003c reads 00000001 and was 01000101"),
+        (pad_at(61), "0x13040214 reads 00000009 and was 00000001"),
+        (CLOCKS_AT, "the second port was not switched off as it was"),
+        (
+            RESETS_ASSERTED_AT,
+            "the second port was not switched off as it was",
+        ),
+    ];
+    at_once(&stay, |at, (word, says)| {
+        let wrong = Wrong::Stays(*word, 1);
+        let (found, after) = tried(&format!("wires_stay_{at}"), RIGHT, wrong, |_| ());
+        let said = found.expect_err("it was found right");
+        assert!(said.contains(says), "{word:#x}: {said}");
+        let mut before = before(wrong);
+        for (at, was) in &mut before {
+            // What says that the resets are let go is changed with them.
+            let with_it = (*word, *at) == (RESETS_ASSERTED_AT, RESETS_RELEASED_AT);
+            if at == word || with_it {
+                assert_ne!(after.words[at], *was);
+                *was = after.words[at];
+            }
+        }
+        assert_eq!(after.words, before, "{word:#x}");
+    });
+    let (found, after) = tried("wires_stay_low", RIGHT, Wrong::StaysLow, |_| ());
+    let said = found.unwrap_err();
+    assert!(
+        said.contains("pin 37 reads low once the adapter lets its wire go"),
+        "{said}"
+    );
+    assert_eq!(after.words, before(Wrong::StaysLow));
+}
+
+/// A board that hangs is said to have, and, once a word was written, that none was put back.
+#[test]
+fn a_board_that_hangs_is_said_to() {
+    // The fourteenth is typed while the adapter holds its wire low.
+    at_once(&[3, 14, 40, 700], |at, line| {
+        let test = format!("wires_hangs_{at}");
+        let (found, after) = tried(&test, RIGHT, Wrong::Hangs(*line), |_| ());
+        let said = found.expect_err("it was found right");
+        assert!(said.contains("no prompt within"), "{line}: {said}");
+        let not_back = said.contains("the board doesn't answer, and nothing was put back");
+        assert_eq!(not_back, !after.wrote.is_empty(), "{line}: {said}");
+        assert_eq!(not_back, *line > 9, "nine lines only read");
+        assert!(!after.fought && !after.low, "{line}");
+    });
+}
+
+/// A byte of a word takes the place of that one alone.
+#[test]
+fn a_byte_is_put_in_its_place() {
+    assert_eq!(with_byte(0x1122_3344, 0, 0xab), 0x1122_33ab);
+    assert_eq!(with_byte(0x1122_3344, 3, 0), 0x0022_3344);
+}

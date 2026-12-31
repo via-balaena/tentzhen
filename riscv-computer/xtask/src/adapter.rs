@@ -7,7 +7,7 @@
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use tentzhen_line_adapter::{BAUD, Status, Stopped, Word};
+use tentzhen_line_adapter::{BAUD, Status, Stopped, Wires, Word};
 
 use crate::guard::Conversation;
 use crate::{Env, Kernel, Result};
@@ -33,6 +33,7 @@ pub const STOPS: usize = 100;
 /// adapter's lines may take.
 const LOST_AFTER: Duration = Duration::from_secs(2);
 const SAID_WITHIN: Duration = Duration::from_millis(500);
+const QUIET: Duration = Duration::from_millis(50);
 
 /// What a run found.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -161,6 +162,16 @@ pub struct Asking {
 }
 
 impl Asking {
+    /// Over the adapter's two serial ports, the device files `line` and `words`.
+    pub fn on(line: &Path, words: &Path) -> Result<Self> {
+        let (env, _) = Env::new()?;
+        let on = |port, name: &str| Conversation::on(port, Kernel::Verified, env.out.join(name));
+        // The line first: once the words are answered, the adapter knows that both are open.
+        let line = on(line, "adapter-line.raw")?;
+        let words = on(words, "adapter-words.raw")?;
+        Ok(Self { line, words })
+    }
+
     /// The adapter's answer to a letter.
     fn asks(&mut self, word: Word) -> Result<String> {
         self.words.send(&[word.letter()])?;
@@ -179,9 +190,29 @@ impl Asking {
         Ok(String::from_utf8_lossy(&said).trim_end().to_owned())
     }
 
-    fn status(&mut self, word: Word) -> Result<Status> {
+    pub(crate) fn status(&mut self, word: Word) -> Result<Status> {
         let said = self.asks(word)?;
         Status::read(&said).ok_or_else(|| format!("the adapter said {said:?} of itself"))
+    }
+
+    /// It answers, and its radio is off, or nothing is to be tried.
+    pub(crate) fn is_there(&mut self) -> Result<()> {
+        // The first time it may not have heard yet that the port is open.
+        let first = (0..3).find_map(|_| self.status(Word::Say).ok());
+        let first = match first {
+            Some(status) => status,
+            None => self.status(Word::Say)?,
+        };
+        match first.radio_off {
+            true => Ok(()),
+            false => Err("the adapter's radio is on: nothing was tried".into()),
+        }
+    }
+
+    /// Takes what still comes down the line, until nothing has for [`QUIET`].
+    pub(crate) fn drained(&mut self) -> Result<()> {
+        while self.line.next(Instant::now() + QUIET)?.is_some() {}
+        Ok(())
     }
 
     /// Sends `bytes` down the line and has them back: how long that took.
@@ -212,20 +243,14 @@ impl Asking {
 /// Tries the adapter with its two wires on, by `messages` messages, `at_once` bytes at once and
 /// `stops` stops. Whatever comes of it, the adapter's wires are then left alone again.
 pub fn ask(a: &mut Asking, messages: usize, at_once: usize, stops: usize) -> Result<Found> {
-    // The first time it may not have heard yet that the port is open.
-    let first = (0..3).find_map(|_| a.status(Word::Say).ok());
-    let first = match first {
-        Some(status) => status,
-        None => a.status(Word::Say)?,
-    };
-    if !first.radio_off {
-        return Err("the adapter's radio is on: nothing was tried".into());
-    }
+    a.is_there()?;
     let went = tried(a, messages, at_once, stops);
     let left = a.status(Word::Board);
     let found = went?;
     match left? {
-        status if status.own => Err("the adapter didn't leave its wires alone again".into()),
+        status if status.wires != Wires::Board => {
+            Err("the adapter didn't leave its wires alone again".into())
+        }
         _ => Ok(found),
     }
 }
@@ -233,13 +258,9 @@ pub fn ask(a: &mut Asking, messages: usize, at_once: usize, stops: usize) -> Res
 fn tried(a: &mut Asking, messages: usize, at_once: usize, stops: usize) -> Result<Found> {
     // What was left in the chip goes out with the first, and the second begins the count.
     a.status(Word::Own)?;
-    while a
-        .line
-        .next(Instant::now() + Duration::from_millis(50))?
-        .is_some()
-    {}
+    a.drained()?;
     let status = a.status(Word::Own)?;
-    if !status.own {
+    if status.wires != Wires::Own {
         return Err("the adapter didn't take its wires".into());
     }
     let mut found = Found::new(status);
@@ -268,12 +289,7 @@ fn tried(a: &mut Asking, messages: usize, at_once: usize, stops: usize) -> Resul
 /// [`ask`] over the adapter's two serial ports, the device files `line` and `words`. It is an error
 /// if the guard's end of the line can't do with what was found, which it says.
 pub fn board(line: &Path, words: &Path) -> Result<Vec<String>> {
-    let (env, _) = Env::new()?;
-    // The line first: once the words are answered, the adapter knows that both are open.
-    let on = |port, name: &str| Conversation::on(port, Kernel::Verified, env.out.join(name));
-    let line = on(line, "adapter-line.raw")?;
-    let words = on(words, "adapter-words.raw")?;
-    let found = ask(&mut Asking { line, words }, MESSAGES, AT_ONCE, STOPS)?;
+    let found = ask(&mut Asking::on(line, words)?, MESSAGES, AT_ONCE, STOPS)?;
     match found.wrong().is_empty() {
         true => Ok(found.lines()),
         false => Err(found.lines().join("\n")),

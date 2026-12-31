@@ -55,6 +55,7 @@ pub mod guard;
 pub mod ports;
 pub mod turns;
 pub mod uimage;
+pub mod wires;
 
 pub type Result<T> = std::result::Result<T, String>;
 

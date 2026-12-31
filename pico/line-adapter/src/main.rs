@@ -68,6 +68,13 @@ impl<D: UartDevice, P: ValidUartPinout<D>> Line for Uart<D, P> {
             Err(_) => 0,
         }
     }
+
+    fn low(&mut self, low: bool) {
+        match low {
+            true => self.0.lowlevel_break_start(),
+            false => self.0.lowlevel_break_stop(),
+        }
+    }
 }
 
 /// GP7. It has no pull of its own, which would work against GP6's when the two are joined.

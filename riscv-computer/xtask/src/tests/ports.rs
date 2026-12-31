@@ -228,41 +228,63 @@ impl Chip {
         }
         Some(())
     }
+}
 
-    /// What U-Boot says to `line`, or nothing if the board hangs.
-    fn does(&mut self, line: &str) -> Option<String> {
+impl Words for Chip {
+    fn typed(&mut self, line: &str) {
         self.done.push(line.to_string());
-        let words: Vec<&str> = line.split(' ').collect();
-        let number = |n: &str| u64::from_str_radix(n.trim_start_matches("0x"), 16).unwrap();
-        match words[..] {
-            ["mw.l", at, value] => {
-                self.write(number(at), number(value) as u32)?;
-                Some(String::new())
-            }
-            ["md.l", at, count] => {
-                let (at, mut said) = (number(at), String::new());
-                let all: Option<Vec<u32>> =
-                    (0..number(count)).map(|n| self.read(at + 4 * n)).collect();
-                for (row, words) in all?.chunks(4).enumerate() {
-                    let hex: Vec<String> = words.iter().map(|word| format!("{word:08x}")).collect();
-                    let text: String = words
-                        .iter()
-                        .flat_map(|word| word.to_le_bytes())
-                        .map(|b| {
-                            if (b' '..=b'~').contains(&b) {
-                                b as char
-                            } else {
-                                '.'
-                            }
-                        })
-                        .collect();
-                    let at = at + 16 * row as u64;
-                    said += &format!("{at:08x}: {:<35}  {text}\r\n", hex.join(" "));
-                }
-                Some(said)
-            }
-            _ => Some(format!("Unknown command '{line}' - try 'help'\r\n")),
+    }
+
+    fn read(&mut self, at: u64) -> Option<u32> {
+        Chip::read(self, at)
+    }
+
+    fn write(&mut self, at: u64, value: u32) -> Option<()> {
+        Chip::write(self, at, value)
+    }
+}
+
+/// A board's words, as U-Boot's two commands reach them. Neither gives anything if the board hangs.
+pub(super) trait Words {
+    /// This line is about to be carried out.
+    fn typed(&mut self, line: &str);
+    fn read(&mut self, at: u64) -> Option<u32>;
+    fn write(&mut self, at: u64, value: u32) -> Option<()>;
+}
+
+/// What U-Boot says to `line`, or nothing if the board hangs.
+pub(super) fn does(board: &mut impl Words, line: &str) -> Option<String> {
+    board.typed(line);
+    let words: Vec<&str> = line.split(' ').collect();
+    let number = |n: &str| u64::from_str_radix(n.trim_start_matches("0x"), 16).unwrap();
+    match words[..] {
+        ["mw.l", at, value] => {
+            board.write(number(at), number(value) as u32)?;
+            Some(String::new())
         }
+        ["md.l", at, count] => {
+            let (at, mut said) = (number(at), String::new());
+            let all: Option<Vec<u32>> =
+                (0..number(count)).map(|n| board.read(at + 4 * n)).collect();
+            for (row, words) in all?.chunks(4).enumerate() {
+                let hex: Vec<String> = words.iter().map(|word| format!("{word:08x}")).collect();
+                let text: String = words
+                    .iter()
+                    .flat_map(|word| word.to_le_bytes())
+                    .map(|b| {
+                        if (b' '..=b'~').contains(&b) {
+                            b as char
+                        } else {
+                            '.'
+                        }
+                    })
+                    .collect();
+                let at = at + 16 * row as u64;
+                said += &format!("{at:08x}: {:<35}  {text}\r\n", hex.join(" "));
+            }
+            Some(said)
+        }
+        _ => Some(format!("Unknown command '{line}' - try 'help'\r\n")),
     }
 }
 
@@ -297,7 +319,7 @@ fn board(chip: Chip, test: &str) -> (Conversation, Arc<Mutex<Chip>>) {
                 b'\r' => {
                     lines += 1;
                     assert!(!line.is_empty(), "U-Boot reads again what it read last");
-                    match its.lock().unwrap().does(&std::mem::take(&mut line)) {
+                    match does(&mut *its.lock().unwrap(), &std::mem::take(&mut line)) {
                         Some(said) => format!("\r\n{said}{PROMPT}"),
                         None => return,
                     }

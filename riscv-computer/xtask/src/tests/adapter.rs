@@ -10,7 +10,7 @@ use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, Ordering};
 use std::time::{Duration, Instant};
 
-use tentzhen_line_adapter::{Adapter, BAUD, Chip, Fault, Line, Stopped, Usb};
+use tentzhen_line_adapter::{Adapter, BAUD, Chip, Fault, Line, Stopped, Usb, Wires};
 
 use super::log_in;
 use crate::adapter::{Asking, Found, ask};
@@ -131,6 +131,11 @@ impl Line for Pretend {
         p.to_send.extend(&bytes[..count]);
         count
     }
+
+    /// Nothing in this test asks for it.
+    fn low(&mut self, low: bool) {
+        assert!(!low);
+    }
 }
 
 impl Chip for Pretend {
@@ -155,10 +160,21 @@ impl Chip for Pretend {
 
 /// A port over USB, as one end of a pair of sockets. It takes all it is given, and keeps what this
 /// computer hasn't read yet.
-struct Socket {
+pub(super) struct Socket {
     stream: UnixStream,
     after: Duration,
     waits: VecDeque<(Instant, Vec<u8>)>,
+}
+
+impl Socket {
+    pub(super) fn new(stream: UnixStream) -> Self {
+        stream.set_nonblocking(true).unwrap();
+        Self {
+            stream,
+            after: Duration::ZERO,
+            waits: VecDeque::new(),
+        }
+    }
 }
 
 impl Usb for Socket {
@@ -216,14 +232,7 @@ fn tried(test: &str, wrong: Wrong) -> Result<Found> {
             left: 0,
             count: 0,
         })));
-        let [mut port, mut words] = [its_line, its_words].map(|stream| {
-            stream.set_nonblocking(true).unwrap();
-            Socket {
-                stream,
-                after: Duration::ZERO,
-                waits: VecDeque::new(),
-            }
-        });
+        let [mut port, mut words] = [its_line, its_words].map(Socket::new);
         if let Wrong::Slow(after) = wrong {
             port.after = after;
         }
@@ -270,7 +279,8 @@ fn an_adapter_that_works_is_found_to() {
     let sent = 20 * (277 + 237) + 10_000;
     assert_eq!((counts.came, counts.sent), (sent, sent));
     assert_eq!((counts.lost, counts.damaged), (0, 0));
-    assert!(found.status.own && found.status.radio_off);
+    assert_eq!(found.status.wires, Wires::Own);
+    assert!(found.status.radio_off);
     assert!(found.longest * 40 >= found.all && found.longest < Duration::from_secs(1));
 }
 

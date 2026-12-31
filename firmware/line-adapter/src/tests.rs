@@ -13,6 +13,7 @@ struct Played {
     sent: Vec<u8>,
     /// How many bytes it has room for in a turn: none while it is told to wait.
     room: usize,
+    low: bool,
 }
 
 impl Line for Played {
@@ -28,6 +29,10 @@ impl Line for Played {
         let count = bytes.len().min(self.room);
         self.sent.extend(&bytes[..count]);
         count
+    }
+
+    fn low(&mut self, low: bool) {
+        self.low = low;
     }
 }
 
@@ -225,13 +230,14 @@ fn what_it_says_of_itself_is_read_back() {
         lost: u32::MAX,
         damaged: u32::MAX,
     };
-    for (radio_off, own, counts, longest) in [
-        (true, false, Counts::default(), 0),
-        (false, true, most, u32::MAX),
+    for (radio_off, wires, counts, longest) in [
+        (true, Wires::Board, Counts::default(), 0),
+        (false, Wires::Own, most, u32::MAX),
+        (true, Wires::Low, most, 1),
     ] {
         let status = Status {
             radio_off,
-            own,
+            wires,
             counts,
             longest,
         };
@@ -244,7 +250,7 @@ fn what_it_says_of_itself_is_read_back() {
     }
     let on = Text::line(Status {
         radio_off: false,
-        own: false,
+        wires: Wires::Board,
         counts: Counts::default(),
         longest: 7,
     });
@@ -288,6 +294,7 @@ struct Inside {
     /// The byte that comes back as another, counted from the first.
     changed: Option<usize>,
     count: usize,
+    low: bool,
 }
 
 const BYTE: u64 = 10_000_000_000 / BAUD as u64;
@@ -307,6 +314,7 @@ impl Wired {
                 back: usize::MAX,
                 changed: None,
                 count: 0,
+                low: false,
             }),
         }
     }
@@ -367,6 +375,10 @@ impl Line for &Wired {
         let count = bytes.len().min(32 - i.to_send.len());
         i.to_send.extend(&bytes[..count]);
         count
+    }
+
+    fn low(&mut self, low: bool) {
+        self.look().low = low;
     }
 }
 
@@ -494,14 +506,14 @@ fn the_computer_asks_and_is_answered() {
 
     port.says.extend([1, 2, 3]);
     let said = status(&asks(&mut port, b'?'));
-    assert!(said.radio_off && !said.own);
+    assert!(said.radio_off && said.wires == Wires::Board);
     assert_eq!((said.counts.came, port.heard.len()), (0, 0));
     assert_eq!(asks(&mut port, b's'), "the wires are the board's\r\n");
     assert_eq!(asks(&mut port, b'x'), "");
 
     // The three bytes that were in the chip for the board go now, so the count begins once more.
     asks(&mut port, b'o');
-    assert!(status(&asks(&mut port, b'o')).own);
+    assert_eq!(status(&asks(&mut port, b'o')).wires, Wires::Own);
     let message: Vec<u8> = (0..200).collect();
     port.heard.clear();
     port.says.extend(&message);
@@ -522,10 +534,15 @@ fn the_computer_asks_and_is_answered() {
     // Measuring took longer than any turn may, and isn't counted as one.
     let said = status(&asks(&mut port, b'?'));
     assert!((1..20).contains(&said.longest), "{said:?}");
+    // For the board to find the wire it is held low, and by any other word's end no longer.
+    assert_eq!(status(&asks(&mut port, b'l')).wires, Wires::Low);
+    assert!(wired.inside.borrow().low);
+    assert_eq!(asks(&mut port, b's'), "the wires are the board's\r\n");
     let said = status(&asks(&mut port, b'b'));
+    assert!(!wired.inside.borrow().low);
     assert_eq!(
-        (said.own, said.counts, said.longest),
-        (false, Counts::default(), 0)
+        (said.wires, said.counts, said.longest),
+        (Wires::Board, Counts::default(), 0)
     );
     assert!(!pins.own && wired.inside.borrow().waits);
 }
