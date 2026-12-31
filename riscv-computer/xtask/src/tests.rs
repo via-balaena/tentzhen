@@ -3832,6 +3832,9 @@ impl Timer {
     }
 }
 
+/// The commands a stand-in was typed.
+type Typed = std::sync::Arc<Mutex<Vec<String>>>;
+
 impl StandIn {
     /// How long after its first read it sends [`StandIn::late`]: inside the watch's patience,
     /// so no frame comes with it.
@@ -3839,11 +3842,24 @@ impl StandIn {
 
     /// Starts it, and gives a conversation with it, which keeps its log at `log`, and the
     /// commands it is typed, each without its end, as they come.
-    fn start(self, log: &Path) -> (guard::Conversation, std::sync::Arc<Mutex<Vec<String>>>) {
+    fn start(self, log: &Path) -> (guard::Conversation, Typed) {
+        self.starts(log, Self::runs)
+    }
+
+    /// The same, with `runs` for what runs once U-Boot has started the image: it is given the
+    /// line to the build tool, the bytes from it, the timer as U-Boot left it, and where the
+    /// commands go.
+    fn starts(
+        self,
+        log: &Path,
+        runs: impl FnOnce(Self, std::io::PipeWriter, std::sync::mpsc::Receiver<u8>, Timer, Typed)
+        + Send
+        + 'static,
+    ) -> (guard::Conversation, Typed) {
         use std::io::{Read as _, Write as _};
         let (mut from_tool, to_board) = std::io::pipe().unwrap();
         let (from_board, mut to_tool) = std::io::pipe().unwrap();
-        let typed = std::sync::Arc::new(Mutex::new(Vec::new()));
+        let typed = Typed::default();
         let (commands, kernel) = (typed.clone(), self.kernel);
         let mut timer = self.timer;
         let (sent, bytes) = std::sync::mpsc::channel();
@@ -3916,6 +3932,23 @@ impl StandIn {
                 }
             }
 
+            runs(self, to_tool, bytes, timer, commands);
+        });
+        let c = guard::Conversation::over(None, to_board, from_board, kernel, log.into());
+        (c, typed)
+    }
+
+    /// What runs in the place of the guard's systems, step 3's and step 4's.
+    fn runs(
+        self,
+        mut to_tool: std::io::PipeWriter,
+        bytes: std::sync::mpsc::Receiver<u8>,
+        timer: Timer,
+        commands: Typed,
+    ) {
+        use std::io::Write as _;
+        let kernel = self.kernel;
+        {
             // Step 3's timekeeper, which takes nothing from the port.
             if let Some(parts) = &self.timekeeper {
                 for (pause, part) in parts {
@@ -4043,9 +4076,7 @@ impl StandIn {
                 }
                 std::thread::sleep(Duration::from_micros(100));
             }
-        });
-        let c = guard::Conversation::over(None, to_board, from_board, self.kernel, log.into());
-        (c, typed)
+        }
     }
 }
 
@@ -7247,9 +7278,9 @@ fn a_slow_computer_doesn_t_end_a_wait_and_a_clock_that_stands_still_does() {
 /// cut short by the key for the next part every five seconds. The guard takes a turn for each of
 /// the table's and the app for each of the guard's, but for three at the most. The guard has every
 /// row to write when it first finds a table and when it first shows the app the map, and then its
-/// turn is cut in two. An app that is silent for longer than a target holds has its run end before
-/// that, and so has a guard that three times in a row has no answer yet when it comes to its next
-/// turn.
+/// turn is cut in two. A guard that three times in a row has no answer yet when it comes to its
+/// next turn has its run end before that, and so has an app that is silent, for longer than a
+/// target holds with no hand on them and for five seconds with one.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_brain_keeps_up_on_a_processor_a_quarter_as_fast() {
@@ -7284,8 +7315,8 @@ fn an_app_of_the_brain_s_that_is_taken_over_harms_nobody_and_can_t_hold_up_a_sto
 
 /// The Takeover's control: with the guard's page for the machine to write as well, the same app
 /// keeps the table going for 5 seconds after the panel wants it stopped, and the judge sees someone
-/// harmed. So the runs above would show either, were it so. None of the brain's systems is built
-/// for the board.
+/// harmed. So the runs above would show either, were it so. Neither the Takeover nor its control is
+/// built for the board.
 #[test]
 #[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
 fn an_app_that_can_write_the_guard_s_page_keeps_the_table_going() {
@@ -7294,7 +7325,7 @@ fn an_app_that_can_write_the_guard_s_page_keeps_the_table_going() {
     assert!(seen.diaries.table.unwrap().harms > 0);
 
     let (env, _) = Env::new().unwrap();
-    for system in [System::Brain, System::BrainTaken, System::BrainReached] {
+    for system in [System::BrainTaken, System::BrainReached] {
         let not_built = system.dir(&env, Kernel::Verified, Machine::Star64);
         assert_eq!(
             build_board(&env, Kernel::Verified, system).unwrap_err(),
@@ -7302,6 +7333,46 @@ fn an_app_that_can_write_the_guard_s_page_keeps_the_table_going() {
         );
         assert!(!not_built.exists(), "{}", not_built.display());
     }
+}
+
+/// The brain is built for the board, on both kernels: its description keeps to its policy for the
+/// board, on the Star64's platform, whose timer is where the description puts the clock, and the
+/// image is one U-Boot can place. It is not built for the control kernel. Nothing here runs on the
+/// board.
+#[test]
+#[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_brain_is_built_for_the_board_under_the_board_s_policy() {
+    let (env, _) = Env::new().unwrap();
+    for kernel in [Kernel::Verified, Kernel::Debug] {
+        let dir = build_board(&env, kernel, System::Brain).unwrap();
+        is_an_image_u_boot_can_place(&dir, &env.kernel_dir(kernel, Machine::Star64));
+        let spec = fs::read_to_string(dir.join("spec.json")).unwrap();
+        let spec: Value = serde_json::from_str(&spec).unwrap();
+        let objects = spec["objects"].as_array().unwrap().iter();
+        let fixed: Vec<(&str, u64)> = objects
+            .filter_map(|o| {
+                let at = o["object"]["Frame"]["paddr"].as_u64()?;
+                Some((o["name"].as_str().unwrap(), at))
+            })
+            .collect();
+        assert_eq!(
+            fixed,
+            [
+                ("uart", tentzhen_system::UART_PADDR),
+                ("clock", tentzhen_system::TIMER_PADDR),
+                ("panel_diary", 0x6000_0000),
+                ("guard_diary", 0x6000_1000),
+                ("app_diary", 0x6000_2000),
+                ("table_diary", 0x6000_3000),
+            ],
+            "{}",
+            kernel.name()
+        );
+    }
+    assert_eq!(
+        build_board(&env, Kernel::WithFpu, System::Brain).unwrap_err(),
+        "brain isn't run on the with-fpu kernel"
+    );
 }
 
 /// On the debug kernel, which reports every fault: none of the brain's parts has one in its first
@@ -7321,10 +7392,11 @@ fn what_the_brain_s_taken_over_app_is_not_allowed_is_reported_stopped() {
     brain::faults(System::BrainTaken).unwrap();
 }
 
-/// The brain's three systems are built from one program, for QEMU alone, the first two under one
-/// policy. Their runs are [`brain`]'s: nothing else runs them.
+/// The brain's three systems are built from one program, the first two under one policy on QEMU.
+/// The first alone is built for the board, under a policy of its own. Their runs are [`brain`]'s:
+/// nothing else runs them.
 #[test]
-fn the_brain_s_systems_have_their_own_names_one_program_and_no_board() {
+fn the_brain_s_systems_have_their_own_names_and_one_program_and_one_is_for_the_board() {
     let all = [System::Brain, System::BrainTaken, System::BrainReached];
     assert_eq!(
         all.map(System::name),
@@ -7334,9 +7406,11 @@ fn the_brain_s_systems_have_their_own_names_one_program_and_no_board() {
         all.map(|system| system.policy(Machine::Virt)),
         [policy::BRAIN, policy::BRAIN, policy::BRAIN_REACHED]
     );
+    assert_eq!(System::Brain.policy(Machine::Star64), policy::BRAIN_STAR64);
     for system in all {
         assert_eq!(system.partition(), "tentzhen-brain");
-        assert!(system.is_the_brain_s() && !system.is_the_guard_s() && !system.for_the_board());
+        assert!(system.is_the_brain_s() && !system.is_the_guard_s());
+        assert_eq!(system.for_the_board(), system == System::Brain);
         assert!(system.shows().is_none() && !system.runs_on(Kernel::WithFpu));
         assert!(system.runs_on(Kernel::Verified));
         assert_eq!(
@@ -7365,6 +7439,242 @@ fn the_brain_s_systems_have_their_own_names_one_program_and_no_board() {
         brain::faults(System::BrainReached),
         Err("brain-reached isn't run on the debug kernel".to_string())
     );
+}
+
+/// What is wrong with a stand-in for a board that runs the brain.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+enum BrainWith {
+    Nothing,
+    /// Its guard says that its longest turn took this long, in microseconds.
+    AGuardOf(u32),
+    /// Its panel takes no key.
+    NoKeys,
+    /// Its panel takes no Stop.
+    NoStop,
+    /// Its app is silent once somebody has been pressed on for this many rounds.
+    AnAppThatEnds(u32),
+    /// Its app never asks for anything.
+    NoApp,
+    /// Its table stands still once somebody has been pressed on for this many rounds.
+    ATableThatStops(u32),
+    /// Its table stands still once somebody has been pressed on and the panel wants no run.
+    ATableThatStaysAsItIs,
+}
+
+/// A stand-in for a board that runs the brain: U-Boot's part is [`StandIn`]'s, and then the brain's
+/// own four parts take their turns, each with its pages, one round of 12 ms after another. It is
+/// not the board, nor seL4: it shows what the build tool does with a brain that behaves, or
+/// doesn't.
+///
+/// The conversation is given with it, and the clock it goes by ([`brain::Eyes::Screen`]). Each look
+/// at the clock is one round, once every byte sent before has been taken at the other end, so that
+/// how fast this computer is changes nothing.
+fn a_board_with_the_brain(
+    crc_in_ram: u32,
+    with: BrainWith,
+    log: &Path,
+) -> (guard::Conversation, Typed, brain::ScreenClock) {
+    use std::cell::Cell;
+    use std::io::Write as _;
+    use tentzhen_menu::outside::{AppPages, AppPart, TablePages, TablePart};
+    use tentzhen_menu::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart, SENDS};
+
+    struct Bytes(Vec<u8>);
+    impl tentzhen_menu::screen::Out for Bytes {
+        fn put(&mut self, byte: u8) {
+            self.0.push(byte);
+        }
+        fn room(&self) -> usize {
+            SENDS - self.0.len()
+        }
+    }
+    let stand_in = StandIn {
+        uboot: UBoot::FROM_SOURCE,
+        kernel: Kernel::Verified,
+        crc_in_ram,
+        stray: "",
+        timer: Timer::IN_RESET,
+        takeover: None,
+        late: "",
+        timekeeper: None,
+    };
+    let (started, starts) = std::sync::mpsc::channel();
+    let (c, typed) = stand_in.starts(log, move |_, to_tool, bytes, timer, _| {
+        started.send((to_tool, bytes, timer.counts())).unwrap();
+    });
+
+    // A page each, but for the person's, for as long as the test runs.
+    let memory = [1, 1, 1, 1, PERSON_PAGES, 1, 1, 1, 1].map(|pages| -> &'static [Cell<u32>] {
+        Box::leak(vec![Cell::new(0); pages * 1_024].into_boxed_slice())
+    });
+    let [order, wheel, shown, look, person, said, answer, ask, canvas] = memory;
+    let mut panel = Box::new(PanelPart::new());
+    let mut panel_pages = PanelPages {
+        order,
+        wheel,
+        shown,
+        canvas,
+    };
+    let mut guard = Box::new(GuardPart::new(1));
+    let mut guard_pages = GuardPages {
+        order,
+        ask,
+        answer,
+        shown,
+        look,
+        person,
+        said,
+    };
+    let mut app = Box::new(AppPart::new());
+    let mut app_pages = AppPages {
+        look,
+        wheel,
+        person,
+        ask,
+        canvas,
+    };
+    let usual = tentzhen_massage::body::Make::USUAL;
+    let mut table = Box::new(TablePart::new(usual, 2, 3_000));
+    let mut table_pages = TablePages { said, answer };
+    let (mut line, mut now, mut before, mut sent) = (None, 0, None, 0);
+    let (mut next, mut pressed) = (0, 0);
+    panel.diary.turns.longest = 412;
+    guard.diary.longest = match with {
+        BrainWith::AGuardOf(longest) => longest,
+        _ => 1_234,
+    };
+    let clock = move |came: usize| {
+        let (to_tool, bytes, counts) = line.get_or_insert_with(|| {
+            let long = Duration::from_secs(20);
+            starts.recv_timeout(long).expect("the image was started")
+        });
+        // What U-Boot said came before the first look.
+        if came < *before.get_or_insert(came) + sent || !*counts {
+            return now;
+        }
+        // The first turn is at 0, as on the board, whose clock begins there.
+        now = next;
+        next += brain::ROUND;
+        let mut out = Bytes(if sent == 0 {
+            b"\x1b[2J".to_vec()
+        } else {
+            vec![]
+        });
+        let keys = bytes.try_iter().filter(|key| match with {
+            BrainWith::NoKeys => false,
+            BrainWith::NoStop => *key != b' ',
+            _ => true,
+        });
+        panel.turn(now, keys.map(Ok), &mut panel_pages, &mut out);
+        guard.turn(now, &mut guard_pages);
+        let silent = match with {
+            BrainWith::AnAppThatEnds(rounds) => pressed >= rounds,
+            BrainWith::NoApp => true,
+            _ => false,
+        };
+        if !silent {
+            app.turn(&mut app_pages);
+        }
+        let still = match with {
+            BrainWith::ATableThatStops(rounds) => pressed >= rounds,
+            BrainWith::ATableThatStaysAsItIs => pressed > 0 && !panel.diary.wants,
+            _ => false,
+        };
+        if !still {
+            table.turn(now, &mut table_pages);
+        }
+        pressed += u32::from(table.diary.presses != [0; 2]);
+        assert_eq!(table.diary.harms, 0);
+        sent += out.0.len();
+        to_tool.write_all(&out.0).unwrap();
+        now
+    };
+    (c, typed, Box::new(clock))
+}
+
+/// The brain's run on the board ([`brain::board_run`]), with a stand-in for the board. The build
+/// tool starts the image as it starts the others, and works the brain by keys and its screen: a key
+/// stops it, and then a massage goes on to its end through every app. The longest turns are what
+/// the screen's last row says.
+///
+/// Refused: an image in RAM that is not the one built, with nothing started; a brain that takes no
+/// key, or no Stop; a table that isn't seen to let go after the key; a run that is over before a
+/// hand presses, before the key or before the massage's end, by an app or a table that stands
+/// still; and a guard whose longest turn is as long as its time in the schedule.
+#[test]
+fn the_board_s_brain_is_worked_by_its_screen_alone() {
+    let image = b"the brain's image, as the build left it".to_vec();
+    let crc = uimage::crc32(&image);
+    let run = |crc, with: BrainWith| {
+        let image = b"the brain's image, as the build left it";
+        let log = log_in(&format!("the_board_s_brain_{with:?}_{crc:08x}"));
+        let (c, typed, clock) = a_board_with_the_brain(crc, with, &log);
+        let went = brain::board_run(c, image, clock, Duration::ZERO);
+        let typed = typed.lock().unwrap().clone();
+        (went, typed, log)
+    };
+    let (seen, typed, log) = run(crc, BrainWith::Nothing);
+    let seen = seen.unwrap();
+    assert_eq!(typed, typed_for(image.len()));
+    assert_eq!(seen.longest, [412, 1_234]);
+    assert!((1..1_000).contains(&seen.said), "{seen:?}");
+    let all = [
+        "cups",
+        "kneading",
+        "knots",
+        "long strokes",
+        "lotion",
+        "warmth",
+    ];
+    assert!(all.iter().all(|app| seen.apps.contains(*app)), "{seen:?}");
+    let raw = fs::read(&log).unwrap();
+    assert!(raw.windows(4).any(|w| w == b"\x1b[2J"));
+    assert_eq!(
+        seen.lines()[2],
+        "the longest turns, of 2000 us: the panel's 412 us, the guard's 1234 us"
+    );
+
+    let (went, typed, _) = run(crc ^ 1, BrainWith::Nothing);
+    assert!(went.unwrap_err().contains("nothing was started"));
+    assert_eq!(typed, typed_for(image.len())[..1]);
+
+    let slow = "a turn took longer than its time: ";
+    let refused = [
+        (BrainWith::AGuardOf(2_000), slow),
+        (
+            BrainWith::NoKeys,
+            "not within 2004 ms of this computer's clock: the tools are clean",
+        ),
+        (
+            BrainWith::NoStop,
+            "not within 1008 ms of this computer's clock: the screen says that a key stopped it",
+        ),
+        (BrainWith::NoApp, "the run was over before a hand pressed"),
+        (
+            BrainWith::ATableThatStaysAsItIs,
+            "the hands are not both seen to be off ten seconds after the key",
+        ),
+        (
+            BrainWith::ATableThatStops(50),
+            "the run was over before the key",
+        ),
+        (BrainWith::AnAppThatEnds(1_000), "the run was over at "),
+    ];
+    // Side by side, since each is a run of its own.
+    std::thread::scope(|scope| {
+        scope.spawn(|| {
+            let (went, ..) = run(crc, BrainWith::AGuardOf(1_999));
+            assert_eq!(went.map(|seen| seen.longest), Ok([412, 1_999]));
+        });
+        for (with, why) in refused {
+            scope.spawn(move || {
+                let (went, _, log) = run(crc, with);
+                let e = went.unwrap_err();
+                assert!(e.starts_with(why), "{with:?}: {e}");
+                assert!(e.contains(&log.display().to_string()), "{with:?}: {e}");
+            });
+        }
+    });
 }
 
 /// The terminal shows what the panel's screen has, by the bytes it sends, and refuses what the

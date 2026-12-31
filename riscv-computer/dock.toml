@@ -1306,6 +1306,41 @@ says = "On the same line, each alone and with one person: a massage goes on with
 test = "tentzhen-menu how_slow_each_end_of_the_line_may_be"
 
 [[stage.claim]]
+id = "brain-for-the-board"
+says = "The brain, with the pretend table on the chip, is built for the VisionFive 2 on the verified kernel and on the debug kernel. Its description keeps to its policy for the board on the platform seL4's build lists, with its clock at the chip's timer, and the image is one U-Boot can place."
+test = "xtask the_brain_is_built_for_the_board_under_the_board_s_policy"
+
+[[stage.claim]]
+id = "brain-board-policy"
+says = "The brain's policy for the board is QEMU's, but that its clock is the chip's timer and that the guard may write it. The panel and the table may only read it, and the app may not. What else each part maps is the same, at the same places, and so is the schedule."
+test = "tentzhen-system the_board_s_brain_policy_is_qemu_s_but_for_the_clock"
+
+[[stage.claim]]
+id = "timer-watched"
+says = "A clock that only reads the chip's timer writes nothing to it. It says no time until the timer moves, and from then on counts what the clock that started it does, wherever the counter was before. Tried on a model of the timer written from sDDF's driver for it."
+test = "tentzhen-jh7110-timer a_clock_that_watches_counts_from_when_the_channel_moves_and_writes_nothing"
+
+[[stage.claim]]
+id = "panel-room"
+says = "The panel gives its way out no more bytes in a turn than there is room for, with room for none, 8, 9, 20, 32 and 100 in turn, and in the end the terminal has the panel's whole screen. While nothing runs its last row says how long the panel's longest turn took, and the guard's."
+test = "tentzhen-menu the_panel_sends_no_more_than_there_is_room_for_and_says_how_long_turns_took"
+
+[[stage.claim]]
+id = "port-later"
+says = "Bytes left for the serial port go in the order they were left, each time as many as its queue takes, once it is empty. None is sent while it isn't."
+test = "tentzhen-ns16550 bytes_that_wait_go_in_order_as_the_port_takes_them"
+
+[[stage.claim]]
+id = "brain-board-run"
+says = "The build tool's run of the brain on the board, tried on a pretend board that runs the brain's four parts: it starts only the image that was built, and works the brain by keys and what the screen says. A key stops hands that press on someone, and then a massage goes on through all six of its apps to its end. It fails if the keys do nothing or Stop doesn't, if the hands aren't seen to let go, if a run is over too soon in any of three places, and if the guard's longest turn is as long as its time."
+test = "xtask the_board_s_brain_is_worked_by_its_screen_alone"
+
+[[stage.claim]]
+id = "brain-on-the-board"
+says = "On the VisionFive 2, on seL4's verified kernel, in one run, with the pretend table on the chip: a key stopped hands that pressed on the pretend person, and the screen said so 482 ms after the key was sent. Then a massage went on through all six of its apps to its end. The guard's longest turn but its first took 319 microseconds of its 2,000, and the panel's 154. Whether the judge saw anyone harmed is not on the screen."
+record = "2026-12-31-vf2-brain-on-the-board"
+
+[[stage.claim]]
 id = "menu-partitions"
 says = "On seL4, each app has a partition of its own with its own pages and nothing else, an app that was not started asks, before and after, and nothing reaches the machine, and each part stopped alone stops the machine."
 

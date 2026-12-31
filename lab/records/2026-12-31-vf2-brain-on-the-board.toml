@@ -1,0 +1,24 @@
+measures = "Whether the brain that docks to machines, in four partitions on seL4's verified kernel with a pretend massage table on the chip, does on the VisionFive 2 by its keys and its screen what it does on QEMU, and how long the panel's and the guard's longest turns are there"
+setup = "The board after the reset Jon said was made, and the firmware files of 2026-12-31-vf2-second-serial-port, the same bytes, loaded into RAM the same way (lab log seq 98). The brain's image was loaded into RAM by U-Boot's loady (seq 99) and started once by cargo xtask board-brain, which then typed the keys of the person at the brain's terminal and went by what the screen said (seq 100). Keys and screen are on the board's first serial port, at 115200 baud, through a Debug Probe. The table, its hands and the person on it are a program in a partition of the same image: nothing was wired to the board and nothing moved"
+log = { first = "5217583f4a4072fd0bec8521a1e0490cb967bce741f58f441470e56c85a3c1dc", last = "d8751da4909dd546795287b6fbbfb94524a9c1fdc7e6756445cbf1c896170e53" }
+toolchain = { tentzhen = "a68a020", riscv64-elf-gcc = "16.2.0", rustc = "1.101.0-nightly (41089d07a 2026-10-27)", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[results]
+flash_written = false
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+image_sha256 = "3d4a79544d6962ecbeb5f39b95a178a6c232829d7818f40a9d37d45cff26379c"
+image_from = "built before commit a68a020 was made, and built again from that commit after the run: the same bytes"
+boot_hart = "OpenSBI's boot hart was 1 in this start, and rust-sel4's loader said it started on physical core 1"
+timer = "in reset when the firmware left it: one word at U-Boot's prompt let it out, 0x13020304 from 1fff9fff to 1f9f9fff, as for the pump guard. The brain's guard started it"
+key = "five seconds into hands pressing by the screen, a space was sent. The screen said that a key had stopped it 482 ms later by the Mac's clock, with the line both ways and the drawing of the screen in it. Ten seconds after the key the screen had both hands pressing nothing. When the Stop reached the pretend table is not in the recording"
+massage = "started again by keys, it went on to its end, both hands leaving, through cups, kneading, knots, long strokes, lotion and warmth, cut short by the key for the next part every five seconds"
+longest_turns = "the panel's 154 us and the guard's 319 us, each of 2000 us in a round, by the brain's own count on the chip's timer at 24 MHz as its papers have it, over the whole start but for each part's first turn. The app's and the table's are not on the screen"
+screen = "1680 places drawn at, and no byte that was neither a letter nor a whole command of the terminal's. Of 477 different rows as they stood after each piece was drawn, with every number and every bar taken as alike, 446 are in the recordings of six runs on QEMU too; the 31 others were read by eye, and are rows half drawn or maps with the hands elsewhere. No letter was found missing"
+by_the_mac = "date printed 11:40:34Z before the build tool's command and 11:43:16Z after it, each to the second"
+check = "the build tool accepted the run. The screen's figures are from a second script, which reads the recording alone. The recording is 22282 bytes, kept on Jon's Mac"
+not_tried = "a second run; another person's massage; the debug kernel, which would report a fault that no handler takes; the Takeover and its control; whether the judge in the pretend room saw anyone harmed, which is in the table's diary and not on the screen; how many bytes the first serial port holds"

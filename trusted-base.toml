@@ -178,7 +178,8 @@ the pump guard's stage 1 partitions, for QEMU and for the board \
 (riscv-computer/guard1), with the threads its Takeover swaps in, \
 the reader of QEMU's clock that its pump side uses there (goldfish-rtc), and three of the \
 brain's parts at once, the clock its pump side \
-makes of the board's timer, which has counted there (jh7110-timer), the pump side's \
+makes of the board's timer, which has counted there (jh7110-timer), and which the brain's guard \
+starts there and two of its other parts read, the pump side's \
 own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
@@ -213,7 +214,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 4882
+lines = 5009
 
 [[entry]]
 id = "nine-p-layout"
@@ -301,7 +302,7 @@ code = [
     "firmware/menu/src/screen.rs",
     "firmware/pages/src/lib.rs",
 ]
-lines = 2036
+lines = 2070
 
 [[entry]]
 id = "pretend-machines"
@@ -384,7 +385,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2713
+lines = 2715
 
 [[entry]]
 id = "riscv-computer-build"
@@ -418,7 +419,9 @@ against the stand-in; what ran on the board is in docs/riscv-computer.md, "Step 
 (turns.rs), \
 and for the brain that docks to machines types the keys of the person at its terminal, reads the \
 panel's screen, and takes from QEMU's memory what each part wrote of itself in its diary, by which \
-it says how long a stop took and whether anyone was harmed (brain.rs), \
+it says how long a stop took and whether anyone was harmed, and over the board's serial port \
+goes by the screen alone (tested against a pretend board that runs the brain's parts; what ran on \
+the board is in docs/machine-dock.md, "The brain, built for the board") (brain.rs), \
 and asks the board's chip at U-Boot's prompt what its first two serial ports are, for which it \
 switches the second on and off again (tested against a pretend board; what it found on the board \
 is in docs/machine-dock.md, "The second serial port") (ports.rs), \
@@ -456,7 +459,7 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 5632
+lines = 5851
 
 [[entry]]
 id = "board-firmware"
@@ -569,6 +572,6 @@ code = [
 ]
 
 [count]
-unproved = 21206
+unproved = 21588
 proved = 457
 proof = 2445

@@ -212,6 +212,9 @@ pub const GUARD1_BREACHED_STAR64: &str = include_str!("../guard1-breached-star64
 /// The brain's that docks to machines, on QEMU (`docs/machine-dock.md`, stage 2). Its Takeover is
 /// held to it too.
 pub const BRAIN: &str = include_str!("../brain-policy.toml");
+/// The brain's on the board: [`BRAIN`]'s, but for the clock, which is the chip's timer, and which
+/// the guard may write too.
+pub const BRAIN_STAR64: &str = include_str!("../brain-star64-policy.toml");
 /// Its Takeover's control's: the same, but that the app may write the guard's page for the machine.
 pub const BRAIN_REACHED: &str = include_str!("../brain-reached-policy.toml");
 

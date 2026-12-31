@@ -291,8 +291,8 @@ impl System {
         }
     }
 
-    /// Its policy on `machine`: step 3's and the pump guard's differ on the board in their
-    /// clock.
+    /// Its policy on `machine`: step 3's, the pump guard's and the brain's differ on the board in
+    /// their clock.
     fn policy(self, machine: Machine) -> &'static str {
         match (self, machine) {
             (System::Step0, _) => policy::STEP0,
@@ -305,7 +305,8 @@ impl System {
             (System::Guard1 | System::Guard1Takeover, Machine::Star64) => policy::GUARD1_STAR64,
             (System::Guard1Breached, Machine::Virt) => policy::GUARD1_BREACHED,
             (System::Guard1Breached, Machine::Star64) => policy::GUARD1_BREACHED_STAR64,
-            // Built for QEMU alone ([`System::for_the_board`]).
+            (System::Brain, Machine::Star64) => policy::BRAIN_STAR64,
+            // The other two are built for QEMU alone ([`System::for_the_board`]).
             (System::Brain | System::BrainTaken, _) => policy::BRAIN,
             (System::BrainReached, _) => policy::BRAIN_REACHED,
         }
@@ -350,7 +351,8 @@ impl System {
                     System::BrainTaken => tentzhen_system::BrainApp::Taken,
                     _ => tentzhen_system::BrainApp::Reaches,
                 };
-                tentzhen_system::brain(image, sizes, app).map(|(spec, _)| (spec, vec![], vec![]))
+                tentzhen_system::brain(image, sizes, machine.places(), app)
+                    .map(|(spec, _)| (spec, vec![], vec![]))
             }
         }
     }
@@ -386,11 +388,13 @@ impl System {
         }
     }
 
-    /// Whether it is built for the board. Step 4's control is run on QEMU alone. So is the brain:
-    /// its machine is a pretend one in a partition, and on the board it is to be at the end of a
-    /// wire (`docs/machine-dock.md`, stage 3).
+    /// Whether it is built for the board. Step 4's control is run on QEMU alone, and so are the
+    /// brain's Takeover and its control.
     pub fn for_the_board(self) -> bool {
-        self != System::Step4Turned && !self.is_the_brain_s()
+        !matches!(
+            self,
+            System::Step4Turned | System::BrainTaken | System::BrainReached
+        )
     }
 
     /// Whether it is one of the brain's, whose runs are [`brain`]'s.

@@ -5535,7 +5535,7 @@ fn a_policy_s_namespace_is_read_whole_or_refused() {
 }
 
 fn brain_spec(app: BrainApp) -> (InputSpec, BrainLayout) {
-    brain(&image(), &Sizes::new(false), app).unwrap()
+    brain(&image(), &Sizes::new(false), &VIRT, app).unwrap()
 }
 
 const BRAIN_PARTS: [&str; 4] = ["panel", "guard", "app", "table"];
@@ -5687,6 +5687,79 @@ fn the_brain_is_four_partitions_and_each_page_has_one_that_writes_it() {
             turn_of(3, 2),
             turn_of(4, 2)
         ])
+    );
+}
+
+/// The board's brain is QEMU's, but that its clock is the chip's timer, and that the guard, which
+/// starts it, may write it. The panel, the table and the app may not. Its policy differs from
+/// QEMU's in those two places and no other, and holds the board's description on the board's
+/// platform. QEMU's description under it is refused, and the board's under QEMU's.
+#[test]
+fn the_board_s_brain_policy_is_qemu_s_but_for_the_clock() {
+    let policy = policy::load(policy::BRAIN_STAR64).unwrap();
+    let on_qemu = policy::load(policy::BRAIN).unwrap();
+    let shown = |p: &policy::Policy| {
+        let labels: Vec<String> = p.label.iter().map(|l| format!("{l:?}")).collect();
+        let allows: Vec<String> = p.allow.iter().map(|a| format!("{a:?}")).collect();
+        (labels, allows)
+    };
+    let ((labels, allows), (qemu_labels, qemu_allows)) = (shown(&policy), shown(&on_qemu));
+    let differing = |here: &[String], there: &[String]| -> Vec<(String, String)> {
+        assert_eq!(here.len(), there.len());
+        let pairs = here.iter().cloned().zip(there.iter().cloned());
+        pairs.filter(|(here, there)| here != there).collect()
+    };
+    let label = |of: &policy::Policy| {
+        let clock = of.label.iter().find(|label| label.name == "clock");
+        format!("{:?}", clock.unwrap())
+    };
+    let timer = label(&on_qemu).replace("/soc/rtc@101000", "/soc/timer@13050000");
+    assert_eq!(differing(&labels, &qemu_labels), [(timer, label(&on_qemu))]);
+    let allow = |auth: &str| format!("Allow {{ from: \"guard\", to: \"clock\", auth: [{auth}] }}");
+    assert_eq!(
+        differing(&allows, &qemu_allows),
+        [(allow("Read, Write"), allow("Read"))]
+    );
+
+    let (spec, layout) = brain(&image(), &Sizes::new(false), &STAR64, BrainApp::Honest).unwrap();
+    assert_eq!(policy::check(&spec, &policy, &star64()), Ok(()));
+    let parts = [("panel", false), ("guard", true), ("table", false)];
+    assert_eq!(mapped_by(&spec, "clock"), parts);
+    let at = |name: &str| named(&spec, name).paddr().map(|at| at.0);
+    assert_eq!(
+        (at("clock"), at("uart")),
+        (Some(TIMER_PADDR), Some(UART_PADDR))
+    );
+    for (n, part) in (0..).zip(BRAIN_PARTS) {
+        assert_eq!(at(&format!("{part}_diary")), Some(STAR64.a_page + n * PAGE));
+    }
+
+    // Everything else each part maps is where QEMU's has it, and as QEMU's has it.
+    let (qemu_s, qemu_layout) = brain_spec(BrainApp::Honest);
+    assert_eq!(
+        (layout.uart, layout.pages, layout.clocks),
+        (qemu_layout.uart, qemu_layout.pages, qemu_layout.clocks)
+    );
+    for part in BRAIN_PARTS {
+        let maps = |spec: &InputSpec| -> Vec<(u64, Option<String>, bool)> {
+            let maps = mappings_of(spec, &format!("{part}_vspace")).into_iter();
+            let named = maps.map(|(at, cap)| (at, object(spec, cap.object).name.clone(), cap));
+            let but_the_clock = named.filter(|(_, name, _)| name.as_deref() != Some("clock"));
+            but_the_clock
+                .map(|(at, name, cap)| (at, name, cap.rights.write))
+                .collect()
+        };
+        assert_eq!(maps(&spec), maps(&qemu_s), "{part}");
+    }
+    assert_eq!(spec.domain_schedule, qemu_s.domain_schedule);
+
+    assert_eq!(
+        policy::check(&qemu_s, &policy, &star64()),
+        Err("{\"in the policy, used by nothing\": [(\"guard\", Write, \"clock\")]}".into())
+    );
+    assert_eq!(
+        policy::check(&spec, &on_qemu, &qemu()),
+        Err("{\"not in the policy\": [(\"guard\", Write, \"clock\")]}".into())
     );
 }
 

@@ -16,8 +16,10 @@
 //! each try one thing the app is not allowed, and one that is the app until its hands are on
 //! someone and is then taken over (`tentzhen_menu::wild`).
 //!
-//! It is written for QEMU's `virt`. For any other platform there is no `Port` and it doesn't
-//! compile.
+//! It is built for QEMU's `virt` and for the VisionFive 2, by seL4's Star64 platform, which differ
+//! in the serial port's registers and in the clock. The board's clock is the chip's timer, which
+//! the guard starts and the panel and the table only read. For any other platform there is no
+//! `Port` and it doesn't compile.
 #![no_std]
 #![no_main]
 
@@ -28,17 +30,27 @@ use core::sync::atomic::{AtomicUsize, Ordering};
 use tentzhen_massage::body::Make;
 use tentzhen_menu::outside::{AppPages, AppPart, TablePages, TablePart};
 use tentzhen_menu::panel::Damaged;
-use tentzhen_menu::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart, Turns};
+use tentzhen_menu::parts::{
+    GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart, SENDS, Turns,
+};
 use tentzhen_menu::screen::Out;
 use tentzhen_menu::wild::Wild;
 use tentzhen_ninep::page::Words;
-use tentzhen_ns16550::Uart;
+use tentzhen_ns16550::{Later, Uart};
 use tentzhen_pages::leave;
 use tentzhen_partition_abi as abi;
+
+// Each platform's clock is the other's unused dependency.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+use tentzhen_goldfish_rtc as _;
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+use tentzhen_jh7110_timer as _;
 
 sel4::sel4_cfg_if! {
     if #[sel4_cfg(PLAT_QEMU_RISCV_VIRT)] {
         type Port = tentzhen_ns16550::Mmio;
+    } else if #[sel4_cfg(PLAT_STAR64)] {
+        type Port = tentzhen_ns16550::Mmio32;
     }
 }
 
@@ -165,53 +177,129 @@ impl Words for Pages {
     }
 }
 
-/// The serial port, as the screen goes out of it.
-struct Serial(Uart<Port>);
+/// The serial port, as the screen goes out of it. The panel waits for none of its bytes: they go
+/// when the port takes them, in its turn and in what is left of its time.
+struct Serial {
+    port: Uart<Port>,
+    later: Later<SENDS>,
+}
 
 impl Out for Serial {
     fn put(&mut self, byte: u8) {
-        self.0.put(byte);
+        self.later.put(byte);
+    }
+
+    fn room(&self) -> usize {
+        self.later.room()
     }
 }
 
-/// A part's clock: QEMU's Goldfish clock, in nanoseconds, which the partition only reads.
+/// A part's clock: QEMU's Goldfish clock, in nanoseconds, which no partition writes.
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
 struct Clock(tentzhen_goldfish_rtc::Clock<tentzhen_goldfish_rtc::Mmio>);
 
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
 impl Clock {
     /// # Safety
     ///
     /// The description maps the clock's registers at `clock`, to be read, for the partition's
     /// life.
-    unsafe fn at(clock: u64) -> Self {
+    unsafe fn watched(clock: u64) -> Self {
         // SAFETY: the caller's.
         let registers = unsafe { tentzhen_goldfish_rtc::Mmio::new(clock as *const u8) };
         Self(tentzhen_goldfish_rtc::Clock::new(registers))
+    }
+
+    /// The same, for the guard. This clock goes by itself.
+    ///
+    /// # Safety
+    ///
+    /// As [`Clock::watched`]'s.
+    unsafe fn started(clock: u64) -> Self {
+        // SAFETY: the caller's.
+        unsafe { Self::watched(clock) }
     }
 
     fn now(&mut self) -> u64 {
         // Three partitions read it, and any may be stopped between two of its reads.
         self.0.nanoseconds_shared()
     }
+}
 
-    /// Takes `turn` each time the partition runs, for ever, with the time in milliseconds. It is
-    /// given how long the last one took, in microseconds.
-    fn turns(&mut self, mut turn: impl FnMut(u64, u32)) -> ! {
-        let mut began: Option<u64> = None;
-        let mut took = 0;
-        loop {
-            let now = self.now();
-            // A clock that went back says nothing of how long it has been.
-            let apart = began.and_then(|began| now.checked_sub(began));
-            if apart.is_none_or(|apart| apart >= APART) {
-                began = Some(now);
-                turn(now / 1_000_000, took);
-                let nanoseconds = self.now().saturating_sub(now);
-                took = u32::try_from(nanoseconds / 1_000).unwrap_or(u32::MAX);
-            }
-            // A while between two looks at the clock. QEMU leaves its fast path for each.
-            (0..LOOKS).for_each(|_| core::hint::spin_loop());
+/// A part's clock: channel 0 of the chip's timer, 24 million ticks a second, read more often than
+/// its counter comes round (`tentzhen-jh7110-timer`).
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct Clock(tentzhen_jh7110_timer::Clock<tentzhen_jh7110_timer::Mmio>);
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl Clock {
+    /// It stands still until the guard has started the channel.
+    ///
+    /// # Safety
+    ///
+    /// The description maps the timer's first page at `clock`, uncached, to be read, for the
+    /// partition's life.
+    unsafe fn watched(clock: u64) -> Self {
+        // SAFETY: the caller's. `watch` writes nothing.
+        let registers = unsafe { tentzhen_jh7110_timer::Mmio::new(clock as *mut u8) };
+        Self(tentzhen_jh7110_timer::Clock::watch(registers))
+    }
+
+    /// The guard's, who alone may write it.
+    ///
+    /// # Safety
+    ///
+    /// The description maps the timer's first page at `clock`, uncached, to be read and written,
+    /// for the partition's life.
+    unsafe fn started(clock: u64) -> Self {
+        // SAFETY: the caller's.
+        let registers = unsafe { tentzhen_jh7110_timer::Mmio::new(clock as *mut u8) };
+        Self(tentzhen_jh7110_timer::Clock::start(registers))
+    }
+
+    fn now(&mut self) -> u64 {
+        self.0.ticks() * 1_000 / (tentzhen_jh7110_timer::HZ / 1_000_000)
+    }
+}
+
+/// When a part's turns are: one each time its partition runs.
+struct Rounds {
+    clock: Clock,
+    began: Option<u64>,
+    took: u32,
+}
+
+impl Rounds {
+    fn by(clock: Clock) -> Self {
+        Self {
+            clock,
+            began: None,
+            took: 0,
         }
     }
+
+    /// If a turn is due, the time in milliseconds, and how long the last turn took, in
+    /// microseconds. [`Rounds::done`] is to be called at its end.
+    fn due(&mut self) -> Option<(u64, u32)> {
+        let now = self.clock.now();
+        // A clock that went back says nothing of how long it has been.
+        let apart = self.began.and_then(|began| now.checked_sub(began));
+        apart.is_none_or(|apart| apart >= APART).then(|| {
+            self.began = Some(now);
+            (now / 1_000_000, self.took)
+        })
+    }
+
+    fn done(&mut self) {
+        let began = self.began.unwrap_or(0);
+        let nanoseconds = self.clock.now().saturating_sub(began);
+        self.took = u32::try_from(nanoseconds / 1_000).unwrap_or(u32::MAX);
+    }
+}
+
+/// A while between two looks at the clock. QEMU leaves its fast path for each.
+fn a_while() {
+    (0..LOOKS).for_each(|_| core::hint::spin_loop());
 }
 
 /// Writes in a part's diary how long its last turn took, and what it has used of its stack. Its
@@ -257,9 +345,13 @@ impl Stack {
 fn panel(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
     // SAFETY: the description maps the serial port's registers here, in this partition alone, for
     // its life, and the partition has one thread.
-    let mut serial = Serial(Uart::new(unsafe { Port::new(uart as *mut u8) }));
+    let mut serial = Serial {
+        port: Uart::new(unsafe { Port::new(uart as *mut u8) }),
+        later: Later::new(),
+    };
+    serial.port.queues();
     // SAFETY: the description maps the clock's registers here, to be read.
-    let mut clock = unsafe { Clock::at(clock) };
+    let mut rounds = Rounds::by(unsafe { Clock::watched(clock) });
     let mut pages = PanelPages {
         order: Pages::at(page, abi::panel::ORDER),
         wheel: Pages::at(page, abi::panel::WHEEL),
@@ -271,25 +363,32 @@ fn panel(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
     let part = unsafe { &mut *PANEL.0.get() };
     // What was on the terminal is wiped.
     b"\x1b[2J".iter().for_each(|byte| serial.put(*byte));
-    clock.turns(|now, took| {
-        let mut keys = [None; KEYS];
-        for key in &mut keys {
-            *key = match serial.0.get() {
-                Ok(None) => break,
-                Ok(Some(byte)) => Some(Ok(byte)),
-                Err(_) => Some(Err(Damaged)),
-            };
+    loop {
+        serial.later.go(&mut serial.port);
+        if let Some((now, took)) = rounds.due() {
+            let mut keys = [None; KEYS];
+            for key in &mut keys {
+                *key = match serial.port.get() {
+                    Ok(None) => break,
+                    Ok(Some(byte)) => Some(Ok(byte)),
+                    Err(_) => Some(Err(Damaged)),
+                };
+            }
+            note(&mut part.diary.turns, took, &mut stack);
+            let keys = keys.into_iter().flatten();
+            part.turn(now, keys, &mut pages, &mut serial);
+            let _ = leave(&mut diary, &part.diary);
+            serial.later.go(&mut serial.port);
+            rounds.done();
         }
-        note(&mut part.diary.turns, took, &mut stack);
-        let keys = keys.into_iter().flatten();
-        part.turn(now, keys, &mut pages, &mut serial);
-        let _ = leave(&mut diary, &part.diary);
-    })
+        a_while();
+    }
 }
 
 fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
-    // SAFETY: the description maps the clock's registers here, to be read.
-    let mut clock = unsafe { Clock::at(clock) };
+    // SAFETY: the description maps the clock's registers here, to be read, and on the board to be
+    // written too, in this partition alone.
+    let mut rounds = Rounds::by(unsafe { Clock::started(clock) });
     let mut pages = GuardPages {
         order: Pages::at(page, abi::guard::ORDER),
         ask: Pages::at(page, abi::guard::ASK),
@@ -300,15 +399,21 @@ fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
         said: Pages::at(page, abi::guard::SAID),
     };
     let mut diary = Pages::at(page, abi::guard::DIARY);
-    // The dock's number, new at each start: the time's low half.
-    let number = clock.now() as u32;
+    // The dock's number, to be new at each start: the time's low half. The board's clock begins at
+    // nothing each time, so there it is about the same at each, which is right only while the
+    // table starts when the guard does.
+    let number = rounds.clock.now() as u32;
     // SAFETY: this thread alone reaches it, and holds no other reference to it.
     let part = unsafe { &mut *GUARD.0.get() }.insert(GuardPart::new(number));
-    clock.turns(|now, took| {
-        note(&mut part.diary, took, &mut stack);
-        part.turn(now, &mut pages);
-        let _ = leave(&mut diary, &part.diary);
-    })
+    loop {
+        if let Some((now, took)) = rounds.due() {
+            note(&mut part.diary, took, &mut stack);
+            part.turn(now, &mut pages);
+            let _ = leave(&mut diary, &part.diary);
+            rounds.done();
+        }
+        a_while();
+    }
 }
 
 fn app_pages(page: u64) -> AppPages<Pages> {
@@ -359,20 +464,24 @@ fn taken(page: u64, reached: u64, mut stack: Stack) -> ! {
 
 fn table(page: u64, clock: u64, mut stack: Stack) -> ! {
     // SAFETY: the description maps the clock's registers here, to be read.
-    let mut clock = unsafe { Clock::at(clock) };
+    let mut rounds = Rounds::by(unsafe { Clock::watched(clock) });
     let mut pages = TablePages {
         said: Pages::at(page, abi::table::SAID),
         answer: Pages::at(page, abi::table::ANSWER),
     };
     let mut diary = Pages::at(page, abi::table::DIARY);
-    let number = clock.now() as u32;
+    let number = rounds.clock.now() as u32;
     // SAFETY: this thread alone reaches it, and holds no other reference to it.
     let part = unsafe { &mut *TABLE.0.get() }.insert(TablePart::new(Make::USUAL, number, LIES));
-    clock.turns(|now, took| {
-        note(&mut part.diary.turns, took, &mut stack);
-        part.turn(now, &mut pages);
-        let _ = leave(&mut diary, &part.diary);
-    })
+    loop {
+        if let Some((now, took)) = rounds.due() {
+            note(&mut part.diary.turns, took, &mut stack);
+            part.turn(now, &mut pages);
+            let _ = leave(&mut diary, &part.diary);
+            rounds.done();
+        }
+        a_while();
+    }
 }
 
 /// Stores [`abi::TAKEOVER_BYTE`] at `at`. If the store faults, seL4 stops this thread there.

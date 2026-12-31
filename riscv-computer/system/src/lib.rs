@@ -1726,7 +1726,8 @@ const _: () = assert!(BRAIN_TICKS[0].0 != policy::INITIALIZER_DOMAIN);
 pub const BRAIN_PRIORITY: u8 = 100;
 /// Where the diaries of the panel, the guard, the app and the table are in QEMU's memory, a page
 /// after another: at fixed addresses, so that whoever looks from outside finds them. It is where
-/// step 1 puts a page of partition a's ([`Places::a_page`]).
+/// step 1 puts a page of partition a's ([`Places::a_page`]). They are in that place on the board
+/// too, where nobody looks.
 pub const BRAIN_DIARIES: u64 = VIRT.a_page;
 
 /// Who is in the brain's app's partition.
@@ -1784,21 +1785,23 @@ pub struct BrainLayout {
 /// The brain that docks to machines (`docs/machine-dock.md`, stage 2), for the partition image
 /// `image`: its panel, its guard, its app, and a pretend massage table in the machine's place, each
 /// an address space of its own from `image`, in a domain of its own, which the domain schedule runs
-/// in that order ([`BRAIN_TICKS`]). The panel alone holds the serial port. The panel, the guard
-/// and the table can read a clock, and the app has none. Every other thing they share is a page of
-/// RAM, or eleven for what the app may read of a person, which one of them maps to be written and
-/// one to be read: `firmware/menu`'s `parts` says what each holds. A part's diary is a page no
+/// in that order ([`BRAIN_TICKS`]). The panel alone holds the serial port. The panel, the guard and
+/// the table can read a clock, and the app has none. On the board the guard can write it too, since
+/// its driver there starts it ([`Places::clock_written`]). Every other thing they share is a page
+/// of RAM, or eleven for what the app may read of a person, which one of them maps to be written
+/// and one to be read: `firmware/menu`'s `parts` says what each holds. A part's diary is a page no
 /// other maps. No thread has a capability in its CNode, nor a fault endpoint: a fault stops it.
 pub fn brain(
     image: &Image,
     sizes: &Sizes,
+    places: &Places,
     app: BrainApp,
 ) -> Result<(InputSpec, BrainLayout), String> {
     let mut b = Builder {
         objects: Vec::new(),
     };
     let uart = b.frame("uart", Some(UART_PADDR), no_fill());
-    let clock = b.frame("clock", Some(RTC_PADDR), no_fill());
+    let clock = b.frame("clock", Some(places.clock), no_fill());
     let [order, wheel, shown, look, said, answer, ask, canvas] = [
         "order", "wheel", "shown", "look", "said", "answer", "ask", "canvas",
     ]
@@ -1809,7 +1812,7 @@ pub fn brain(
     let parts = ["panel_", "guard_", "app_", "table_"];
     let mut diaries = Vec::new();
     for (prefix, at) in parts.iter().zip(0..) {
-        let paddr = Some(BRAIN_DIARIES + at * PAGE);
+        let paddr = Some(places.a_page + at * PAGE);
         diaries.push(b.frame(format!("{prefix}diary"), paddr, no_fill()));
     }
 
@@ -1831,9 +1834,9 @@ pub fn brain(
             .zip(&person)
             .map(move |(place, &frame)| (place, page(frame, write)))
     };
-    let read_clock = || Extra {
+    let clock_page = |write| Extra {
         frame: clock,
-        write: false,
+        write,
         cached: false,
     };
     let mut panel_pages = placed(vec![
@@ -1869,9 +1872,9 @@ pub fn brain(
         (abi::table::DIARY, page(diaries[3], true)),
     ])?;
     // What is told in a4 is the last of a partition's.
-    for pages in [&mut panel_pages, &mut guard_pages, &mut table_pages] {
-        pages.push(read_clock());
-    }
+    panel_pages.push(clock_page(false));
+    guard_pages.push(clock_page(places.clock_written));
+    table_pages.push(clock_page(false));
     if app == BrainApp::Reaches {
         app_pages.push(page(said, true));
     }
@@ -1925,7 +1928,7 @@ pub fn brain(
                     let (page, probe) = match at {
                         BrainTries::Look => (Some(0), 0),
                         BrainTries::Port => (None, uart_at),
-                        BrainTries::Clock => (None, KERNEL_WINDOW + RTC_PADDR),
+                        BrainTries::Clock => (None, KERNEL_WINDOW + places.clock),
                         BrainTries::Nowhere => (None, 0),
                     };
                     Thread {
@@ -1975,7 +1978,7 @@ pub fn brain(
             at: match tries {
                 BrainTries::Look => app_at[0],
                 BrainTries::Port => uart_at,
-                BrainTries::Clock => KERNEL_WINDOW + RTC_PADDR,
+                BrainTries::Clock => KERNEL_WINDOW + places.clock,
                 BrainTries::Nowhere => 0,
             },
         })
