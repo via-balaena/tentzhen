@@ -1,11 +1,14 @@
 //! Warmth: both pads grow warmer and lie on one place after another, down the back and up again.
 //! And how warm all else is kept, which goes on beside the other apps.
 
+use core::task::{Poll, ready};
+
 use tentzhen_massage_parts::{HANDS, HandWanted, Tool};
 
 use crate::both::{self, Refusal, Refused, SIDES};
+use crate::finder::{Finder, Ways};
 use crate::hand::Goal;
-use crate::strokes::Lane;
+use crate::strokes::{Lane, NEAREST};
 use crate::{DOZES, Sees, TURN};
 
 /// How warm the table and the lotion are kept, in thousandths of a degree, and a tool that isn't
@@ -34,6 +37,7 @@ const WAYS: u32 = 2;
 pub struct Warmth {
     /// Where the places are. `None` until it has looked for them.
     lane: Option<Lane>,
+    finder: Finder,
     /// Whether they go up, which place it is from the end they began at, and how many ways they
     /// have gone.
     up: bool,
@@ -56,6 +60,7 @@ impl Warmth {
     pub const fn new() -> Self {
         Self {
             lane: None,
+            finder: Finder::new(),
             up: false,
             place: 0,
             ways: 0,
@@ -89,7 +94,7 @@ impl Warmth {
 
     /// Where both hands are to be now, or `None` once it is over.
     pub fn turn(&mut self, sees: &Sees) -> Option<[HandWanted; HANDS]> {
-        match self.refused.turn(sees) {
+        match self.refused.turn(sees, self.lane.is_none()) {
             Refusal::Begins => self.looks_again(sees),
             Refusal::Enough => self.goes_on(),
             Refusal::Goes | Refusal::None => {}
@@ -97,8 +102,8 @@ impl Warmth {
         if self.ways >= WAYS {
             return None;
         }
-        if self.lane.is_none() {
-            self.finds(sees);
+        if self.looks(sees).is_pending() {
+            return Some(self.warms(sees, both::rest(sees)));
         }
         // Nobody lies there without a place for a pad.
         let lane = self.lane?;
@@ -116,17 +121,21 @@ impl Warmth {
                 self.goes_on();
             }
         }
+        Some(self.warms(sees, both::come(sees, &goals)))
+    }
+
+    /// The same with the pads a little warmer than they were.
+    fn warms(&mut self, sees: &Sees, mut hands: [HandWanted; HANDS]) -> [HandWanted; HANDS] {
         let most = if sees.awake_for <= DOZES {
             ASLEEP
         } else {
             WARMEST
         };
         self.warm = (self.warm + GROWS).min(most);
-        let mut wanted = both::come(sees, &goals);
-        for hand in &mut wanted {
+        for hand in &mut hands {
             hand.warmth = self.warm;
         }
-        Some(wanted)
+        hands
     }
 
     /// How long they lie at each, each time: at the far end once, and at the others twice.
@@ -134,19 +143,26 @@ impl Warmth {
         (ALL / (WAYS * lane.places(APART) - 1)).min(LONGEST)
     }
 
-    /// The longest way there is, from the end that the hands are nearer to.
-    fn finds(&mut self, sees: &Sees) {
-        self.lane = Lane::longest(sees.map, Tool::Broad, LIES);
-        if let Some(lane) = self.lane {
-            let at = sees.along(0);
-            self.up = at - lane.along.0 < lane.along.1 - at;
+    /// Looks on for the longest way there is, if it has none, to go from the end that the hands are
+    /// nearer to.
+    pub fn looks(&mut self, sees: &Sees) -> Poll<()> {
+        if self.lane.is_none() {
+            self.finder.turn(sees.map);
+            let ways = Ways::from(Tool::Broad, LIES, NEAREST);
+            self.lane = ready!(self.finder.longest(sees.map, 0, ways));
+            if let Some(lane) = self.lane {
+                let at = sees.along(0);
+                self.up = at - lane.along.0 < lane.along.1 - at;
+            }
+            (self.place, self.lain) = (0, 0);
         }
-        (self.place, self.lain) = (0, 0);
+        Poll::Ready(())
     }
 
     fn looks_again(&mut self, sees: &Sees) {
-        if self.lane != Lane::longest(sees.map, Tool::Broad, LIES) {
-            self.finds(sees);
+        let bears = |lane: Lane| lane.bears(sees.map, Tool::Broad, LIES);
+        if !self.lane.is_some_and(bears) {
+            (self.lane, self.finder) = (None, Finder::new());
         }
     }
 

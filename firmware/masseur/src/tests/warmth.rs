@@ -345,6 +345,7 @@ fn warmth_that_is_always_refused_ends() {
         refused: Some(Rule::Heat),
         ..all.sees()
     };
+    while warmth.looks(&sees).is_pending() {}
     let mut ms = 0;
     while warmth.turn(&sees).is_some() {
         ms += TURN;
@@ -578,18 +579,33 @@ fn short_refusals_do_not_add_up() {
     };
     let mut refused = Refused::new();
     for _ in 0..5 {
-        assert_eq!(refused.turn(&refuses(Some(Rule::Where))), Refusal::Begins);
+        assert_eq!(
+            refused.turn(&refuses(Some(Rule::Where)), false),
+            Refusal::Begins
+        );
         for _ in 0..1_000 / TURN {
-            assert_eq!(refused.turn(&refuses(Some(Rule::Where))), Refusal::Goes);
+            assert_eq!(
+                refused.turn(&refuses(Some(Rule::Where)), false),
+                Refusal::Goes
+            );
         }
-        assert_eq!(refused.turn(&refuses(None)), Refusal::None);
+        assert_eq!(refused.turn(&refuses(None), false), Refusal::None);
     }
-    let turns = (0..).take_while(|_| refused.turn(&refuses(Some(Rule::Where))) != Refusal::Enough);
+    // What is refused while an app looks for its way says nothing of the way.
+    for _ in 0..9 {
+        assert_eq!(
+            refused.turn(&refuses(Some(Rule::Where)), true),
+            Refusal::None
+        );
+        assert_eq!(refused.turn(&refuses(None), true), Refusal::None);
+    }
+    let turns =
+        (0..).take_while(|_| refused.turn(&refuses(Some(Rule::Where)), false) != Refusal::Enough);
     assert_eq!(turns.count() as u32 + 1, 1_500 / TURN);
     for _ in 0..2 {
         for time in 1..=9 {
-            assert_eq!(refused.turn(&refuses(None)), Refusal::None);
-            let says = refused.turn(&refuses(Some(Rule::Where)));
+            assert_eq!(refused.turn(&refuses(None), false), Refusal::None);
+            let says = refused.turn(&refuses(Some(Rule::Where)), false);
             let ninth = time == 9;
             assert_eq!(says == Refusal::Enough, ninth, "{time}");
             assert_eq!(says == Refusal::Begins, !ninth, "{time}");

@@ -423,6 +423,7 @@ fn cups_that_are_refused_end() {
     all.until_cups();
     for (always, took) in [(true, 4_488), (false, 624)] {
         let (mut cups, mut ms) = (Cups::new(), 0);
+        while cups.looks(&all.sees()).is_pending() {}
         while cups
             .turn(&Sees {
                 refused: (always || ms % (2 * TURN) == 0).then_some(Rule::Where),
@@ -621,6 +622,7 @@ fn a_place_that_has_had_a_lot_gets_none() {
             had,
             ..all.sees()
         };
+        while cups.looks(&sees).is_pending() {}
         cups.turn(&sees).expect("not over")
     };
     for (side, up, ms, goes) in [
@@ -673,12 +675,15 @@ fn they_begin_near_and_only_together() {
             felt: &felt,
             ..all.sees()
         };
-        Cups::new().turn(&sees).unwrap()[0].along.to
+        let mut cups = Cups::new();
+        while cups.looks(&sees).is_pending() {}
+        cups.turn(&sees).unwrap()[0].along.to
     };
     assert_eq!(begins(20_000), low);
     assert!(begins(150_000) > low + 100_000);
 
     let mut cups = Cups::new();
+    while cups.looks(&all.sees()).is_pending() {}
     let mut turn = |felt: &Felt| {
         let hands = cups.turn(&Sees { felt, ..all.sees() });
         hands.unwrap().map(|hand| !hand.vent)

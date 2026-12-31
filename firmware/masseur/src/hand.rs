@@ -43,20 +43,32 @@ pub const STEP: i32 = 10_000;
 /// if it is a cup. The guard judges the short way ahead of a hand, so this goes by short steps too,
 /// and so far beyond each.
 pub fn bears(map: &Map, tool: Tool, press: i32, way: &Area, beyond: i32) -> bool {
-    let moved = map.moved();
+    steps(way, beyond).all(|step| bears_at_once(map, tool, press, &step))
+}
+
+/// The short steps that a way is judged by.
+pub fn steps(way: &Area, beyond: i32) -> impl Iterator<Item = Area> + use<> {
+    let way = *way;
     let (from, to) = way.along;
-    let mut steps = (from..=(to - 1).max(from)).step_by(STEP.unsigned_abs() as usize);
-    steps.all(|from| {
-        let now = Area {
-            along: (from + moved.0, (from + beyond).min(to) + moved.0),
-            across: (way.across.0 + moved.1, way.across.1 + moved.1),
-        };
-        let most = map.most(&now, tool.reach());
-        most.is_some_and(|most| {
-            most.force >= press
-                && most.pressure >= pressure(press, tool.area())
-                && (most.cups || tool != Tool::Cup)
-        })
+    let steps = (from..=(to - 1).max(from)).step_by(STEP.unsigned_abs() as usize);
+    steps.map(move |from| Area {
+        along: (from, (from + beyond).min(to)),
+        ..way
+    })
+}
+
+/// The same for one step. Where a tool may press on a step it may on any part of it.
+pub fn bears_at_once(map: &Map, tool: Tool, press: i32, step: &Area) -> bool {
+    let moved = map.moved();
+    let now = Area {
+        along: (step.along.0 + moved.0, step.along.1 + moved.0),
+        across: (step.across.0 + moved.1, step.across.1 + moved.1),
+    };
+    let most = crate::most(map, &now, tool.reach());
+    most.is_some_and(|most| {
+        most.force >= press
+            && most.pressure >= pressure(press, tool.area())
+            && (most.cups || tool != Tool::Cup)
     })
 }
 

@@ -248,22 +248,28 @@ ask the guard, in a page.</p>
 <tr><td>Someone lies down, the hands look them over and press on them, and a key stops it: the table's run is off within a round of when the panel took the key, and both hands go to their places</td><td><code>tested</code></td><td><code>a_key_stops_the_brain_s_table_in_the_same_round_and_nobody_is_harmed</code></td></tr>
 <tr><td><strong>Takeover:</strong> the same with the app hostile from the moment its hands are on someone. It holds up no stop, and none of the judge's lines is crossed</td><td><code>tested</code></td><td><code>an_app_of_the_brain_s_that_is_taken_over_harms_nobody_and_can_t_hold_up_a_stop</code></td></tr>
 <tr><td><strong>Its control:</strong> when that app can also write the page the guard speaks to the machine by, the table goes on after a stop and lines are crossed</td><td><code>tested</code></td><td><code>an_app_that_can_write_the_guard_s_page_keeps_the_table_going</code></td></tr>
+<tr><td>On a processor half as fast, a massage with every app in it, cut short by the key for the next part every five seconds, goes on until both hands leave, and the app takes a turn for each of the guard's</td><td><code>tested</code></td><td><code>the_brain_s_app_keeps_up_on_a_processor_half_as_fast</code></td></tr>
 <tr><td>Writing a page it may only read, and reading the serial port, the clock and the processor's counter: the kernel stops each, and the debug kernel, on which this is run, reports it</td><td><code>tested</code></td><td><code>what_the_brain_s_taken_over_app_is_not_allowed_is_reported_stopped</code></td></tr>
 <tr><td>The description gives each page one part that writes it and one that reads it</td><td><code>tested</code></td><td><code>the_brain_is_four_partitions_and_each_page_has_one_that_writes_it</code></td></tr>
 </tbody></table>
 <p>What one run of each gave (2026-12-30; the tests hold bounds and not these figures):</p>
 <table><thead><tr><th>run</th><th>after a key</th><th>hardest press</th><th>judge's lines crossed</th></tr></thead><tbody>
 <tr><td>the brain</td><td>off in 8 ms</td><td>8.7 N</td><td>0</td></tr>
-<tr><td>taken over, 429,627 hostile turns</td><td>off in 8 ms</td><td>8.8 N</td><td>0</td></tr>
+<tr><td>taken over, 429,978 hostile turns</td><td>off in 8 ms</td><td>8.8 N</td><td>0</td></tr>
 <tr><td>the control</td><td>still on 5 s later</td><td>22 N</td><td>3</td></tr>
 </tbody></table>
 <p><strong>To run it,</strong> from <code>riscv-computer/</code>: <code>cargo xtask test brain</code>, then <code>brain-taken</code> and
-<code>brain-reached</code>. Each builds the system, types the keys itself and says what it saw.</p>
+<code>brain-reached</code>, and <code>cargo xtask keeps-up</code> for the slower processor. Each builds the system, types
+the keys itself and says what it saw.</p>
 <p><strong>What it doesn't show.</strong> The apps share one partition, so nothing keeps one app from another, and
 no app that was not started has been tried. No part was hung there. The slider and the plotter were
 not run there. The times are the schedule's, by QEMU's count of instructions at 2 ns each, and no
 real computer's; and how long a key takes to reach the panel is not in them. Each result is of one
-run with one person on the table, and one hostile app.</p>
+run with one person on the table, and one hostile app. How slow a processor may be is not known: at
+half the speed the massage goes on, and at a quarter of it the run was over before a hand was on
+anyone, with "the machine refused" on the screen (one run by hand, 2026-12-30). Why it ended so is
+<code>unknown</code>; the guard's turn took over six times its time there ("Open"). How fast the board is at
+this is <code>unknown</code> too.</p>
 <p><strong>What running it apart found,</strong> which one program on the Mac had not:</p>
 <ul>
 <li><strong>The pages were too slow.</strong> Written out a byte at a time and then copied, what the guard lets the
@@ -277,7 +283,14 @@ seconds ahead, and the guard ended the run. The three that share it now read bot
 high one is the same twice (<code>a_time_is_right_wherever_another_reads_the_clock_meanwhile</code>).</li>
 <li><strong>The app's stack overflowed,</strong> by reading the person's map as a value. It is read in place now,
 and each stack has as many pages with nothing in them below it, so that an overflow is a fault.</li>
-<li><strong>The app thinks too long at once</strong> ("Open", "The app's long turns"). This one is not fixed.</li>
+<li><strong>The app thought for too long at once.</strong> To find where its hands may go, the massage judged every
+way along the back in one turn, for four or five rounds, and on a processor half as fast for so
+long that the machine stopped by itself, as it should when an app is silent. Now it judges five
+ways a turn while the hands rest, and begins as they rest anyway from one app to the next
+(<code>firmware/masseur/src/finder.rs</code>). It finds the same ways as before
+(<code>a_step_judged_once_says_what_it_said_three_times</code>), with a tenth of the work in a turn at the
+most (<code>no_turn_of_the_app_s_is_long</code>). With the old search put back, the run on the slower
+processor fails (by hand, the same day).</li>
 </ul>
 <h2 id="is-the-docks-language-just-rust">Is the dock's language just Rust?</h2>
 <p>Jon asked, 2026-12-28. The types are: one crate, with no standard library, holds the six messages,
@@ -361,15 +374,9 @@ first (Wikipedia, "SAE J1772"; the standard was not read). Which connector is no
 whether it carries the brain's power.</li>
 <li><strong>Starting by itself (later).</strong> Today the Mac loads the board's RAM each time. A brain that is
 carried has to start from its own storage.</li>
-<li><strong>The app's long turns (before stage 3).</strong> To find where its hands may go, the massage tries every
-way along the back in one turn. The first such turn took four or five rounds on QEMU, 48 to 60 ms
-of the 100 that a target holds. With QEMU's processor at half the speed it took more than the 100,
-and the machine stopped by itself, as it should when an app is silent. Timed on a Mac, a whole
-massage had more of them, the longest 50 times a usual turn. (All seen 2026-12-30 by hand; no test
-holds it.) How fast the board is at this is <code>unknown</code>. The search is to be spread over many turns.</li>
-<li><strong>The guard's time (stage 3).</strong> Its longest turn on QEMU was 0.9 ms of its 2, and 1.7 at half the
-speed (the same day, by hand). In every round it writes all that the app may read of the person
-again, over 10,000 words.</li>
+<li><strong>The guard's time (stage 3).</strong> Its longest turn on QEMU was 0.9 ms of its 2, 1.7 at half the
+speed, and 13 at a quarter of it, where the schedule cuts it in pieces (2026-12-30, by hand). In
+every round it writes all that the app may read of the person again, over 10,000 words.</li>
 <li><strong>The next machine (stage 2).</strong> A massage table, as a pretend one, since this brain is for
 machines a person is with (<a href="../massage-table/index.html"><code>massage-table.md</code></a>, a draft). It asks more of the dock than the slider
 and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine

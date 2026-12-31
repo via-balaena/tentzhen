@@ -101,6 +101,7 @@ pub struct Lines {
     pub middle: i32,
 }
 
+#[derive(Clone)]
 pub struct Map {
     /// How high each patch is, once it is seen.
     high: [[Option<i32>; COLUMNS]; ROWS],
@@ -274,6 +275,11 @@ impl Map {
         for (row, column) in touching(here) {
             self.kept_off[row][column] = true;
         }
+    }
+
+    /// How many patches are kept off. It never gets less, so it says whether any was added.
+    pub fn kept_off(&self) -> usize {
+        self.kept_off.iter().flatten().filter(|off| **off).count()
     }
 
     /// Takes over what was kept off on the map before, of the same person, who has moved this far

@@ -7214,6 +7214,27 @@ fn a_key_stops_the_brain_s_table_in_the_same_round_and_nobody_is_harmed() {
     had_time_and_room(&seen.diaries);
 }
 
+/// On a processor half as fast, a massage with every app in it goes on until both hands leave, cut
+/// short by the key for the next part every five seconds, and the app takes a turn for each of the
+/// guard's. An app that is silent for longer than a target holds has its run end before that, and
+/// one that takes longer than a round misses a turn.
+#[test]
+#[ignore = "builds seL4 and boots QEMU (tools in README.md): cargo test -p xtask -- --ignored"]
+fn the_brain_s_app_keeps_up_on_a_processor_half_as_fast() {
+    let kept = brain::keeps_up().unwrap();
+    let all = [
+        "cups",
+        "kneading",
+        "knots",
+        "long strokes",
+        "lotion",
+        "warmth",
+    ];
+    assert!(all.iter().all(|app| kept.apps.contains(*app)), "{kept:?}");
+    let (guard, app) = kept.turns();
+    assert!(guard > 5_000 && guard.abs_diff(app) <= 1, "{guard} {app}");
+}
+
 /// Its Takeover: the app is taken over while its hands press on someone, and then asks for whatever
 /// might do harm, thousands of times a second. A key 5 seconds later stops the table in the same
 /// round as it does without, and nobody is harmed.

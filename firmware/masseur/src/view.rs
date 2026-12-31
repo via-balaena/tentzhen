@@ -72,7 +72,7 @@ fn skin(sees: &Sees, along: i32, across: i32) -> u8 {
     if lies.is_none_or(|high| high <= LYING) {
         return BARE;
     }
-    if sees.map.most(&here, 0).is_none() {
+    if crate::most(sees.map, &here, 0).is_none() {
         return KEPT_OFF;
     }
     let moved = sees.map.moved();

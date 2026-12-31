@@ -37,7 +37,7 @@ cargo xtask debug                   # the same on a debug kernel, where the init
                                     # endpoint and notification capabilities
 cargo xtask run                     # boot it in this terminal (Ctrl-A, then X, quits)
 cargo test -p xtask -- --ignored    # the QEMU runs, step 0's four, step 1's two, the pump
-                                    # guard's eight and the brain's five, as tests,
+                                    # guard's eight and the brain's six, as tests,
                                     # the three kernels' whole configurations compared, the
                                     # board's kernel against seL4's own for the Star64, step
                                     # 0's, step 1's and the guard's images for the board, the

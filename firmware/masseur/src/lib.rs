@@ -9,6 +9,7 @@
 //! - [`cups`]: a cup on each side of the spine, that draws slowly, holds, and lets go slowly;
 //! - [`lotion`]: warm lotion, spread along one side and then the other;
 //! - [`warmth`]: warm pads that lie on one place after another, and how warm all is kept;
+//! - [`finder`]: where the hands may go, looked for a few ways a turn;
 //! - [`both`]: how both hands come to where they are to be, one always on them;
 //! - [`hand`]: how a hand gets a tool on, warms it, comes down softly, and leaves;
 //! - [`view`]: the back seen from above, for a screen.
@@ -23,6 +24,7 @@
 pub mod both;
 pub mod conductor;
 pub mod cups;
+pub mod finder;
 pub mod hand;
 pub mod kneading;
 pub mod knots;
@@ -34,7 +36,7 @@ pub mod warmth;
 use tentzhen_massage_parts::Felt;
 use tentzhen_touch::had::Account;
 use tentzhen_touch::keeper::{Holds, Rule};
-use tentzhen_touch::map::{Area, Map};
+use tentzhen_touch::map::{Area, Map, Most};
 
 /// How long a turn is, in milliseconds.
 pub const TURN: u32 = 12;
@@ -79,6 +81,14 @@ impl Sees<'_> {
             across: (across, across),
         }
     }
+}
+
+/// What may be done at a place at the most, for a tool that reaches so far ([`Map::most`]). Nearly
+/// all that a long turn does is this, so the tests count it.
+fn most(map: &Map, place: &Area, reach: i32) -> Option<Most> {
+    #[cfg(test)]
+    tests::finder::judges(place, reach);
+    map.most(place, reach)
 }
 
 #[cfg(test)]

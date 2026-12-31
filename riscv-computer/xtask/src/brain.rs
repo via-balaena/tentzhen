@@ -12,6 +12,7 @@
 //! table's word of when its run was off less the panel's of when it wanted that. It is the
 //! schedule's to say, and not how fast any real computer is.
 
+use std::collections::BTreeSet;
 use std::ffi::OsString;
 use std::fmt;
 use std::fs::{self, File};
@@ -21,7 +22,7 @@ use std::process::Stdio;
 use std::time::{Duration, Instant};
 
 use tentzhen_menu::outside::{AppDiary, TableDiary};
-use tentzhen_menu::panel::{CLEAN, PICK, RIGHT};
+use tentzhen_menu::panel::{CLEAN, CUPS, NEXT, PICK, RIGHT};
 use tentzhen_menu::parts::{PanelDiary, Turns};
 use tentzhen_menu::screen::{HEIGHT, WIDTH};
 use tentzhen_ninep::page::Words;
@@ -32,11 +33,10 @@ use crate::guard::{self, Conversation, last_before_threads, run_and_log, whole_l
 use crate::{Built, Env, Kernel, Result, System};
 
 /// What QEMU is told of time: two nanoseconds for each instruction, and its Goldfish clock reads
-/// that time and not this computer's, as in step 3's runs ([`crate::turns::QEMU_TIME`]). At four or
-/// eight, a processor two or four times slower, the massage's first turn with the person's map
-/// takes longer than a target holds, so the machine ends the run itself (2026-12-30;
-/// `docs/machine-dock.md`, "Open").
+/// that time and not this computer's, as in step 3's runs ([`crate::turns::QEMU_TIME`]).
 pub const QEMU_TIME: [&str; 4] = ["-icount", "shift=1", "-rtc", "clock=vm"];
+/// The same for a processor half as fast: four nanoseconds.
+pub const HALF_AS_FAST: [&str; 4] = ["-icount", "shift=2", "-rtc", "clock=vm"];
 
 /// Where QEMU's `virt` has its memory: the address of its first byte (`hw/riscv/virt.c`,
 /// `VIRT_DRAM`).
@@ -50,7 +50,7 @@ const WITHIN: Duration = Duration::from_secs(120);
 
 /// QEMU's arguments: the guard's runs', with its memory in the file `ram`, which this tool reads,
 /// and its time the count of instructions.
-fn qemu_args(built: &Built, ram: &Path) -> Vec<OsString> {
+fn qemu_args(built: &Built, ram: &Path, time: [&str; 4]) -> Vec<OsString> {
     let mut args = guard::qemu_args(built);
     let at = args.iter().position(|a| a == "virt").expect("the machine");
     args[at] = "virt,memory-backend=ram".into();
@@ -60,7 +60,7 @@ fn qemu_args(built: &Built, ram: &Path) -> Vec<OsString> {
     ));
     memory.push(ram);
     args.extend(["-object".into(), memory]);
-    args.extend(QEMU_TIME.map(OsString::from));
+    args.extend(time.map(OsString::from));
     args
 }
 
@@ -223,8 +223,15 @@ pub struct Sitting {
 }
 
 impl Sitting {
-    fn start(env: &Env, built: &Built, kernel: Kernel) -> Result<Self> {
-        let ram_path = built.dir.join("ram");
+    /// Two runs of one system may go on at once, so each has a `name` for its files.
+    fn start(
+        env: &Env,
+        built: &Built,
+        kernel: Kernel,
+        name: &str,
+        time: [&str; 4],
+    ) -> Result<Self> {
+        let ram_path = built.dir.join(format!("{name}.ram"));
         // A new one, all nothing, which QEMU gives its size.
         let ram = File::options()
             .read(true)
@@ -235,14 +242,14 @@ impl Sitting {
             .map_err(|e| format!("{}: {e}", ram_path.display()))?;
         let mut child = env
             .command("qemu-system-riscv64")
-            .args(qemu_args(built, &ram_path))
+            .args(qemu_args(built, &ram_path, time))
             .stdin(Stdio::piped())
             .stdout(Stdio::piped())
             .stderr(Stdio::inherit())
             .spawn()
             .map_err(|e| format!("qemu-system-riscv64: {e}"))?;
         let (to, from) = (child.stdin.take().unwrap(), child.stdout.take().unwrap());
-        let log = built.dir.join("brain.raw");
+        let log = built.dir.join(format!("{name}.raw"));
         Ok(Self {
             port: Conversation::over(Some(child), to, from, kernel, log),
             ram,
@@ -311,7 +318,8 @@ impl Sitting {
     }
 
     /// From the start to where hands press on someone, by keys alone, each on what the screen says.
-    fn sits_down(&mut self) -> Result<()> {
+    /// A helper says yes to `cups` too, or not.
+    fn sits_down(&mut self, cups: bool) -> Result<()> {
         self.until("every part takes turns", 10_000, |s| {
             let d = &s.diaries;
             d.panel.is_some() && d.guard.is_some() && d.table.is_some()
@@ -325,6 +333,11 @@ impl Sitting {
         self.until("the tools are clean", 2_000, |s| {
             s.terminal.says("every tool is clean") && !s.terminal.says("c every tool is clean")
         })?;
+        if cups {
+            self.pass(700)?;
+            self.key(CUPS)?;
+            self.pass(700)?;
+        }
         self.key(PICK[0])?;
         self.until("it runs", 2_000, |s| s.diaries.runs())?;
         self.until("a helper checks the map", 80_000, |s| {
@@ -336,6 +349,15 @@ impl Sitting {
             self.key(RIGHT)?;
         }
         self.until("a hand presses on them", 60_000, |s| s.diaries.pressed())
+    }
+
+    /// The smaller app that has the hands and what it does, as the massage has them in the row
+    /// under its picture.
+    fn app(&self) -> Option<(String, String)> {
+        let rows = self.terminal.rows();
+        let row = rows.iter().rfind(|row| row.starts_with("app|"))?;
+        let (app, part) = row.strip_prefix("app|")?.trim_start().split_once("  ")?;
+        Some((app.to_string(), part.trim_start().to_string()))
     }
 
     /// Whether the panel wants an app to run.
@@ -447,7 +469,7 @@ impl Seen {
 pub fn check(system: System) -> Result<Seen> {
     let kernel = Kernel::Verified;
     let (env, built) = guard::built(kernel, system)?;
-    let mut s = Sitting::start(&env, &built, kernel)?;
+    let mut s = Sitting::start(&env, &built, kernel, "brain", QEMU_TIME)?;
     let mut seen = Err("nothing was seen".into());
     let went = worked(&mut s, system).map(|what| seen = Ok(what));
     s.end(went)?;
@@ -455,7 +477,7 @@ pub fn check(system: System) -> Result<Seen> {
 }
 
 fn worked(s: &mut Sitting, system: System) -> Result<Seen> {
-    s.sits_down()?;
+    s.sits_down(false)?;
     if system != System::Brain {
         s.until("the app is taken over", 60_000, |s| s.diaries.wild() > 0)?;
     }
@@ -493,6 +515,74 @@ fn worked(s: &mut Sitting, system: System) -> Result<Seen> {
     })
 }
 
+/// What the massage's last part says at its end.
+const LEAVE: &str = "both hands leave";
+
+/// How often the person says "go on to the next part" in [`keeps_up`], in milliseconds.
+const NEXTS: u64 = 5_000;
+
+/// What the brain did on a processor half as fast ([`keeps_up`]).
+#[derive(Clone, Debug)]
+pub struct Kept {
+    /// The apps that the screen named.
+    pub apps: BTreeSet<String>,
+    pub diaries: Diaries,
+}
+
+impl Kept {
+    /// How many of the guard's turns there were, and how many the app took. It takes one for each
+    /// that it finds, so one that goes on for a round too long leaves it a turn behind for good.
+    pub fn turns(&self) -> (u32, u32) {
+        let guard = self.diaries.guard.map_or(0, |guard| guard.turns);
+        (guard, self.diaries.app.map_or(0, |app| app.turns))
+    }
+
+    pub fn lines(&self) -> Vec<String> {
+        let apps: Vec<&str> = self.apps.iter().map(String::as_str).collect();
+        let (guard, app) = self.turns();
+        vec![
+            format!(
+                "the massage went on to its end, through {}",
+                apps.join(", ")
+            ),
+            format!("the guard's turns: {guard}; the app's: {app}"),
+        ]
+    }
+}
+
+/// The brain on a processor half as fast, through a whole massage with every app in it, cut short:
+/// the person says "go on to the next part" every five seconds. The run is to go on until both
+/// hands leave. The machine ends it sooner if the app is silent for longer than a target holds.
+pub fn keeps_up() -> Result<Kept> {
+    let kernel = Kernel::Verified;
+    let (env, built) = guard::built(kernel, System::Brain)?;
+    let mut s = Sitting::start(&env, &built, kernel, "keeps-up", HALF_AS_FAST)?;
+    let (mut apps, mut last) = (BTreeSet::new(), String::new());
+    let went = s.sits_down(true).and_then(|()| {
+        while s.diaries.runs() {
+            if let Some((app, part)) = s.app() {
+                apps.insert(app);
+                last = part;
+            }
+            s.key(NEXT)?;
+            s.pass(NEXTS)?;
+        }
+        if !last.ends_with(LEAVE) {
+            return Err(format!("the run was over at {last:?}\n{s}"));
+        }
+        if s.diaries.table.is_none_or(|table| table.harms != 0) {
+            return Err(format!("someone was harmed\n{s}"));
+        }
+        Ok(())
+    });
+    // Read once more when nothing writes any longer, so that the two counts are of one moment.
+    let ram = s.ram.try_clone().map_err(|e| e.to_string())?;
+    let mut diaries = s.diaries;
+    s.end(went)?;
+    diaries.look(&ram);
+    Ok(Kept { apps, diaries })
+}
+
 /// On the debug kernel, which reports a fault that no handler takes: every part takes turns for
 /// three seconds, and no fault is reported but, in the Takeover, each try that is to be stopped
 /// ([`guard::reports`]). The panel's screen comes down the same line, and the kernel's text goes in
@@ -507,7 +597,7 @@ pub fn faults(system: System) -> Result<()> {
     let (env, built) = guard::built(kernel, system)?;
     let (image, elf) = crate::partition_in(&built.dir, system)?;
     let (_, layout) = tentzhen_system::brain(&image, &Sizes::new(false), app)?;
-    let mut s = Sitting::start(&env, &built, kernel)?;
+    let mut s = Sitting::start(&env, &built, kernel, "brain", QEMU_TIME)?;
     let went = s.until("every part takes turns", 10_000, |s| {
         let d = &s.diaries;
         d.panel.is_some() && d.guard.is_some() && d.app.is_some() && d.table.is_some()

@@ -50,6 +50,9 @@ const USAGE: &str = "usage: cargo xtask <command>
            to report each of b's five reads of a's pages stopped, and each of its counter
            reads refused; step3's timekeeper is to measure the same, and step4's clients to
            say the same, and nothing else is to be printed once the threads run
+  keeps-up the brain on QEMU with a processor half as fast as in its other runs, through a
+           massage with every app in it, cut short by the key for the next part every five
+           seconds: it is to go on until both hands leave; whatever system is named
   well     the pump guard's stage 1 on QEMU with the simulated well as its controller
            (crates/well), through a pump start and a stop, and then silent: the pump side's
            reads, and no other byte on the port; whatever system is named
@@ -185,6 +188,7 @@ fn main() -> ExitCode {
             xtask::brain::check(system).map(|seen| print(&seen.lines()))
         }
         "debug" if system.is_the_brain_s() => xtask::brain::faults(system),
+        "keeps-up" => xtask::brain::keeps_up().map(|kept| print(&kept.lines())),
         "test" => xtask::build_and_boot(Kernel::Verified, system).map(|lines| print(&lines)),
         "control" => xtask::build_and_boot(Kernel::WithFpu, system).map(|lines| print(&lines)),
         "debug" => xtask::build_and_boot(Kernel::Debug, system).map(|lines| print(&lines)),

@@ -127,7 +127,12 @@ impl Refused {
         Self { ms: 0, times: 0 }
     }
 
-    pub fn turn(&mut self, sees: &Sees) -> Refusal {
+    /// While the app `looks` for its way the hands only rest, and what is refused then says nothing
+    /// of the way that it will ask for.
+    pub fn turn(&mut self, sees: &Sees, looks: bool) -> Refusal {
+        if looks {
+            return Refusal::None;
+        }
         if sees.refused.is_none() {
             self.ms = 0;
             return Refusal::None;

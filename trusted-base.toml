@@ -344,7 +344,7 @@ code = [
     "firmware/touch/src/session.rs",
     "firmware/massage-parts/src/lib.rs",
 ]
-lines = 1955
+lines = 1959
 
 [[entry]]
 id = "verus"
@@ -450,7 +450,7 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
 ]
-lines = 5182
+lines = 5257
 
 [[entry]]
 id = "board-firmware"
@@ -549,6 +549,7 @@ code = [
     "firmware/masseur/src/both.rs",
     "firmware/masseur/src/conductor.rs",
     "firmware/masseur/src/cups.rs",
+    "firmware/masseur/src/finder.rs",
     "firmware/masseur/src/hand.rs",
     "firmware/masseur/src/kneading.rs",
     "firmware/masseur/src/knots.rs",
@@ -562,6 +563,6 @@ code = [
 ]
 
 [count]
-unproved = 20374
+unproved = 20453
 proved = 457
 proof = 2445

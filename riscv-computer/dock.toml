@@ -1250,5 +1250,21 @@ id = "menu-partitions"
 says = "On seL4, each app has a partition of its own with its own pages and nothing else, an app that was not started asks, before and after, and nothing reaches the machine, and each part stopped alone stops the machine."
 
 [[stage.claim]]
+id = "brain-keeps-up"
+says = "On QEMU with a processor half as fast as in the runs above, 4 ns for each instruction, a massage with all six of its apps goes on until both hands leave, cut short by the key for the next part every five seconds, and none of the judge's lines is crossed. The app takes a turn for each of the guard's, so none of its turns goes on for a round too long. One run, of one person's massage. A real processor's speed is not in it."
+test = "xtask the_brain_s_app_keeps_up_on_a_processor_half_as_fast"
+
+[[stage.claim]]
 id = "brain-short-turns"
-says = "Every turn of an app's is short enough that the machine doesn't stop for want of an ask, on a processor half as fast as the runs' too."
+says = "On the Mac: in no turn of a whole massage does the app judge more than 13,000 patches of the map, for 20 people, half of them with cups, and half who say \"not here\" in each app that lasts for 20 seconds. When every way for the long strokes was judged in one turn, that turn had more than ten times as many for each of them. What else a turn does is not counted."
+test = "tentzhen-masseur no_turn_of_the_app_s_is_long"
+
+[[stage.claim]]
+id = "massage-ways"
+says = "Looked for a few ways a turn, and with each step judged once, the ways that the hands may go are those that judging them all at once gave: for every tool and press that the apps look for, for 20 people as they are and with one, two and three places kept off."
+test = "tentzhen-masseur a_step_judged_once_says_what_it_said_three_times"
+
+[[stage.claim]]
+id = "massage-ways-anew"
+says = "When a place is kept off while the app is still looking, in any turn of the look, what it finds for the long strokes is what it would have found with the place kept off from the start. Tried on four people, one place in each turn."
+test = "tentzhen-masseur a_look_that_the_map_changes_under_begins_anew"
