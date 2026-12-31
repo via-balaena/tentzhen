@@ -158,9 +158,10 @@ jobs:
         run: |
           cargo build -p tentzhen-menu -p tentzhen-massage -p tentzhen-touch -p tentzhen-masseur \
             --target riscv64imac-unknown-none-elf --locked
-      # The line adapter is for a Raspberry Pi Pico 2 W's RISC-V cores, in a workspace of its own
-      # (docs/machine-dock.md, "A Pico 2 W as the adapter"). Nothing here runs it.
-      - name: The line adapter builds for the RP2350's RISC-V cores
+      # The line adapter and the machine's end are for a Raspberry Pi Pico 2 W's RISC-V cores, in a
+      # workspace of their own (docs/machine-dock.md, "A Pico 2 W as the adapter" and "The machine's
+      # end, with lights"). Nothing here runs them.
+      - name: The Pico's programs build for the RP2350's RISC-V cores
         run: |
           cd pico
           cargo fmt --check

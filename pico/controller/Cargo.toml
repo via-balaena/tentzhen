@@ -1,0 +1,17 @@
+[package]
+name = "controller"
+version = "0.0.0"
+description = "Tentzhen's first real machine's end on a Raspberry Pi Pico 2 W: a slider with a pump whose motors are lights, on a serial line to the brain, with the radio off"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# As the line adapter's, with no USB: the brain's line is all it speaks on. No driver of the
+# radio's is to be here, and a test holds the list as it is (tentzhen-repo,
+# `the_controller_has_no_radio_in_it`).
+[dependencies]
+embedded-hal = "=1.0.0"
+nb = "=1.1.0"
+rp235x-hal = { version = "=0.4.0", features = ["rt", "critical-section-impl"] }
+tentzhen-controller = { path = "../../firmware/controller" }

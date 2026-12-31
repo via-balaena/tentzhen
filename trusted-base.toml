@@ -351,6 +351,26 @@ code = [
 lines = 603
 
 [[entry]]
+id = "controller"
+assumes = """
+The first real machine's end, ours, which nothing proves (firmware/controller, pico/controller; \
+docs/machine-dock.md, "The machine's end, with lights"), and the chip's library it is built on, \
+rp235x-hal: that a light is on only when the dock's rules gave it something to drive to in that turn, \
+that it sees the button and the plug however short they were, that its time goes at its rate, that its \
+number is new at each power-up, and that the watchdog turns the pins off when nobody sets it. The \
+first part's tests run on a computer, on a made-up chip. What is in pico/ is built and has never run: \
+that the chip does as the made-up one, with its two clocks apart and its pins off after the watchdog, \
+is read in the RP2350's datasheet. The stop button cuts what the lights share by itself, and rests on \
+none of this."""
+code = [
+    "firmware/controller/src/lib.rs",
+    "firmware/controller/src/slider.rs",
+    "pico/controller/src/main.rs",
+    "pico/controller/build.rs",
+]
+lines = 401
+
+[[entry]]
 id = "touch-rules"
 assumes = """
 The guard's rules for a machine that touches people, ours, which nothing proves (firmware/touch; \
@@ -606,6 +626,6 @@ code = [
 ]
 
 [count]
-unproved = 23411
+unproved = 23812
 proved = 457
 proof = 2445

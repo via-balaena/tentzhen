@@ -1478,7 +1478,8 @@ mod tests {
                     "firmware/enforcer/Cargo.toml",
                     "riscv-computer/Cargo.toml",
                     "riscv-computer/step0/Cargo.toml",
-                    "pico/line-adapter/Cargo.toml"
+                    "pico/line-adapter/Cargo.toml",
+                    "pico/controller/Cargo.toml"
                 ]
                 .iter()
                 .all(|want| found.iter().any(|(at, _)| at == want)),
@@ -3078,33 +3079,25 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         }
     }
 
-    /// docs/machine-dock.md, "A Pico 2 W as the adapter": the adapter's radio stays off. Its
-    /// program drives the pin that feeds the radio's switches low before it does anything else, and
-    /// after that only reads it. It names none of the radio's other pins, brings in no other file's
-    /// bytes, has no unsafe code but the attribute that places what the boot ROM reads, and depends
-    /// on no driver of the radio's. The radio's chip starts only with a program of its own, and the
-    /// linker gives ours less room than that takes. The gate builds it from the lockfile read here.
-    /// Not seen: what the chip's library writes to a pin by itself.
-    #[test]
-    fn the_line_adapter_has_no_radio_in_it() {
-        for (dir, on) in [
-            (
-                "pico/line-adapter",
-                vec![
-                    "embedded-hal",
-                    "nb",
-                    "rp235x-hal",
-                    "tentzhen-line-adapter",
-                    "usb-device",
-                ],
-            ),
-            ("firmware/line-adapter", vec!["usb-device", "usbd-serial"]),
-        ] {
-            assert_eq!(dependencies_of(dir, "dependencies"), on, "{dir}");
-            for kind in ["build-dependencies", "dev-dependencies"] {
-                assert_eq!(dependencies_of(dir, kind), Vec::<String>::new(), "{dir}");
-            }
-        }
+    /// A Rust file with its lines trimmed and joined, and without those that are only a comment.
+    fn code_of(path: &str) -> String {
+        let text = fs::read_to_string(root().join(path)).unwrap();
+        let lines = text.lines().map(str::trim);
+        lines
+            .filter(|l| !l.starts_with("//"))
+            .collect::<Vec<_>>()
+            .join(" ")
+    }
+
+    /// What keeps the radio off in each of the Pico's programs (docs/machine-dock.md, "A Pico 2 W as
+    /// the adapter"). The program at `path` drives the pin that feeds the radio's switches low
+    /// before it does anything else, keeps it as `kept`, and never names it again. It names none of
+    /// the radio's other pins, and neither it nor the crate of `logic` it runs brings in another
+    /// file's bytes. The workspace depends on no driver of the radio's. The radio's chip starts only
+    /// with a program of its own, and the linker gives ours less room than that takes. The gate
+    /// builds them from the lockfile read here. Gives the program's code. Not seen: what the chip's
+    /// library writes to a pin by itself.
+    fn radio_is_off_first_in(path: &str, kept: &str, logic: &[&str]) -> String {
         let locked = manifest(&root().join("pico/Cargo.lock"));
         let locked: Vec<&str> = locked["package"]
             .as_array()
@@ -3126,17 +3119,11 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
             assert!(found.is_empty(), "the lockfile has {found:?}");
         }
 
-        let code = |path: &str| -> String {
-            let text = fs::read_to_string(root().join(path)).unwrap();
-            let lines = text.lines().map(str::trim);
-            lines
-                .filter(|l| !l.starts_with("//"))
-                .collect::<Vec<_>>()
-                .join(" ")
-        };
-        let main = code("pico/line-adapter/src/main.rs");
+        let main = code_of(path);
+        let low =
+            format!("let {kept} = pins.gpio23.into_push_pull_output_in_state(PinState::Low);");
         let (before, after) = main
-            .split_once("let radio = pins.gpio23.into_push_pull_output_in_state(PinState::Low);")
+            .split_once(low.as_str())
             .expect("the program drives the radio's switch low");
         let (_, before) = before.split_once("fn main() -> !").expect("it has a main");
         assert_eq!(
@@ -3145,28 +3132,19 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
             "more than the chip and its pins comes before the radio's switch: {before}"
         );
         assert!(!after.contains("gpio23"));
-        assert_eq!(main.matches("Gpio23").count(), 2, "its type and its import");
-        // The pin is where it is kept, where it is read and where it is given to what keeps it.
-        for once in [
-            "radio: Pin<Gpio23, FunctionSioOutput, PullDown>,",
-            "fn radio_off(&mut self) -> bool { self.radio.as_input().is_low().unwrap_or(false) }",
-            "let mut rest = Pins { timer, radio, told: ",
-        ] {
-            assert_eq!(main.matches(once).count(), 1, "{once}");
-        }
-        let named = main.to_lowercase().matches("radio").count();
-        assert_eq!(named, 5, "nothing else names it");
-        assert_eq!(main.matches("unsafe").count(), 1);
-        assert!(main.contains("#[unsafe(link_section = \".start_block\")]"));
         for pin in ["24", "25", "29"] {
             assert!(
                 !main.to_lowercase().contains(&format!("gpio{pin}")),
                 "{pin}"
             );
         }
-        let logic =
-            code("firmware/line-adapter/src/lib.rs") + &code("firmware/line-adapter/src/ports.rs");
-        assert!(!logic.contains("unsafe"));
+        assert!(main.contains("#[unsafe(link_section = \".start_block\")]"));
+        let logic: String = logic.iter().map(|path| code_of(path)).collect();
+        assert!(
+            !logic
+                .replace("#![forbid(unsafe_code)]", "")
+                .contains("unsafe")
+        );
         for text in [&main, &logic] {
             for way in ["include", "asm!", "extern", "#[path"] {
                 assert!(!text.contains(way), "{way}");
@@ -3181,6 +3159,100 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
             "          cd pico\n          cargo fmt --check\n          cargo clippy --release \
              --locked -- -D warnings\n          cargo build --release --locked\n"
         ));
+        main
+    }
+
+    /// The crates of a program of the Pico's, and of the crate it runs.
+    fn depend_on_these_alone(crates: [(&str, Vec<&str>); 2]) {
+        for (dir, on) in crates {
+            assert_eq!(dependencies_of(dir, "dependencies"), on, "{dir}");
+            assert_eq!(
+                dependencies_of(dir, "build-dependencies"),
+                Vec::<String>::new(),
+                "{dir}"
+            );
+        }
+    }
+
+    /// The adapter's radio stays off ([`radio_is_off_first_in`]). Its program only reads the pin
+    /// after it is low, and has no unsafe code but the attribute that places what the boot ROM
+    /// reads.
+    #[test]
+    fn the_line_adapter_has_no_radio_in_it() {
+        depend_on_these_alone([
+            (
+                "pico/line-adapter",
+                vec![
+                    "embedded-hal",
+                    "nb",
+                    "rp235x-hal",
+                    "tentzhen-line-adapter",
+                    "usb-device",
+                ],
+            ),
+            ("firmware/line-adapter", vec!["usb-device", "usbd-serial"]),
+        ]);
+        for dir in ["pico/line-adapter", "firmware/line-adapter"] {
+            assert_eq!(
+                dependencies_of(dir, "dev-dependencies"),
+                Vec::<String>::new(),
+                "{dir}"
+            );
+        }
+        let main = radio_is_off_first_in(
+            "pico/line-adapter/src/main.rs",
+            "radio",
+            &[
+                "firmware/line-adapter/src/lib.rs",
+                "firmware/line-adapter/src/ports.rs",
+            ],
+        );
+        assert_eq!(main.matches("Gpio23").count(), 2, "its type and its import");
+        // The pin is where it is kept, where it is read and where it is given to what keeps it.
+        for once in [
+            "radio: Pin<Gpio23, FunctionSioOutput, PullDown>,",
+            "fn radio_off(&mut self) -> bool { self.radio.as_input().is_low().unwrap_or(false) }",
+            "let mut rest = Pins { timer, radio, told: ",
+        ] {
+            assert_eq!(main.matches(once).count(), 1, "{once}");
+        }
+        let named = main.to_lowercase().matches("radio").count();
+        assert_eq!(named, 5, "nothing else names it");
+        assert_eq!(main.matches("unsafe").count(), 1);
+    }
+
+    /// So does the radio of the machine's end, whose program never touches the pin again. Its
+    /// unsafe code is four writes of a number to a register, of the watchdog's and the clocks'.
+    #[test]
+    fn the_controller_has_no_radio_in_it() {
+        depend_on_these_alone([
+            (
+                "pico/controller",
+                vec!["embedded-hal", "nb", "rp235x-hal", "tentzhen-controller"],
+            ),
+            ("firmware/controller", vec!["tentzhen-dock"]),
+        ]);
+        let main = radio_is_off_first_in(
+            "pico/controller/src/main.rs",
+            "_radio",
+            &[
+                "firmware/controller/src/lib.rs",
+                "firmware/controller/src/slider.rs",
+            ],
+        );
+        assert_eq!(main.matches("Gpio23").count(), 0);
+        assert_eq!(main.to_lowercase().matches("radio").count(), 1);
+        for write in [
+            "unsafe { w.load().bits(COUNTS) }",
+            "unsafe { w.div().bits(0xaa00 + 8) }",
+            "unsafe { w.proc0_cycles().bits(CYCLES) }",
+            "unsafe { w.bits(0x01ff_ffff); w.rosc().clear_bit(); w.xosc().clear_bit() }",
+        ] {
+            assert_eq!(main.matches(write).count(), 1, "{write}");
+        }
+        assert_eq!(main.matches("unsafe").count(), 5);
+        let build = code_of("pico/controller/build.rs");
+        assert!(build.contains("let script = \"../line-adapter/rp235x_riscv.x\";"));
     }
 
     /// The brain's panel, guard and apps are for partitions on seL4, and speak to a machine in the

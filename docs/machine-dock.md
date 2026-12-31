@@ -2,9 +2,9 @@
 
 **Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed"). Of
 the stages below, the first is written, the second runs on QEMU, and the third ran on the VisionFive
-2, once with a pretend table on its chip and once with that table on a Mac, down a wire. No machine
-is built.** Every other claim here is `unknown` until a stage earns it a grade (`verification.md`).
-It rests on what project
+2, once with a pretend table on its chip and once with that table on a Mac, down a wire. The
+fourth's program is written and tried on a Mac. No machine is built.** Every other claim here is
+`unknown` until a stage earns it a grade (`verification.md`). It rests on what project
 #7 has shown so far (`riscv-computer.md`, "Step 4 has begun"), and it is part of that project.
 
 One small computer that plugs into a machine to run it, then unplugs and runs another. Jon,
@@ -175,10 +175,11 @@ thousandth of a newton. A Hello of them all is still one frame.
 **What it doesn't show.** The rules rest on the controller saying what it sees: that the button was
 in, or the wire open, at any moment since it last looked. They rest on its clock and on its new
 number too, and each is shown to matter (`on_a_clock_that_stands_still_a_target_never_runs_out`,
-`with_its_number_the_same_again_an_old_talk_moves_the_machine`). No controller is written. That is
-stage 4's to show, with lights for motors. The brain's own limits, its panel and its apps are stage
-2's, below. And no message says what "stopped" is for a machine, to coast, to brake, to hold or to
-let go: a Status says only whether it has stopped.
+`with_its_number_the_same_again_an_old_talk_moves_the_machine`). That is stage 4's to show, with
+lights for motors, and its program is tried on the Mac so far ("The machine's end, with lights").
+The brain's own limits, its panel and its apps are stage 2's, below. And no message says what
+"stopped" is for a machine, to coast, to brake, to hold or to let go: a Status says only whether it
+has stopped.
 
 **Where it stays stopped and doesn't say why.** On a line that says every frame twice no run ever
 begins. With a machine whose Stop or Status is laid out another way, the brain says Stop for ever,
@@ -666,6 +667,78 @@ it runs and a real machine are not in it. Nor is a port that jams. The guard goe
 until 5.8 ms of its 6 then. One turn in 256 looks through its stack first, which the pretend board
 leaves out, so such a turn may take longer than its 6: `unknown`. No real machine moved.
 
+## The machine's end, with lights
+
+Stage 4, begun (2026-12-31). The Pico is no adapter here. It is the controller inside the machine,
+and the brain's line goes straight to it, on the same four wires. The machine is a slider with a
+pump, since the brain has a file and an app for one. It has no motors yet: a light is on while the
+carriage's would turn, and another while the pump's would.
+
+Its program is ours, in Rust: `firmware/controller`, which needs no chip, and `pico/controller`,
+which joins it to one. It keeps the dock's rules with the code that Kani checked (`firmware/dock`),
+and it is one loop that waits for nothing. **It has never run on a chip.**
+
+**Two clocks watch each other.** The plan asks that the lights go out when the program hangs, and
+when its clock stops. The program and its time run off the board's crystal. The chip's watchdog
+turns every pin off when it isn't set again in time. As a rule it runs off the crystal as well, and
+would stop with it. Here it runs off a second clock, a ring inside the chip that needs no crystal
+(RP2350 datasheet, 8.1.2.2 and 8.5). Once each millisecond the program looks how far the watchdog
+has counted, and sets it again.
+
+| what fails, each alone | what turns the lights off | how soon at the most |
+|---|---|---|
+| the plug is pulled, for however short a time | the program | two turns of its loop |
+| the stop button | the button itself: it cuts what the lights share, with no program in the way | at once |
+| the line is cut, or the brain's power | the last target runs out | 100 ms, and two turns |
+| the panel, the guard or the app hangs | the guard, or the last target running out | 124 ms |
+| the program hangs, the crystal stops, or its time stands still | the watchdog | 21 ms, with the ring at its slowest |
+| the ring stops, or the watchdog is off | the program, which then has a fault until it is powered up again | 1 ms, and two turns |
+
+Each row is `tested`, on the Mac, with the brain's own parts, a made-up chip and a made-up line.
+Each was tried with the ring at 4.6, 11 and 24 MHz, and at six moments of the brain's round.
+
+| what | grade | shown by |
+|---|---|---|
+| A person starts it, both lights come on, and a key turns them off within two rounds | `tested` | `a_person_starts_it_and_a_key_stops_it` |
+| The rows above | `tested` | `the_plug_pulled_for_a_moment_turns_the_lights_off_at_once`, `the_button_cuts_the_lights_with_no_program_in_the_way`, `with_the_line_cut_or_the_brain_dead_the_last_target_runs_out`, `with_a_part_of_the_brain_hung_the_lights_go_off`, `with_the_program_hung_or_its_clock_stopped_the_watchdog_turns_the_lights_off`, `with_the_watchdog_s_clock_stopped_the_program_turns_the_lights_off` |
+| Their control: with no watchdog, a program that hangs leaves the lights on | `tested` | the last but one of those |
+| Keys, the button, the plug, a cut line and damaged bytes, at any time for a minute: a light is on only in a run a person started, with neither the button nor the plug touched since | `tested` | `whatever_the_hands_and_the_line_do_the_lights_are_on_only_in_a_run` |
+| With another number at the next power-up, a start from before it is refused | `tested` | `a_number_of_its_own_tells_one_power_up_from_the_next` |
+| It keeps up with the line if a turn of its loop takes 200 microseconds or less | `tested` | `a_program_that_takes_200_microseconds_for_a_turn_keeps_up` |
+
+**What two clocks can't see.** The ring may run anywhere from 4.6 to 24 MHz, by the datasheet, so a
+crystal's clock that is wrong by less than five times can pass for right. If it goes five times too
+slowly and the brain dies as well, the last target drives for half a second and not for a tenth
+(`a_clock_six_times_too_fast_or_ten_times_too_slow_is_found_out`).
+
+**The wires.** The first four stay as they are ("A Pico 2 W as the adapter"). The rest:
+
+| the Pico's pin | what goes to it |
+|---|---|
+| GP10, pin 14 | the plug: a jumper wire to one of the board's grounds. Pulling it is unplugging |
+| GP11, pin 15 | the row that both lights share |
+| GP12, pin 16 | a resistor of 330 ohms to 1k, then the carriage's light, then the shared row |
+| GP13, pin 17 | the same for the pump's light |
+| GND, pin 18 | the stop button, or a jumper wire in its place, then the shared row. Pulling it is pressing |
+
+A light's long leg is on the resistor's side. Both sensing pins are pulled high inside the chip, so
+a wire that falls off counts as a plug pulled or a button pressed. The radio's switch is held low
+from the first act, as in the adapter (`the_controller_has_no_radio_in_it`).
+
+**Its number** is one the boot ROM draws at each start (RP2350 datasheet, 5.4.8.17).
+
+**What others do.** Machine tools have a "charge pump": the computer sends a pulse that has to keep
+coming, and a circuit cuts the motors' power when it stops, whatever stopped it (`prior-art.md`,
+"One brain, many machines"). That rests on no clock of the chip's at all, and takes a few parts.
+Whether a motor is to have one is stage 5's to settle.
+
+**What this doesn't show.** The chip is made up, from its datasheet: that the real one has its two
+clocks so far apart, that its pins go off when the watchdog ends a program whose crystal has
+stopped, how long a turn of the loop takes, and what the chip does next are each `unknown` until it
+runs. It is to be loaded into memory alone, so after the watchdog the chip starts whatever is in its
+flash, and that is to be looked at first. A pin that is stuck on, by a short or a burnt chip, is
+seen by nobody: the stop button still cuts it.
+
 ## The stages
 
 Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the board").
@@ -675,7 +748,7 @@ Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the b
 | 1. The words | the six messages, in Rust, as fixed bytes ending in a check value, and the two ends' rules about runs, on the Mac | **One reading:** a Verus proof that the reader takes a frame as the layout has it and no other way. **By hand:** frames written out by hand, and the crate built for both chips. **Damage:** a frame with a byte changed, lost or added is refused, the bytes that mark a frame's ends among them. **A bad line:** the two ends talk over a stream that loses, cuts, repeats and delays bytes, and the machine never moves outside a run. **Swapped:** the other machine is there between one message and the next, with the same count, and refuses. **Button and plug:** pressed and let go, or open for less than one message, and nothing moves until a Start | nothing bought |
 | 2. The menu, on QEMU | a panel that takes keys, a guard, the checkup, the apps, and a pretend machine in a part of its own | **Limits:** a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. **By value:** the Targets that arrive are judged by what they say, not by how the machine moved. **Takeover,** on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. **One live:** an app that was not started asks, before and after, and nothing reaches the machine. **Policy:** the description gives each app its files and nothing else. **Hung:** the guard, the panel and the app, each stopped alone, and the machine stops. **Controls:** a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test | stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read |
 | 3. The brain on the board | stage 2's brain on the VisionFive 2: first with the pretend table still on the chip ("The brain, built for the board"), and then with the Mac playing the machine down a second serial port | measurement records, with the time from the key to the Stop on the line | a second serial port ("Open"); Jon's approval for each run |
-| 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
+| 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug. First on the Mac, on a made-up chip ("The machine's end, with lights") | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
 | 5. One small motor | one axis on the bench, on a low-voltage supply | the same, with the motor turning, and the button pressed and let go with the controller's program running and hung | its limits in `lab/limits.toml`; Jon's approval |
 | 6. A path | two axes and a pen on the bench. A new message gives a short piece of a line: a few points, each with its time. The controller goes through them by its own clock, so that the axes arrive together | **First on the Mac:** the reader's proof takes in the new message; on a bad line, after a person's stop, the machine is driven for less than two holds, as in stage 1; and a path that ends with none after it ends the run. **Limits:** the guard's proof takes in every point, and the speed from each to the next. **On the bench:** how far the drawn line is from the one asked for, measured at more than one speed | stage 5; a second motor; its limits in `lab/limits.toml`; Jon's approval |
 | later | starting by itself; a screen and a wheel; new apps with no rebuild; settings and patterns kept as data, played inside the guard's limits | — | a write to the board's storage, which is Jon's to approve; namespaces that change while running (`riscv-computer.md`, "The steps") |
@@ -732,8 +805,9 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   whole massage, once, with the Mac doing little else. A busy Mac is `unknown`.
 - **Where the two numbers in Hello begin (stage 4 and later).** Each has to begin anew at each
   start, from something random or something stored. With the Mac at the line both do ("The brain,
-  with the table down a wire"). A machine's own end has no source for it yet, nor has a brain that
-  starts by itself: its clock begins at nothing each time. The machine's is the one that keeps it
+  with the table down a wire"). So is a machine's own end to: the Pico's boot ROM draws a new number
+  at each start ("The machine's end, with lights"). A brain that starts by itself has no source for
+  it yet: its clock begins at nothing each time. The machine's is the one that keeps it
   still: with the number it had before, an old talk that the line says again moves it, whatever the
   brain's number is. The brain's keeps what the brain believes true
   (`with_its_number_the_same_again_an_old_answer_ends_its_stops`).
@@ -750,9 +824,9 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   once. Either way it has to be there in time, or the machine stops in the middle of a line. In
   stage 2 the guard's check of one place is to stand by itself, so that a path's points can use it.
 - **The plug (stage 4).** One wire is a loop through the brain's side, which opens when the plug
-  leaves. An electric car's plug has its signal pin shorter than the others, so that it lets go
-  first (Wikipedia, "SAE J1772"; the standard was not read). Which connector is not chosen, nor
-  whether it carries the brain's power.
+  leaves. For the lights it is a jumper wire to one of the board's grounds. An electric car's plug
+  has its signal pin shorter than the others, so that it lets go first (Wikipedia, "SAE J1772"; the
+  standard was not read). Which connector is not chosen, nor whether it carries the brain's power.
 - **Starting by itself (later).** Today the Mac loads the board's RAM each time. A brain that is
   carried has to start from its own storage.
 - **The guard's time (stage 3).** Of its 2 ms in a round, its longest turn takes 0.6 on QEMU at 2 ns

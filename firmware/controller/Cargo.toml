@@ -1,0 +1,15 @@
+[package]
+name = "tentzhen-controller"
+version = "0.0.0"
+description = "What Tentzhen's first real machine's end does, a slider with a pump on a Raspberry Pi Pico 2 W with a light for each motor: it hears the brain, keeps the dock's rules, and goes dark when its program or either of its clocks stops"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]
+tentzhen-dock = { path = "../dock" }
+
+# The brain, which the tests plug it into.
+[dev-dependencies]
+tentzhen-menu = { path = "../menu" }
