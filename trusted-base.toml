@@ -400,6 +400,24 @@ code = [
 lines = 1806
 
 [[entry]]
+id = "memory-trial"
+assumes = """
+The trial of what a Pico 2 W's memory still holds once the chip has started again with its power \
+kept, ours, which nothing proves (firmware/memory-trial, pico/memory-trial; docs/massage-table.md, \
+"Nothing kept on the table"), and the chip's library it is built on, rp235x-hal: that it fills all \
+the memory it is not in, that it counts truly what is left of that after a start by the watchdog, \
+that the count reaches a computer through the boot ROM's loader as the chip's datasheet has it, \
+and that the radio's switch is held low from its first act. The first part's tests run on a \
+computer. What is in pico/ has been built and has not run on a chip. No machine has the trial in \
+it."""
+code = [
+    "firmware/memory-trial/src/lib.rs",
+    "pico/memory-trial/src/main.rs",
+    "pico/memory-trial/build.rs",
+]
+lines = 112
+
+[[entry]]
 id = "touch-rules"
 assumes = """
 The guard's rules for a machine that touches people, ours, which nothing proves (firmware/touch; \
@@ -675,6 +693,6 @@ code = [
 ]
 
 [count]
-unproved = 27089
+unproved = 27201
 proved = 457
 proof = 2445

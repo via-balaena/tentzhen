@@ -373,10 +373,11 @@ Stop, as before.</p>
 and 5.6 ms at 921,600 (computed). The simulation has no line. The slider goes on working, as a
 second machine to swap to.</p>
 <h2 id="on-the-table-its-controllers">On the table: its controllers</h2>
-<p><strong>Planned, 2027-01-01. Nothing of it is built or tested, and no part is chosen. One reading was made
-on a Pico ("Read on a Pico, once", below).</strong> Jon, that day: "the visionfive2 leaves with me. the
-picos stay put on the massage table"; and of what stays: "I just want to fully avoid something bad
-being hidden on the board that we don't clear then it comes back onto the board mid massage".</p>
+<p><strong>Planned, 2027-01-01. Nothing of the layout is built or tested, and no part is chosen. One reading
+was made on a Pico, and a trial for a second is written ("Read on a Pico, once" and the point after
+it, below).</strong> Jon, that day: "the visionfive2 leaves with me. the picos stay put on the massage
+table"; and of what stays: "I just want to fully avoid something bad being hidden on the board that
+we don't clear then it comes back onto the board mid massage".</p>
 <p>Up to here the table is one machine's end, as the dock has it (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The parts"), and
 the one that is built is a pretend one. A real table has more parts than one small controller has
 pins. The dock's first controller, a Raspberry Pi Pico 2 W, brings out 26 (its datasheet, build date
@@ -476,6 +477,17 @@ copy now, 23 of its 4,096 values set, with nothing earlier to hold it to. <stron
 emptied the memory, the loss of power or the ROM, this can't tell:</strong> both happened. And the flash
 that every load left alone holds a program that this plan never put there, which would start if
 the button were not held. That is the second row above, on the Pico on the bench.</li>
+<li><strong>A program to tell the two apart is written, and has not run on a Pico</strong> (<code>pico/memory-trial</code>,
+with what it does in <code>firmware/memory-trial</code>). Loaded into a Pico's memory, it fills the 462,848
+bytes of that memory which it isn't in with a pattern, and has the chip start again where the
+program lies. Started so, it counts the words that still hold the pattern, and has the chip start
+its ROM's loader. The power is kept throughout. The loader tells a computer the count, as one of
+two numbers it keeps of the last start (5.4.8.17 and 5.4.8.24), and the computer then reads all
+of the memory. Words that were all there after the first start and are gone after the second
+were emptied on the way to the loader, with the power on. <code>tested</code> on a computer: the pattern,
+the count and the words for the ROM (the five tests of <code>tentzhen-memory-trial</code>), and what the
+program touches on the chip (<code>the_memory_trial_has_no_radio_in_it</code>, in <code>tentzhen-repo</code>). What a
+chip does with it is <code>unknown</code>.</li>
 <li><strong>How long the power has to be off</strong> is <code>unknown</code>. On another maker's chips a short cut "leaves
 the data in SRAM intact" (Obermaier and others, arXiv 2008.09710, read in part).</li>
 <li><strong>The controllers keep their power when the brain is pulled out,</strong> since letting go is theirs to

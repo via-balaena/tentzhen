@@ -1,0 +1,10 @@
+[package]
+name = "tentzhen-memory-trial"
+version = "0.0.0"
+description = "A trial of what a Raspberry Pi Pico 2 W's memory still holds once the chip has started again with its power kept: the pattern it is filled with, the count of what is left of it, and the words that tell the chip's boot ROM what to start next"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

@@ -387,10 +387,11 @@ second machine to swap to.
 
 ## On the table: its controllers
 
-**Planned, 2027-01-01. Nothing of it is built or tested, and no part is chosen. One reading was made
-on a Pico ("Read on a Pico, once", below).** Jon, that day: "the visionfive2 leaves with me. the
-picos stay put on the massage table"; and of what stays: "I just want to fully avoid something bad
-being hidden on the board that we don't clear then it comes back onto the board mid massage".
+**Planned, 2027-01-01. Nothing of the layout is built or tested, and no part is chosen. One reading
+was made on a Pico, and a trial for a second is written ("Read on a Pico, once" and the point after
+it, below).** Jon, that day: "the visionfive2 leaves with me. the picos stay put on the massage
+table"; and of what stays: "I just want to fully avoid something bad being hidden on the board that
+we don't clear then it comes back onto the board mid massage".
 
 Up to here the table is one machine's end, as the dock has it (`machine-dock.md`, "The parts"), and
 the one that is built is a pretend one. A real table has more parts than one small controller has
@@ -498,6 +499,17 @@ can last (RP2350 datasheet, build-date 2026-11-19, read 2027-01-01):
   emptied the memory, the loss of power or the ROM, this can't tell:** both happened. And the flash
   that every load left alone holds a program that this plan never put there, which would start if
   the button were not held. That is the second row above, on the Pico on the bench.
+- **A program to tell the two apart is written, and has not run on a Pico** (`pico/memory-trial`,
+  with what it does in `firmware/memory-trial`). Loaded into a Pico's memory, it fills the 462,848
+  bytes of that memory which it isn't in with a pattern, and has the chip start again where the
+  program lies. Started so, it counts the words that still hold the pattern, and has the chip start
+  its ROM's loader. The power is kept throughout. The loader tells a computer the count, as one of
+  two numbers it keeps of the last start (5.4.8.17 and 5.4.8.24), and the computer then reads all
+  of the memory. Words that were all there after the first start and are gone after the second
+  were emptied on the way to the loader, with the power on. `tested` on a computer: the pattern,
+  the count and the words for the ROM (the five tests of `tentzhen-memory-trial`), and what the
+  program touches on the chip (`the_memory_trial_has_no_radio_in_it`, in `tentzhen-repo`). What a
+  chip does with it is `unknown`.
 - **How long the power has to be off** is `unknown`. On another maker's chips a short cut "leaves
   the data in SRAM intact" (Obermaier and others, arXiv 2008.09710, read in part).
 - **The controllers keep their power when the brain is pulled out,** since letting go is theirs to
