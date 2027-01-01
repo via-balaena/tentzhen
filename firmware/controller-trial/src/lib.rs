@@ -122,6 +122,9 @@ pub const WATCHES: u32 = 300_000;
 pub const COMES_ON: u32 = 3_000_000;
 /// The same with the board's brain, which starts up first, and waits for a key each time.
 pub const FAR_COMES_ON: u32 = 30_000_000;
+/// With the board's brain no light is to be on for so long after a start, in microseconds: whoever
+/// presses the key there first finds the machine ready, and waits for longer.
+pub const UNASKED: u32 = 500_000;
 /// How often the pins are looked at when there is no clock to say how long.
 pub const LOOKS: u32 = 50_000;
 /// A time from here on, in microseconds, is none: the clock read what can't be.
@@ -162,7 +165,8 @@ pub enum Next {
 pub struct Trial<'a> {
     kept: &'a Kept,
     what: Fails,
-    /// The brain is the board's, and what the one in here says goes nowhere.
+    /// The brain is the board's, and the one in here says nothing: a message of its own would take
+    /// its time from the line's.
     far: bool,
     brain: Brain,
     /// The third clock and the program's when it began.
@@ -198,8 +202,9 @@ impl<'a> Trial<'a> {
         }
         if kept.get(At::Goes) == 1 {
             let seen = kept.get(At::IsOff) == 1;
+            // No other is to end in a start, and one that the trial makes itself goes on no more.
             match kept.going() {
-                Some(what) if kept.get(At::Failed) == 1 && (seen || what.by_third()) => {
+                Some(what) if kept.get(At::Failed) == 1 && what.by_third() => {
                     if !seen || what.blind() {
                         kept.set(At::Off, first.at);
                     }
@@ -240,7 +245,7 @@ impl<'a> Trial<'a> {
         let now = micros(chip);
         let (_, since) = *self.began.get_or_insert_with(|| (chip.third(), now));
         let last = self.brain.said;
-        if last.is_none_or(|said| now.wrapping_sub(said) >= ROUND) {
+        if !self.far && last.is_none_or(|said| now.wrapping_sub(said) >= ROUND) {
             self.brain.said = Some(now);
             self.brain.round();
         }
@@ -274,6 +279,11 @@ impl<'a> Trial<'a> {
     fn before(&mut self, since: u32, chip: &mut impl Bench) -> Next {
         let now = micros(chip);
         let Lights { carriage, pump } = chip.lit();
+        if self.far && (carriage || pump) && now.wrapping_sub(since) < UNASKED {
+            self.kept.wrong(Wrong::Unasked);
+            self.kept.set(At::Goes, 0);
+            return Next::Again;
+        }
         if !(carriage && pump) {
             self.lit = None;
             let long = if self.far { FAR_COMES_ON } else { COMES_ON };

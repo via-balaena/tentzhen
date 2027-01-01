@@ -30,8 +30,7 @@ const COUNTS: u32 = 2 * 77;
 /// Two turns: one in which it fails, and one in which that is seen.
 const AT_ONCE: u32 = 2 * TURN;
 
-/// Whether the watchdog's reset is what turns the lights off, and the latest that they may go off
-/// once that is known.
+/// The latest that the lights may go off, in microseconds.
 fn most(what: Fails) -> u32 {
     match what {
         Fails::Nothing => u32::MAX,
@@ -131,6 +130,15 @@ pub fn wrong(found: &Found) -> Vec<String> {
             say(format!(
                 "{} times the clock that was to time it read what can't be",
                 came.lost
+            ));
+            continue;
+        }
+        // It can't have run again sooner than it takes to: the clock that says so lost some time.
+        let by_start = matches!(what, Fails::Hung | Fails::Still | Fails::Crystal);
+        if by_start && came.soonest + COUNTS < start(found) {
+            say(format!(
+                "the program ran again after {}, sooner than it can, so its clock is wrong",
+                ms(came.soonest)
             ));
             continue;
         }

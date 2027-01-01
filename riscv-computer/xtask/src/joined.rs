@@ -244,11 +244,13 @@ pub fn board(port: &Path, line: &Path, words: &Path) -> Result<Vec<String>> {
     let clock = move |_| u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
     let look = looks(words, env.out.join("controller-trial.raw"));
     let clocks = (Box::new(clock) as ScreenClock, Duration::from_millis(1));
-    played(port, asking, &image, left, clocks, look)
+    played(port, asking, &image, left, clocks, look, |now| {
+        println!("{now}");
+    })
 }
 
 /// [`board`], with the ports open. `left` is the byte left for the guard's number. `look` asks the
-/// Pico for what it found once its port is there again.
+/// Pico for what it found once its port is there again, and `say` tells of it meanwhile.
 pub(crate) fn played(
     port: Conversation,
     mut asking: Asking,
@@ -256,12 +258,17 @@ pub(crate) fn played(
     left: u8,
     (screen, waits): (ScreenClock, Duration),
     look: impl FnMut() -> Option<Result<Found>>,
+    mut say: impl FnMut(&str),
 ) -> Result<Vec<String>> {
-    let alone = trial::ask(&mut asking.words)?;
-    if let Some(why) = alone.wrong {
-        let why = why.says();
+    // The Pico forgets it once the next begins.
+    let before = trial::ask(&mut asking.words)?;
+    say("what the Pico says of its last run:");
+    trial::lines(&before).iter().for_each(|line| say(line));
+    // One with the board may be tried again. What only wasn't as planned is no reason to stop.
+    if let Some(why) = before.wrong.filter(|_| !before.far) {
         return Err(format!(
-            "nothing was started: the Pico's last run ended early: {why}"
+            "nothing was started: the Pico's run by itself ended early: {}",
+            why.says()
         ));
     }
     let (mut wires_right, mut begun) = (None, false);
@@ -282,7 +289,7 @@ pub(crate) fn played(
             None => why,
         });
     }
-    let found = watched(look, |now| println!("{now}"), BACK_WITHIN, BETWEEN);
+    let found = watched(look, say, BACK_WITHIN, BETWEEN);
     let (seen, found) = match (ran, found) {
         (Ok(seen), Ok(found)) => (seen, found),
         (ran, found) => {

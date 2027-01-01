@@ -137,6 +137,8 @@ struct Try {
     off: [bool; 2],
     /// What the Pico tells at the end is of a run by itself.
     tells_alone: bool,
+    /// It has had a run with the board too, in which nobody pressed a key.
+    had: bool,
 }
 
 const RIGHT: Try = Try {
@@ -146,6 +148,7 @@ const RIGHT: Try = Try {
     then: GOOD,
     off: [false; 2],
     tells_alone: false,
+    had: false,
 };
 
 struct Nobody;
@@ -160,11 +163,20 @@ impl tentzhen_controller::Line for Nobody {
     }
 }
 
-/// The Pico's run by itself, to its end, and then the build tool's whole run with the board.
-fn ran(this: Try) -> (Result<Vec<String>>, Left) {
+/// The Pico's run by itself, to its end, and then the build tool's whole run with the board. What
+/// it says of the Pico's last run comes after what is left.
+fn ran(this: Try) -> (Result<Vec<String>>, Left, Vec<String>) {
     let mut pico = Pico::new(memory(), this.make, false);
-    while pico.starts() {
-        while !pico.turn(&mut Nobody) {}
+    for again in [false, true] {
+        if again && !this.had {
+            break;
+        }
+        if again {
+            pico.kept.again(true);
+        }
+        while pico.starts() {
+            while !pico.turn(&mut Nobody) {}
+        }
     }
     let image = b"the brain's image, as the build left it";
     let [
@@ -227,6 +239,7 @@ fn ran(this: Try) -> (Result<Vec<String>>, Left) {
         said.recv().expect("the board goes on")
     });
     let port = on(board, "brain-controller.raw");
+    let mut said = Vec::new();
     let went = played(
         port,
         asking,
@@ -234,35 +247,69 @@ fn ran(this: Try) -> (Result<Vec<String>>, Left) {
         0xa5,
         (screen, Duration::ZERO),
         its_look,
+        |now| said.push(now.to_owned()),
     );
     over.store(true, Ordering::Relaxed);
-    (went, pretend.join().unwrap())
+    (went, pretend.join().unwrap(), said)
 }
 
 /// All of it is as the plan has it, with the program stopped by the crystal or going on without it,
 /// and with the wire to the board high or low while the chip starts and drives none. A wire that is
-/// off for a moment right before a key would have been pressed is waited for.
+/// off for a moment right before a key would have been pressed is waited for. What the Pico found
+/// in its last run is said first, and only one by itself that ended early is a reason to stop.
 ///
 /// The Pico's own times are held to what was so by its own tests. Here it is held that each failure
 /// is told on the brain's screen, by the reason that is its own, and that a key started each run.
 #[test]
 fn a_controller_s_trial_goes_through_the_board_s_brain() {
     std::thread::scope(|all| {
-        for (name, alone, with) in [
-            ("stops", 0, With::Nothing),
-            ("goes_on", 5, With::Wires(Wrong::LowWhileGone)),
-            ("loose", 5, With::Loose(3)),
+        let on = Make { alone: 5, ..GOOD };
+        let lazy = Make { lazy: 5, ..GOOD };
+        let all_right = "all of it is as the plan has it";
+        for (name, make, then, with, had, before) in [
+            ("stops", GOOD, GOOD, With::Nothing, false, all_right),
+            (
+                "goes_on",
+                on,
+                on,
+                With::Wires(Wrong::LowWhileGone),
+                false,
+                all_right,
+            ),
+            ("loose", on, on, With::Loose(3), false, all_right),
+            // The second try with the board, after one in which nobody pressed a key.
+            (
+                "again",
+                GOOD,
+                GOOD,
+                With::Nothing,
+                true,
+                "it ended early: the lights never both came on",
+            ),
+            // A chip that wasn't right by itself is told of, and tried all the same.
+            (
+                "was_lazy",
+                lazy,
+                GOOD,
+                With::Nothing,
+                false,
+                "the program hung: a light may have been on for",
+            ),
         ] {
             all.spawn(move || {
-                let make = Make { alone, ..GOOD };
-                let (went, left) = ran(Try {
+                let (went, left, said) = ran(Try {
                     name,
                     with,
                     make,
-                    then: make,
+                    then,
+                    had,
                     ..RIGHT
                 });
                 let went = went.unwrap();
+                assert_eq!(said[0], "what the Pico says of its last run:");
+                assert!(said.iter().any(|line| line.contains(before)), "{said:#?}");
+                let right = said.iter().any(|line| line == all_right);
+                assert_eq!(right, before == all_right, "{said:#?}");
                 let has = |line: &str| went.iter().filter(|one| *one == line).count();
                 for once in [
                     "a key started each of 90 runs, and none began in the 700 ms before it",
@@ -289,7 +336,7 @@ fn a_controller_s_trial_goes_through_the_board_s_brain() {
 #[test]
 fn a_controller_s_trial_with_a_wire_off_starts_no_brain() {
     let refused = |this: Try, why: &str, stays: bool| {
-        let (went, left) = ran(this);
+        let (went, left, _) = ran(this);
         let e = went.unwrap_err();
         assert!(e.contains(why), "{why}: {e}");
         assert_eq!(e.contains("stays on until it is reset"), stays, "{e}");
@@ -334,7 +381,7 @@ fn a_controller_s_trial_with_a_wire_off_starts_no_brain() {
                 With::Nothing,
                 unplugged,
                 [true, false],
-                "ended early: the lights never came on, and it waits for its wires",
+                "ended early: the lights never came on, and a wire that they need goes to no ground",
                 false,
             ),
         ] {
@@ -421,7 +468,7 @@ fn a_controller_s_trial_that_goes_wrong_with_the_brain_says_where() {
                 ..RIGHT
             };
             all.spawn(move || {
-                let (went, left) = ran(this);
+                let (went, left, _) = ran(this);
                 let e = went.unwrap_err();
                 for says in says {
                     assert!(e.contains(says), "{name}: {says}: {e}");

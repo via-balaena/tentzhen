@@ -1437,7 +1437,7 @@ record = "2026-12-31-vf2-brain-with-the-table-down-a-wire"
 
 [[stage.claim]]
 id = "controller-run"
-says = "The first real machine's end, a slider with a pump whose motors are lights, on a made-up chip and a made-up line at 1,500,000 baud, with the brain's own panel, guard and app at the other end: a person starts it, both lights come on, it says that it moves, and a key turns them off within 24 ms, after which it says that it has stopped. The program has not run on a chip."
+says = "The first real machine's end, a slider with a pump whose motors are lights, on a made-up chip and a made-up line at 1,500,000 baud, with the brain's own panel, guard and app at the other end: a person starts it, both lights come on, it says that it moves, and a key turns them off within 24 ms, after which it says that it has stopped."
 test = "tentzhen-controller a_person_starts_it_and_a_key_stops_it"
 
 [[stage.claim]]
@@ -1467,7 +1467,7 @@ test = "tentzhen-controller with_a_part_of_the_brain_hung_the_lights_go_off"
 
 [[stage.claim]]
 id = "controller-hung"
-says = "On the same: when the program hangs, when it stops with the crystal it runs off, or when its time stands still, the watchdog turns the lights off within 21 ms, with the ring it runs off anywhere in the range the datasheet gives. With no watchdog they stay on. That the chip's watchdog does so is read in its datasheet."
+says = "On the same: when the program hangs, when it stops with the crystal it runs off, or when its time stands still, the watchdog turns the lights off within 21 ms, with the ring it runs off anywhere in the range the datasheet gives. With no watchdog they stay on."
 test = "tentzhen-controller with_the_program_hung_or_its_clock_stopped_the_watchdog_turns_the_lights_off"
 
 [[stage.claim]]
@@ -1492,12 +1492,12 @@ test = "tentzhen-controller a_crystal_six_times_too_fast_or_ten_times_too_slow_i
 
 [[stage.claim]]
 id = "controller-number"
-says = "The controller gives the brain the number after the one it was started with, and with another at the next power-up it refuses a Start from before. That the boot ROM draws a new one each time is read in the datasheet."
+says = "The controller gives the brain the number after the one it was started with, and with another at the next power-up it refuses a Start from before."
 test = "tentzhen-controller a_number_of_its_own_tells_one_power_up_from_the_next"
 
 [[stage.claim]]
 id = "controller-keeps-up"
-says = "On the same, with a program that takes 200 microseconds for each turn of its loop and a chip that holds 32 bytes, a run goes on for five seconds and a key ends it. How long a turn takes on the chip is not known."
+says = "On the same, with a program that takes 200 microseconds for each turn of its loop and a chip that holds 32 bytes, a run goes on for five seconds and a key ends it."
 test = "tentzhen-controller a_program_that_takes_200_microseconds_for_a_turn_keeps_up"
 
 [[stage.claim]]
@@ -1507,17 +1507,17 @@ test = "tentzhen-repo the_controller_has_no_radio_in_it"
 
 [[stage.claim]]
 id = "controller-trial"
-says = "The trial of the controller on its own chip, tried on a made-up chip that starts again as the real one is to: for nine kinds of failure, ten times each, when it says that the lights' pins went off is when their power went, but for what its clocks can't tell apart and how long a start takes. That holds with the ring near both ends of its range, the third clock a fifth too fast or too slow, the program stopped by the crystal or going on without it, and a third clock that reads nonsense for as long as the crystal is stopped."
+says = "The trial of the controller on its own chip, tried on a made-up chip that starts again as the real one is to: for eight kinds of failure and a start with none, ten times each, when it says that the lights' pins went off is when their power went, but for what its clocks can't tell apart and how long a start takes. That holds with the ring near both ends of its range, the third clock a fifth too fast or too slow, the program stopped by the crystal or going on without it, and a third clock that reads nonsense for as long as the crystal is stopped."
 test = "tentzhen-controller-trial what_a_trial_says_is_what_was_so_whatever_the_clocks_are"
 
 [[stage.claim]]
 id = "controller-trial-wrong"
-says = "The same trial, on a made-up chip that isn't as it should be: a wire that is off at the plug or at the lights' shared row, a fault that is false, a light that never comes on, that stays on through a start or comes on again, a start where none should be, a memory that forgets, a number that is given twice, a watchdog five times too slow, lights that stay on with the crystal stopped and a third clock that has jumped each show in what it says."
+says = "The same trial, on a made-up chip that isn't as it should be: a wire that is off at the plug or at the lights' shared row, a fault that is false, a light that never comes on, that stays on through a start, comes on again or, with the brain at the other end of the line, is on before anyone there can have asked for it, a start where none should be, with the lights on or off by then, a memory that forgets, a number that is given twice, a watchdog five times too slow, lights that stay on with the crystal stopped and a third clock that has jumped each show in what it says."
 test = "tentzhen-controller-trial a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is"
 
 [[stage.claim]]
 id = "controller-trial-held"
-says = "The Mac holds what a trial found to the plan, and names each of 23 ways in which one may not be."
+says = "The Mac holds what a trial found to the plan, and names each of the ways tried in which one isn't, a next start that is sooner than one can be among them."
 test = "xtask a_controller_s_trial_is_held_to_the_plan"
 
 [[stage.claim]]
@@ -1536,7 +1536,7 @@ test = "tentzhen-controller-trial between_two_runs_it_is_the_adapter_and_tells_w
 
 [[stage.claim]]
 id = "controller-trial-joined"
-says = "The trial goes through the board's brain on a pretend board, whose panel, guard and app are the brain's own, with the trial's own program at the other end of a line that goes bit by bit: a key starts each of 90 runs, the lights' pins are off as soon as the plan has it, and the screen says why each run was over. That holds with the program stopped by the crystal or going on without it, with the wire to the board low while the chip starts, and with that wire loose for a quarter of a second before a key."
+says = "The trial goes through the board's brain on a pretend board, whose panel, guard and app are the brain's own, with the trial's own program at the other end of a line that goes bit by bit: a key starts each of 90 runs, the lights' pins are off as soon as the plan has it, and the screen says why each run was over. That holds with the program stopped by the crystal or going on without it, with the wire to the board low while the chip starts, and with that wire loose for a quarter of a second before a key. What the Pico found in its last run is said first, and the run goes on after one by itself that wasn't as planned, or one with the board that ended early."
 test = "xtask a_controller_s_trial_goes_through_the_board_s_brain"
 
 [[stage.claim]]
@@ -1551,7 +1551,7 @@ test = "xtask a_controller_s_trial_that_goes_wrong_with_the_brain_says_where"
 
 [[stage.claim]]
 id = "controller-trial-joined-held"
-says = "What the brain's screen says of each kind of failure is held to that kind's own words, and an error at either end is one of the whole."
+says = "What the brain's screen says of each kind of failure is held to the words that the plan has for it, and an error at either end is one of the whole."
 test = "xtask what_the_brain_s_screen_says_of_a_trial_is_held_to_the_plan"
 
 [[stage.claim]]

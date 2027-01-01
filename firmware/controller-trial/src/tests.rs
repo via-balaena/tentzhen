@@ -48,8 +48,10 @@ fn tried_far(make: Make) -> (Found, Vec<(Fails, u64)>) {
     let (mut brain, mut said) = (Brain::new(3), 0);
     while pico.starts() {
         assert!(pico.starts < 200, "it begins again and again");
+        // As long as a person would wait, at the least.
+        let waits = pico.world.at + 600_000_000;
         loop {
-            if pico.world.at - said >= u64::from(ROUND) * 1_000 {
+            if pico.world.at >= waits && pico.world.at - said >= u64::from(ROUND) * 1_000 {
                 said = pico.world.at;
                 brain.round();
             }
@@ -130,6 +132,8 @@ fn holds(make: Make, far: bool) {
         assert_eq!(result.start == TIMES, by_watchdog, "{what:?} {result:?}");
         assert_eq!(result.program == TIMES, !by_watchdog, "{what:?} {result:?}");
         assert!(most <= u64::from(LONGEST) + off || what == Fails::Silent);
+        // It falls silent at another moment of its round each time.
+        assert!(far || what != Fails::Silent || most - least > 8_000);
         let fault = matches!(what, Fails::Watchdog | Fails::Ring);
         assert_eq!(result.faults == TIMES, fault, "{what:?} {result:?}");
     }
@@ -226,6 +230,26 @@ fn a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is() {
         ..GOOD
     });
     assert_eq!((restarts.wrong, restarts.starts), (Some(Wrong::Early), 51));
+    // Nor is it, or any other, once the lights are off and still looked at.
+    for (what, starts) in [
+        (Fails::Plug, 41),
+        (Fails::Silent, 51),
+        (Fails::Watchdog, 61),
+    ] {
+        let make = Make {
+            restarts: Some((what, 150_000_000)),
+            ..GOOD
+        };
+        for (found, _) in [tried(make), tried_far(make)] {
+            assert_eq!((found.wrong, found.starts), (Some(Wrong::Early), starts));
+        }
+    }
+    let unasked = Make {
+        unasked: true,
+        ..GOOD
+    };
+    let (found, _) = tried_far(unasked);
+    assert_eq!((found.wrong, found.starts), (Some(Wrong::Unasked), 1));
     let flickers = wrong(Make {
         flickers: true,
         ..GOOD
@@ -355,6 +379,30 @@ fn text_that_is_cut_or_changed_is_not_read() {
     assert!(page.bytes().ends_with(b"end\r\n"));
 }
 
+/// What fails does so once both lights have been on for long enough, without a break.
+#[test]
+fn nothing_fails_before_both_lights_have_been_on_for_long_enough() {
+    let mut pico = Pico::new(memory(), GOOD, false);
+    assert!(pico.starts());
+    let from = pico.world.at;
+    let (mut at, mut lit, mut breaks) = (from, None, 0);
+    while pico.kept.get(At::Failed) == 0 {
+        at = pico.world.at;
+        let Lights { carriage, pump } = pico.world.lit();
+        if carriage && pump {
+            lit = lit.or(Some(at));
+        } else if lit.take().is_some() {
+            breaks += 1;
+        }
+        // The button is in for a while, and the brain then starts another run.
+        pico.world.make.pressed = (200_000_000..210_000_000).contains(&(at - from));
+        pico.turn(&mut Nobody);
+    }
+    assert_eq!(breaks, 1);
+    let long = at - lit.unwrap();
+    assert!(long + 2 * TURN >= u64::from(LIT) * 1_000, "{long}");
+}
+
 /// With the board's brain nobody here starts a run, and it waits for longer. Without a wire it is
 /// over, and says so: the next with the board begins when the computer says.
 #[test]
@@ -366,7 +414,11 @@ fn a_run_with_the_board_s_brain_waits_for_it_and_for_no_wire() {
         let mut pico = Pico::new(kept, make, true);
         assert!(pico.starts());
         let began = pico.world.at;
-        while !pico.turn(&mut Nobody) {}
+        while !pico.turn(&mut Nobody) {
+            // The brain in here makes no message, for which the line would wait.
+            let (trial, _) = pico.runs.as_ref().unwrap();
+            assert_eq!((trial.brain.said, trial.brain.long), (None, 0));
+        }
         let after = (pico.world.at - began - START) / 1_000;
         assert!((30_000_000..30_001_000).contains(&after), "{after}");
         assert!(!pico.starts());

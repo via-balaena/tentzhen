@@ -8,8 +8,8 @@ license.workspace = true
 repository.workspace = true
 
 # No driver of the radio's is to be here, and a test holds the list as it is (tentzhen-repo,
-# `the_controller_has_no_radio_in_it`). The USB is for the last start alone, which tells a computer
-# what was found.
+# `the_controller_has_no_radio_in_it`). The USB is for between two runs, when it is
+# the line adapter and tells a computer what was found.
 [dependencies]
 controller = { path = "../controller" }
 nb = "=1.1.0"

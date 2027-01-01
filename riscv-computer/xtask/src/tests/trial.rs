@@ -79,7 +79,7 @@ fn a_controller_s_trial_is_held_to_the_plan() {
     assert!(said.iter().any(|line| line == crystal), "{said:#?}");
 
     type Change = fn(&mut Found);
-    let changes: [(&str, Change); 23] = [
+    let changes: [(&str, Change); 26] = [
         ("ended early", |f| f.wrong = Some(Wrong::Relit)),
         ("started 89 times", |f| f.starts = 89),
         ("1 of its starts", |f| f.same = 1),
@@ -115,6 +115,16 @@ fn a_controller_s_trial_is_held_to_the_plan() {
         ("the program hung: 10 times the clock", |f| {
             at(f, Fails::Hung).lost = TIMES;
         }),
+        // A start takes 5.4 ms at the least, and two counts are let go.
+        ("the program hung: the program ran again after 5.24", |f| {
+            at(f, Fails::Hung).soonest = 5_245;
+        }),
+        ("its time stood still: the program ran again after", |f| {
+            *at(f, Fails::Still) = came(false, 122);
+        }),
+        ("the crystal stopped: the program ran again after", |f| {
+            *at(f, Fails::Crystal) = came(true, 122);
+        }),
         ("the program hung: the program turned them off 1", |f| {
             let hung = at(f, Fails::Hung);
             (hung.program, hung.start) = (1, 9);
@@ -142,6 +152,9 @@ fn a_controller_s_trial_is_held_to_the_plan() {
             at(f, Fails::Ring).faults = 9;
         }),
     ];
+    let mut soon = good();
+    at(&mut soon, Fails::Hung).soonest = 5_246;
+    assert_eq!(wrong(&soon), [""; 0]);
     for (why, change) in changes {
         let mut found = good();
         change(&mut found);

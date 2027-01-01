@@ -168,12 +168,12 @@ const USAGE: &str = "usage: cargo xtask <command>
   board-controller <serial port> <the line's serial port> <the second serial port>
            with the board and its image as board-brain-line has them, and on the other two ports the
            Pico 2 W that runs pico/controller-trial, whose own trial is over: find the four wires
-           right as board-wires does, leave the board's second port on, start the brain, have the
-           Pico begin its trial again with that brain in place of its own, and press the key that
-           starts each of its 90 runs, for two and a half minutes. Then read what the Pico found, and
-           hold it and what the brain's screen said to the plan. It loads nothing. It has U-Boot
-           write what board-brain-line does, and starts nothing where that starts nothing, nor if
-           either of the Pico's own wires is off
+           right as board-wires does, leave the board's second port on, have the Pico begin its
+           trial again with the board's brain in place of its own, start that brain, and press the
+           key that starts each of its 90 runs, for two and a half minutes. Then read what the Pico
+           found, and hold it and what the brain's screen said to the plan. It loads nothing. It has
+           U-Boot write what board-brain-line does, and starts nothing where that starts nothing, nor
+           if either of the Pico's own wires is off
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
            boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
            recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and

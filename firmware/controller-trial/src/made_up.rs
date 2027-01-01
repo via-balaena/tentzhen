@@ -46,6 +46,8 @@ pub struct Make {
     pub resets: bool,
     /// The carriage's pin comes on again for a turn, 50 ms after the plug is pulled.
     pub flickers: bool,
+    /// A light comes on by itself a tenth of a second after each start, for a quarter of one.
+    pub unasked: bool,
     /// Once the crystal has stopped the lights stay on, and nothing starts the chip again.
     pub stays: bool,
     /// The third clock has jumped by the start after that.
@@ -66,6 +68,7 @@ pub const GOOD: Make = Make {
     restarts: None,
     resets: false,
     flickers: false,
+    unasked: false,
     stays: false,
     jumps: false,
 };
@@ -223,6 +226,7 @@ impl Chip for World {
         let again = 50_000_000..50_000_000 + TURN;
         self.pins.carriage |=
             self.make.flickers && since(Fails::Plug).is_some_and(|long| again.contains(&long));
+        self.pins.carriage |= self.make.unasked && (100_000_000..350_000_000).contains(&self.time);
     }
 }
 
@@ -272,7 +276,7 @@ pub struct Pico {
     /// How often it has started, and whether the trial started it the first time.
     pub starts: u32,
     before: bool,
-    runs: Option<(Trial<'static>, Controller)>,
+    pub runs: Option<(Trial<'static>, Controller)>,
 }
 
 impl Pico {

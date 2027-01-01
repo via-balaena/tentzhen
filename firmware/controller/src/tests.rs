@@ -22,7 +22,8 @@ use super::*;
 /// Something that fails.
 type Fails = fn(&mut Bench);
 
-/// How long a turn of the program takes, in nanoseconds: a guess, as nothing has run on the chip.
+/// How long a turn of the program takes, in nanoseconds: a guess from before it ran on the chip,
+/// where the longest took 191,000. One of 200,000 has a test of its own.
 const TURN: u64 = 20_000;
 const MS: u64 = 1_000_000;
 /// How long the brain says "send" for in each round (`docs/machine-dock.md`, "The second serial
@@ -621,7 +622,7 @@ fn with_the_crystal_stopped_and_the_program_going_on_the_lights_go_off() {
         // Three looks by its own clock at the most, or the watchdog before that.
         let looks = 3 * (SETS + TURNS) * 10 / clock;
         let most = looks.min(u64::from(LONGEST)) + 10 * TURNS;
-        assert!(after <= most, "{clock} {stuck:?}: {after}");
+        assert!(after <= most.min(21_000), "{clock} {stuck:?}: {after}");
     };
     for clock in [1, 2, 3, 5, 7, 9, 10, 11, 15, 20, 30, 60] {
         for stuck in [None, Some(false), Some(true)] {
