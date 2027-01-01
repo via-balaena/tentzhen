@@ -28,6 +28,7 @@ use tentzhen_massage::body::Make;
 use tentzhen_menu::cable::{Cable, Lost, Port};
 use tentzhen_menu::outside::{AppPages, AppPart};
 use tentzhen_menu::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart};
+use tentzhen_menu::stands::{Part, Still};
 use tentzhen_ns16550::{Registers, Uart};
 
 use super::adapter::Socket;
@@ -200,6 +201,8 @@ pub(super) struct Left {
     longest: u32,
     /// How long the brain ran, by the board's clock.
     pub(super) took: Duration,
+    /// In how many rounds the panel did nothing, and the guard.
+    pub(super) skipped: [u32; 2],
 }
 
 /// The brain's own three parts, each with its pages, on a board whose second port is on.
@@ -214,10 +217,15 @@ struct Brain<'a> {
     app: Box<AppPart>,
     app_pages: AppPages<&'static [Cell<u32>]>,
     number: u32,
+    /// The panel's and the guard's, in the brain whose two stand still on purpose
+    /// (`brain/src/main.rs`, the roles that `brain-line-stands` alone gives).
+    stills: Option<[Still; 2]>,
+    /// In how many rounds the panel did nothing, and the guard.
+    skipped: [u32; 2],
 }
 
 impl<'a> Brain<'a> {
-    fn new(world: &'a RefCell<World>, answers: &'a Answers) -> Self {
+    fn new(world: &'a RefCell<World>, answers: &'a Answers, stands: bool) -> Self {
         // A page each, but for the person's, for as long as the test runs.
         let memory = [1, 1, 1, 1, PERSON_PAGES, 1, 1, 1, 1].map(|pages| -> &'static [Cell<u32>] {
             Box::leak(vec![Cell::new(0); pages * 1_024].into_boxed_slice())
@@ -263,6 +271,8 @@ impl<'a> Brain<'a> {
                 canvas,
             },
             number,
+            stills: stands.then(|| [Part::Panel, Part::Guard].map(Still::new)),
+            skipped: [0; 2],
         }
     }
 
@@ -277,20 +287,39 @@ impl<'a> Brain<'a> {
             vec![]
         });
         let keys = keys.iter().map(|key| Ok(*key));
-        (self.panel).turn(from, keys, &mut self.panel_pages, &mut out);
+        // A part that stands still does nothing at all in its time, as on the board.
+        let goes = |stills: &Option<[Still; 2]>, which: usize, now| {
+            let still = stills.as_ref().map(|stills| &stills[which]);
+            still.is_none_or(|still| still.goes(now))
+        };
+        if goes(&self.stills, 0, from) {
+            (self.panel).turn(from, keys, &mut self.panel_pages, &mut out);
+            if let Some([still, _]) = &mut self.stills {
+                still.found(from, &self.panel.shown);
+            }
+        } else {
+            self.skipped[0] += 1;
+        }
 
         let guards = from * 1_000 + 2_000;
         self.wire.until(guards);
         let (wire, part) = (&mut self.wire, &mut self.guard);
-        (self.cable).turn(wire, &mut self.guard_pages, |wire, pages, counts| {
-            part.line = Some(counts);
-            let now = wire.now();
-            part.turn(now / 1_000, pages);
-            wire.until(now + 2_000);
-        });
-        let took = wire.now() - guards;
-        assert!(took < 6_000, "the guard's turn took {took} us");
-        part.diary.longest = part.diary.longest.max(took as u32);
+        if goes(&self.stills, 1, wire.now() / 1_000) {
+            (self.cable).turn(wire, &mut self.guard_pages, |wire, pages, counts| {
+                part.line = Some(counts);
+                let now = wire.now();
+                part.turn(now / 1_000, pages);
+                wire.until(now + 2_000);
+            });
+            let took = wire.now() - guards;
+            assert!(took < 6_000, "the guard's turn took {took} us");
+            part.diary.longest = part.diary.longest.max(took as u32);
+            if let Some([_, still]) = &mut self.stills {
+                still.found(wire.now() / 1_000, &part.guard.shown());
+            }
+        } else {
+            self.skipped[1] += 1;
+        }
         wire.until(guards + 6_000);
 
         self.app.turn(&mut self.app_pages);
@@ -303,6 +332,8 @@ impl<'a> Brain<'a> {
 /// look at the clock, and then only the adapter until the build tool is done.
 pub(super) struct Board {
     pub(super) with: With,
+    /// Its brain is the one whose panel and guard stand still on purpose.
+    pub(super) stands: bool,
     pub(super) crc: u32,
     pub(super) board: UnixStream,
     pub(super) line: UnixStream,
@@ -356,6 +387,7 @@ impl Board {
             number: None,
             longest: 0,
             took: Duration::ZERO,
+            skipped: [0; 2],
         };
         if self.u_boot(&world, &mut left.typed) {
             answers.on.set(stands);
@@ -440,7 +472,7 @@ impl Board {
     }
 
     fn brain(&mut self, world: &RefCell<World>, answers: &Answers, left: &mut Left) {
-        let mut brain = Brain::new(world, answers);
+        let mut brain = Brain::new(world, answers, self.stands);
         left.number = Some(brain.number);
         let (mut now, mut pressed) = (0, 0);
         let mut terminal = Terminal::default();
@@ -478,6 +510,7 @@ impl Board {
                 self.said += out.len();
                 self.board.write_all(&out).unwrap();
                 left.longest = brain.guard.diary.longest;
+                left.skipped = brain.skipped;
                 for byte in &out {
                     terminal.take(*byte).unwrap();
                 }
@@ -522,6 +555,7 @@ fn ran(with: With) -> (Result<Vec<String>>, Left, String) {
     );
     let pretend = Board {
         with,
+        stands: false,
         crc: uimage::crc32(image) ^ u32::from(with == With::AnotherImage),
         board: its_board,
         line: its_line,

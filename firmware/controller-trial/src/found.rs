@@ -57,7 +57,7 @@ impl Wrong {
         Wrong::Unasked,
     ];
 
-    pub(crate) fn of(word: u32) -> Option<Self> {
+    pub fn of(word: u32) -> Option<Self> {
         Wrong::ALL.into_iter().find(|wrong| *wrong as u32 == word)
     }
 
@@ -264,16 +264,16 @@ impl Found {
     }
 }
 
-/// Text for the computer. Every [`Found`] fits.
+/// Text for the computer. Every [`Found`] fits, and every [`Stood`](crate::Stood).
 pub struct Page {
-    bytes: [u8; 2_560],
+    bytes: [u8; 3_584],
     length: usize,
 }
 
 impl Page {
     pub fn of(what: impl fmt::Display) -> Self {
         let mut page = Self {
-            bytes: [0; 2_560],
+            bytes: [0; 3_584],
             length: 0,
         };
         // It fails only on what doesn't fit, whose end is then missing.

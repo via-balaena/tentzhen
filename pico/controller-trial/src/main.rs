@@ -3,7 +3,8 @@
 //! ones `pico/controller` has. After each failure the chip starts this again from its memory, and
 //! never what is in its flash: the watchdog's registers say so to the boot ROM (RP2350 datasheet,
 //! 5.2.4 and 5.2.5). Between two runs it is the line adapter, with a second port that also tells
-//! what was found and begins the run with the board's brain.
+//! what was found and begins the run with the board's brain, or the trial in which it only looks on
+//! while something fails at the board's end (`firmware/controller-trial`'s `theirs`).
 
 #![no_std]
 #![no_main]
@@ -12,7 +13,7 @@ use controller::{CRYSTAL, Idle, Parts, Pico, number, resets_all, start, wires};
 use rp235x_hal as hal;
 use tentzhen_controller::slider::Lights;
 use tentzhen_controller::{BAUD, Chip, Controller};
-use tentzhen_controller_trial::{Bench, Between, Fails, First, Kept, Leaves, Next, Trial, WORDS};
+use tentzhen_controller_trial::{Bench, Between, Fails, First, Going, Kept, Leaves, Next, WORDS};
 use tentzhen_line_adapter::{self as adapter, Fault, ports::Ports};
 
 use hal::Clock;
@@ -180,7 +181,7 @@ fn main() -> ! {
     // SAFETY: nothing else has this piece of the chip's memory, it is as long and as aligned as
     // the constants above say, and whatever is in it is as good a word as any.
     let kept = unsafe { &*KEPT };
-    let trial = Trial::wakes(kept, ours, first, number(), LEAVES);
+    let trial = Going::wakes(kept, ours, first, number(), LEAVES);
 
     let words = [
         chip.WATCHDOG.scratch2().as_ptr(),

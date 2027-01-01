@@ -43,7 +43,8 @@ pub(crate) enum At {
     Button,
     Heard,
     Fault,
-    /// The next start is to begin anew, with the brain in here, or with the board's ([`FAR`]).
+    /// The next start is to begin anew, with the brain in here, or with the board's ([`FAR`]), or
+    /// the trial of what fails at the other end ([`THEIRS`]).
     Again,
     /// The brain is the board's.
     Far,
@@ -59,12 +60,15 @@ pub(crate) enum At {
 
 /// In [`At::Again`].
 pub(crate) const FAR: u32 = 2;
+pub(crate) const THEIRS: u32 = 3;
 
 const MARK: u32 = 0x7e57_ab1e;
 const EACH: usize = 9;
 const TRIED: usize = Fails::ALL.len();
 const NUMBERS: usize = At::Results as usize + EACH * TRIED;
-pub const WORDS: usize = NUMBERS + TRIED * TIMES as usize;
+/// Where the words of the trial of what fails at the other end begin ([`crate::theirs`]).
+pub(crate) const OURS: usize = NUMBERS + TRIED * TIMES as usize;
+pub const WORDS: usize = OURS + crate::theirs::WORDS;
 
 /// The memory.
 pub struct Kept([AtomicU32; WORDS]);
@@ -74,11 +78,11 @@ impl Kept {
         Self([const { AtomicU32::new(0) }; WORDS])
     }
 
-    fn word(&self, at: usize) -> u32 {
+    pub(crate) fn word(&self, at: usize) -> u32 {
         self.0.get(at).map_or(0, |word| word.load(Relaxed))
     }
 
-    fn put(&self, at: usize, word: u32) {
+    pub(crate) fn put(&self, at: usize, word: u32) {
         if let Some(place) = self.0.get(at) {
             place.store(word, Relaxed);
         }
@@ -131,6 +135,11 @@ impl Kept {
     /// The next start begins anew: with the board's brain if it is `far`, or with the one in here.
     pub fn again(&self, far: bool) {
         self.set(At::Again, if far { FAR } else { 1 });
+    }
+
+    /// The next start begins the trial of what fails at the other end, with the board's brain.
+    pub fn again_theirs(&self) {
+        self.set(At::Again, THEIRS);
     }
 
     /// What it leaves out. A word that is of no trial's leaves nothing out.

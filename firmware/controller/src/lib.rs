@@ -122,6 +122,12 @@ impl Controller {
         }
     }
 
+    /// Whether a run is on, as of the last turn. A light may be off while one is: the carriage's
+    /// when it is where it was to go, the pump's when the pump is to be off.
+    pub fn runs(&self) -> bool {
+        self.end.runs()
+    }
+
     /// One turn, which waits for nothing. The lights come before what the brain said, so however
     /// much comes, they are never later than one turn.
     pub fn turn(&mut self, line: &mut impl Line, chip: &mut impl Chip) {

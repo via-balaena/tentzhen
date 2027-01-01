@@ -17,7 +17,8 @@
 //! - [`cable`]: the guard's end of a serial line to the machine, in the place of two of those
 //!   pages;
 //! - [`world`]: all of them in one program, a turn each, for the tests and for playing with on a
-//!   computer (`cargo run -p tentzhen-menu --example play`).
+//!   computer (`cargo run -p tentzhen-menu --example play`);
+//! - [`stands`]: a part that stands still on purpose, for a trial. No part above uses it.
 //!
 //! In [`world`] nothing keeps the parts apart but this program's own manners. That is seL4's to do
 //! (`riscv-computer/brain`).
@@ -36,6 +37,7 @@ pub mod parts;
 pub mod path;
 pub mod pretend;
 pub mod screen;
+pub mod stands;
 pub mod wild;
 pub mod world;
 

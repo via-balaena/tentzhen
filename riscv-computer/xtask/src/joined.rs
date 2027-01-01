@@ -29,16 +29,16 @@ pub(crate) fn tries(leaves: Leaves) -> usize {
 
 /// How long the keys are quiet before one is pressed, in milliseconds: the panel wants half a
 /// second.
-const QUIET: u64 = 700;
+pub(crate) const QUIET: u64 = 700;
 /// How long the Pico may take to say that it begins, and to be there again once all is over: as
 /// long as it waits for its lights, and a little.
 const SAID_WITHIN: Duration = Duration::from_secs(1);
-const BACK_WITHIN: Duration = Duration::from_secs(45);
-const BETWEEN: Duration = Duration::from_millis(300);
+pub(crate) const BACK_WITHIN: Duration = Duration::from_secs(45);
+pub(crate) const BETWEEN: Duration = Duration::from_millis(300);
 
 /// What the screen says of why a run was over, as the panel writes it (`firmware/menu`,
 /// `panel.rs`).
-const UNPLUGGED: &str = "it was unplugged";
+pub(crate) const UNPLUGGED: &str = "it was unplugged";
 const FAULT: &str = "the machine has a fault";
 const SILENT: &str = "the machine stopped answering";
 const LOST: &str = "the brain and the machine lost touch";
@@ -77,12 +77,12 @@ pub(crate) struct Worked {
     pub(crate) line: Option<[u32; 2]>,
 }
 
-fn is_ready(s: &Sitting) -> bool {
+pub(crate) fn is_ready(s: &Sitting) -> bool {
     s.terminal.says("slider with a pump") && s.terminal.says("Enter starts") && !s.runs()
 }
 
 /// Why the run was over, once the screen has all of it.
-fn why(s: &Sitting) -> Option<&'static str> {
+pub(crate) fn why(s: &Sitting) -> Option<&'static str> {
     let all = [UNPLUGGED, FAULT, SILENT, LOST].into_iter().chain(OTHERS);
     let mut all = all.filter(|why| s.terminal.says(&format!("stopped: {why}")));
     all.next()
@@ -207,9 +207,10 @@ pub(crate) fn held(seen: &Worked, found: &Found) -> Result<Vec<String>> {
     }
 }
 
-/// Tells the Pico to begin the run with the board. Its ports are gone after.
-fn begins(asking: &mut Asking) -> Result<()> {
-    asking.words.send(&[Ask::Goes.letter()])?;
+/// Tells the Pico to begin a run with the board, with the letter that is `ask`'s. Its ports are gone
+/// after.
+pub(crate) fn begins(asking: &mut Asking, ask: Ask) -> Result<()> {
+    asking.words.send(&[ask.letter()])?;
     let until = Instant::now() + SAID_WITHIN;
     let mut said = Vec::new();
     while !said.ends_with(b"\r\n") {
@@ -282,7 +283,7 @@ pub(crate) fn played(
     let (its_wires, its_begun) = (&mut wires_right, &mut begun);
     let last = move |c: &mut Conversation| {
         *its_wires = Some(wires::ask(c, &mut asking, Then::StaysOn(left))?);
-        begins(&mut asking)?;
+        begins(&mut asking, Ask::Goes)?;
         *its_begun = true;
         Ok(())
     };

@@ -54,10 +54,12 @@ pub mod firmware;
 pub mod guard;
 pub mod joined;
 pub mod ports;
+pub mod stands;
 pub mod table;
 pub mod trial;
 pub mod turns;
 pub mod uimage;
+pub mod usage;
 pub mod wires;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -269,6 +271,10 @@ pub enum System {
     /// The brain with its machine at the end of a serial line (stage 3), for the board alone, which
     /// has a second port: the guard holds it, and there is no table.
     BrainOnALine,
+    /// The same, with a panel and a guard that stand still on purpose when the trial of what fails
+    /// on the brain's side has them do so (`docs/machine-dock.md`, "The trial of the brain's
+    /// side"). It is for that trial alone.
+    BrainOnALineStands,
 }
 
 impl System {
@@ -286,6 +292,7 @@ impl System {
             System::BrainTaken => "brain-taken",
             System::BrainReached => "brain-reached",
             System::BrainOnALine => "brain-line",
+            System::BrainOnALineStands => "brain-line-stands",
         }
     }
 
@@ -296,9 +303,11 @@ impl System {
             System::Step3 => "tentzhen-step3",
             System::Step4 | System::Step4Turned => "tentzhen-step4",
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => "tentzhen-guard1",
-            System::Brain | System::BrainTaken | System::BrainReached | System::BrainOnALine => {
-                "tentzhen-brain"
-            }
+            System::Brain
+            | System::BrainTaken
+            | System::BrainReached
+            | System::BrainOnALine
+            | System::BrainOnALineStands => "tentzhen-brain",
         }
     }
 
@@ -321,7 +330,7 @@ impl System {
             (System::Brain | System::BrainTaken, _) => policy::BRAIN,
             (System::BrainReached, _) => policy::BRAIN_REACHED,
             // And this for the board alone ([`System::for_qemu`]).
-            (System::BrainOnALine, _) => policy::BRAIN_LINE_STAR64,
+            (System::BrainOnALine | System::BrainOnALineStands, _) => policy::BRAIN_LINE_STAR64,
         }
     }
 
@@ -371,6 +380,10 @@ impl System {
                 tentzhen_system::brain_on_a_line(image, sizes, machine.places())
                     .map(|(spec, _)| (spec, vec![], vec![]))
             }
+            System::BrainOnALineStands => {
+                tentzhen_system::brain_on_a_line_stands(image, sizes, machine.places())
+                    .map(|(spec, _)| (spec, vec![], vec![]))
+            }
         }
     }
 
@@ -402,7 +415,8 @@ impl System {
             | System::Guard1Takeover
             | System::Brain
             | System::BrainTaken
-            | System::BrainOnALine => kernel != Kernel::WithFpu,
+            | System::BrainOnALine
+            | System::BrainOnALineStands => kernel != Kernel::WithFpu,
         }
     }
 
@@ -418,14 +432,18 @@ impl System {
     /// Whether it is built for QEMU: the brain with a line isn't, since QEMU's machine has one
     /// serial port.
     pub fn for_qemu(self) -> bool {
-        self != System::BrainOnALine
+        !matches!(self, System::BrainOnALine | System::BrainOnALineStands)
     }
 
     /// Whether it is one of the brain's, whose runs are [`brain`]'s.
     pub fn is_the_brain_s(self) -> bool {
         matches!(
             self,
-            System::Brain | System::BrainTaken | System::BrainReached | System::BrainOnALine
+            System::Brain
+                | System::BrainTaken
+                | System::BrainReached
+                | System::BrainOnALine
+                | System::BrainOnALineStands
         )
     }
 
@@ -440,7 +458,8 @@ impl System {
             | System::Brain
             | System::BrainTaken
             | System::BrainReached
-            | System::BrainOnALine => false,
+            | System::BrainOnALine
+            | System::BrainOnALineStands => false,
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => true,
         }
     }
@@ -522,7 +541,8 @@ impl System {
             | System::Brain
             | System::BrainTaken
             | System::BrainReached
-            | System::BrainOnALine => None,
+            | System::BrainOnALine
+            | System::BrainOnALineStands => None,
         }
     }
 

@@ -1834,7 +1834,7 @@ pub fn brain(
     places: &Places,
     app: BrainApp,
 ) -> Result<(InputSpec, BrainLayout), String> {
-    brain_with(image, sizes, places, app, false)
+    brain_with(image, sizes, places, app, false, false)
 }
 
 /// The same brain with the machine at the end of a serial line (`docs/machine-dock.md`, "The brain,
@@ -1848,7 +1848,19 @@ pub fn brain_on_a_line(
     sizes: &Sizes,
     places: &Places,
 ) -> Result<(InputSpec, BrainLayout), String> {
-    brain_with(image, sizes, places, BrainApp::Honest, true)
+    brain_with(image, sizes, places, BrainApp::Honest, true, false)
+}
+
+/// [`brain_on_a_line`], for the trial of what fails on the brain's side (`docs/machine-dock.md`,
+/// "The trial of the brain's side"): the panel and the guard each have the role in which they stand
+/// still on purpose when that trial has them do so ([`abi::ROLE_PANEL_STANDS`],
+/// [`abi::ROLE_LINE_GUARD_STANDS`]). Nothing else differs, so what each part may reach is the same.
+pub fn brain_on_a_line_stands(
+    image: &Image,
+    sizes: &Sizes,
+    places: &Places,
+) -> Result<(InputSpec, BrainLayout), String> {
+    brain_with(image, sizes, places, BrainApp::Honest, true, true)
 }
 
 fn brain_with(
@@ -1857,6 +1869,7 @@ fn brain_with(
     places: &Places,
     app: BrainApp,
     on_a_line: bool,
+    stands: bool,
 ) -> Result<(InputSpec, BrainLayout), String> {
     let mut b = Builder {
         objects: Vec::new(),
@@ -1962,7 +1975,11 @@ fn brain_with(
     let last = |pages: &[Extra]| Some(pages.len() - 1);
     let [panel_in, guard_in, app_in] = [0, 1, 2].map(|part: usize| turns[part].0);
 
-    let threads = vec![thread("main", abi::ROLE_PANEL, last(&panel_pages))];
+    let role = match stands {
+        true => abi::ROLE_PANEL_STANDS,
+        false => abi::ROLE_PANEL,
+    };
+    let threads = vec![thread("main", role, last(&panel_pages))];
     let (_, uart_at, panel) = partition(
         &mut b,
         parts[0],
@@ -1972,9 +1989,10 @@ fn brain_with(
         &panel_pages,
         panel_in,
     )?;
-    let role = match line {
-        Some(_) => abi::ROLE_LINE_GUARD,
-        None => abi::ROLE_GUARD,
+    let role = match (line, stands) {
+        (Some(_), true) => abi::ROLE_LINE_GUARD_STANDS,
+        (Some(_), false) => abi::ROLE_LINE_GUARD,
+        (None, _) => abi::ROLE_GUARD,
     };
     let threads = vec![thread("main", role, last(&guard_pages))];
     let (_, line_at, guard) = partition(

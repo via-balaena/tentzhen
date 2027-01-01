@@ -4,6 +4,9 @@
 //! key there has to, after every start of the chip's ("The trial through the board's brain").
 //! Between the two the chip is the line adapter ([`Between`]).
 //!
+//! A second trial, with the board's brain too, makes nothing fail here: it looks at the lights
+//! while something fails at the other end ([`theirs`]).
+//!
 //! Then one thing fails, and what the lights' two pins read is looked at until they are off. The
 //! chip then starts again from its memory, for the next. When all have been tried it says what it
 //! found ([`Found`]).
@@ -31,17 +34,19 @@ mod found;
 mod kept;
 #[cfg(any(test, feature = "made-up"))]
 pub mod made_up;
+pub mod theirs;
 
 pub use between::{Ask, Between, Goes};
 pub use found::{Blind, Found, NONE, Page, Result, Saw, Wrong};
 pub use kept::{Kept, WORDS};
+pub use theirs::{Stood, Theirs};
 
 use kept::{At, FAR};
 use tentzhen_controller::slider::Lights;
 use tentzhen_controller::{Chip, Controller, Line};
 use tentzhen_dock::brain::{End, State};
 use tentzhen_dock::line::{Ear, LINE, put};
-use tentzhen_dock::{Aim, Aims, FRAME, Message};
+use tentzhen_dock::{Aim, Aims, Ended, FRAME, Message};
 
 /// What is made to fail. What may leave the chip dead, if it isn't as its datasheet says, is last.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -422,6 +427,42 @@ impl<'a> Trial<'a> {
     }
 }
 
+/// The trial that goes on in this start of the chip's: the one that makes things fail here, or the
+/// one that looks on while something fails at the other end ([`theirs`]).
+pub enum Going<'a> {
+    Ours(Trial<'a>),
+    Theirs(Theirs<'a>),
+}
+
+impl<'a> Going<'a> {
+    /// The chip has started. Nothing if there is no more to try. The rest is [`Trial::wakes`]'s.
+    pub fn wakes(
+        kept: &'a Kept,
+        ours: bool,
+        first: First,
+        number: u32,
+        leaves: Leaves,
+    ) -> Option<Self> {
+        if ours && kept.whole() && theirs::goes(kept) {
+            return Theirs::wakes(kept, first, number).map(Going::Theirs);
+        }
+        Trial::wakes(kept, ours, first, number, leaves).map(Going::Ours)
+    }
+
+    /// One turn of the controller's and one look at the pins.
+    pub fn turn(
+        &mut self,
+        controller: &mut Controller,
+        line: &mut impl Line,
+        chip: &mut impl Bench,
+    ) -> Next {
+        match self {
+            Going::Ours(trial) => trial.turn(controller, line, chip),
+            Going::Theirs(trial) => trial.turn(controller, line, chip),
+        }
+    }
+}
+
 /// For how long both wires are to have been good before a trial that waits for them begins anew, in
 /// microseconds.
 pub const STEADY: u32 = 2_000_000;
@@ -515,6 +556,13 @@ struct Brain {
     /// When its last round was, by the program's time.
     said: Option<u32>,
     silent: bool,
+    /// Whether the controller has told that its carriage is far from the middle of its rail
+    /// ([`theirs::far`]).
+    far: bool,
+    /// From when this is so, why the controller's run ended is wanted: what the first thing it
+    /// tells after that says, of a run that is over.
+    after: bool,
+    ended: Option<Ended>,
 }
 
 impl Brain {
@@ -528,6 +576,9 @@ impl Brain {
             gone: 0,
             said: None,
             silent: false,
+            far: false,
+            after: false,
+            ended: None,
         }
     }
 
@@ -562,8 +613,12 @@ impl Brain {
             if let Some(frame) = self.ear.take(*byte)
                 && let Ok(message) = Message::read(frame)
             {
-                if let Message::Status { said, .. } = &message {
+                if let Message::Status { said, readings, .. } = &message {
                     self.told = Some(said.fault);
+                    self.far |= theirs::far(readings);
+                    if self.after && self.ended.is_none() && !said.run {
+                        self.ended = Some(said.ended);
+                    }
                 }
                 self.end.hear(&message);
             }

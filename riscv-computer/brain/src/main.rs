@@ -15,6 +15,9 @@
 //! What each part does is `firmware/menu`'s (`parts`, `outside`), which its tests run on a computer
 //! too, with the same pages. This program finds the pages, reads the clock and moves the bytes.
 //!
+//! For the trial of what fails on the brain's side the panel and the guard have a second role each,
+//! in which they stand still on purpose when that trial has them do so (`tentzhen_menu::stands`).
+//!
 //! For the Takeover the app's partition has other threads (`tentzhen-system`, `brain`): four that
 //! each try one thing the app is not allowed, and one that is the app until its hands are on
 //! someone and is then taken over (`tentzhen_menu::wild`).
@@ -38,6 +41,7 @@ use tentzhen_menu::parts::{
     GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart, SENDS, Turns,
 };
 use tentzhen_menu::screen::Out;
+use tentzhen_menu::stands::{Part, Still};
 use tentzhen_menu::wild::Wild;
 use tentzhen_ninep::page::Words;
 use tentzhen_ns16550::{Later, Uart};
@@ -121,10 +125,16 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, top: u
     }
     let stack = Stack::below(top);
     match role {
-        abi::ROLE_PANEL if uart != 0 && page != 0 && clock != 0 => panel(uart, page, clock, stack),
+        abi::ROLE_PANEL | abi::ROLE_PANEL_STANDS if uart != 0 && page != 0 && clock != 0 => {
+            let still = (role == abi::ROLE_PANEL_STANDS).then(|| Still::new(Part::Panel));
+            panel(uart, page, clock, stack, still)
+        }
         abi::ROLE_GUARD if uart == 0 && page != 0 && clock != 0 => guard(page, clock, stack),
-        abi::ROLE_LINE_GUARD if uart != 0 && page != 0 && clock != 0 => {
-            line_guard(uart, page, clock, stack)
+        abi::ROLE_LINE_GUARD | abi::ROLE_LINE_GUARD_STANDS
+            if uart != 0 && page != 0 && clock != 0 =>
+        {
+            let still = (role == abi::ROLE_LINE_GUARD_STANDS).then(|| Still::new(Part::Guard));
+            line_guard(uart, page, clock, stack, still)
         }
         abi::ROLE_APP if uart == 0 && page != 0 && clock == 0 => app(page, stack),
         abi::ROLE_TABLE if uart == 0 && page != 0 && clock != 0 => table(page, clock, stack),
@@ -352,7 +362,8 @@ impl Stack {
     }
 }
 
-fn panel(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
+/// `still` is for a trial alone: a panel that is to stand still at times, on purpose.
+fn panel(uart: u64, page: u64, clock: u64, mut stack: Stack, mut still: Option<Still>) -> ! {
     // SAFETY: the description maps the serial port's registers here, in this partition alone, for
     // its life, and the partition has one thread.
     let mut serial = Serial {
@@ -374,6 +385,13 @@ fn panel(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
     // What was on the terminal is wiped.
     b"\x1b[2J".iter().for_each(|byte| serial.put(*byte));
     loop {
+        // One that stands still does nothing at all: it takes no key, and sends nothing.
+        if let Some(still) = &still
+            && !still.goes(rounds.clock.now() / 1_000_000)
+        {
+            a_while();
+            continue;
+        }
         serial.later.go(&mut serial.port);
         if let Some((now, took)) = rounds.due() {
             let mut keys = [None; KEYS];
@@ -387,6 +405,9 @@ fn panel(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
             note(&mut part.diary.turns, took, &mut stack);
             let keys = keys.into_iter().flatten();
             part.turn(now, keys, &mut pages, &mut serial);
+            if let Some(still) = &mut still {
+                still.found(now, &part.shown);
+            }
             let _ = leave(&mut diary, &part.diary);
             serial.later.go(&mut serial.port);
             rounds.done();
@@ -456,8 +477,9 @@ impl tentzhen_menu::cable::Port for Wire<'_> {
 
 /// The guard with the machine at the end of a serial line, whose port is at `uart`: the same part
 /// as [`guard`]'s, with [`Cable`]'s turn around each of its turns. The port's speed and its pins
-/// are set before seL4 starts, and this doesn't touch them.
-fn line_guard(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
+/// are set before seL4 starts, and this doesn't touch them. `still` is for a trial alone: a guard
+/// that is to stand still at times, on purpose.
+fn line_guard(uart: u64, page: u64, clock: u64, mut stack: Stack, mut still: Option<Still>) -> ! {
     // SAFETY: the description maps the line's port's registers here, in this partition alone, for
     // its life, and the partition has one thread.
     let mut port = Uart::new(unsafe { Port::new(uart as *mut u8) });
@@ -480,6 +502,13 @@ fn line_guard(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
         )
     };
     loop {
+        // One that stands still does nothing at all: it neither listens nor says anything.
+        if let Some(still) = &still
+            && !still.goes(rounds.clock.now() / 1_000_000)
+        {
+            a_while();
+            continue;
+        }
         if let Some((_, took)) = rounds.due() {
             note(&mut part.diary, took, &mut stack);
             let mut wire = Wire {
@@ -491,6 +520,9 @@ fn line_guard(uart: u64, page: u64, clock: u64, mut stack: Stack) -> ! {
                 // After it has listened, which takes a while.
                 part.turn(wire.clock.now() / 1_000_000, pages);
             });
+            if let Some(still) = &mut still {
+                still.found(rounds.clock.now() / 1_000_000, &part.guard.shown());
+            }
             let _ = leave(&mut diary, &part.diary);
             rounds.done();
         }

@@ -12,6 +12,8 @@ use tentzhen_line_adapter as adapter;
 use super::*;
 use made_up::{GOOD, Make, Pico, START, TURN, memory};
 
+mod theirs;
+
 /// The whole of it, and what was so.
 fn tried(make: Make) -> (Found, Vec<(Fails, u64)>) {
     tried_with(memory(), make, false)
@@ -602,7 +604,7 @@ fn between_two_runs_it_is_the_adapter_and_tells_what_was_found_and_begins_the_ne
     let (found, _) = tried_with(kept, GOOD, false);
     let (mut between, mut desk) = (Between::new(kept), Desk::default());
     let [good, plug] = [[false; 2], [true, false]];
-    let [tell, goes] = Ask::ALL.map(Ask::letter);
+    let [tell, goes, ..] = Ask::ALL.map(Ask::letter);
     assert_eq!(desk.asks(b'z', &mut between, kept, good), "");
     assert_eq!(
         Found::read(&desk.asks(tell, &mut between, kept, good)),

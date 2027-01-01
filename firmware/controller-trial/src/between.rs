@@ -7,7 +7,7 @@ use core::fmt;
 use tentzhen_line_adapter::{Adapter, Chip, Line, Usb, Word};
 
 use crate::found::numbers;
-use crate::{Found, Kept, Next, Page, Watch};
+use crate::{Found, Kept, Next, Page, Stood, Watch};
 
 /// What the computer can ask besides what an adapter answers, each a letter on its second port.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -16,15 +16,21 @@ pub enum Ask {
     Tell,
     /// Begin the run with the board. It answers with [`Goes`].
     Goes,
+    /// The same two for the trial of what fails at the other end ([`crate::theirs`]): it answers
+    /// with [`Stood`], and with [`Goes`].
+    TellTheirs,
+    GoesTheirs,
 }
 
 impl Ask {
-    pub const ALL: [Ask; 2] = [Ask::Tell, Ask::Goes];
+    pub const ALL: [Ask; 4] = [Ask::Tell, Ask::Goes, Ask::TellTheirs, Ask::GoesTheirs];
 
     pub fn letter(self) -> u8 {
         match self {
             Ask::Tell => b't',
             Ask::Goes => b'g',
+            Ask::TellTheirs => b'T',
+            Ask::GoesTheirs => b'G',
         }
     }
 
@@ -109,8 +115,9 @@ pub struct Between {
     page: Page,
     /// How much of the page the computer has.
     gone: usize,
-    /// When it was told to begin the run with the board.
-    goes: Option<u32>,
+    /// When it was told to begin a run with the board, and whether that is the trial of what fails
+    /// at the other end.
+    goes: Option<(u32, bool)>,
 }
 
 impl Between {
@@ -156,9 +163,10 @@ impl Between {
             self.gone = 0;
             self.page = match asked {
                 Ask::Tell => Page::of(self.found),
-                Ask::Goes if plug || row => Page::of(Goes::Off { plug, row }),
-                Ask::Goes => {
-                    self.goes = Some(chip.now());
+                Ask::TellTheirs => Page::of(Stood::of(kept)),
+                Ask::Goes | Ask::GoesTheirs if plug || row => Page::of(Goes::Off { plug, row }),
+                Ask::Goes | Ask::GoesTheirs => {
+                    self.goes = Some((chip.now(), asked == Ask::GoesTheirs));
                     Page::of(Goes::Yes)
                 }
             };
@@ -170,8 +178,11 @@ impl Between {
             return Next::Goes;
         }
         match self.goes {
-            Some(told) if chip.now().wrapping_sub(told) >= STAYS => {
-                kept.again(true);
+            Some((told, theirs)) if chip.now().wrapping_sub(told) >= STAYS => {
+                match theirs {
+                    true => kept.again_theirs(),
+                    false => kept.again(true),
+                }
                 Next::Again
             }
             _ => Next::Goes,

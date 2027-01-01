@@ -195,6 +195,12 @@ pub const ROLE_APP_TAKEN: u64 = 22;
 /// ([`ARG_UART`]), and the two pages that the machine would share with it are its own
 /// ([`guard::SAID`], [`guard::ANSWER`]).
 pub const ROLE_LINE_GUARD: u64 = 23;
+/// The panel and the guard at the end of a line, each of which stands still on purpose in the runs
+/// that a trial has it do so in (`tentzhen_menu::stands`), and is otherwise [`ROLE_PANEL`] and
+/// [`ROLE_LINE_GUARD`]. One system's description alone gives these
+/// (`tentzhen_system::brain_on_a_line_stands`).
+pub const ROLE_PANEL_STANDS: u64 = 24;
+pub const ROLE_LINE_GUARD_STANDS: u64 = 25;
 /// How long after a turn of a part's began its next may, in nanoseconds: more than a partition's
 /// time in the schedule, so that it takes one turn each time it runs, and 3 ms less than from there
 /// to where its time in the next round begins, for a turn that began up to so late

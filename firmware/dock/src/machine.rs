@@ -137,6 +137,11 @@ impl End {
         self.ended
     }
 
+    /// Whether a run is on, as of the last look or message.
+    pub fn runs(&self) -> bool {
+        self.run.is_some()
+    }
+
     /// Ends the run, if one is on, and its talk with it.
     fn end(&mut self, why: Ended) {
         if self.run.take().is_some() {
