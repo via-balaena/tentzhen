@@ -1264,6 +1264,11 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   machines a person is with (`massage-table.md`, a draft). It asks more of the dock than the slider
   and the plotter do. The words have it since 2026-12-29: 64 things, a unit for force, and a machine
   that lets go when a run ends. A pretend one is built (above), and no real one.
+- **Several controllers on one line (the massage table).** A real table has more parts than one
+  controller has pins. Its plan has several on one shared line, each named in the frame, none
+  speaking for the others, and each loaded by the brain at every plugging in (`massage-table.md`,
+  "On the table: its controllers"). Nothing of it is built, and the dock's words have no name in
+  them.
 - **Order.** The pump's guard and this share the serial line, the way it is watched, and the second
   port. Which goes on the board first is Jon's to say.
 

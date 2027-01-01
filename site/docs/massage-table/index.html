@@ -372,6 +372,133 @@ Stop, as before.</p>
 <p><strong>On a real line:</strong> a Target for 31 things and a Status of 51 are 515 bytes, 44.7 ms at 115,200 baud
 and 5.6 ms at 921,600 (computed). The simulation has no line. The slider goes on working, as a
 second machine to swap to.</p>
+<h2 id="on-the-table-its-controllers">On the table: its controllers</h2>
+<p><strong>Planned, 2027-01-01. Nothing of it is built, tested or measured, and no part is chosen.</strong> Jon,
+that day: "the visionfive2 leaves with me. the picos stay put on the massage table"; and of what
+stays: "I just want to fully avoid something bad being hidden on the board that we don't clear then
+it comes back onto the board mid massage".</p>
+<p>Up to here the table is one machine's end, as the dock has it (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The parts"), and
+the one that is built is a pretend one. A real table has more parts than one small controller has
+pins. The dock's first controller, a Raspberry Pi Pico 2 W, brings out 26 (its datasheet, build date
+2026-11-19, 3.2, read 2027-01-01), and one hand's six motors alone would take most of them. So there
+are to be several. How many is <code>unknown</code> until motors and sensors are chosen: five is a guess, and
+so is which part goes to which.</p>
+<pre><code>                     WITH THE PERSON: unplugs and leaves
+┌───────────────────────────────────────────────────────────────────────────┐
+│ the brain, a VisionFive 2                                                 │
+│                                                                           │
+│  wheel, 5 keys, screen ─► PANEL ─ start, stop ─┐                          │
+│                                                ▼                          │
+│  MASSAGE APP (not trusted) ───── asks ─────► GUARD                        │
+│   with its six smaller apps                  map, limits, time on a spot  │
+└─────┬────────────────────────────────────────────────────────────────────┬┘
+      │ says                                                         hears │
+══════╪══════════════════════════ THE PLUG ════════════════════════════════╪═
+      │                     STAYS ON THE TABLE                             │
+      ├──────────────┬──────────────┬──────────────┬──────────────┐        │
+      ▼              ▼              ▼              ▼              ▼        │
+┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────┐ ┌────────────┐ │
+│ the table's│ │ left hand: │ │ left hand: │ │ right hand:│ │ right hand:│ │
+│ own        │ │ moving     │ │ tool       │ │ moving     │ │ tool       │ │
+├────────────┤ ├────────────┤ ├────────────┤ ├────────────┤ ├────────────┤ │
+│ two warmths│ │ along      │ │ press      │ │ the same   │ │ the same   │ │
+│ lotion pump│ │ across     │ │ squeeze    │ │            │ │            │ │
+│ lotion left│ │ height     │ │ vibration  │ │            │ │            │ │
+│ four feet  │ │ two tilts  │ │ heater     │ │            │ │            │ │
+│ the bulb   │ │ twist      │ │ suction    │ │            │ │            │ │
+│            │ │ distance   │ │ vent       │ │            │ │            │ │
+│            │ │            │ │ tool, light│ │            │ │            │ │
+│            │ │            │ │ its gauges │ │            │ │            │ │
+└─────┬──────┘ └─────┬──────┘ └─────┬──────┘ └─────┬──────┘ └─────┬──────┘ │
+      └──────────────┴──────────────┴──────────────┴──────────────┴────────┘
+
+ WITH NO SOFTWARE IN THE WAY: works with the brain and every controller dead
+
+  the bulb squeezed hard ─► pressure switch ─► relay, reset by hand
+                                                 │
+                                                 ▼
+                                  cuts the power that moves things
+
+  then springs, air and a weight: the vent and the pads open, the press is
+  slack, the hand is carried up. A heater stuck on is stopped by a thermal
+  switch in it, and the vacuum by a relief valve.
+</code></pre>
+<p><strong>No controller speaks for the others.</strong> A first sketch had a head: one controller that the brain
+talks to, which passes its words on to the rest. Jon: "the head seems like the clear vulnerability".
+It would be one more program between the guard and the motors, with a say over the whole table, and
+nothing proves it. So every controller hears the guard itself.</p>
+<p><strong>One line, shared:</strong></p>
+<ul>
+<li><strong>A frame says which controller it is for,</strong> and that one checks it as the machine's end does
+today. That is a new field in the dock's words, so the reader's proof is to be done again
+(<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "What is built"). Not done.</li>
+<li><strong>Only the brain can put anything on the wire that the controllers listen to.</strong> So no controller
+can tell another what to do, and that is by the wiring and not by a program.</li>
+<li><strong>A controller answers only when the guard asks it by name.</strong> One that talks out of turn spoils
+the others' answers. The guard then hears nothing it can read and stops the table, as it does
+today when answers are late (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "Open"), and each controller lets go by itself
+when the guard falls silent ("Letting go").</li>
+<li><strong>One Stop is for all of them,</strong> and nobody answers it.</li>
+<li><strong>The table is whole only when each has said what it has.</strong> With one missing, nothing starts.</li>
+</ul>
+<p>This is how Modbus shares a serial line: one master, up to 247 devices with an address each, none of
+which speaks unasked, a broadcast that gets no answer, and a check on every frame (<em>MODBUS over
+Serial Line</em>, V1.02, 2.1, 2.2 and 2.5.1.2, read 2027-01-01). Its words aren't used here: the dock's
+have a proved reader.</p>
+<p><strong>A line for each controller was the other way,</strong> and is not chosen. The brain's chip has six serial
+ports (JH7110 datasheet, V1.63, 2.9.2, read 2027-01-01), and this plan has switched on one besides
+the console's (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The second serial port"). It would make the plug bigger and give
+the guard five ports to serve in its turn.</p>
+<p><strong>Nothing kept on the table.</strong> The rule that Jon's words ask for: nothing that ran before has a say
+in what runs now. So the brain loads each controller's program into its memory at every plugging in,
+and a controller starts from nothing else. A chip like the Pico's has four places where something
+can last (RP2350 datasheet, build-date 2026-11-19, read 2027-01-01):</p>
+<table><thead><tr><th>where</th><th>how long</th><th>what is to close it</th></tr></thead><tbody>
+<tr><td>its memory, and "a small amount of logic that is always powered on" (6.2.1)</td><td>while it has power</td><td>the controllers' power is cut at every plugging in, before anything is loaded. On the way to its loaders the chip's ROM also sets all of the memory to zero (5.2.2)</td></tr>
+<tr><td>flash</td><td>for ever</td><td>it is never started from: the chip's ROM takes the program each time. Best is a board with no flash on it</td></tr>
+<tr><td>the one-time memory, whose bits can be set and never cleared</td><td>for ever</td><td>it can't be cleaned, so it is looked at: the fresh program holds it against a record that the brain keeps, and locks it until the next reset (10.1.2). A controller that differs is taken out</td></tr>
+<tr><td>a part with a memory of its own, such as a motor with its driver built in, or the Pico 2 W's radio chip</td><td><code>unknown</code> for each</td><td>a plain part is preferred. None is chosen</td></tr>
+</tbody></table>
+<ul>
+<li><strong>The ROM has a loader for this:</strong> "a minimal interface for bootstrapping a flashless RP2350 from
+a simple host, such as another microcontroller", on two of the flash's pins at 1 Mbaud (5.8). A
+Pico 2 W doesn't bring those pins out (its datasheet, 2.1 and 3.2), and its flash is soldered on.
+So the table's controllers would be another board with this chip. Which is <code>unknown</code>, and was not
+searched for.</li>
+<li><strong>On the bench it is done by hand today:</strong> a person holds the Pico's button, its ROM clears the
+memory and takes the program from the Mac over USB, and the flash isn't started
+(<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The trial of the Pico alone"). So the Pico 2 W stays the board to develop on.</li>
+<li><strong>How long the power has to be off</strong> is <code>unknown</code>. On another maker's chips a short cut "leaves
+the data in SRAM intact" (Obermaier and others, arXiv 2008.09710, read in part).</li>
+<li><strong>The controllers keep their power when the brain is pulled out,</strong> since letting go is theirs to
+do. What cuts it at the next plugging in is not planned.</li>
+<li><strong>Whether the ROM's loader can share a wire</strong> is <code>unknown</code>: it has no names, and five would answer
+at once. How a controller with nothing kept in it learns its name is not planned either. Pins tied
+high or low on its board would do.</li>
+</ul>
+<p><strong>What this doesn't stop</strong> is a brain gone wrong that loads something bad today. The ROM can check
+a signature, but not for the cores that this plan's programs run on: it "does not implement secure
+boot for RISC-V processors" (10.3), and "Enabling secure boot disables the RISC-V cores" (3.9). On
+the chip's Arm cores, with it, a program that this loader takes "must be signed" (5.8.5). That needs
+a key's mark written into the one-time memory, which can't be undone and is Jon's to approve
+(<code>CLAUDE.md</code>). Not decided. Until then what holds is what needs no software: the relay, the springs
+and the cut-offs.</p>
+<p><strong>The brain is the other board.</strong> Today the Mac loads its memory each time, and nothing is written
+to it. One that starts by itself has storage of its own, and the same question (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>,
+"Open").</p>
+<p><strong>A controller is believed for its own parts,</strong> as the dock believes its one today
+(<code>trusted-base.toml</code>, <code>controller</code>). seL4's proofs don't reach there: "we assume the hardware works
+correctly" (<code>Verification/assumptions.html</code>, read 2027-01-01). What this page has against a wrong
+reading is a second one ("Letting go"). <strong>With several controllers that is to be planned again:</strong>
+two readings from one controller are no check on that controller, and no controller can hear
+another, so where two of them read a pair, only the guard sees both. Which it is for each pair is
+not planned.</p>
+<p><strong>In no step yet</strong> ("The order of work"). It needs the name in each frame and the reader's proof
+again, the guard asking several in turn, a loader, a board, and one motor first (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>,
+"The stages"). How long a round of five takes on the line is not computed. Whether five listeners on
+one wire hold at the line's 1,500,000 baud across a table is <code>unknown</code> and has to be measured:
+Modbus allows 32 devices on a line without a repeater, with line drivers that a Pico doesn't have
+(the same guide, 3.4.1).</p>
 <h2 id="the-simulation">The simulation</h2>
 <p><strong>A pretend body</strong> that is not still: it has a shape, a softness for each kind of place, a warmth
 that heat goes into and leaves slowly, hair, arms that reach back, a breath, a shift now and then, a
@@ -733,6 +860,7 @@ table within a round of the schedule, and an app that was taken over does no har
 line for (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "Stage 2 on QEMU, begun"). Each sub-app in a partition of its own is
 not built.</li>
 </ol>
+<p>The table's own controllers are planned above ("On the table: its controllers"), and are in no step.</p>
 <h2 id="not-planned-here">Not planned here</h2>
 <ul>
 <li><strong>A real hand.</strong> It would begin on foam with a gauge, after the standards for robots that touch
@@ -756,13 +884,31 @@ hardest part held for three seconds (as summarised). A device that puts cups on 
 2022, and a patent for a suction head on a robot's arm came up in searches and were not read. The
 search was 30 web searches in English on 2026-12-29 and 30, three of them about kneading, three
 about knots and six about cups, and nine in Europe PMC. Patents were seen and not read.</p>
+<p><strong>For the table's controllers</strong> (2027-01-01). Modbus shares a serial line among devices with an
+address each, and the chip's makers planned for a host that loads it: their loader "allows RP2350 to
+be deployed into the field on multi-device boards without loading firmware" (both above). Rutkowska
+asks of a laptop what is asked of the table here: hardware "lacking any persistent storage", with
+"no firmware-carrying flash memory chips", and "All the state is to be kept on an external, trusted
+device", a stick that the person carries (<em>State considered harmful</em>, 2015, its opening read). Here
+the brain is what is carried. A research quadcopter split its work as this plan does: a mission
+board on seL4, with an untrusted Linux beside the parts that matter, and "a microcontroller-based
+flight computer" that ran another system, eChronos, with "Code-level properties of the eChronos RTOS
+proved by model checking" (Trustworthy Systems' page on SMACCM, read). Of the type-safe language
+that project wrote parts in, its authors say that it gives "assurance about robustness and
+crash-safety" and not "high assurance of functional correctness" (Klein and others, <em>Formally
+Verified Software in the Real World</em>, 2018, read in part). A paper on resetting a controller often
+so that nothing settles in it (FIRED, arXiv 1702.06595) and an article on a robot that loads its
+programs from a card at each start came up and were not read. The search was five web searches in
+English on 2027-01-01. One of them asked for a robot's controllers loaded from their host at every
+start, and found none. Patents were not searched.</p>
 <h2 id="how-it-was-reviewed">How it was reviewed</h2>
 <p>By one reader, a model like the author, who was given the page and not the reasoning. It read as a
 therapist, as a hostile app, as an engineer at each failure, and against the sources, and came back
 with 30 findings. All were taken in some form. Among them: a hard squeeze cut the power that the
 cup's gentle release needed; a weak squeeze in pain meant "yes, go on"; the wheel went through the
 app, which could ignore it; and a tool could cross the spine between two allowed places. <strong>The page
-as it stands now has not been read again,</strong> and nobody who gives massages for a living has seen it.</p>
+as it stands now has not been read again,</strong> and nobody who gives massages for a living has seen it.
+<strong>The part on the table's controllers, of 2027-01-01, has had no reader but its author.</strong></p>
 </div>
 <p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/massage-table.md">docs/massage-table.md</a>, on main; this page is made from it.</p>
 </main>
