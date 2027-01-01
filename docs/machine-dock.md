@@ -821,21 +821,22 @@ come last. It also says how long the controller's longest turn took, how fast th
 whether any of the 90 starts had a number that one before had.
 
 **What it needs** is a Pico 2 W on the Mac's USB and the wires above, with the plug's wire to a
-ground of the Pico's own (pin 13). The four to the board can be off. **While they are on, the board
-has to have power before the Pico does, and keep it for as long:** the Pico drives one of them high,
-and whether the board's chip stands that while it is off is `unknown`. The lights are for a person
-to see. Without them, a wire from GP11 (pin 15) to a ground will do. It is loaded into the chip's
-memory as the adapter is, and needs Jon's approval as that does. `picotool info -a` is to say first
-what is in the flash, without writing: were the restart from memory not to work, that is what would
-start. It takes about 50 seconds, and only then does the Mac find its two serial ports: between two
-runs it is the line adapter, for what comes next. `cargo xtask controller-trial <the second serial
-port>`, in `riscv-computer/`, reads what it found and says what isn't as the plan has it. If the
-lights stay off for a wire, it tries nothing, and `controller-trial` says which it is and how both
-are now. Once both have been good for two seconds the trial begins anew by itself, so one load is
-enough. If they stay off for another reason, it says what fault the controller has. If the port
-never comes, and the Mac isn't asking whether to allow it, the chip may have stopped in one of the
-tries: that is a finding too, and whether the lights are still on is the first thing to look at.
-Unplugging it ends it.
+ground of the Pico's own (pin 13). The four to the board can be off. **They go on, and come off,
+with both boards unpowered. While they are on, the board has to have power before the Pico does, and
+keep it until the Pico has none:** the Pico drives one of them high, and whether the board's chip
+stands that while it is off is `unknown`. The lights are for a person to see. Without them, a wire
+from GP11 (pin 15) to a ground will do. It is loaded into the chip's memory as the adapter is, and
+needs Jon's approval as that does. `picotool info -a` is to say first what is in the flash, without
+writing: were the restart from memory not to work, that is what would start. It takes about 50
+seconds, and only then does the Mac find its two serial ports: between two runs it is the line
+adapter, for what comes next. `cargo xtask controller-trial <the second serial port>`, in
+`riscv-computer/`, reads what it found and says what isn't as the plan has it. If the lights stay
+off for a wire, it tries nothing, and `controller-trial` says which it is and how both are now. Once
+both have been good for two seconds the trial begins anew by itself, so one load is enough. If they
+stay off for another reason, it says what fault the controller has. If the port never comes, and the
+Mac isn't asking whether to allow it, the chip may have stopped in one of the tries: that is a
+finding too, and whether the lights are still on is the first thing to look at. Unplugging it ends
+it.
 
 | what | grade | shown by |
 |---|---|---|
