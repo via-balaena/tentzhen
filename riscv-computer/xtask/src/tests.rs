@@ -6,6 +6,7 @@ mod line;
 mod ports;
 mod stands;
 mod trial;
+mod usage;
 mod wires;
 
 /// Step 0's test (`docs/riscv-computer.md`, "The steps"): seL4 with the verified configuration's

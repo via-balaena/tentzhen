@@ -40,6 +40,11 @@ const SAID_WITHIN: Duration = Duration::from_secs(3);
 /// gives it, and how often a start is tried while the wire is still out.
 const PULLS_WITHIN: u64 = theirs::HAND_GIVEN_UP as u64 / 1_000 + 5_000;
 const STILL_OUT: usize = 20;
+/// Which wire the hand is to pull, for someone who looks at the Pico and not at the plan.
+const WIRE: &str = "two of the Pico's wires go from the Pico to the Pico. It is the one whose two \
+                    ends are on pins next to each other, 13 and 14 (GP10). The other, from pin 15 \
+                    to pin 18, stays on";
+
 /// How long a run by hand has gone on for when the hand is told to pull, in milliseconds.
 const LIT: u64 = 300;
 
@@ -397,6 +402,12 @@ fn works(s: &mut Sitting, say: &mut dyn FnMut(&str)) -> Result<Worked> {
         line: None,
     };
     let tries = TRIES as usize;
+    // Said before the first run: at the bench on 2027-01-01 it was said a second before the first
+    // pull, as "the short one", and the person there did not know which wire was meant.
+    say(&format!(
+        "the last three of the {tries} runs are by hand, in about four minutes. Find the plug's \
+         wire now: {WIRE}"
+    ));
     let (mut told, mut out) = (false, 0);
     while seen.whys.len() < tries {
         let which = seen.whys.len();
@@ -416,10 +427,7 @@ fn works(s: &mut Sitting, say: &mut dyn FnMut(&str)) -> Result<Worked> {
         seen.line = s.terminal.line().or(seen.line);
         if hand && !told {
             told = true;
-            say(
-                "the next three runs are by hand: the plug's wire is the short one from the Pico's \
-                 pin 14 (GP10) to its pin 13",
-            );
+            say(&format!("the next three runs are by hand: {WIRE}"));
         }
         s.key(PICK[0])?;
         // With the wire still out the controller begins nothing, and no light came on. The screen

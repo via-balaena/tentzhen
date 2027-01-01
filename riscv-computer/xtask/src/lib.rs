@@ -59,6 +59,7 @@ pub mod table;
 pub mod trial;
 pub mod turns;
 pub mod uimage;
+pub mod usage;
 pub mod wires;
 
 pub type Result<T> = std::result::Result<T, String>;
