@@ -373,10 +373,10 @@ Stop, as before.</p>
 and 5.6 ms at 921,600 (computed). The simulation has no line. The slider goes on working, as a
 second machine to swap to.</p>
 <h2 id="on-the-table-its-controllers">On the table: its controllers</h2>
-<p><strong>Planned, 2027-01-01. Nothing of it is built, tested or measured, and no part is chosen.</strong> Jon,
-that day: "the visionfive2 leaves with me. the picos stay put on the massage table"; and of what
-stays: "I just want to fully avoid something bad being hidden on the board that we don't clear then
-it comes back onto the board mid massage".</p>
+<p><strong>Planned, 2027-01-01. Nothing of it is built or tested, and no part is chosen. One reading was made
+on a Pico ("Read on a Pico, once", below).</strong> Jon, that day: "the visionfive2 leaves with me. the
+picos stay put on the massage table"; and of what stays: "I just want to fully avoid something bad
+being hidden on the board that we don't clear then it comes back onto the board mid massage".</p>
 <p>Up to here the table is one machine's end, as the dock has it (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The parts"), and
 the one that is built is a pretend one. A real table has more parts than one small controller has
 pins. The dock's first controller, a Raspberry Pi Pico 2 W, brings out 26 (its datasheet, build date
@@ -468,6 +468,14 @@ searched for.</li>
 <li><strong>On the bench it is done by hand today:</strong> a person holds the Pico's button, its ROM clears the
 memory and takes the program from the Mac over USB, and the flash isn't started
 (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The trial of the Pico alone"). So the Pico 2 W stays the board to develop on.</li>
+<li><strong>Read on a Pico, once</strong> (<code>measured</code>: record <code>2027-01-01-pico2w-clean-start</code>, lab log 141 to
+144). It had run a program from its memory for hours, and was unplugged and plugged in again with
+its button held. Then all 532,480 bytes of its memory read as zero. Its flash was byte for byte
+what it was the day before, after eleven loads into its memory. Its one-time memory has its first
+copy now, 23 of its 4,096 values set, with nothing earlier to hold it to. <strong>Which of the two
+emptied the memory, the loss of power or the ROM, this can't tell:</strong> both happened. And the flash
+that every load left alone holds a program that this plan never put there, which would start if
+the button were not held. That is the second row above, on the Pico on the bench.</li>
 <li><strong>How long the power has to be off</strong> is <code>unknown</code>. On another maker's chips a short cut "leaves
 the data in SRAM intact" (Obermaier and others, arXiv 2008.09710, read in part).</li>
 <li><strong>The controllers keep their power when the brain is pulled out,</strong> since letting go is theirs to

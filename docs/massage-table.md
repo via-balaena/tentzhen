@@ -387,10 +387,10 @@ second machine to swap to.
 
 ## On the table: its controllers
 
-**Planned, 2027-01-01. Nothing of it is built, tested or measured, and no part is chosen.** Jon,
-that day: "the visionfive2 leaves with me. the picos stay put on the massage table"; and of what
-stays: "I just want to fully avoid something bad being hidden on the board that we don't clear then
-it comes back onto the board mid massage".
+**Planned, 2027-01-01. Nothing of it is built or tested, and no part is chosen. One reading was made
+on a Pico ("Read on a Pico, once", below).** Jon, that day: "the visionfive2 leaves with me. the
+picos stay put on the massage table"; and of what stays: "I just want to fully avoid something bad
+being hidden on the board that we don't clear then it comes back onto the board mid massage".
 
 Up to here the table is one machine's end, as the dock has it (`machine-dock.md`, "The parts"), and
 the one that is built is a pretend one. A real table has more parts than one small controller has
@@ -490,6 +490,14 @@ can last (RP2350 datasheet, build-date 2026-11-19, read 2027-01-01):
 - **On the bench it is done by hand today:** a person holds the Pico's button, its ROM clears the
   memory and takes the program from the Mac over USB, and the flash isn't started
   (`machine-dock.md`, "The trial of the Pico alone"). So the Pico 2 W stays the board to develop on.
+- **Read on a Pico, once** (`measured`: record `2027-01-01-pico2w-clean-start`, lab log 141 to
+  144). It had run a program from its memory for hours, and was unplugged and plugged in again with
+  its button held. Then all 532,480 bytes of its memory read as zero. Its flash was byte for byte
+  what it was the day before, after eleven loads into its memory. Its one-time memory has its first
+  copy now, 23 of its 4,096 values set, with nothing earlier to hold it to. **Which of the two
+  emptied the memory, the loss of power or the ROM, this can't tell:** both happened. And the flash
+  that every load left alone holds a program that this plan never put there, which would start if
+  the button were not held. That is the second row above, on the Pico on the bench.
 - **How long the power has to be off** is `unknown`. On another maker's chips a short cut "leaves
   the data in SRAM intact" (Obermaier and others, arXiv 2008.09710, read in part).
 - **The controllers keep their power when the brain is pulled out,** since letting go is theirs to
