@@ -1527,7 +1527,12 @@ record = "2026-12-31-pico2w-controller-alone"
 
 [[stage.claim]]
 id = "controller-crystal-on-the-pico"
-says = "On the same, the lights' pins go off within 21 ms when the crystal stops. The one run that tried it lost its own time in each of ten tries, and shows nothing of it. The trial has since been given another way to time it, which has not run on a chip."
+says = "On the same, the lights' pins go off within 21 ms when the crystal stops. The one run that tried it lost its own time in each of ten tries, and shows nothing of it. The trial has since been given another way to time it, and with that it told nothing more on a Pico, in four loads: where it stops, and whether the lights' pins were on then, is not known."
+
+[[stage.claim]]
+id = "controller-trial-silent-on-the-pico"
+says = "On a Pico 2 W by itself the trial told nothing in four loads, as it is at f600918 and as it was at 9499192, and as it was at e85acab, loaded between them, it came to its end. So what stops it is in what 9499192 changed, which is how the crystal's try is timed."
+record = "2027-01-01-pico2w-controller-trial-silent"
 
 [[stage.claim]]
 id = "controller-trial-between"

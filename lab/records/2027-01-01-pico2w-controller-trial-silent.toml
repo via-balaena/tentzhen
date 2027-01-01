@@ -1,0 +1,28 @@
+measures = "Whether the trial of the controller comes to its end on a Pico 2 W by itself, with its program as it is at f600918, as it was at e85acab, and as it was one commit on from that, at 9499192. It was asked after the first load of the one at f600918, which was to go on through the VisionFive 2's brain, told nothing."
+setup = "A Raspberry Pi Pico 2 W on the USB of Jon's MacBook Pro (M4 Pro), each program loaded into its memory alone by picotool, with GP10 and GP11 each on a ground by Jon's word, and no lights. In the first two loads four more wires went to a VisionFive 2, which had no power in the first and had it in the second. In the four after them there were none. When a USB device came and went is by the Mac's kernel log. Nothing was sent to the VisionFive 2. The three programs are pico/controller-trial at f600918, at e85acab and at 9499192, none merged; between the last two only the trial's own logic differs, in firmware/controller-trial, and nothing that sets the chip up."
+log = { first = "ef33b3eefa4a1005fd669af79b0631cf6e3707330662d5273ea7e46205ef68c6", last = "533d0e24054ee5d5e63b76703cf55fff5a52f742f704184e788b6a95be3d4d9e" }
+toolchain = { tentzhen = "f600918", rustc = "1.98.1 (48a229cea 2026-09-01)", picotool = "2.3.1" }
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "c24b6ac41cf6d7390b6d8f3159b23dd8d4fa8ba5875cbceac663fbe1a6cbecac"
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "35cf01dec7cc1005502de1819383f904e16ad77065d451cc341a70fbd8a522d3"
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "03faa6a29566befae656282db34d748f80779623502b8a6ee1ab74ab1cfec033"
+
+[results]
+as_it_is = "the program at f600918 told nothing, three times. The Mac found no USB device of its in over six minutes after the first load, in the 130 seconds it was watched after the second, or in the 13 minutes after the third until it was unplugged. The third had no wire to the VisionFive 2, so the wires are not what stops it"
+as_it_was = "the program at e85acab, built again to the bytes that record 2026-12-31-pico2w-controller-alone ran, came to its end 54 seconds after it was loaded: 90 starts and nothing wrong by its own word, the crystal's ten again not timed. So the Pico and its two wires were as they had been"
+one_commit_on = "the program at 9499192 told nothing in the 240 seconds it was watched"
+what_differs = "9499192 has the chip held with its crystal switched off until both lights' pins are off, or for 50,000 looks, where the program before it took such a try as over at its first look. It also counts a reading of ten seconds or more as lost, and tells more at the end"
+where_it_stops = "unknown. Nothing read the chip after a load that told nothing: the program has no USB until its 90 starts are over, and the boot ROM erases the memory when the chip is plugged in again with its button held (RP2350 datasheet, build date 19/11/2026, 5.2.2, read 2027-01-01)"
+lights = "not looked at. There were none, and nothing else read their pins. So whether a Pico that is held with its crystal stopped leaves them on is unknown"
+came_back = "after each of the first three loads that told nothing, the Mac listed the Pico again once it was plugged in with its button held and the four wires off. After the fourth that was not tried"
+wired_plug_ins = "four times the Pico was plugged in with its button held while its four wires went to the VisionFive 2, which had power. The Mac's port gave power each time and found no device. With the four off it was found within a second. Why is unknown"
+board = "the VisionFive 2 had no power in the first load, which nobody had looked for before the Pico was loaded: its power cable was out, by Jon's word. The Pico ran its program on those wires for about five minutes, and had been plugged in on them for five before that. Afterwards its boot ROM asked for a program as before. Whether that did it any harm that this does not show is unknown"
+not_tried = "the program at b0b630b or at 09408d7 by itself; a load watched for longer than 13 minutes; a second Pico; lights, or a meter on their pins"
