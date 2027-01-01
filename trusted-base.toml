@@ -392,7 +392,7 @@ code = [
     "pico/controller-trial/src/main.rs",
     "pico/controller-trial/build.rs",
 ]
-lines = 1289
+lines = 1326
 
 [[entry]]
 id = "touch-rules"
@@ -543,7 +543,7 @@ code = [
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 7543
+lines = 7560
 
 [[entry]]
 id = "board-firmware"
@@ -664,6 +664,6 @@ code = [
 ]
 
 [count]
-unproved = 25840
+unproved = 25894
 proved = 457
 proof = 2445

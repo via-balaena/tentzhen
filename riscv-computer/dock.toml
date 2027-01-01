@@ -1517,7 +1517,7 @@ test = "tentzhen-controller-trial a_chip_that_isn_t_as_it_should_be_is_told_from
 
 [[stage.claim]]
 id = "controller-trial-held"
-says = "The Mac holds what a trial found to the plan, and names each of the ways tried in which one isn't, a next start that is sooner than one can be among them."
+says = "The Mac holds what a trial found to the plan, and names each of the ways tried in which one isn't, a next start that is sooner than one can be among them. It takes the crystal's as left out, and no other."
 test = "xtask a_controller_s_trial_is_held_to_the_plan"
 
 [[stage.claim]]
@@ -1527,7 +1527,12 @@ record = "2026-12-31-pico2w-controller-alone"
 
 [[stage.claim]]
 id = "controller-crystal-on-the-pico"
-says = "On the same, the lights' pins go off within 21 ms when the crystal stops. The one run that tried it lost its own time in each of ten tries, and shows nothing of it. The trial has since been given another way to time it, and with that it told nothing more on a Pico, in four loads: where it stops, and whether the lights' pins were on then, is not known."
+says = "On the same, the lights' pins go off within 21 ms when the crystal stops. The one run that tried it lost its own time in each of ten tries, and shows nothing of it. The trial has since been given another way to time it, and with that it told nothing more on a Pico, in four loads: where it stops, and whether the lights' pins were on then, is not known. So the Pico's program now leaves the crystal's out."
+
+[[stage.claim]]
+id = "controller-trial-leaves-out"
+says = "A trial that leaves the crystal's out, as the Pico's program does, comes to its end on a made-up chip that goes no further once its crystal has stopped, its lights on: the other eight are as planned, with the brain in the chip or at the other end of the line, and the crystal is never stopped. With the crystal's in it the trial never ends there."
+test = "tentzhen-controller-trial a_trial_that_leaves_the_crystal_s_out_ends_on_a_chip_that_it_would_stop"
 
 [[stage.claim]]
 id = "controller-trial-silent-on-the-pico"
@@ -1541,7 +1546,7 @@ test = "tentzhen-controller-trial between_two_runs_it_is_the_adapter_and_tells_w
 
 [[stage.claim]]
 id = "controller-trial-joined"
-says = "The trial goes through the board's brain on a pretend board, whose panel, guard and app are the brain's own, with the trial's own program at the other end of a line that goes bit by bit: a key starts each of 90 runs, the lights' pins are off as soon as the plan has it, and the screen says why each run was over. That holds with the program stopped by the crystal or going on without it, with the wire to the board low while the chip starts, and with that wire loose for a quarter of a second before a key. What the Pico found in its last run is said first, and the run goes on after one by itself that wasn't as planned, or one with the board that ended early."
+says = "The trial goes through the board's brain on a pretend board, whose panel, guard and app are the brain's own, with the trial's own program at the other end of a line that goes bit by bit: a key starts each of 90 runs, the lights' pins are off as soon as the plan has it, and the screen says why each run was over. That holds with the program stopped by the crystal or going on without it, with the wire to the board low while the chip starts, and with that wire loose for a quarter of a second before a key. What the Pico found in its last run is said first, and the run goes on after one by itself that wasn't as planned, or one with the board that ended early. With the crystal's left out there are 80 runs, on a made-up chip that its stopping would end."
 test = "xtask a_controller_s_trial_goes_through_the_board_s_brain"
 
 [[stage.claim]]

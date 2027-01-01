@@ -2,7 +2,7 @@
 
 use core::fmt::{self, Write};
 
-use crate::Fails;
+use crate::{Fails, Leaves};
 
 /// What came of one kind of failure, over all its tries. Times are in microseconds from the
 /// failure, and say what the pins read.
@@ -103,6 +103,8 @@ pub const NONE: u32 = 1 << 31;
 pub struct Found {
     /// The brain was the board's, and not the one in here.
     pub far: bool,
+    /// What it left out, whose results are of no try.
+    pub leaves: Leaves,
     pub wrong: Option<Wrong>,
     pub saw: Saw,
     pub blind: Blind,
@@ -126,9 +128,10 @@ impl fmt::Display for Found {
         let [slowest, fastest] = self.ring;
         write!(
             f,
-            "trial; far {}; wrong {wrong}; starts {}; same {}; turn {}; slowest {slowest}; fastest \
-             {fastest}\r\n",
+            "trial; far {}; leaves {}; wrong {wrong}; starts {}; same {}; turn {}; slowest \
+             {slowest}; fastest {fastest}\r\n",
             u32::from(self.far),
+            self.leaves.bits(),
             self.starts,
             self.same,
             self.turn
@@ -190,10 +193,11 @@ impl Found {
     pub fn read(text: &str) -> Option<Self> {
         let mut lines = text.lines();
         let names = [
-            "far", "wrong", "starts", "same", "turn", "slowest", "fastest",
+            "far", "leaves", "wrong", "starts", "same", "turn", "slowest", "fastest",
         ];
-        let [far, wrong, starts, same, turn, slowest, fastest] =
+        let [far, leaves, wrong, starts, same, turn, slowest, fastest] =
             numbers(lines.next()?, "trial", names)?;
+        let leaves = Leaves::of(leaves)?;
         let names = ["open", "button", "heard", "fault"];
         let [open, button, heard, fault] = numbers(lines.next()?, "saw", names)?;
         let [read, start] = numbers(lines.next()?, "blind", ["read", "start"])?;
@@ -242,6 +246,7 @@ impl Found {
         let read = ends && whether && (wrong == 0) == of.is_none();
         read.then_some(Self {
             far: far == 1,
+            leaves,
             wrong: of,
             saw: Saw {
                 open: open == 1,

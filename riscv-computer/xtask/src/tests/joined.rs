@@ -15,7 +15,7 @@ use std::sync::mpsc::channel;
 use std::time::Duration;
 
 use tentzhen_controller_trial::made_up::{GOOD, Make, Pico, START, TURN, memory};
-use tentzhen_controller_trial::{Between, Fails, Found, Next, TIMES};
+use tentzhen_controller_trial::{Between, Fails, Found, Leaves, Next, TIMES};
 use tentzhen_line_adapter::{self as adapter, Usb};
 
 use super::line::{Board, Left, With};
@@ -265,9 +265,18 @@ fn a_controller_s_trial_goes_through_the_board_s_brain() {
     std::thread::scope(|all| {
         let on = Make { alone: 5, ..GOOD };
         let lazy = Make { lazy: 5, ..GOOD };
+        // As the Pico's program is: the crystal's is left out, here on a chip that would go no
+        // further once its crystal had stopped.
+        let out = Make {
+            leaves: Leaves::one(Fails::Crystal),
+            stays: true,
+            alone: 0,
+            ..GOOD
+        };
         let all_right = "all of it is as the plan has it";
         for (name, make, then, with, had, before) in [
             ("stops", GOOD, GOOD, With::Nothing, false, all_right),
+            ("left_out", out, out, With::Nothing, false, all_right),
             (
                 "goes_on",
                 on,
@@ -311,8 +320,21 @@ fn a_controller_s_trial_goes_through_the_board_s_brain() {
                 let right = said.iter().any(|line| line == all_right);
                 assert_eq!(right, before == all_right, "{said:#?}");
                 let has = |line: &str| went.iter().filter(|one| *one == line).count();
+                let runs = TIMES as usize * then.leaves.tried().count();
+                let keys = format!(
+                    "a key started each of {runs} runs, and none began in the 700 ms before it"
+                );
+                // The screen's word of the crystal's and the Pico's, or the Pico's alone.
+                let crystal = |line: &&String| line.starts_with("the crystal stopped: ");
+                let crystal = went.iter().filter(crystal).count();
+                let left_out = "the crystal stopped: left out: held with its crystal stopped, a \
+                                Pico told nothing more";
+                match name {
+                    "left_out" => assert_eq!((runs, crystal, has(left_out)), (80, 1, 1)),
+                    _ => assert_eq!((runs, crystal, has(left_out)), (90, 2, 0)),
+                }
                 for once in [
-                    "a key started each of 90 runs, and none began in the 700 ms before it",
+                    keys.as_str(),
                     "the plug was pulled: the screen said \"it was unplugged\" 10 times",
                     "the line was cut: the screen said \"the machine stopped answering\" 10 times",
                     "the watchdog was off: the screen said \"the machine has a fault\" 10 times",
@@ -323,9 +345,10 @@ fn a_controller_s_trial_goes_through_the_board_s_brain() {
                 assert_eq!(went.last().unwrap(), "all of it is as the plan has it");
                 assert_eq!(left.number, Some(0xa500_0000));
                 assert!(left.typed.last().unwrap().starts_with("bootm"));
-                // The two and a half minutes that the command's words have.
+                // The two and a half minutes that the command's words have, or less by a ninth.
                 let took = left.took.as_secs();
-                assert!((130..170).contains(&took), "{took} s");
+                let within = if runs == 90 { 130..170 } else { 115..152 };
+                assert!(within.contains(&took), "{name}: {took} s");
             });
         }
     });
@@ -491,7 +514,7 @@ fn what_the_brain_s_screen_says_of_a_trial_is_held_to_the_plan() {
         longest: Some([500, 3_000]),
         line: Some([2, 1]),
     };
-    assert_eq!(wrong(&good()), [""; 0]);
+    assert_eq!(wrong(&good(), Leaves::NOTHING), [""; 0]);
     let all = [
         "it was unplugged",
         "the machine has a fault",
@@ -509,7 +532,7 @@ fn what_the_brain_s_screen_says_of_a_trial_is_held_to_the_plan() {
         for why in all {
             let mut seen = good();
             seen.whys[10 * which + 7] = why.to_owned();
-            let wrong = wrong(&seen);
+            let wrong = wrong(&seen, Leaves::NOTHING);
             assert_eq!(wrong.is_empty(), may_say(what).contains(&why), "{wrong:?}");
             assert!(wrong.len() <= 1 && wrong.iter().all(|w| w.contains(why)));
         }
@@ -524,11 +547,24 @@ fn what_the_brain_s_screen_says_of_a_trial_is_held_to_the_plan() {
     for (why, change) in changes {
         let mut seen = good();
         change(&mut seen);
-        let wrong = wrong(&seen);
+        let wrong = wrong(&seen, Leaves::NOTHING);
         assert_eq!(wrong.len(), 1, "{why}: {wrong:?}");
         assert!(wrong[0].contains(why), "{why}: {wrong:?}");
         assert!(held(&seen, &far()).unwrap_err().contains(why));
     }
+
+    // With the crystal's left out there are 80 runs, and the last ten are the ring's.
+    let leaves = Leaves::one(Fails::Crystal);
+    let mut fewer = good();
+    fewer.whys.drain(70..80);
+    assert_eq!(wrong(&fewer, leaves), [""; 0]);
+    let whole = wrong(&good(), leaves);
+    assert_eq!(whole[0], "there were 90 runs and not 80");
+    fewer.whys[75] = "the machine stopped answering".to_owned();
+    assert_eq!(
+        wrong(&fewer, leaves),
+        ["the ring stopped: the screen said \"the machine stopped answering\" 1 times"]
+    );
 
     // Both ends are held, each whatever the other says.
     assert!(held(&good(), &far()).is_ok());

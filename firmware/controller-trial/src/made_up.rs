@@ -10,7 +10,7 @@ use std::vec::Vec;
 use tentzhen_controller::slider::Lights;
 use tentzhen_controller::{COUNTS, CYCLES, Chip, Controller, Line};
 
-use crate::{Bench, Fails, First, Kept, Next, Trial};
+use crate::{Bench, Fails, First, Kept, Leaves, Next, Trial};
 
 /// How long a turn of the program takes, in nanoseconds, and how long the chip takes to start.
 pub const TURN: u64 = 40_000;
@@ -52,6 +52,8 @@ pub struct Make {
     pub stays: bool,
     /// The third clock has jumped by the start after that.
     pub jumps: bool,
+    /// What its trial leaves out.
+    pub leaves: Leaves,
 }
 
 pub const GOOD: Make = Make {
@@ -71,6 +73,7 @@ pub const GOOD: Make = Make {
     unasked: false,
     stays: false,
     jumps: false,
+    leaves: Leaves::NOTHING,
 };
 
 pub struct World {
@@ -302,7 +305,7 @@ impl Pico {
             false => self.starts * 977,
         };
         let ours = self.before || self.starts > 1;
-        let trial = Trial::wakes(self.kept, ours, first, number);
+        let trial = Trial::wakes(self.kept, ours, first, number, self.world.make.leaves);
         self.runs = trial.map(|trial| {
             self.world.watchdog = true;
             (trial, Controller::new(number, &mut self.world))

@@ -773,9 +773,10 @@ keeps both lights on. Then one thing fails, and the trial times when the lights'
 does so for eight kinds of failure and a start with none, ten times each, and tells the Mac what it
 found. **It has run through once on a Pico, and all but one went as the plan has it.** That one, the
 crystal's, was not measured (record `2026-12-31-pico2w-controller-alone`). Two runs before it tried
-nothing, for a wire that was off, and now it waits for both. **As it is now, with another way to
-time the crystal's, it does not come to its end on a Pico** (record
-`2027-01-01-pico2w-controller-trial-silent`).
+nothing, for a wire that was off, and now it waits for both. **With another way to time the
+crystal's it did not come to its end on a Pico** (record
+`2027-01-01-pico2w-controller-trial-silent`). **So the Pico's program now leaves the crystal's out,
+and starts 80 times. As that it has not run on a chip.**
 
 **Who holds the watch.** A program that hangs can't time its own end, and the watchdog's reset ends
 everything but a few registers, the memory, and the chip's third clock. That one is made for
@@ -808,6 +809,14 @@ first version left at the first look. Where it stops is `unknown`, and so is whe
 pins were on. There were no lights, and the boot ROM erases the memory before the Mac can read it
 (5.2.2).
 
+**So on a Pico the crystal's try is left out.** The program that is loaded into one says so at each
+beginning (`LEAVES`, in `pico/controller-trial`), tries the other eight, and tells what it left
+out. The Mac takes the crystal's as left out, and no other. The made-up chip still tries all nine.
+One made-up chip goes no further once its crystal has stopped, its lights on, as far as is known of
+the real one: with the try in it the trial never ends there, and with it left out the other eight
+are as planned (`a_trial_that_leaves_the_crystal_s_out_ends_on_a_chip_that_it_would_stop`). What a
+Pico does when its crystal stops is as `unknown` as before, and now nothing here asks it.
+
 | what fails | how | what is to turn the lights off |
 |---|---|---|
 | nothing | the chip is told to start again | the reset, and this times the start |
@@ -817,7 +826,7 @@ pins were on. There were no lights, and the boot ROM erases the memory before th
 | the plug | the chip is told to read its pin as open | the program |
 | the brain | it says nothing more | the last target running out |
 | the watchdog | it is switched off | the program |
-| the crystal | it is switched off | the program, or the watchdog |
+| the crystal, on the made-up chip alone | it is switched off | the program, or the watchdog |
 | the ring | it is switched off | the program |
 
 **What the Pico did**, ten times each, `measured`:
@@ -839,7 +848,7 @@ time that one, above, was written after this run, and on a Pico it never came to
 
 Stopping the crystal or the ring may leave a chip dead that isn't as its datasheet says, so they
 come last. It also says how long the controller's longest turn took, how fast the ring went, and
-whether any of the 90 starts had a number that one before had.
+whether any of its starts had a number that one before had.
 
 **What it needs** is a Pico 2 W on the Mac's USB and the wires above, with the plug's wire to a
 ground of the Pico's own (pin 13). The four to the board can be off. **They go on, and come off,
@@ -873,7 +882,9 @@ it. That is what came of each load on 2027-01-01, with no lights to look at.
 | Lights that never come on are told with which wire is off, or which fault there is | `tested` | `lights_that_never_come_on_are_told_with_what_the_controller_saw` |
 | One that waits for a wire begins anew once both have been good for two seconds, and not before; the Mac waits with it | `tested` | `a_trial_that_waits_for_a_wire_begins_anew_once_both_are_good`, `a_trial_is_watched_until_its_wires_are_good_and_it_is_over` |
 | What the real chip does when each fails but the crystal | `measured` | record `2026-12-31-pico2w-controller-alone` |
-| As it is now it does not come to its end on a Pico, and as it was before the crystal's other timing it does | `measured` | record `2027-01-01-pico2w-controller-trial-silent` |
+| With the crystal's other timing in it, it did not come to its end on a Pico, and as it was before that it did | `measured` | record `2027-01-01-pico2w-controller-trial-silent` |
+| With the crystal's left out it ends on a made-up chip that its stopping would end, the other eight as planned, and with it in it never ends there | `tested` | `a_trial_that_leaves_the_crystal_s_out_ends_on_a_chip_that_it_would_stop` |
+| With the crystal's left out, on a Pico | `unknown` | |
 | What it does when the crystal stops | `unknown` | |
 
 **What it can't show.** It reads the pins, not the light. If the third clock lost time while the
@@ -897,7 +908,9 @@ Mac finds the four wires right with the check that "A Pico 2 W as the adapter" h
 tells the Pico to begin again, with the board's brain this time, and starts that brain. The Pico
 waits up to 30 seconds for its lights.
 
-**A key starts each of the 90 runs.** The chip starts anew after each failure, with a new number,
+**A key starts each run**, 80 of them with the crystal's left out, as the Pico's program has it,
+and 90 on the made-up chip that tries all nine. The chip starts anew after each failure, with a new
+number,
 and the dock's rule is that only a person starts a machine. So the brain has to find it, and wait.
 The Mac is that person: it waits until the screen says "Enter starts", lets 0.7 seconds pass, in
 which no run may begin, and presses the key. Both lights are on while the carriage goes out, and the
@@ -916,7 +929,8 @@ over:
 | anything that starts the chip again, or hangs it | that, or "the brain and the machine lost touch" |
 
 `cargo xtask board-controller <the board's serial port> <the Pico's first> <the Pico's second>`, in
-`riscv-computer/`, does all of it, in two and a half minutes by the pretend board's clock. It starts
+`riscv-computer/`, does all of it, in two and a half minutes by the pretend board's clock, and in
+less with the crystal's left out. It starts
 nothing if the image in the board's memory is another, if a wire is found to be off, or if the
 Pico's own run ended early. If the brain stops short, the Pico is asked all the same.
 
@@ -929,7 +943,7 @@ new load of the Pico.
 
 | what | grade | shown by |
 |---|---|---|
-| The whole of it, on a pretend board that runs the brain's own parts, with the trial's own program at the other end of a line that goes bit by bit: 90 runs, each by a key, all as the plan has it. So too with the wire low while the chip starts, and with a wire that is loose for a moment | `tested` | `a_controller_s_trial_goes_through_the_board_s_brain` |
+| The whole of it, on a pretend board that runs the brain's own parts, with the trial's own program at the other end of a line that goes bit by bit: 90 runs, each by a key, all as the plan has it. So too with the wire low while the chip starts, and with a wire that is loose for a moment. And 80 runs with the crystal's left out, on a made-up chip that its stopping would end | `tested` | `a_controller_s_trial_goes_through_the_board_s_brain` |
 | It starts no brain where it is to start none: five ways | `tested` | `a_controller_s_trial_with_a_wire_off_starts_no_brain` |
 | A slow watchdog, a dead light, a light that comes on again, one that is on before any key, a restart where none should be and a key that nobody pressed are each found | `tested` | `a_controller_s_trial_that_goes_wrong_with_the_brain_says_where`, `a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is` |
 | Any other words on the screen are said to be wrong | `tested` | `what_the_brain_s_screen_says_of_a_trial_is_held_to_the_plan` |

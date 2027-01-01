@@ -6,7 +6,9 @@ use std::io::{Read as _, Write as _};
 use std::os::unix::net::UnixStream;
 use std::time::Duration;
 
-use tentzhen_controller_trial::{Blind, Fails, Found, NONE, Result as Came, Saw, TIMES, Wrong};
+use tentzhen_controller_trial::{
+    Blind, Fails, Found, Leaves, NONE, Result as Came, Saw, TIMES, Wrong,
+};
 
 use super::log_in;
 use crate::Kernel;
@@ -46,6 +48,7 @@ pub(super) fn good() -> Found {
     });
     Found {
         far: false,
+        leaves: Leaves::NOTHING,
         wrong: None,
         saw: Saw::default(),
         blind: Blind {
@@ -163,6 +166,41 @@ fn a_controller_s_trial_is_held_to_the_plan() {
         assert!(wrong[0].contains(why), "{why}: {wrong:?}");
         assert!(lines(&found).last().unwrap().starts_with("NOT AS PLANNED"));
     }
+
+    // The crystal's may be left out, as it is on a Pico, and no other.
+    let left = |what: Fails| {
+        let mut found = good();
+        (found.leaves, found.starts) = (Leaves::one(what), 80);
+        *at(&mut found, what) = Came {
+            times: 0,
+            program: 0,
+            ..came(true, 0)
+        };
+        found.blind = Blind {
+            read: NONE,
+            start: NONE,
+        };
+        found
+    };
+    let out = left(Fails::Crystal);
+    assert_eq!(wrong(&out), [""; 0]);
+    let said = lines(&out);
+    let crystal = "the crystal stopped: left out: held with its crystal stopped, a Pico told \
+                   nothing more";
+    assert_eq!(said.iter().filter(|line| *line == crystal).count(), 1);
+    assert_eq!(said.last().unwrap(), "all of it is as the plan has it");
+    let ninety = Found { starts: 90, ..out };
+    assert_eq!(wrong(&ninety), ["it started 90 times and not 80"]);
+    let mut tried = out;
+    *at(&mut tried, Fails::Crystal) = came(false, 14_000);
+    assert_eq!(
+        wrong(&tried),
+        ["the crystal stopped: it was left out, and tried 10 times"]
+    );
+    assert_eq!(
+        wrong(&left(Fails::Plug)),
+        ["the plug was pulled: it was left out, and the plan has it tried"]
+    );
 }
 
 #[test]

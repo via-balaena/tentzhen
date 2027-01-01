@@ -42,7 +42,7 @@ fn tried_by(mut pico: Pico, first: impl Fn(&Pico)) -> (Found, Vec<(Fails, u64)>)
 /// has it, which needs no key; the board's is `riscv-computer/xtask/src/tests/joined.rs`'s.
 fn tried_far(make: Make) -> (Found, Vec<(Fails, u64)>) {
     let kept = memory();
-    kept.begin();
+    kept.begin(Leaves::NOTHING);
     kept.again(true);
     let mut pico = Pico::new(kept, make, true);
     let (mut brain, mut said) = (Brain::new(3), 0);
@@ -84,8 +84,9 @@ impl Line for Nobody {
 /// A start's look comes a start later.
 fn holds(make: Make, far: bool) {
     let (found, truth) = if far { tried_far(make) } else { tried(make) };
-    assert_eq!((found.wrong, found.starts, found.same), (None, 90, 0));
-    assert_eq!(found.far, far);
+    let starts = TIMES * make.leaves.tried().count() as u32;
+    assert_eq!((found.wrong, found.starts, found.same), (None, starts, 0));
+    assert_eq!((found.far, found.leaves), (far, make.leaves));
     // What it takes in microseconds, begun anywhere in one.
     assert_eq!(found.turn, 7);
     let ring = u32::try_from(make.ring).unwrap();
@@ -98,6 +99,11 @@ fn holds(make: Make, far: bool) {
     for (what, result) in Fails::ALL.into_iter().zip(found.results) {
         let so = truth.iter().filter(|(which, _)| *which == what);
         let so: Vec<u64> = so.map(|(_, long)| long / 1_000).collect();
+        if make.leaves.out(what) {
+            // It was never made to fail, and nothing is said of it.
+            assert_eq!((result.times, so.len()), (0, 0), "{what:?}");
+            continue;
+        }
         assert_eq!(result.times, TIMES);
         let [on, soonest, latest] = [result.on, result.soonest, result.latest].map(u64::from);
         if what == Fails::Nothing {
@@ -139,12 +145,16 @@ fn holds(make: Make, far: bool) {
     }
     // What the third clock read meanwhile is told, and is in no time.
     let Blind { read, start } = found.blind;
-    assert_eq!(read == NONE, make.alone == 0);
-    assert!(
-        read == NONE || read > 1 << 28,
-        "{read} is what it should read"
-    );
-    assert!(u64::from(start) * 1_000_000 / make.third < START / 1_000 + 30_000);
+    if make.leaves.out(Fails::Crystal) {
+        assert_eq!((read, start), (NONE, NONE));
+    } else {
+        assert_eq!(read == NONE, make.alone == 0);
+        assert!(
+            read == NONE || read > 1 << 28,
+            "{read} is what it should read"
+        );
+        assert!(u64::from(start) * 1_000_000 / make.third < START / 1_000 + 30_000);
+    }
     assert_eq!(Found::read(&found.to_string()), Some(found));
     assert_eq!(Page::of(found).bytes(), found.to_string().as_bytes());
 }
@@ -295,6 +305,47 @@ fn a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is() {
     assert!(hung.soonest > 40_000, "{hung:?}");
 }
 
+/// On a Pico the trial never came back from the crystal's try
+/// (`lab/records/2027-01-01-pico2w-controller-trial-silent.toml`). This chip does the same: once
+/// its crystal has stopped its program does, its lights stay on, and nothing starts it again.
+#[test]
+fn a_trial_that_leaves_the_crystal_s_out_ends_on_a_chip_that_it_would_stop() {
+    for (bit, what) in Fails::ALL.into_iter().enumerate() {
+        assert_eq!(what as usize, bit, "its bit in what is left out");
+    }
+    let dies = Make {
+        stays: true,
+        alone: 0,
+        ..GOOD
+    };
+    // The control: with the crystal's try in it such a chip goes no further, its lights on.
+    let mut pico = Pico::new(memory(), dies, false);
+    while pico.starts() && pico.kept.going() != Some(Fails::Crystal) {
+        while !pico.turn(&mut Nobody) {}
+    }
+    assert_eq!(pico.kept.going(), Some(Fails::Crystal));
+    assert!((0..4 * LOOKS).all(|_| !pico.turn(&mut Nobody)));
+    assert!(any(pico.world.lit()), "its lights are on");
+    assert_eq!(pico.kept.found().starts, 71);
+    // With it left out, the other eight are held as they are on a chip that is as it should be,
+    // with the brain in here or at the other end of the line, and the crystal is never stopped.
+    let leaves = Leaves::one(Fails::Crystal);
+    for make in [Make { leaves, ..dies }, Make { leaves, ..GOOD }] {
+        holds(make, false);
+        holds(make, true);
+        let (found, truth) = tried(make);
+        assert_eq!((found.starts, found.results[7].times), (80, 0));
+        assert!(truth.iter().all(|(what, _)| *what != Fails::Crystal));
+    }
+    // What is left out is told, and is what the chip's program says at each beginning.
+    let other = Make {
+        leaves: Leaves::one(Fails::Plug),
+        ..GOOD
+    };
+    holds(other, false);
+    assert_eq!(tried(GOOD).0.leaves, Leaves::NOTHING);
+}
+
 /// The first two runs on a Pico ended for a wire. This one would have waited for it.
 #[test]
 fn a_trial_that_waits_for_a_wire_begins_anew_once_both_are_good() {
@@ -333,7 +384,7 @@ fn a_trial_that_waits_for_a_wire_begins_anew_once_both_are_good() {
 #[test]
 fn text_that_is_cut_or_changed_is_not_read() {
     let kept = Kept::new();
-    kept.begin();
+    kept.begin(Leaves::NOTHING);
     let text = kept.found().to_string();
     assert!(Found::read(&text).is_some());
     for cut in 0..text.len() - 2 {
@@ -343,6 +394,8 @@ fn text_that_is_cut_or_changed_is_not_read() {
     assert_eq!(Found::read(&text.replace("hung", "ring")), None);
     assert_eq!(Found::read(&text.replace("open 0", "open 2")), None);
     assert_eq!(Found::read(&text.replace("far 0", "far 2")), None);
+    assert_eq!(Found::read(&text.replace("leaves 0", "leaves 512")), None);
+    assert!(Found::read(&text.replace("leaves 0", "leaves 128")).is_some());
     assert_eq!(Found::read(&(text.clone() + "more\r\n")), None);
     // The longest there can be fits.
     let most = Result {
@@ -358,6 +411,7 @@ fn text_that_is_cut_or_changed_is_not_read() {
     };
     let longest = Found {
         far: true,
+        leaves: Leaves::of(511).unwrap(),
         wrong: None,
         saw: Saw {
             open: true,
@@ -409,7 +463,7 @@ fn nothing_fails_before_both_lights_have_been_on_for_long_enough() {
 fn a_run_with_the_board_s_brain_waits_for_it_and_for_no_wire() {
     let with = |make: Make| {
         let kept = memory();
-        kept.begin();
+        kept.begin(Leaves::NOTHING);
         kept.again(true);
         let mut pico = Pico::new(kept, make, true);
         assert!(pico.starts());

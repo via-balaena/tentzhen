@@ -11,7 +11,7 @@ use std::collections::BTreeMap;
 use std::path::Path;
 use std::time::{Duration, Instant};
 
-use tentzhen_controller_trial::{Ask, Fails, Found, Goes, TIMES};
+use tentzhen_controller_trial::{Ask, Fails, Found, Goes, Leaves, TIMES};
 use tentzhen_menu::panel::PICK;
 
 use crate::adapter::Asking;
@@ -22,8 +22,11 @@ use crate::trial::{self, looks, says, watched};
 use crate::wires::{self, Then};
 use crate::{Env, Kernel, Machine, Result, System};
 
-/// How many runs there are, one for each start of the chip's.
-const TRIES: usize = TIMES as usize * Fails::ALL.len();
+/// How many runs there are, one for each start of the chip's, in a trial that leaves these out.
+pub(crate) fn tries(leaves: Leaves) -> usize {
+    TIMES as usize * leaves.tried().count()
+}
+
 /// How long the keys are quiet before one is pressed, in milliseconds: the panel wants half a
 /// second.
 const QUIET: u64 = 700;
@@ -85,17 +88,18 @@ fn why(s: &Sitting) -> Option<&'static str> {
     all.next()
 }
 
-/// Presses the key for each run, once the brain finds the machine ready and has for a while.
-fn works(s: &mut Sitting) -> Result<Worked> {
+/// Presses the key for each of `tries` runs, once the brain finds the machine ready and has for a
+/// while.
+fn works(s: &mut Sitting, tries: usize) -> Result<Worked> {
     s.until("every part takes turns", 10_000, Sitting::is_up)?;
     let mut seen = Worked {
         whys: Vec::new(),
         longest: None,
         line: None,
     };
-    while seen.whys.len() < TRIES {
+    while seen.whys.len() < tries {
         let which = seen.whys.len();
-        let of = |e: String| format!("run {} of {TRIES}: {e}", which + 1);
+        let of = |e: String| format!("run {} of {tries}: {e}", which + 1);
         s.until("the machine is ready", 10_000, is_ready)
             .map_err(of)?;
         let to = s.now + QUIET;
@@ -124,14 +128,15 @@ fn works(s: &mut Sitting) -> Result<Worked> {
     Ok(seen)
 }
 
-/// What isn't as the plan has it, of what the screen said.
-pub(crate) fn wrong(seen: &Worked) -> Vec<String> {
+/// What isn't as the plan has it, of what the screen said in a trial that leaves these out.
+pub(crate) fn wrong(seen: &Worked, leaves: Leaves) -> Vec<String> {
     let mut wrong = Vec::new();
-    if seen.whys.len() != TRIES {
+    let tries = tries(leaves);
+    if seen.whys.len() != tries {
         let runs = seen.whys.len();
-        wrong.push(format!("there were {runs} runs and not {TRIES}"));
+        wrong.push(format!("there were {runs} runs and not {tries}"));
     }
-    for (what, whys) in by_kind(&seen.whys) {
+    for (what, whys) in by_kind(&seen.whys, leaves) {
         for (why, times) in whys.iter().filter(|(why, _)| !may_say(what).contains(why)) {
             let what = says(what, true);
             wrong.push(format!("{what}: the screen said {why:?} {times} times"));
@@ -149,9 +154,9 @@ pub(crate) fn wrong(seen: &Worked) -> Vec<String> {
     wrong
 }
 
-/// How often the screen said what, for each kind of failure.
-fn by_kind(whys: &[String]) -> Vec<(Fails, BTreeMap<&str, usize>)> {
-    let kinds = Fails::ALL.into_iter().zip(whys.chunks(TIMES as usize));
+/// How often the screen said what, for each kind of failure that was tried.
+fn by_kind(whys: &[String], leaves: Leaves) -> Vec<(Fails, BTreeMap<&str, usize>)> {
+    let kinds = leaves.tried().zip(whys.chunks(TIMES as usize));
     kinds
         .map(|(what, whys)| {
             let mut times = BTreeMap::new();
@@ -169,7 +174,7 @@ pub(crate) fn held(seen: &Worked, found: &Found) -> Result<Vec<String>> {
         "a key started each of {} runs, and none began in the {QUIET} ms before it",
         seen.whys.len()
     )];
-    for (what, whys) in by_kind(&seen.whys) {
+    for (what, whys) in by_kind(&seen.whys, found.leaves) {
         let said = whys.iter().map(|(why, n)| format!("{why:?} {n} times"));
         let said: Vec<String> = said.collect();
         lines.push(format!(
@@ -191,7 +196,7 @@ pub(crate) fn held(seen: &Worked, found: &Found) -> Result<Vec<String>> {
     }
     lines.push("what the Pico says:".into());
     lines.extend(trial::lines(found));
-    let mut bad = wrong(seen);
+    let mut bad = wrong(seen, found.leaves);
     if !found.far {
         bad.push("what the Pico told is of a run without the board".into());
     }
@@ -271,6 +276,8 @@ pub(crate) fn played(
             why.says()
         ));
     }
+    // The Pico's program leaves out the same in each of its runs.
+    let tries = tries(before.leaves);
     let (mut wires_right, mut begun) = (None, false);
     let (its_wires, its_begun) = (&mut wires_right, &mut begun);
     let last = move |c: &mut Conversation| {
@@ -279,7 +286,7 @@ pub(crate) fn played(
         *its_begun = true;
         Ok(())
     };
-    let ran = run_after(port, image, last, screen, None, waits, works);
+    let ran = run_after(port, image, last, screen, None, waits, |s| works(s, tries));
     let stays = "the board's second port stays on until it is reset";
     if !begun {
         // The error is the start's: the image in RAM, a wire, or the Pico's own no.

@@ -4,7 +4,7 @@
 use core::sync::atomic::{AtomicU32, Ordering::Relaxed};
 
 use crate::found::{Blind, Found, NONE, Result, Saw, Wrong};
-use crate::{Fails, LOST, TIMES};
+use crate::{Fails, LOST, Leaves, TIMES};
 use tentzhen_controller::CYCLES;
 
 /// A place in it.
@@ -47,6 +47,8 @@ pub(crate) enum At {
     Again,
     /// The brain is the board's.
     Far,
+    /// Which kinds of failure are left out ([`Leaves::bits`]).
+    Left,
     /// What the third clock read once the crystal had stopped and the pins were off, and at the
     /// start after that, both from the failure on.
     Read,
@@ -94,11 +96,12 @@ impl Kept {
         self.set(at, self.get(at).max(word));
     }
 
-    /// Everything anew.
-    pub(crate) fn begin(&self) {
+    /// Everything anew, for a trial that leaves these out.
+    pub(crate) fn begin(&self, leaves: Leaves) {
         for word in &self.0 {
             word.store(0, Relaxed);
         }
+        self.set(At::Left, leaves.bits());
         self.set(At::Slowest, u32::MAX);
         self.set(At::Read, NONE);
         self.set(At::Start, NONE);
@@ -130,11 +133,16 @@ impl Kept {
         self.set(At::Again, if far { FAR } else { 1 });
     }
 
+    /// What it leaves out. A word that is of no trial's leaves nothing out.
+    pub(crate) fn leaves(&self) -> Leaves {
+        Leaves::of(self.get(At::Left)).unwrap_or(Leaves::NOTHING)
+    }
+
     /// What is to fail next, unless all have been tried or something was wrong.
     pub(crate) fn next(&self) -> Option<Fails> {
         let tried = self.get(At::Starts) as usize;
         match self.get(At::Wrong) {
-            0 => Fails::ALL.get(tried / TIMES as usize).copied(),
+            0 => self.leaves().tried().nth(tried / TIMES as usize),
             _ => None,
         }
     }
@@ -142,7 +150,7 @@ impl Kept {
     /// What the last start was to have fail.
     pub(crate) fn going(&self) -> Option<Fails> {
         let one = (self.get(At::Starts) as usize).checked_sub(1)?;
-        Fails::ALL.get(one / TIMES as usize).copied()
+        self.leaves().tried().nth(one / TIMES as usize)
     }
 
     /// One more start, with this number.
@@ -178,10 +186,10 @@ impl Kept {
     /// The one that went on is over. `program` says that the program saw it to its end, and not a
     /// start after it. A tick either way is what the clock may be off by.
     pub(crate) fn close(&self, program: bool, fault: u16) {
-        let Some(one) = (self.get(At::Starts) as usize).checked_sub(1) else {
+        let Some(what) = self.going() else {
             return;
         };
-        let which = one / TIMES as usize;
+        let which = what as usize;
         let mut result = self.result(which);
         let when = self.get(At::When);
         let on = self.long(self.get(At::On).wrapping_sub(when).saturating_sub(1));
@@ -246,6 +254,7 @@ impl Kept {
     pub fn found(&self) -> Found {
         Found {
             far: self.get(At::Far) == 1,
+            leaves: self.leaves(),
             wrong: Wrong::of(self.get(At::Wrong)),
             starts: self.get(At::Starts),
             same: self.get(At::Same),

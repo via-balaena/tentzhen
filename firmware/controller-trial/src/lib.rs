@@ -113,6 +113,40 @@ impl Fails {
     }
 }
 
+/// Which of [`Fails::ALL`] a trial leaves out: one bit for each, in that order.
+///
+/// On a Pico the crystal's is left out. Held with its crystal stopped, the chip told nothing more,
+/// and whether its lights' pins were on then is unknown
+/// (`lab/records/2027-01-01-pico2w-controller-trial-silent.toml`).
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq)]
+pub struct Leaves(u32);
+
+impl Leaves {
+    pub const NOTHING: Self = Self(0);
+
+    pub const fn one(what: Fails) -> Self {
+        Self(1 << what as u32)
+    }
+
+    /// Of what [`Leaves::bits`] gave, if that is of these failures alone.
+    pub fn of(bits: u32) -> Option<Self> {
+        (bits >> Fails::ALL.len() == 0).then_some(Self(bits))
+    }
+
+    pub fn bits(self) -> u32 {
+        self.0
+    }
+
+    pub fn out(self, what: Fails) -> bool {
+        self.0 & Self::one(what).0 != 0
+    }
+
+    /// Those that it tries, in their order.
+    pub fn tried(self) -> impl Iterator<Item = Fails> {
+        Fails::ALL.into_iter().filter(move |what| !self.out(*what))
+    }
+}
+
 /// How often each is tried.
 pub const TIMES: u32 = 10;
 /// How long both lights are on before anything fails, how long the lights are looked at after, and
@@ -182,17 +216,24 @@ pub struct Trial<'a> {
 
 impl<'a> Trial<'a> {
     /// The chip has started. `ours` is whether this trial started it, so that `kept` is its own
-    /// from before. Nothing if there is no more to try. `number` is what the boot ROM drew.
-    pub fn wakes(kept: &'a Kept, ours: bool, first: First, number: u32) -> Option<Self> {
+    /// from before. Nothing if there is no more to try. `number` is what the boot ROM drew, and
+    /// `leaves` is what a trial that begins here is to leave out.
+    pub fn wakes(
+        kept: &'a Kept,
+        ours: bool,
+        first: First,
+        number: u32,
+        leaves: Leaves,
+    ) -> Option<Self> {
         match ours {
-            false => kept.begin(),
+            false => kept.begin(leaves),
             true if !kept.whole() => {
-                kept.begin();
+                kept.begin(leaves);
                 kept.wrong(Wrong::Forgot);
             }
             true if kept.get(At::Again) > 0 => {
                 let far = kept.get(At::Again) == FAR;
-                kept.begin();
+                kept.begin(leaves);
                 kept.set(At::Far, far.into());
             }
             true => {}

@@ -86,7 +86,7 @@ pub fn wrong(found: &Found) -> Vec<String> {
     if matches!(found.wrong, Some(Wrong::Dark | Wrong::Wires)) {
         wrong.push(dark(&found.saw));
     }
-    let all = TIMES * Fails::ALL.len() as u32;
+    let all = TIMES * found.leaves.tried().count() as u32;
     // One that ended early says why, and what it hadn't come to is no more than that.
     let early = found.wrong.is_some();
     if found.starts != all && !early {
@@ -110,6 +110,16 @@ pub fn wrong(found: &Found) -> Vec<String> {
     }
     for (what, came) in Fails::ALL.into_iter().zip(&found.results) {
         let mut say = |why: String| wrong.push(format!("{}: {why}", says(what, found.far)));
+        if found.leaves.out(what) {
+            // The plan has the crystal's left out on a Pico, and no other.
+            if what != Fails::Crystal {
+                say("it was left out, and the plan has it tried".into());
+            }
+            if came.times > 0 {
+                say(format!("it was left out, and tried {} times", came.times));
+            }
+            continue;
+        }
         if came.times != TIMES {
             if !early {
                 say(format!("tried {} times and not {TIMES}", came.times));
@@ -246,6 +256,10 @@ pub fn lines(found: &Found) -> Vec<String> {
         } = came;
         let timed = times - lost - never;
         let how = match (what, *never) {
+            _ if found.leaves.out(what) && what == Fails::Crystal => {
+                "left out: held with its crystal stopped, a Pico told nothing more".into()
+            }
+            _ if found.leaves.out(what) => "left out".into(),
             _ if *times == 0 => "not tried".into(),
             (_, 0) if timed == 0 => format!(
                 "not timed: the clock that was to time it read what can't be, {lost} times of {times}"

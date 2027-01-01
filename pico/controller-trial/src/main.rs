@@ -12,7 +12,7 @@ use controller::{CRYSTAL, Idle, Parts, Pico, number, resets_all, start, wires};
 use rp235x_hal as hal;
 use tentzhen_controller::slider::Lights;
 use tentzhen_controller::{BAUD, Chip, Controller};
-use tentzhen_controller_trial::{Bench, Between, Fails, First, Kept, Next, Trial, WORDS};
+use tentzhen_controller_trial::{Bench, Between, Fails, First, Kept, Leaves, Next, Trial, WORDS};
 use tentzhen_line_adapter::{self as adapter, Fault, ports::Ports};
 
 use hal::Clock;
@@ -54,6 +54,9 @@ const IN_MEMORY: [u32; 4] = [AGAIN, AGAIN ^ AGAIN.wrapping_neg(), 3, AGAIN];
 const LIGHTS: [usize; 2] = [12, 13];
 /// What this trial leaves in a register that every start but its own clears.
 const OURS: u32 = 0x7e57_ab1e;
+/// What the trial leaves out on a real chip: the crystal's. Held with its crystal stopped, a Pico
+/// told nothing more (`lab/records/2027-01-01-pico2w-controller-trial-silent.toml`).
+const LEAVES: Leaves = Leaves::one(Fails::Crystal);
 
 /// How fast the third clock's counter goes, as the chip is told: each two of the 32.768 the clock
 /// is made for count as a millisecond, so a count is about 61 microseconds, and the crystal says
@@ -177,7 +180,7 @@ fn main() -> ! {
     // SAFETY: nothing else has this piece of the chip's memory, it is as long and as aligned as
     // the constants above say, and whatever is in it is as good a word as any.
     let kept = unsafe { &*KEPT };
-    let trial = Trial::wakes(kept, ours, first, number());
+    let trial = Trial::wakes(kept, ours, first, number(), LEAVES);
 
     let words = [
         chip.WATCHDOG.scratch2().as_ptr(),
