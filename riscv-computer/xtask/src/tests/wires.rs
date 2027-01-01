@@ -16,6 +16,7 @@ use std::time::Duration;
 use tentzhen_line_adapter::{Adapter, Chip, Fault, Line, Usb};
 
 use super::adapter::Socket;
+use super::joined::Trying;
 use super::log_in;
 use super::ports::{Words, does};
 use crate::adapter::Asking;
@@ -93,6 +94,8 @@ pub(super) enum Wrong {
     Another(usize),
     /// The adapter hears a byte that nobody sent, and that is damaged, after this one.
     Noise(usize),
+    /// While the adapter's chip starts, the wire it drives otherwise is low, and not pulled high.
+    LowWhileGone,
     /// Writes to this word change nothing, but for this many first.
     Stays(u64, usize),
     /// The board hangs at this line of those typed.
@@ -209,6 +212,8 @@ pub(super) struct Both {
     adapter_waits: bool,
     levels: [bool; 3],
     low: bool,
+    /// Its chip starts, and drives none of its pins.
+    gone: bool,
 
     /// Two ends drove one wire; a pin drove what isn't the port's, or while the port wasn't ready.
     fought: bool,
@@ -275,6 +280,7 @@ impl Both {
             adapter_waits: true,
             levels: [true; 3],
             low: false,
+            gone: false,
             fought: false,
             unready: false,
         };
@@ -337,7 +343,10 @@ impl Both {
     /// drive one wire fight, whatever they say.
     fn levels(&mut self, tx: bool, gp4: bool) -> [bool; 6] {
         let mut driven = [None; 6];
-        driven[self.nets[3]] = Some(gp4);
+        driven[self.nets[3]] = match self.gone {
+            false => Some(gp4),
+            true => (self.wrong == Wrong::LowWhileGone).then_some(false),
+        };
         for (place, carries) in self.set.carries.into_iter().enumerate() {
             let Some(carries) = carries else { continue };
             self.unready |= !self.set.ready;
@@ -537,7 +546,18 @@ impl Both {
 
 /// The adapter's side of [`Both`]: its line and its pins are one chip's, so both borrow it.
 #[derive(Clone)]
-struct Its(Rc<RefCell<Both>>);
+pub(super) struct Its(Rc<RefCell<Both>>);
+
+impl Its {
+    /// The chip is off, or on again with nothing of what was before.
+    pub(super) fn goes(&self, gone: bool) {
+        let mut both = self.0.borrow_mut();
+        both.gone = gone;
+        both.low = false;
+        both.adapter_heard.clear();
+        (both.adapter_sends, both.adapter_hears) = Default::default();
+    }
+}
 
 /// Both ends, with the adapter's program on its own, and its two ports to the computer.
 pub(super) struct World {
@@ -545,6 +565,8 @@ pub(super) struct World {
     port: Box<dyn Usb>,
     words: Socket,
     adapter: Adapter,
+    /// In place of the adapter, the Pico that runs the trial of the machine's end.
+    pub(super) pico: Option<Trying>,
     /// The time in microseconds, for another thread to read.
     pub(super) time: Arc<AtomicU64>,
 }
@@ -556,6 +578,7 @@ impl World {
             port: Box::new(port),
             words: Socket::new(words),
             adapter: Adapter::default(),
+            pico: None,
             time: Arc::default(),
         }
     }
@@ -577,22 +600,47 @@ impl World {
             (both.ticks, both.slow)
         };
         self.time.store(ticks * 2 / 3, Ordering::Relaxed);
+        if self.pico.is_some() {
+            return self.pico_goes(u64::from(A_TURN));
+        }
         let (mut wire, mut chip) = (self.its.clone(), self.its.clone());
         let mut port = Slow(&mut *self.port, ticks, slow);
         let mut words = Slow(&mut self.words, ticks, slow);
         (self.adapter).turn(&mut wire, &mut port, &mut words, &mut chip);
     }
 
+    /// So many ticks go by for the Pico, if it is there.
+    fn pico_goes(&mut self, ticks: u64) {
+        let Some(pico) = &mut self.pico else {
+            return;
+        };
+        let (now, slow) = {
+            let both = self.its.0.borrow();
+            (both.ticks, both.slow)
+        };
+        let mut port = Slow(&mut *self.port, now, slow);
+        let mut words = Slow(&mut self.words, now, slow);
+        if let Some(again) = pico.goes(ticks, &self.its, &mut port, &mut words) {
+            // Its ports are gone, and are others when they are there again.
+            self.words = Socket::new(again);
+        }
+    }
+
     /// Goes on until then, in ticks. Once nothing is on its way, nor `waits` at the adapter's port,
-    /// the rest of the time is over at once. The adapter's own clock stands for it.
+    /// the rest of the time is over at once. The adapter's own clock stands for it. With the trial
+    /// in its place, only so much of it as nothing is done in there.
     pub(super) fn until(&mut self, then: u64, waits: impl Fn() -> bool) {
         while self.both().ticks < then {
             self.turn();
-            let mut both = self.both();
+            let its = self.its.clone();
+            let mut both = its.0.borrow_mut();
             if both.is_quiet() && !waits() {
-                let left = then.saturating_sub(both.ticks);
+                let skips = self.pico.as_ref().map_or(u64::MAX, Trying::skips);
+                let left = then.saturating_sub(both.ticks).min(skips);
                 both.ticks += left;
                 both.skipped += left;
+                drop(both);
+                self.pico_goes(left);
             }
         }
     }

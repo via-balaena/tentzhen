@@ -1,0 +1,25 @@
+measures = "When the pins of the two lights go off on a Pico 2 W that runs the controller of the machine's end, after each of nine failures, ten times each, and whether each start has a number of its own"
+setup = "A Raspberry Pi Pico 2 W on the USB of Jon's MacBook Pro (M4 Pro), with GP10 and GP11 each on a ground by Jon's word, and no lights. The program is pico/controller-trial at e85acab, not merged, for the chip's RISC-V cores: the controller as it is, a small brain in the same chip, and what makes it fail and looks at the pins. It was loaded into RAM by picotool 2.3.1 (lab log seq 116) and began by itself once both wires were good (seq 117). Two runs before it, with a wire off, tried no failure (seq 110 to 115)"
+log = { first = "2ef55356ed9d3a3f17caf38532f50c4898ff085079c338137580e51eaf3909e4", last = "b4791b0ddae906a61b36d25f7fefe1ee15c24d632e488de71746ac30df8f59a3" }
+toolchain = { tentzhen = "e85acab", rustc = "1.98.1 (48a229cea 2026-09-01) for the Pico, 1.101.0-nightly (41089d07a 2026-10-27) for the Mac's tool", picotool = "2.3.1" }
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "35cf01dec7cc1005502de1819383f904e16ad77065d451cc341a70fbd8a522d3"
+
+[results]
+how_timed = "where the program goes on, by its own time, which the crystal runs, to the microsecond. Where it doesn't, by the chip's third clock, which was held to the crystal in each start and counts about 61 microseconds at a time, and until the next start looked: the start's own time, at the least 12.147 ms as measured with nothing failing, is taken off"
+start = "12.147 to 12.215 ms from the reset until the program looked at the pins, in 10 starts with nothing failing"
+program_hung = "off within 8.43 ms, by the watchdog, 10 of 10; last seen on after 8.36 ms"
+time_stood_still = "off within 8.50 ms, by the watchdog, 10 of 10; last seen on after 8.42 ms"
+control = "with the watchdog off, a program that hung left them on for the 300 ms it was watched, 10 of 10"
+plug = "off 8 to 9 microseconds after the pin was made to read as open, by the program, 10 of 10"
+brain_silent = "off 88.2 to 98.9 ms after it was made silent, by the program, 10 of 10. The last target it had is good for 100 ms, and was up to 12 ms old by then"
+watchdog_off = "off after 0.69 to 1.60 ms, by the program, which said that it had a fault, 10 of 10"
+ring_stopped = "off after 0.69 to 1.59 ms, by the program, which said that it had a fault, 10 of 10"
+crystal_stopped = "not measured. In each of 10 tries the first reading of the third clock after it was stopped was before the failure or far past it, and the trial took its time as over. Why is unknown"
+numbers = "90 starts, 90 numbers"
+turn = "189 microseconds at the longest, before a failure, with both lights' pins on. In the two runs with a wire off, 188 and 191"
+ring = "11.323 to 11.374 MHz, by the watchdog's count and the crystal"
+revision = "the chip says A2. What is marked on the board was not looked at"
+not_tried = "a plug pulled or a button pressed by hand; the light itself, of which only the pins were read; a brain on another board; another Pico; a cold or a hot one"

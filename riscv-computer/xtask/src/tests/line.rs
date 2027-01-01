@@ -31,6 +31,7 @@ use tentzhen_menu::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, Pane
 use tentzhen_ns16550::{Registers, Uart};
 
 use super::adapter::Socket;
+use super::joined::Trying;
 use super::ports::{Words as _, does};
 use super::wires::{A_LINE, A_TURN, Both, RIGHT, Wired, World, Wrong};
 use super::{Bytes, Timer, log_in, typed_for};
@@ -162,7 +163,7 @@ fn micros(world: &RefCell<World>) -> u64 {
 
 /// What is wrong with it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-enum With {
+pub(super) enum With {
     Nothing,
     /// The image in RAM is another.
     AnotherImage,
@@ -175,16 +176,30 @@ enum With {
     WireOffAndRadio(usize),
     /// Then the computer's end of the line is gone.
     Unplugged,
+    /// A key comes that the build tool didn't press, once a machine has been ready so many times.
+    AnotherKey(u32),
+    /// The wire to the board is off for a quarter of a second, from half a second after a machine
+    /// has been ready so many times: a key is due then.
+    Loose(u32),
+}
+
+/// The wires with the one at this one of the adapter's pins off.
+fn off(pin: usize) -> Wired {
+    let mut wired = RIGHT;
+    wired[pin] = [false; 3];
+    wired
 }
 
 /// What is left of the pretend board once a run is over.
-struct Left {
-    typed: Vec<String>,
+pub(super) struct Left {
+    pub(super) typed: Vec<String>,
     /// Where the build tool and the brain wrote, but for the timer's words.
     wrote: Vec<u64>,
     /// The guard's number, and its longest turn.
-    number: Option<u32>,
+    pub(super) number: Option<u32>,
     longest: u32,
+    /// How long the brain ran, by the board's clock.
+    pub(super) took: Duration,
 }
 
 /// The brain's own three parts, each with its pages, on a board whose second port is on.
@@ -286,18 +301,20 @@ impl<'a> Brain<'a> {
 
 /// The pretend board's thread: U-Boot until the image is started, then the brain, a round for each
 /// look at the clock, and then only the adapter until the build tool is done.
-struct Board {
-    with: With,
-    crc: u32,
-    board: UnixStream,
-    line: UnixStream,
-    words: UnixStream,
-    looks: Receiver<(usize, Sender<u64>)>,
+pub(super) struct Board {
+    pub(super) with: With,
+    pub(super) crc: u32,
+    pub(super) board: UnixStream,
+    pub(super) line: UnixStream,
+    pub(super) words: UnixStream,
+    /// What is at the other end of the line in place of the adapter.
+    pub(super) pico: Option<Trying>,
+    pub(super) looks: Receiver<(usize, Sender<u64>)>,
     /// How many bytes the board gave so far.
-    said: usize,
+    pub(super) said: usize,
     /// The time in microseconds, for the table.
-    time: Arc<AtomicU64>,
-    over: Arc<AtomicBool>,
+    pub(super) time: Arc<AtomicU64>,
+    pub(super) over: Arc<AtomicBool>,
 }
 
 impl Board {
@@ -310,7 +327,7 @@ impl Board {
         }
     }
 
-    fn runs(mut self) -> Left {
+    pub(super) fn runs(mut self) -> Left {
         let wrong = match self.with {
             With::Wires(wrong) => wrong,
             _ => Wrong::Nothing,
@@ -328,6 +345,9 @@ impl Board {
         let words = self.words.try_clone().unwrap();
         let mut world = World::new(both, port, words);
         world.time = self.time.clone();
+        world.pico = self.pico.take();
+        // The clock stands for nobody's answer if they are the Pico's.
+        let stands = world.pico.is_none();
         let world = RefCell::new(world);
         self.board.set_nonblocking(true).unwrap();
         let mut left = Left {
@@ -335,9 +355,10 @@ impl Board {
             wrote: vec![],
             number: None,
             longest: 0,
+            took: Duration::ZERO,
         };
         if self.u_boot(&world, &mut left.typed) {
-            answers.on.set(true);
+            answers.on.set(stands);
             self.brain(&world, &answers, &mut left);
             answers.on.set(false);
         }
@@ -423,6 +444,7 @@ impl Board {
         left.number = Some(brain.number);
         let (mut now, mut pressed) = (0, 0);
         let mut terminal = Terminal::default();
+        let (mut ready, mut readies, mut since, mut loose) = (false, 0, 0, 0);
         loop {
             let (came, says) = match self.looks.try_recv() {
                 Ok(look) => look,
@@ -434,9 +456,25 @@ impl Board {
             };
             // Once all it said has been taken, so that the screen is never behind.
             if came >= self.said {
-                let keys = self.keys();
+                let mut keys = self.keys();
+                let was = std::mem::replace(&mut ready, terminal.says("Enter starts"));
+                readies += u32::from(ready && !was);
+                since = if ready && !was { 0 } else { since + 1 };
+                if self.with == With::Loose(readies) && ready && since == 40 {
+                    world.borrow().both().wire(off(0));
+                    loose = 20;
+                } else if loose > 0 {
+                    loose -= 1;
+                    if loose == 0 {
+                        world.borrow().both().wire(RIGHT);
+                    }
+                }
+                if ready && !was && self.with == With::AnotherKey(readies) {
+                    keys.push(b'\r');
+                }
                 let (at, out) = brain.round(&keys);
                 now = at;
+                left.took = Duration::from_millis(now);
                 self.said += out.len();
                 self.board.write_all(&out).unwrap();
                 left.longest = brain.guard.diary.longest;
@@ -455,11 +493,6 @@ impl Board {
 
     /// What is to go wrong while a hand presses does, and stays so.
     fn goes_wrong(&self, world: &RefCell<World>, answers: &Answers) {
-        let off = |pin: usize| -> Wired {
-            let mut wired = RIGHT;
-            wired[pin] = [false; 3];
-            wired
-        };
         match self.with {
             With::WireOff(pin) => world.borrow().both().wire(off(pin)),
             With::WireOffAndRadio(pin) => {
@@ -493,6 +526,7 @@ fn ran(with: With) -> (Result<Vec<String>>, Left, String) {
         board: its_board,
         line: its_line,
         words: its_words,
+        pico: None,
         looks,
         said: 0,
         time: time.clone(),

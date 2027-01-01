@@ -45,10 +45,15 @@ pub struct Ports<'a, B: UsbBus> {
 
 impl<'a, B: UsbBus> Ports<'a, B> {
     pub fn new(bus: &'a UsbBusAllocator<B>) -> Result<Self, BuilderError> {
+        Self::named(bus, PRODUCT)
+    }
+
+    /// The same for a device that is more than the adapter, by its own name.
+    pub fn named(bus: &'a UsbBusAllocator<B>, product: &'a str) -> Result<Self, BuilderError> {
         let [line, words] = [(); 2].map(|()| Port(CdcAcmClass::new(bus, PIECE as u16)));
         let names = StringDescriptors::default()
             .manufacturer(MAKER)
-            .product(PRODUCT);
+            .product(product);
         let device = UsbDeviceBuilder::new(bus, NUMBER)
             .composite_with_iads()
             .strings(&[names])?

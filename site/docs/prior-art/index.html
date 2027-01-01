@@ -893,6 +893,15 @@ show is what these found, not that nothing closer exists.</p>
 <tr><td>LEGO's hubs</td><td>by its contents list, the protocol has messages for what is plugged into a hub and for what each port can do</td><td>LEGO's protocol documentation, 3.0.00: the list <strong>re-read</strong>, the messages not</td></tr>
 <tr><td>A robot's detachable handset</td><td>"it is necessary to suspend the operation of the robot when the teaching pendant is attached to or detached from the controller"</td><td>US9492921B2, <strong>re-read</strong> in part</td></tr>
 </tbody></table>
+<p>What turns a machine off when its own controller stops, searched 2026-12-31 for the machine's end
+(<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The machine's end, with lights"): three web searches, in English. IEC 60730, the
+household appliances' standard that asks for such checks, was not read.</p>
+<table><thead><tr><th>work</th><th>what it does</th><th>source</th></tr></thead><tbody>
+<tr><td>A "charge pump" on machine tools, as LinuxCNC has one</td><td>the software makes a square wave for as long as it runs, and a circuit takes the motors' enable away when the wave stops</td><td>LinuxCNC's manual page <code>charge_pump(9)</code>, <strong>re-read</strong>: "Create a square-wave for the 'charge pump' input of some controller boards"; what the boards do with it as summarised</td></tr>
+<tr><td>Zephyr's module for IEC 60730 class B</td><td>self-tests for a microcontroller, among them "System clock drift, measured against an independent counter" and "Watchdog timeout and reset generation". Its own part "is EXPERIMENTAL" and not certified</td><td>Zephyr's documentation, "IEC 60730 Class B Safety Test Subsystem", <strong>re-read</strong></td></tr>
+<tr><td>Microchip's clock failure detector</td><td>a part of the chip that "detects failing operation of the XOSC clock" and "supports switching to a safe clock source"</td><td>Microchip's PIC32CM MC00 documentation, 14.6.3, <strong>re-read</strong></td></tr>
+</tbody></table>
+<p>So one clock that checks another is known practice. Nothing found does it on this chip.</p>
 <p><strong>The patents.</strong> Google Patents, whose statuses are its own assumption, lists six in Brain Corp's
 family that we looked at: two expired for unpaid fees (US9364950B2, US9533413B2) and four active
 (US9987743B2, US10391628B2, US9862092B2, US10166675B2). In the first claim of each of the four the

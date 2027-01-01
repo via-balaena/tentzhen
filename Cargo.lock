@@ -2829,6 +2829,23 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-controller"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+ "tentzhen-menu",
+]
+
+[[package]]
+name = "tentzhen-controller-trial"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-controller",
+ "tentzhen-dock",
+ "tentzhen-line-adapter",
+]
+
+[[package]]
 name = "tentzhen-dock"
 version = "0.0.0"
 

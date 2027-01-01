@@ -100,6 +100,29 @@ dependencies = [
 ]
 
 [[package]]
+name = "controller"
+version = "0.0.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "nb 1.1.0",
+ "rp235x-hal",
+ "tentzhen-controller",
+]
+
+[[package]]
+name = "controller-trial"
+version = "0.0.0"
+dependencies = [
+ "controller",
+ "nb 1.1.0",
+ "rp235x-hal",
+ "tentzhen-controller",
+ "tentzhen-controller-trial",
+ "tentzhen-line-adapter",
+ "usb-device",
+]
+
+[[package]]
 name = "cortex-m"
 version = "0.7.10"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -922,6 +945,26 @@ dependencies = [
  "quote",
  "unicode-ident",
 ]
+
+[[package]]
+name = "tentzhen-controller"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-dock",
+]
+
+[[package]]
+name = "tentzhen-controller-trial"
+version = "0.0.0"
+dependencies = [
+ "tentzhen-controller",
+ "tentzhen-dock",
+ "tentzhen-line-adapter",
+]
+
+[[package]]
+name = "tentzhen-dock"
+version = "0.0.0"
 
 [[package]]
 name = "tentzhen-line-adapter"

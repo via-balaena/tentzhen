@@ -950,6 +950,18 @@ What a machine says when it is plugged in, and what it does when the brain goes 
 | LEGO's hubs | by its contents list, the protocol has messages for what is plugged into a hub and for what each port can do | LEGO's protocol documentation, 3.0.00: the list **re-read**, the messages not |
 | A robot's detachable handset | "it is necessary to suspend the operation of the robot when the teaching pendant is attached to or detached from the controller" | US9492921B2, **re-read** in part |
 
+What turns a machine off when its own controller stops, searched 2026-12-31 for the machine's end
+(`machine-dock.md`, "The machine's end, with lights"): three web searches, in English. IEC 60730, the
+household appliances' standard that asks for such checks, was not read.
+
+| work | what it does | source |
+|---|---|---|
+| A "charge pump" on machine tools, as LinuxCNC has one | the software makes a square wave for as long as it runs, and a circuit takes the motors' enable away when the wave stops | LinuxCNC's manual page `charge_pump(9)`, **re-read**: "Create a square-wave for the 'charge pump' input of some controller boards"; what the boards do with it as summarised |
+| Zephyr's module for IEC 60730 class B | self-tests for a microcontroller, among them "System clock drift, measured against an independent counter" and "Watchdog timeout and reset generation". Its own part "is EXPERIMENTAL" and not certified | Zephyr's documentation, "IEC 60730 Class B Safety Test Subsystem", **re-read** |
+| Microchip's clock failure detector | a part of the chip that "detects failing operation of the XOSC clock" and "supports switching to a safe clock source" | Microchip's PIC32CM MC00 documentation, 14.6.3, **re-read** |
+
+So one clock that checks another is known practice. Nothing found does it on this chip.
+
 **The patents.** Google Patents, whose statuses are its own assumption, lists six in Brain Corp's
 family that we looked at: two expired for unpaid fees (US9364950B2, US9533413B2) and four active
 (US9987743B2, US10391628B2, US9862092B2, US10166675B2). In the first claim of each of the four the

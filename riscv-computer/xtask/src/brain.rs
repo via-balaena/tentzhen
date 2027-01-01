@@ -5,7 +5,7 @@
 //! And its runs on the board, whose memory nobody outside can look at while it runs. With the
 //! pretend table on the chip the build tool has the screen alone ([`board`], [`Eyes`]). With the
 //! table at the end of the brain's line ([`line`]) it plays the table too, and has what the table
-//! saw ([`Far`]).
+//! saw ([`Far`]). With a real machine's end there it has what that says ([`crate::joined`]).
 //!
 //! What a diary says is what its part wrote of itself. The table's is the pretend room's own: what
 //! ran there, what pressed on the person, and how many of the judge's lines were crossed. No part
@@ -325,7 +325,7 @@ pub struct Sitting {
     port: Conversation,
     eyes: Eyes,
     /// The time by the eyes' clock when the run was looked at last.
-    now: u64,
+    pub(crate) now: u64,
     pub terminal: Terminal,
     pub diaries: Diaries,
     /// How many of the port's bytes the terminal has taken: from the machine's last line before a
@@ -434,7 +434,7 @@ impl Sitting {
     }
 
     /// Waits until `so` is, by the eyes' clock for `ms` at most.
-    fn until(&mut self, what: &str, ms: u64, so: impl Fn(&Self) -> bool) -> Result<()> {
+    pub(crate) fn until(&mut self, what: &str, ms: u64, so: impl Fn(&Self) -> bool) -> Result<()> {
         let whose = match self.eyes {
             Eyes::Memory { .. } => "the table's",
             Eyes::Screen(_) => "this computer's",
@@ -458,7 +458,7 @@ impl Sitting {
     }
 
     /// Whether every part has taken a turn, or the panel has shown its screen.
-    fn is_up(&self) -> bool {
+    pub(crate) fn is_up(&self) -> bool {
         let d = &self.diaries;
         match self.eyes {
             Eyes::Memory { .. } => d.panel.is_some() && d.guard.is_some() && d.table.is_some(),
@@ -467,7 +467,7 @@ impl Sitting {
     }
 
     /// Whether a run is on, by the table's diary, or as the panel's screen has it.
-    fn runs(&self) -> bool {
+    pub(crate) fn runs(&self) -> bool {
         match self.eyes {
             Eyes::Memory { .. } => self.diaries.runs(),
             Eyes::Screen(_) => self.terminal.says("running:"),
@@ -482,7 +482,7 @@ impl Sitting {
         }
     }
 
-    fn key(&mut self, key: u8) -> Result<()> {
+    pub(crate) fn key(&mut self, key: u8) -> Result<()> {
         self.port.send(&[key])
     }
 
@@ -900,7 +900,7 @@ pub fn board_run(
     clock: ScreenClock,
     waits: Duration,
 ) -> Result<OnBoard> {
-    run_after(port, image, |_| Ok(()), clock, None, waits)
+    run_after(port, image, |_| Ok(()), clock, None, waits, by_the_screen)
 }
 
 /// The same with the brain whose guard has a line, and the table at this computer's end of it,
@@ -917,17 +917,19 @@ pub fn line_run(
     far: Far,
     waits: Duration,
 ) -> Result<OnBoard> {
-    run_after(port, image, wires, clock, Some(far), waits)
+    run_after(port, image, wires, clock, Some(far), waits, by_the_screen)
 }
 
-fn run_after(
+/// Starts the image, with `last` done right before, and works it by the screen as `by` does.
+pub(crate) fn run_after<T>(
     mut port: Conversation,
     image: &[u8],
     last: impl FnOnce(&mut Conversation) -> Result<()>,
     clock: ScreenClock,
     far: Option<Far>,
     waits: Duration,
-) -> Result<OnBoard> {
+    by: impl FnOnce(&mut Sitting) -> Result<T>,
+) -> Result<T> {
     let started = guard::board_start_after(&mut port, image, last);
     let mut s = Sitting {
         waits,
@@ -936,7 +938,7 @@ fn run_after(
     };
     let mut seen = Err("nothing was seen".into());
     let went = started
-        .and_then(|()| by_the_screen(&mut s))
+        .and_then(|()| by(&mut s))
         .map(|what| seen = Ok(what));
     s.end(went)?;
     seen

@@ -1,0 +1,18 @@
+[package]
+name = "tentzhen-controller-trial"
+version = "0.0.0"
+description = "A trial of Tentzhen's first real machine's end on its own chip: it makes the controller's program and each of its clocks fail, one at a time, times how soon the lights' pins go off, and tells a computer what it found"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[features]
+# The made-up chip, for the tests of the build tool, which go through the board's brain. No program
+# for a chip has it (`the_controller_has_no_radio_in_it`, crates/repo).
+made-up = []
+
+[dependencies]
+tentzhen-controller = { path = "../controller" }
+tentzhen-dock = { path = "../dock" }
+tentzhen-line-adapter = { path = "../line-adapter" }

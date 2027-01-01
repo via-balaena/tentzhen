@@ -1436,6 +1436,149 @@ says = "On the VisionFive 2, on seL4's verified kernel, in one run, with the pre
 record = "2026-12-31-vf2-brain-with-the-table-down-a-wire"
 
 [[stage.claim]]
+id = "controller-run"
+says = "The first real machine's end, a slider with a pump whose motors are lights, on a made-up chip and a made-up line at 1,500,000 baud, with the brain's own panel, guard and app at the other end: a person starts it, both lights come on, it says that it moves, and a key turns them off within 24 ms, after which it says that it has stopped."
+test = "tentzhen-controller a_person_starts_it_and_a_key_stops_it"
+
+[[stage.claim]]
+id = "controller-in-a-run"
+says = "On the same, for a minute of keys, the button, the plug, a cut line and damaged bytes at any time: a light has power only after a person started a run, with neither the button nor the plug touched since, and within 112 ms of a target that the brain sent."
+test = "tentzhen-controller whatever_the_hands_and_the_line_do_the_lights_are_on_only_in_a_run"
+
+[[stage.claim]]
+id = "controller-plug"
+says = "On the same, with targets still coming: the plug's wire opened, for good or for less than a look, turns the lights off within two turns of the program's loop."
+test = "tentzhen-controller the_plug_pulled_for_a_moment_turns_the_lights_off_at_once"
+
+[[stage.claim]]
+id = "controller-button"
+says = "On the same: the stop button takes the power from both lights at once, with the program and the watchdog both dead too, and letting it go starts nothing. That the button is wired so is the bench's to show."
+test = "tentzhen-controller the_button_cuts_the_lights_with_no_program_in_the_way"
+
+[[stage.claim]]
+id = "controller-silent"
+says = "On the same: with the serial line cut and the plug's wire still closed, or with the brain's power cut, the lights are off once the last target has run out, 100 ms after it came."
+test = "tentzhen-controller with_the_line_cut_or_the_brain_dead_the_last_target_runs_out"
+
+[[stage.claim]]
+id = "controller-brain-hung"
+says = "On the same: with the brain's panel, guard or app hung, each alone, the lights are off within 124 ms."
+test = "tentzhen-controller with_a_part_of_the_brain_hung_the_lights_go_off"
+
+[[stage.claim]]
+id = "controller-hung"
+says = "On the same: when the program hangs, when it stops with the crystal it runs off, or when its time stands still, the watchdog turns the lights off within 21 ms, with the ring it runs off anywhere in the range the datasheet gives. With no watchdog they stay on."
+test = "tentzhen-controller with_the_program_hung_or_its_clock_stopped_the_watchdog_turns_the_lights_off"
+
+[[stage.claim]]
+id = "controller-crystal"
+says = "On the same: when the crystal stops and the program goes on without it, at a tenth of its speed or at six times it, or at one of ten speeds between, the lights are off within 21 ms, whatever the crystal's count reads by then. The datasheet warns that the program's clock may go on so, and does not say what the count reads."
+test = "tentzhen-controller with_the_crystal_stopped_and_the_program_going_on_the_lights_go_off"
+
+[[stage.claim]]
+id = "controller-ring"
+says = "On the same: when the watchdog's own clock stops, or the watchdog is off, the program turns the lights off within 2.1 ms and has a fault, which the brain shows, until it is powered up again."
+test = "tentzhen-controller with_the_watchdog_s_clock_stopped_the_program_turns_the_lights_off"
+
+[[stage.claim]]
+id = "controller-wrong-clock"
+says = "On the same: a clock of the program's that goes a fifth too fast beside the crystal, or at six tenths of its speed, is found out, and so is one more wrong. One at seven tenths is not, and then the last target drives for up to 145 ms and not 100 when the brain dies."
+test = "tentzhen-controller a_program_s_clock_a_fifth_too_fast_or_four_tenths_too_slow_is_found_out"
+
+[[stage.claim]]
+id = "controller-wrong-crystal"
+says = "On the same: a crystal that goes six times too fast or ten times too slow is found out. One five times too slow is not, with the ring at its slowest, and then the last target drives for half a second when the brain dies."
+test = "tentzhen-controller a_crystal_six_times_too_fast_or_ten_times_too_slow_is_found_out"
+
+[[stage.claim]]
+id = "controller-number"
+says = "The controller gives the brain the number after the one it was started with, and with another at the next power-up it refuses a Start from before."
+test = "tentzhen-controller a_number_of_its_own_tells_one_power_up_from_the_next"
+
+[[stage.claim]]
+id = "controller-keeps-up"
+says = "On the same, with a program that takes 200 microseconds for each turn of its loop and a chip that holds 32 bytes, a run goes on for five seconds and a key ends it."
+test = "tentzhen-controller a_program_that_takes_200_microseconds_for_a_turn_keeps_up"
+
+[[stage.claim]]
+id = "controller-radio"
+says = "The controller's program drives the pin that feeds the radio's switches low before anything else and never touches it again. It names no other pin of the radio's, depends on no driver of it, and has less room than the radio's own program takes. Read in its source and its lockfile, not on a chip."
+test = "tentzhen-repo the_controller_has_no_radio_in_it"
+
+[[stage.claim]]
+id = "controller-trial"
+says = "The trial of the controller on its own chip, tried on a made-up chip that starts again as the real one is to: for eight kinds of failure and a start with none, ten times each, when it says that the lights' pins went off is when their power went, but for what its clocks can't tell apart and how long a start takes. That holds with the ring near both ends of its range, the third clock a fifth too fast or too slow, the program stopped by the crystal or going on without it, and a third clock that reads nonsense for as long as the crystal is stopped."
+test = "tentzhen-controller-trial what_a_trial_says_is_what_was_so_whatever_the_clocks_are"
+
+[[stage.claim]]
+id = "controller-trial-wrong"
+says = "The same trial, on a made-up chip that isn't as it should be: a wire that is off at the plug or at the lights' shared row, a fault that is false, a light that never comes on, that stays on through a start, comes on again or, with the brain at the other end of the line, is on before anyone there can have asked for it, a start where none should be, with the lights on or off by then, a memory that forgets, a number that is given twice, a watchdog five times too slow, lights that stay on with the crystal stopped and a third clock that has jumped each show in what it says."
+test = "tentzhen-controller-trial a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is"
+
+[[stage.claim]]
+id = "controller-trial-held"
+says = "The Mac holds what a trial found to the plan, and names each of the ways tried in which one isn't, a next start that is sooner than one can be among them. It takes the crystal's as left out, and no other."
+test = "xtask a_controller_s_trial_is_held_to_the_plan"
+
+[[stage.claim]]
+id = "controller-alone-on-the-pico"
+says = "On a Pico 2 W by itself, with a brain inside it, the lights' pins go off as the plan has it when the program hangs, its time stands still, the plug's pin reads open, the brain falls silent, the watchdog is off or the ring stops, ten times each, and its number is another at each of 90 starts."
+record = "2026-12-31-pico2w-controller-alone"
+
+[[stage.claim]]
+id = "controller-crystal-on-the-pico"
+says = "On the same, the lights' pins go off within 21 ms when the crystal stops. The one run that tried it lost its own time in each of ten tries, and shows nothing of it. The trial has since been given another way to time it, and with that it told nothing more on a Pico, in four loads: where it stops, and whether the lights' pins were on then, is not known. So the Pico's program now leaves the crystal's out."
+
+[[stage.claim]]
+id = "controller-trial-leaves-out"
+says = "A trial that leaves the crystal's out, as the Pico's program does, comes to its end on a made-up chip that goes no further once its crystal has stopped, its lights on: the other eight are as planned, with the brain in the chip or at the other end of the line, and the crystal is never stopped. With the crystal's in it the trial never ends there."
+test = "tentzhen-controller-trial a_trial_that_leaves_the_crystal_s_out_ends_on_a_chip_that_it_would_stop"
+
+[[stage.claim]]
+id = "controller-trial-silent-on-the-pico"
+says = "On a Pico 2 W by itself the trial told nothing in four loads, as it is at f600918 and as it was at 9499192, and as it was at e85acab, loaded between them, it came to its end. So what stops it is in what 9499192 changed, which is how the crystal's try is timed."
+record = "2027-01-01-pico2w-controller-trial-silent"
+
+[[stage.claim]]
+id = "controller-leaves-out-on-the-pico"
+says = "On a Pico 2 W by itself the trial that leaves the crystal's out comes to its end: 80 starts, none with a number that one before had, and the other eight kinds as the plan has it, ten times each."
+record = "2027-01-01-vf2-pico2w-controller-trial"
+
+[[stage.claim]]
+id = "controller-trial-between"
+says = "Between two runs the trial's program is the line adapter, tells what was found, and begins a run with the board's brain only when it is told to and both of its own wires go to a ground."
+test = "tentzhen-controller-trial between_two_runs_it_is_the_adapter_and_tells_what_was_found_and_begins_the_next"
+
+[[stage.claim]]
+id = "controller-trial-joined"
+says = "The trial goes through the board's brain on a pretend board, whose panel, guard and app are the brain's own, with the trial's own program at the other end of a line that goes bit by bit: a key starts each of 90 runs, the lights' pins are off as soon as the plan has it, and the screen says why each run was over. That holds with the program stopped by the crystal or going on without it, with the wire to the board low while the chip starts, and with that wire loose for a quarter of a second before a key. What the Pico found in its last run is said first, and the run goes on after one by itself that wasn't as planned, or one with the board that ended early. With the crystal's left out there are 80 runs, on a made-up chip that its stopping would end."
+test = "xtask a_controller_s_trial_goes_through_the_board_s_brain"
+
+[[stage.claim]]
+id = "controller-trial-joined-refused"
+says = "On the same: with another image in the board's memory, a wire that isn't right, one of the Pico's own two off, or a run by itself that ended early, no brain is started."
+test = "xtask a_controller_s_trial_with_a_wire_off_starts_no_brain"
+
+[[stage.claim]]
+id = "controller-trial-joined-wrong"
+says = "On the same: a watchdog five times too slow, a light that never comes on or comes on again, a restart where none should be, a key that nobody pressed and an answer from another run are each found, and the Pico is asked when the brain stops short."
+test = "xtask a_controller_s_trial_that_goes_wrong_with_the_brain_says_where"
+
+[[stage.claim]]
+id = "controller-trial-joined-held"
+says = "What the brain's screen says of each kind of failure is held to the words that the plan has for it, and an error at either end is one of the whole."
+test = "xtask what_the_brain_s_screen_says_of_a_trial_is_held_to_the_plan"
+
+[[stage.claim]]
+id = "controller-through-the-board"
+says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, with the brain there and a key for each of 80 runs, the lights' pins go off as the plan has it for each failure that the Pico makes, and the brain's screen says why. The crystal's is left out. One run."
+record = "2027-01-01-vf2-pico2w-controller-trial"
+
+[[stage.claim]]
+id = "controller-on-the-bench"
+says = "On a Pico 2 W joined to the VisionFive 2, with a light for each motor, the lights go out for each of stage 4's failures alone, each timed, and its number is another each time it powers up."
+
+[[stage.claim]]
 id = "menu-partitions"
 says = "On seL4, each app has a partition of its own with its own pages and nothing else, an app that was not started asks, before and after, and nothing reaches the machine, and each part stopped alone stops the machine."
 
