@@ -200,7 +200,7 @@ fn main() -> ExitCode {
     // The others ask a Pico.
     let named = match command.as_str() {
         "board-ports" | "board-brain" | "board-brain-line" | "board-wires" | "board-controller"
-        | "adapter-test" | "controller-trial" => None,
+        | "adapter-test" | "controller-trial" | "board-stands" => None,
         _ => args.next(),
     };
     let system = match named.as_deref() {
