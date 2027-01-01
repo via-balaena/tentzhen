@@ -1,0 +1,37 @@
+measures = "Whether the trial of the brain's side comes to its end on a Pico 2 W and the VisionFive 2: the panel of the brain that docks to machines, its guard and both standing still for two seconds on purpose, ten runs each, and then a hand pulling the plug's wire in three, on seL4's verified kernel, with the Pico timing when the pins of its two lights go off. It did not: 31 runs began, no pull was made, and what the Pico timed was not read."
+setup = "A Raspberry Pi Pico 2 W and a VisionFive 2 joined by four wires: the Pico's GP4, GP5, GP6 and a GND to pins 37, 35, 38 and 39 of the board's header. The Pico's GP10 (pin 14) and GP11 (pin 15) each go to a ground of its own, pins 13 and 18, and there are no lights. Jon had said before the run of record 2027-01-01-vf2-pico2w-controller-trial that he believed it was wired correctly, and was told before this one that the wiring is the same. Both boards, and the Debug Probe on the board's first serial port, on Jon's MacBook Pro (M4 Pro). The Pico's program was loaded into its RAM by picotool, and the board's firmware and the brain's image into its RAM over its first serial port. Nothing was written to a flash."
+log = { first = "d0fe58620085ae7397a2f62158aec00c3bd5c04a467cfd5f8ca54afcfc424706", last = "18feebf339477b391080077d79e4b9d6d99dddc957d7ce16b7c7de7a84a3d3fc" }
+toolchain = { tentzhen = "580d268", riscv64-elf-gcc = "16.2.0", rustc = "1.98.1 (48a229cea 2026-09-01) for the Pico, 1.101.0-nightly (41089d07a 2026-10-27) for the brain and the Mac's tool", picotool = "2.3.1", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "89e7c798e911a990b97526256af1d2a36a62edf35dceb3bc0836b64fcd9a71f5"
+
+[results]
+flash_written = false
+accepted = "no. The build tool's exit status was 1: run 32 of 33 was not within 10001 ms of the machine being ready, and it read nothing from the Pico, whose port was not there"
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+image_sha256 = "3d728f8654ec39ff4174ce89798d9f6243cc589d1a4093cb02c5ab1bf50988ba"
+image_from = "built by cargo xtask board brain-line-stands from commit eb6d8fc, as was the Pico's program. Neither had been in a board before. The Mac's tool ran at commit 580d268, which is eb6d8fc with one word of the command's reading put right"
+board_first = "four looks at the board's first port, from 10:39:36Z to 10:43:16Z, heard no byte, two of them after Jon said that he had pressed reset. After Jon said that its power light was on, a fifth at 10:45:04Z heard its boot ROM ask for a program 45 times in six seconds. The Mac's own log has the Debug Probe's USB connection lost at 10:44:28Z and the probe listed again at 10:44:30Z. What kept the port silent is unknown"
+alone = "the Mac listed the program's ports 50 seconds after the load. 80 starts, and the build tool held what the Pico told of its run by itself to the plan: all of it as the plan has it, with the crystal's left out"
+first_try = "the first try of the command, at 10:52:42Z, sent nothing to either board: the tool read the board's port as a system's name, printed its help and ended before it opened a port. The Mac spoke that the run had started and was over, and it had not"
+keys = "a key started each of 31 runs, once the screen said that Enter starts and 0.7 seconds had passed. The screen said that Enter starts 31 times"
+screen_panel = "after each of the ten runs in which the panel stood still the screen said that the panel stood still, as the plan has it"
+screen_guard = "after the ten in which the guard stood still it said that the app asked for nothing more 5 times, and that the brain and the machine lost touch 5 times, in the order A L L L L L A A A A. The plan has the first alone, and the pretend board showed no other"
+screen_both = "after the ten in which both stood still: lost touch 7 times and nothing more 3, in the order L L L L A L A L A L. The plan has nothing more, or that the panel stood still"
+screen_how = "by a replay of the recording of the board's first port, which is a script of this run's and not the build tool's check, since the tool ended before it made its own. Each of the 31 stops showed one reason and no second. After the brain's start every byte of the recording is printable, a line's end or the first of a terminal's command"
+lights = "not known. That a run was over is the brain's word on its screen. Whether the pins of the two lights went off, and when, is what the Pico timed, and that was not read"
+by_hand = "none of the three pulls was made. The tool said to pull in run 31, and the Mac spoke it at 10:58:40Z. Jon did not know which wire was meant, and pulled none, by his word"
+run_31 = "the Mac spoke the tool's word to put the wire back at 10:58:56Z, which the tool says when the run is over: about 16 seconds after it began, to the second. The screen's reason was that the machine stopped answering"
+pico_after = "silent. The screen said that nothing answers, the tool found no port of the Pico's in the 47 seconds it waits, and the Mac's log has no USB device of the Pico's after 10:54:57Z, when the trial began, up to 11:09:47Z. On the pretend board a Pico whose wire nobody pulls goes on to its next try, ends its trial, and its ports come back. Why this one did not is unknown, and so is whether its lights' pins were on"
+line = "at the end the guard said that its port lost bytes or had them damaged 2 times and that it cut 0 messages"
+longest_turns = "by the brain's own count: the panel's 138 us of its 2000 and the guard's 3224 us of its 6000"
+by_the_mac = "the Pico was loaded at 10:45:36Z and its ports came at 10:46:26Z. The board's firmware went from 10:46:46Z to 10:49:34Z and the image from 10:49:42Z to 10:52:10Z. date printed 10:54:47Z before the build tool's command and 11:00:04Z after it. Each is to the second"
+writes = "at U-Boot's prompt 310 mw commands and 574 md commands were typed, with crc32 and fdt, and bootm started the image in RAM. None of sixteen commands that write a store is in the recording"
+not_tried = "a pull of the wire; a second run; lights, of which only the pins would have been read; the brain's power cut; another Pico or another board; the debug kernel"

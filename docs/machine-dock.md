@@ -4,8 +4,9 @@
 the stages below, the first is written, the second runs on QEMU, and the third ran on the VisionFive
 2, once with a pretend table on its chip and once with that table on a Mac, down a wire. The
 fourth's program is written and tried on a Mac, and has run on a Pico, by itself and once through
-the board's brain. What fails on the brain's side is written, and has run on neither. No machine is
-built.** Every other claim here is `unknown` until a stage earns it a grade
+the board's brain. What fails on the brain's side is written, and its trial ran on both once and
+did not come to its end. No machine is built.** Every other claim here is `unknown` until a stage
+earns it a grade
 (`verification.md`). It rests on what project
 #7 has shown so far (`riscv-computer.md`, "Step 4 has begun"), and it is part of that project.
 
@@ -993,8 +994,9 @@ known.
 
 What stage 4 asks of the brain's side: the panel, the guard and the whole brain hung, each alone,
 and the plug's wire pulled by a hand while a run goes on. **It is written, and tried on a pretend
-board and a made-up chip. It has run on neither the VisionFive 2 nor a Pico.** The brain's power cut
-is not in it ("What it can't show", below).
+board and a made-up chip. It ran on the VisionFive 2 and a Pico once, on 2027-01-01, and did not
+come to its end there ("What the boards did, once", below).** The brain's power cut is not in it
+("What it can't show", below).
 
 **The Pico makes nothing fail this time.** Its controller runs as it is, with the board's brain at
 the other end of the wires, and the trial only looks at the two pins that the lights are on. There
@@ -1049,7 +1051,10 @@ about four and a half minutes by the pretend board's clock.
 **What it needs** is what the trial through the board's brain does, and three things more. The
 Pico's program is to be this one: the one loaded on 2027-01-01 has no such trial. The image in the
 board's memory is to be `brain-line-stands`. And a person is at the bench for the last three runs,
-with the plug's wire in reach: the short one from the Pico's pin 14 (GP10) to its pin 13.
+with the plug's wire in reach: the one from the Pico's pin 14 (GP10) to its pin 13. Two of the
+Pico's wires go from the Pico to the Pico. It is the one whose ends are on pins next to each other,
+and the other, from pin 15 to pin 18, stays on. On 2027-01-01 the person did not know which was
+meant, and pulled none.
 
 | what | grade | shown by |
 |---|---|---|
@@ -1063,7 +1068,33 @@ with the plug's wire in reach: the short one from the Pico's pin 14 (GP10) to it
 | A brain whose parts never stand still, two keys that nobody pressed, a hand that never pulls and one that leaves the wire out are each found, and both ends are asked | `tested` | `a_trial_of_the_brain_s_side_that_goes_wrong_says_where` |
 | Each try is held to its limits and each run to its words, and the two ends count the same runs by the same word | `tested` | `what_the_pico_found_of_the_brain_s_side_is_held_to_the_plan`, `what_the_screen_says_of_the_brain_s_side_is_held_to_the_plan`, `both_ends_of_the_trial_of_the_brain_s_side_go_by_the_same_plan` |
 | The brain for this trial is built for the board on both kernels, under the line's policy, as an image U-Boot can place | `tested` | `the_brain_is_built_for_the_board_under_the_board_s_policy` |
-| Any of it on the VisionFive 2 and a Pico | `unknown` | |
+| On the VisionFive 2 and a Pico, once: a key started each of 31 runs, and after each of the ten with the panel still the screen said that it stood still | `measured` | record `2027-01-01-vf2-pico2w-brain-side-stands` |
+| There, after the twenty with the guard or both still, the screen said "the brain and the machine lost touch" 12 times and "the app asked for nothing more" 8 | `measured` | record `2027-01-01-vf2-pico2w-brain-side-stands` |
+| When the lights' pins go off on the boards, a hand's pull there, and a trial that comes to its end | `unknown` | |
+
+**What the boards did, once** (`measured`: record `2027-01-01-vf2-pico2w-brain-side-stands`, lab
+log 129 to 134). The trial did not come to its end, and the build tool did not accept it. A key
+started each of 31 runs, and the brain's screen gave one reason for each stop:
+
+| runs | what stood still | the screen said |
+|---|---|---|
+| 1 to 10 | the panel | "the panel stood still", 10 of 10 |
+| 11 to 20 | the guard | "the app asked for nothing more" 5 times, "the brain and the machine lost touch" 5 |
+| 21 to 30 | both | "the app asked for nothing more" 3 times, "the brain and the machine lost touch" 7 |
+| 31 | nothing, and nobody pulled | "the machine stopped answering" |
+
+- **"Lost touch" is not in the plan.** The table further up has no such words for a guard that
+  stood still, and the pretend board never showed them. Why the board differs is `unknown`.
+- **No pull was made.** The person at the bench did not know which wire was meant ("What it
+  needs" says it another way since).
+- **The Pico fell silent.** About 16 seconds into run 31 the screen said that the machine stopped
+  answering. From then on nothing answered on the line, and the Mac listed no port of the Pico's
+  in the ten minutes it was looked for. On the pretend board a Pico whose wire nobody pulls goes
+  on to its next try. Why this one did not is `unknown`, and so is whether its lights' pins were
+  on.
+- **What the Pico timed was not read.** It tells at the trial's end alone, and that never came. So
+  when the lights' pins went off is `unknown` for each of the 30 runs: that a run was over is the
+  brain's word, on its screen.
 
 **What it can't show.** A part that stands still for two seconds and goes on is not a part that
 never comes back, nor one that a fault stopped: the kernel still gives it its time, and it still
@@ -1165,7 +1196,15 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **What the screen says of a guard that stood still (stage 4).** It says "the app asked for
   nothing more", since that is what the guard finds when it goes on ("The trial of the brain's
   side"). The guard knows that it slept: it already begins nothing that was asked meanwhile. Words
-  of its own for that are not written.
+  of its own for that are not written. On the board it said "the brain and the machine lost touch"
+  as well, 12 times of 20, and why is `unknown`.
+- **A Pico whose wire nobody pulls (stage 4).** On the board it fell silent about 16 seconds into
+  such a run, and stayed so ("What the boards did, once"). Where its program stopped is `unknown`,
+  as it is for the crystal's try: nothing shows what a silent Pico does. Lights on its two pins
+  would, or a meter on them.
+- **A trial that tells only at its end (stage 4).** One run that goes wrong loses what the Pico
+  timed in every run before it, as on 2027-01-01. The thirty runs without a hand could be told
+  before the hand's three begin.
 - **Starting by itself (later).** Today the Mac loads the board's RAM each time. A brain that is
   carried has to start from its own storage.
 - **The guard's time (stage 3).** Of its 2 ms in a round, its longest turn takes 0.6 on QEMU at 2 ns
