@@ -554,7 +554,7 @@ code = [
     "riscv-computer/xtask/src/usage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 8115
+lines = 8163
 
 [[entry]]
 id = "board-firmware"
@@ -675,6 +675,6 @@ code = [
 ]
 
 [count]
-unproved = 27041
+unproved = 27089
 proved = 457
 proof = 2445

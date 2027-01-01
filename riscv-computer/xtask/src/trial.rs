@@ -310,6 +310,8 @@ pub fn ask(port: &mut Conversation) -> Result<Found> {
         };
         said.extend(bytes);
     }
+    // What it said is kept as it came, whether or not it can be read: nothing else keeps it.
+    port.keep()?;
     let text = String::from_utf8_lossy(&said);
     Found::read(&text).ok_or_else(|| format!("what the Pico said is no trial's: {text:?}"))
 }

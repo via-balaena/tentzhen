@@ -181,8 +181,9 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            does, leave the board's second port on, have the Pico begin the trial in which it only
            looks at its lights, start that brain, and press the key that starts each of 33 runs,
            for about five minutes. In the first thirty a part of the brain stands still by itself.
-           In the last three it says when to pull the Pico's short wire by hand, and when to put it
-           back. Then read what the Pico found, and hold it and what the brain's screen said to the
+           In the last three it says when to pull the plug's wire by hand, the Pico's loop on pins
+           13 and 14, which it names before the first run, and when to put it back. Then read what
+           the Pico found, and hold it and what the brain's screen said to the
            plan. It loads nothing. It has U-Boot write what board-brain-line does, and starts nothing
            where that starts nothing, nor if the Pico's own trial ended early
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its

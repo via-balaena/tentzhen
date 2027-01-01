@@ -6089,6 +6089,17 @@ fn the_brain_whose_parts_stand_still_is_the_line_s_but_for_two_roles() {
     };
     assert_eq!(names(&spec), names(&line));
     assert_eq!(spec.domain_schedule, line.domain_schedule);
+    // And with the line's two roles put back it is the line's description, word for word.
+    let mut as_line = spec.clone();
+    for object in &mut as_line.objects {
+        let name = object.name.clone().unwrap_or_default();
+        let part = parts.iter().find(|part| name == format!("{part}_tcb_main"));
+        if let (Object::Tcb(tcb), Some(part)) = (&mut object.object, part) {
+            tcb.extra.gprs[abi::ARG_ROLE].0 = told(&line, part);
+        }
+    }
+    assert!(format!("{as_line:?}") == format!("{line:?}"));
+    assert!(format!("{spec:?}") != format!("{line:?}"));
     // The brain with its table on the chip gives neither role, whatever its app is.
     for app in [BrainApp::Honest, BrainApp::Taken, BrainApp::Reaches] {
         for platform in [&VIRT, &STAR64] {

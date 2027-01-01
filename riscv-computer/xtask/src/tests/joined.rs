@@ -314,6 +314,11 @@ fn ran(this: Try) -> (Result<Vec<String>>, Left, Vec<String>) {
         |now| said.push(now.to_owned()),
     );
     over.store(true, Ordering::Relaxed);
+    // What the Pico said when it was asked is kept as a file, as it came.
+    if went.is_ok() {
+        let kept = std::fs::read_to_string(dir.with_file_name("again.raw")).unwrap();
+        assert!(kept.ends_with("end\r\n") && kept.len() > 100, "{kept}");
+    }
     (went, pretend.join().unwrap(), said)
 }
 

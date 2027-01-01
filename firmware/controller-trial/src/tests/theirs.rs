@@ -14,8 +14,8 @@ use tentzhen_dock::brain::State;
 
 use super::*;
 use crate::theirs::{
-    Came, GIVEN_UP, HAND_COMES_ON, HAND_GIVEN_UP, HAND_WATCHES, NEVER, PULLS, STANDS, Since, Stood,
-    TRIES, WATCHES, ended,
+    Came, FAR, GIVEN_UP, HAND_COMES_ON, HAND_GIVEN_UP, HAND_WATCHES, MIDDLE, NEVER, PULLS, STANDS,
+    Since, Stood, TRIES, WATCHES, ended, far,
 };
 
 /// What the other end does in a try.
@@ -38,6 +38,15 @@ enum Does {
     Pulls(u64, Option<u64>),
     /// No key is ever pressed.
     NoKey,
+    /// After the word the carriage goes back to the middle with the pump off, and stays there:
+    /// both lights off, the run on. The hand pulls 50 ms into that, and puts back 2 s after.
+    DarkPull,
+    /// The wire is out from the chip's start, and put back 0.3 s after; then as Pulls.
+    OutFirst,
+    /// The wire is out for 100 us, back for 100 us, out again, and back 2 s after.
+    Bounce,
+    /// The brain says Stop on the word, and the hand pulls 2 s after the lights came on.
+    StopsThenPull,
 }
 
 /// What was so in a try, in nanoseconds of the made-up chip's time: when the brain had the word,
@@ -81,6 +90,12 @@ fn goes_through_from(
         let (mut said, mut began, mut silent) = (0, false, None);
         let mut was = Was::default();
         let (mut lit, mut back) = (None, None);
+        let mut dark_since: Option<u64> = None;
+        let mut put_back = false;
+        if does == Does::OutFirst {
+            pico.world.pulls(true);
+        }
+        let began_at = pico.world.at;
         // As long as a person would wait, at the least.
         let key = pico.world.at + 600_000_000;
         loop {
@@ -98,6 +113,7 @@ fn goes_through_from(
                     State::Running => {
                         let back = does == Does::ThereAndBack;
                         let (to, level) = match was.word.map(|word| at - word) {
+                            Some(_) if does == Does::DarkPull => (150_000, 0),
                             Some(since) if back && since < 2 * A_SECOND / 5 => (150_000, 0),
                             Some(_) if back => (290_000, 0),
                             _ => (290_000, 500),
@@ -136,7 +152,7 @@ fn goes_through_from(
             if was.word.is_none() && brain.far {
                 was.word = Some(at);
                 match does {
-                    Does::Stops => brain.end.stop(),
+                    Does::Stops | Does::StopsThenPull => brain.end.stop(),
                     Does::Silent | Does::SilentAndBegins => silent = Some(at + 2 * A_SECOND),
                     _ => {}
                 }
@@ -151,7 +167,40 @@ fn goes_through_from(
                 brain.end.stop();
                 was.off = Some(at);
             }
-            if let (Does::Pulls(after, puts_back), Some(lit)) = (does, lit) {
+            if does == Does::OutFirst && !put_back && at >= began_at + 300_000_000 {
+                pico.world.pulls(false);
+                put_back = true;
+            }
+            if does == Does::DarkPull {
+                if lit.is_some() && was.word.is_some() && dark && was.pulled.is_none() {
+                    let since = *dark_since.get_or_insert(at);
+                    if at >= since + A_SECOND / 20 {
+                        pico.world.pulls(true);
+                        was.pulled = Some(at);
+                        back = Some(at + 2 * A_SECOND);
+                    }
+                }
+                if back.is_some_and(|back| at >= back) {
+                    pico.world.pulls(false);
+                    back = None;
+                }
+            }
+            if let (Does::Bounce, Some(lit)) = (does, lit) {
+                let t = at - lit;
+                let out = (A_SECOND..A_SECOND + 100_000).contains(&t)
+                    || (A_SECOND + 200_000..3 * A_SECOND).contains(&t);
+                if out && was.pulled.is_none() {
+                    was.pulled = Some(at);
+                }
+                pico.world.pulls(out);
+            }
+            let pulls = match does {
+                Does::Pulls(after, puts_back) => Some((after, puts_back)),
+                Does::OutFirst => Some((A_SECOND, Some(2 * A_SECOND))),
+                Does::StopsThenPull => Some((2 * A_SECOND, Some(2 * A_SECOND))),
+                _ => None,
+            };
+            if let (Some((after, puts_back)), Some(lit)) = (pulls, lit) {
                 if was.pulled.is_none() && at >= lit + after {
                     pico.world.pulls(true);
                     was.pulled = Some(at);
@@ -381,7 +430,8 @@ fn what_goes_wrong_at_the_other_end_is_told() {
     assert_eq!((stood.wrong, stood.starts), (Some(Wrong::StillLit), 0));
 }
 
-/// The text is read back as it was, and not when it is cut or changed.
+/// The text is read back as it was, and not when it is cut, nor after each of eleven changes to
+/// its words, its counts and its fields. A changed digit in a time is read as another time.
 #[test]
 fn what_the_other_trial_says_is_read_back_and_not_when_it_is_cut() {
     let came = |since, on, off| Came {
@@ -413,12 +463,21 @@ fn what_the_other_trial_says_is_read_back_and_not_when_it_is_cut() {
         ("starts 3", "starts 4"),
         ("starts 3", "starts 34"),
         ("open 1", "open 2"),
+        ("button 0", "button 2"),
+        ("heard 0", "heard 2"),
+        // A field more than a line has.
+        ("\r\n", "; more 1\r\n"),
         ("from 1", "from 4"),
         ("end\r\n", "end\r\nend\r\n"),
     ] {
         assert!(text.contains(old), "{old}");
         assert_eq!(Stood::read(&text.replacen(old, new, 1)), None, "{old}");
     }
+    // The text carries no check of its own: a changed digit in a time is read as another time.
+    assert!(text.contains("off 99000"));
+    let changed = Stood::read(&text.replacen("off 99000", "off 99001", 1)).unwrap();
+    assert_eq!(changed.tries[0].off, 99_001);
+    assert_ne!(changed, stood);
     // The longest there is fits in a page.
     let mut full = stood;
     full.starts = TRIES;
@@ -431,5 +490,64 @@ fn what_the_other_trial_says_is_read_back_and_not_when_it_is_cut() {
     assert_eq!(
         Stood::read(core::str::from_utf8(page.bytes()).unwrap()),
         Some(full)
+    );
+}
+
+/// The word is a carriage 16 mm from the middle of its rail or further, on either side, as the
+/// brain's end has it (`firmware/menu`, `stands::far`).
+#[test]
+fn the_word_is_a_carriage_16_mm_from_the_middle_on_either_side() {
+    let at = |carriage: i32| far(&tentzhen_dock::Readings::of(&[carriage, 0]).unwrap());
+    assert_eq!((MIDDLE, FAR), (150_000, 16_000));
+    for side in [-1, 1] {
+        assert!(at(MIDDLE + side * 16_000) && at(MIDDLE + side * 150_000));
+        assert!(!at(MIDDLE + side * 15_999));
+    }
+    assert!(!at(MIDDLE));
+    assert!(!far(&tentzhen_dock::Readings::of(&[]).unwrap()));
+}
+
+/// What a hand does at the edges is told as it was. A pull while both lights are off, with the run
+/// still on, has nothing to time, and the try says so: no light was seen on after the wire last
+/// read closed. A wire that is out at the chip's start and put back before the run is nothing to
+/// the run. A wire that goes back for a moment once the lights are off is told as a pull with no
+/// such moment is. And a pull that comes only once a Stop has turned the lights off is no pull's
+/// try: it is told from when the lights came on.
+#[test]
+fn a_pull_in_the_dark_a_wire_out_at_the_start_a_bounce_and_a_late_pull_are_told_as_they_were() {
+    let came = |does: Does| {
+        let (stood, _, _) = goes_through_from(STANDS, GOOD, |index| match index {
+            STANDS => does,
+            _ => as_planned(index),
+        });
+        assert_eq!((stood.wrong, stood.starts), (None, TRIES), "{does:?}");
+        stood.tries[STANDS as usize]
+    };
+    let wire = ended(Ended::Wire);
+    let dark = came(Does::DarkPull);
+    assert_eq!(
+        (dark.since, dark.on, dark.ended),
+        (Since::Wire, 0, wire),
+        "{dark:?}"
+    );
+    for does in [Does::OutFirst, Does::Bounce] {
+        let came = came(does);
+        assert_eq!(
+            (came.since, came.ended),
+            (Since::Wire, wire),
+            "{does:?}: {came:?}"
+        );
+        // A turn of the program's is under a tenth of a millisecond here.
+        assert!(
+            0 < came.on && came.on < came.off && came.off < 100,
+            "{does:?}: {came:?}"
+        );
+        assert!(came.back > 0, "{does:?}: {came:?}");
+    }
+    let late = came(Does::StopsThenPull);
+    assert_eq!(
+        (late.since, late.ended),
+        (Since::Lit, ended(Ended::Stop)),
+        "{late:?}"
     );
 }

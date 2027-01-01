@@ -12,7 +12,9 @@
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
 
-use tentzhen_controller_trial::theirs::{self, Came, NEVER, STANDS, Since, Stood, TRIES};
+use tentzhen_controller_trial::theirs::{
+    self, Came, HAND_COMES_ON, HAND_GIVEN_UP, NEVER, STANDS, Since, Stood, TRIES,
+};
 use tentzhen_controller_trial::{Ask, Wrong};
 use tentzhen_dock::Ended;
 use tentzhen_menu::guard::PANEL_STILL;
@@ -46,7 +48,7 @@ const WIRE: &str = "two of the Pico's wires go from the Pico to the Pico. It is 
                     to pin 18, stays on";
 
 /// How long a run by hand has gone on for when the hand is told to pull, in milliseconds.
-const LIT: u64 = 300;
+pub(crate) const LIT: u64 = 300;
 
 /// What fails in a run.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
@@ -96,6 +98,14 @@ impl What {
             // Whichever of the two the guard looks at first when it goes on.
             What::Both => &[PANEL, RAN_OUT],
             What::Pulled => &[UNPLUGGED],
+        }
+    }
+
+    /// What its time is from, in words.
+    fn from(self) -> &'static str {
+        match self.by_hand() {
+            true => "the wire was last read to go to a ground",
+            false => "the controller's word",
         }
     }
 
@@ -172,41 +182,60 @@ fn ended_says(number: u32) -> String {
 }
 
 /// What isn't as the plan has it in one try, or nothing.
-fn wrong_in(what: What, came: &Came) -> Option<String> {
+fn wrong_in(what: What, came: &Came) -> Vec<String> {
     let [least, most] = what.within();
     let unmarked = match what.by_hand() {
         true => "the lights went off before the wire was read open",
         false => "the lights went off before the controller said its word",
     };
-    Some(match (came.since, came.off) {
-        (Since::Nothing, _) => "it didn't come to its end".to_owned(),
-        (Since::Lit, NEVER) if what.by_hand() => "the wire was never read open".to_owned(),
-        (_, NEVER) => format!(
+    // A try whose time is wrong is held to nothing more: what it says besides is of another try
+    // than the plan's.
+    let time = match (came.since, came.off) {
+        (Since::Nothing, _) => Some("it didn't come to its end".to_owned()),
+        (Since::Lit, NEVER) if what.by_hand() => Some("the wire was never read open".to_owned()),
+        (_, NEVER) => Some(format!(
             "a light stayed on or the run went on, for {} and more",
             ms(came.on)
-        ),
-        (since, _) if since != what.since() => unmarked.to_owned(),
-        (_, off) if off > most => format!(
+        )),
+        (since, _) if since != what.since() => Some(unmarked.to_owned()),
+        // A hand that pulls in the moment both lights are off, with the run still on, is timed
+        // from the wire all the same. Only this tells it.
+        _ if came.on == 0 => Some(format!(
+            "no light was seen on after {}, so there was nothing to time",
+            what.from()
+        )),
+        (_, off) if off > most => Some(format!(
             "a light may have been on for {}, and {} is the most",
             ms(off),
             ms(most)
-        ),
-        (_, off) if off < least => format!(
+        )),
+        (_, off) if off < least => Some(format!(
             "the lights went off after {}, sooner than the {} that it takes",
             ms(off),
             ms(least)
-        ),
-        _ if came.ended != theirs::ended(what.ended()) => format!(
+        )),
+        _ => None,
+    };
+    if let Some(time) = time {
+        return vec![time];
+    }
+    // The rest is each by itself. At the bench on 2027-01-01 a try had two of them, and only the
+    // first was told.
+    let mut wrong = Vec::new();
+    if came.ended != theirs::ended(what.ended()) {
+        wrong.push(format!(
             "the controller says its run was ended by {}, and not by {}",
             ended_says(came.ended),
             ended_says(theirs::ended(what.ended()))
-        ),
-        _ if came.fault != 0 => format!("the controller told of the fault {}", came.fault),
-        _ if what.by_hand() && came.back == 0 => {
-            "the wire wasn't back while the lights were still looked at".to_owned()
-        }
-        _ => return None,
-    })
+        ));
+    }
+    if came.fault != 0 {
+        wrong.push(format!("the controller told of the fault {}", came.fault));
+    }
+    if what.by_hand() && came.back == 0 {
+        wrong.push("the wire wasn't back while the lights were still looked at".to_owned());
+    }
+    wrong
 }
 
 /// What isn't as the plan has it, of what the Pico found, or nothing.
@@ -236,13 +265,16 @@ pub(crate) fn wrong(stood: &Stood) -> Vec<String> {
         wrong.push(format!("a turn took {} microseconds", stood.turn));
     }
     // The last try of one that ended early is the one that went wrong, and is told above.
-    let whole = stood.begun().len() - usize::from(stood.wrong.is_some());
+    let whole = stood
+        .begun()
+        .len()
+        .saturating_sub(usize::from(stood.wrong.is_some()));
     for (index, came) in (0..).zip(stood.begun().iter().take(whole)) {
         let Some(what) = What::of(index) else {
             wrong.push(format!("try {}: the plan has no such try", index + 1));
             continue;
         };
-        if let Some(why) = wrong_in(what, came) {
+        for why in wrong_in(what, came) {
             wrong.push(format!("try {}, {}: {why}", index + 1, what.says()));
         }
     }
@@ -257,7 +289,10 @@ pub(crate) fn lines(stood: &Stood) -> Vec<String> {
         stood.starts, stood.same, stood.turn
     )];
     // The last try of one that ended early is the one that went wrong, and is told below.
-    let whole = stood.begun().len() - usize::from(stood.wrong.is_some());
+    let whole = stood
+        .begun()
+        .len()
+        .saturating_sub(usize::from(stood.wrong.is_some()));
     for what in What::ALL {
         let of = |index: &u32| What::of(*index) == Some(what);
         let tries = (0..).zip(stood.begun().iter().take(whole));
@@ -273,10 +308,7 @@ pub(crate) fn lines(stood: &Stood) -> Vec<String> {
             lines.push(format!("{}: none of {} timed", what.says(), tries.len()));
             continue;
         };
-        let from = match what.by_hand() {
-            true => "the wire was last read to go to a ground",
-            false => "the controller's word",
-        };
+        let from = what.from();
         let whys: Vec<u32> = tries.iter().map(|came| came.ended).collect();
         let why = match whys.iter().all(|why| *why == whys[0]) {
             true => ended_says(whys[0]),
@@ -291,6 +323,9 @@ pub(crate) fn lines(stood: &Stood) -> Vec<String> {
             ms(*soonest),
             ms(*latest)
         );
+        let ons = tries.iter().map(|came| came.on);
+        let (first, last) = (ons.clone().min().unwrap_or(0), ons.max().unwrap_or(0));
+        line += &format!("; a light was last seen on {first} to {last} microseconds after it");
         if what.by_hand() {
             let back = tries.iter().map(|came| came.back).min().unwrap_or(0);
             line += &format!(
@@ -488,6 +523,8 @@ pub fn ask(port: &mut Conversation) -> Result<Stood> {
         };
         said.extend(bytes);
     }
+    // What it said is kept as it came, whether or not it can be read: nothing else keeps it.
+    port.keep()?;
     let text = String::from_utf8_lossy(&said);
     Stood::read(&text).ok_or_else(|| format!("what the Pico said is no such trial's: {text:?}"))
 }
@@ -525,6 +562,17 @@ fn watched(
         }
         std::thread::sleep(between);
     }
+}
+
+/// How long the Pico is asked for what it found, once the brain's run is over. After one that
+/// stopped `short` the Pico is in a try still: a hand's gives up only after two minutes, and the
+/// one after it waits as long for its lights before the trial ends.
+pub(crate) fn asked_for(short: bool) -> Duration {
+    let its_try = match short {
+        true => Duration::from_micros((HAND_GIVEN_UP + HAND_COMES_ON).into()),
+        false => Duration::from_millis(FOR),
+    };
+    its_try + BACK_WITHIN
 }
 
 /// The trial's run, over the board's serial port and the Pico's two, with the image as
@@ -595,7 +643,15 @@ pub(crate) fn played(
         });
     }
     // One that stopped short is asked all the same, once it has given up its try.
-    let found = watched(look, BACK_WITHIN + Duration::from_millis(FOR), BETWEEN);
+    let long = asked_for(ran.is_err());
+    if ran.is_err() {
+        say(&format!(
+            "the run stopped short: the Pico is asked for what it found for up to {} seconds, \
+             which is how long it can take to give up a hand's try",
+            long.as_secs()
+        ));
+    }
+    let found = watched(look, long, BETWEEN);
     let (seen, stood) = match (ran, found) {
         (Ok(seen), Ok(stood)) => (seen, stood),
         (ran, found) => {

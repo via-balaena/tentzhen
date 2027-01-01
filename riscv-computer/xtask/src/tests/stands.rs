@@ -25,7 +25,7 @@ use super::log_in;
 use crate::adapter::Asking;
 use crate::guard::Conversation;
 use crate::joined::Worked;
-use crate::stands::{What, ask, held, lines, played, wrong, wrong_said};
+use crate::stands::{LIT, What, ask, asked_for, held, lines, played, wrong, wrong_said};
 use crate::{Kernel, Result, uimage};
 
 /// What the hand on the plug's wire does.
@@ -156,6 +156,12 @@ fn ran(this: Try) -> (Result<Vec<String>>, Left, Vec<String>) {
         },
     );
     over.store(true, Ordering::Relaxed);
+    // What the Pico said when it was asked is kept as a file, as it came.
+    if went.is_ok() {
+        let kept = std::fs::read_to_string(dir.with_file_name("again.raw")).unwrap();
+        assert!(kept.starts_with("stood; wrong 0; starts 33;") && kept.ends_with("end\r\n"));
+        assert_eq!(kept.matches("\r\ntry; ").count(), TRIES as usize, "{kept}");
+    }
     (went, pretend.join().unwrap(), said)
 }
 
@@ -185,6 +191,19 @@ fn the_brain_s_side_fails_and_the_machine_stops_each_time() {
                 assert_eq!(told("PULL THE PLUG'S WIRE NOW"), 3, "{said:#?}");
                 assert_eq!(told("PUT THE WIRE BACK IN NOW"), 3, "{said:#?}");
                 assert_eq!(told("still out"), 0, "{said:#?}");
+                // Which wire it is, by its pins, is said twice: when the brain is up, and again
+                // before the hand's first run. Both are before anyone is told to pull.
+                let at = |what: &str| said.iter().position(|line| line.contains(what)).unwrap();
+                let wire = "whose two ends are on pins next to each other, 13 and 14";
+                assert_eq!(told(wire), 2, "{said:#?}");
+                let [early, again, pull] = [
+                    "Find the plug's wire now",
+                    "the next three runs are by hand",
+                    "PULL THE PLUG'S WIRE NOW",
+                ]
+                .map(at);
+                assert!(early < again && again < pull, "{said:#?}");
+                assert!(said[early].contains(wire) && said[again].contains(wire));
                 let has = |line: &str| went.iter().filter(|one| *one == line).count();
                 for once in [
                     "a key started each of 33 runs, and none began in the 700 ms before it, nor \
@@ -236,6 +255,10 @@ fn the_brain_s_side_fails_and_the_machine_stops_each_time() {
                 assert_eq!(went.last().unwrap(), "all of it is as the plan has it");
                 assert_eq!(left.number, Some(0xa500_0000));
                 assert!(left.typed.last().unwrap().starts_with("bootm"));
+                // Nothing that either end says tells both standing still from the guard alone.
+                // The pretend board counts it: each part did nothing in twenty runs, for two
+                // seconds of rounds of 12 ms.
+                assert_eq!(left.skipped, [20 * 166; 2], "{name}");
                 // Thirty runs of eight seconds and three of fifteen, or twenty with a slow hand.
                 let took = left.took.as_secs();
                 assert!((240..320).contains(&took), "{name}: {took} s");
@@ -325,13 +348,23 @@ fn a_trial_of_the_brain_s_side_that_goes_wrong_says_where() {
     let dark = "it ended early, in its try 32: the lights never came on, and a wire that they \
                 need goes to no ground";
     std::thread::scope(|all| {
-        for (this, says, said_too) in [
-            (goes_on, [lost_touch, stays_on], ""),
-            (early_key, ["run 3 of 33: ", unasked], ""),
+        for (this, says, said_too, short) in [
+            (goes_on, [lost_touch, stays_on], "", false),
+            (early_key, ["run 3 of 33: ", unasked], "", true),
             // The Pico starts its chip again at once, so the screen never says that it runs.
-            (another_key, ["run 3 of 33: ", relit], ""),
-            (never_pulls, ["run 31, a hand pulled", never_open], ""),
-            (left_out, [not_back, dark], "the plug's wire is still out"),
+            (another_key, ["run 3 of 33: ", relit], "", true),
+            (
+                never_pulls,
+                ["run 31, a hand pulled", never_open],
+                "",
+                false,
+            ),
+            (
+                left_out,
+                [not_back, dark],
+                "the plug's wire is still out",
+                true,
+            ),
         ] {
             all.spawn(move || {
                 let (went, left, said) = ran(this);
@@ -340,6 +373,11 @@ fn a_trial_of_the_brain_s_side_that_goes_wrong_says_where() {
                     assert!(e.contains(says), "{}: {says}: {e}", this.name);
                 }
                 assert!(said.iter().any(|line| line.contains(said_too)), "{said:#?}");
+                // One whose keys stopped short says how long the Pico is asked for.
+                let asked = "the run stopped short: the Pico is asked for what it found for up to \
+                             285 seconds";
+                let told = said.iter().filter(|line| line.starts_with(asked)).count();
+                assert_eq!(told, usize::from(short), "{}: {said:#?}", this.name);
                 assert!(
                     e.contains("stays on until it is reset"),
                     "{}: {e}",
@@ -370,7 +408,8 @@ fn good() -> Stood {
         };
         *came = Came {
             since,
-            on: off - 40,
+            // A light is seen on a turn of the program's before both are seen off.
+            on: off - 33,
             off,
             ended: theirs::ended(why),
             back,
@@ -422,6 +461,32 @@ fn both_ends_of_the_trial_of_the_brain_s_side_go_by_the_same_plan() {
     // The hundred milliseconds that the guard gives its panel, and no more than five rounds over.
     assert_eq!(What::Panel.within(), [99_000, 157_426]);
     assert_eq!(What::Pulled.within(), [0, 426]);
+    // The plan's other numbers: a part stands still for two seconds, ten times, on a word said 16
+    // mm from the middle of the rail. The Pico looks on for three seconds, and ten after a hand.
+    // The hand is told to pull 0.3 seconds into its run.
+    assert_eq!((still::TIMES, still::FOR, still::FAR), (10, 2_000, 16_000));
+    assert_eq!(
+        (theirs::WATCHES, theirs::HAND_WATCHES),
+        (3_000_000, 10_000_000)
+    );
+    assert_eq!((STANDS, PULLS, TRIES, LIT), (30, 3, 33, 300));
+    // And its words, which the other tests take from the code.
+    let says = |what: What| what.may_say().to_vec();
+    assert_eq!(says(What::Panel), ["the panel stood still"]);
+    assert_eq!(says(What::Guard), ["the app asked for nothing more"]);
+    assert_eq!(
+        says(What::Both),
+        ["the panel stood still", "the app asked for nothing more"]
+    );
+    assert_eq!(says(What::Pulled), ["it was unplugged"]);
+    // A run that stopped short leaves the Pico in a try, and a hand's is the longest: two minutes
+    // until it is given up, and two more in the next for lights that never come on.
+    let gives_up = u64::from(theirs::HAND_GIVEN_UP + theirs::HAND_COMES_ON);
+    assert!(asked_for(true) > Duration::from_micros(gives_up));
+    assert_eq!(
+        [asked_for(false), asked_for(true)].map(|long| long.as_secs()),
+        [47, 285]
+    );
 }
 
 /// What the Pico found is held to the plan, try by try, and what isn't as planned is said.
@@ -433,7 +498,51 @@ fn what_the_pico_found_of_the_brain_s_side_is_held_to_the_plan() {
         "all of it is as the plan has it"
     );
     type Change = fn(&mut Stood);
-    let changes: [(&str, Change); 17] = [
+    let changes: [(&str, Change); 24] = [
+        (
+            "try 31, a hand pulled the plug's wire: no light was seen on after the wire was last \
+             read to go to a ground, so there was nothing to time",
+            |s| {
+                s.tries[30].on = 0;
+            },
+        ),
+        (
+            "try 7, the panel stood still: no light was seen on after the controller's word",
+            |s| {
+                s.tries[6].on = 0;
+            },
+        ),
+        (
+            "try 31, a hand pulled the plug's wire: the controller says its run was ended by a \
+             Stop, and not by the plug's wire",
+            |s| {
+                s.tries[30].ended = theirs::ended(Ended::Stop);
+            },
+        ),
+        (
+            "try 11, the guard stood still: the lights went off after 98.57 ms, sooner",
+            |s| {
+                s.tries[10].off = 98_573;
+            },
+        ),
+        (
+            "try 11, the guard stood still: the lights went off before the controller said",
+            |s| {
+                s.tries[10].since = Since::Lit;
+            },
+        ),
+        (
+            "try 21, the panel and the guard stood still: the lights went off before the",
+            |s| {
+                s.tries[20].since = Since::Wire;
+            },
+        ),
+        (
+            "try 21, the panel and the guard stood still: a light may have been on for 119.42 ms",
+            |s| {
+                s.tries[20].off = 119_427;
+            },
+        ),
         (
             "try 1, the panel stood still: a light may have been on for 157.42 ms",
             |s| {
@@ -539,6 +648,42 @@ fn what_the_pico_found_of_the_brain_s_side_is_held_to_the_plan() {
         );
         assert!(held(&good_said(), &stood).unwrap_err().contains(why));
     }
+    // A try with two things wrong says both, as the third pull at the bench on 2027-01-01 had: the
+    // controller didn't say why its run ended, and the wire wasn't read back.
+    let mut two = good();
+    (two.tries[32].ended, two.tries[32].back) = (NEVER, 0);
+    let both = wrong(&two);
+    assert_eq!(both.len(), 2, "{both:?}");
+    assert!(
+        both[0].contains("try 33") && both[0].contains("it didn't say"),
+        "{both:?}"
+    );
+    assert!(
+        both[1].contains("try 33") && both[1].contains("the wire wasn't back"),
+        "{both:?}"
+    );
+    let told = held(&good_said(), &two).unwrap_err();
+    assert!(
+        told.contains("it didn't say") && told.contains("the wire wasn't back"),
+        "{told}"
+    );
+    // One whose time is wrong says that alone.
+    (two.tries[32].since, two.tries[32].off) = (Since::Lit, NEVER);
+    assert_eq!(wrong(&two).len(), 1);
+    // One that ended at its first start, with a light on, has no try: it says why, and nothing
+    // is taken from nothing.
+    let mut first = good();
+    (first.starts, first.wrong) = (0, Some(Early::StillLit));
+    let [says] = &wrong(&first)[..] else {
+        panic!("{:?}", wrong(&first));
+    };
+    assert!(says.starts_with("it ended early, in its try 0: "), "{says}");
+    assert!(
+        lines(&first)
+            .last()
+            .unwrap()
+            .starts_with("NOT AS PLANNED: ")
+    );
     // One that ended early says why and in which try, and that try is held to nothing more.
     let mut early = good();
     (early.starts, early.wrong) = (12, Some(Early::Relit));

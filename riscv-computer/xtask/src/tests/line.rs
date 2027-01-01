@@ -201,6 +201,8 @@ pub(super) struct Left {
     longest: u32,
     /// How long the brain ran, by the board's clock.
     pub(super) took: Duration,
+    /// In how many rounds the panel did nothing, and the guard.
+    pub(super) skipped: [u32; 2],
 }
 
 /// The brain's own three parts, each with its pages, on a board whose second port is on.
@@ -218,6 +220,8 @@ struct Brain<'a> {
     /// The panel's and the guard's, in the brain whose two stand still on purpose
     /// (`brain/src/main.rs`, the roles that `brain-line-stands` alone gives).
     stills: Option<[Still; 2]>,
+    /// In how many rounds the panel did nothing, and the guard.
+    skipped: [u32; 2],
 }
 
 impl<'a> Brain<'a> {
@@ -268,6 +272,7 @@ impl<'a> Brain<'a> {
             },
             number,
             stills: stands.then(|| [Part::Panel, Part::Guard].map(Still::new)),
+            skipped: [0; 2],
         }
     }
 
@@ -292,6 +297,8 @@ impl<'a> Brain<'a> {
             if let Some([still, _]) = &mut self.stills {
                 still.found(from, &self.panel.shown);
             }
+        } else {
+            self.skipped[0] += 1;
         }
 
         let guards = from * 1_000 + 2_000;
@@ -310,6 +317,8 @@ impl<'a> Brain<'a> {
             if let Some([_, still]) = &mut self.stills {
                 still.found(wire.now() / 1_000, &part.guard.shown());
             }
+        } else {
+            self.skipped[1] += 1;
         }
         wire.until(guards + 6_000);
 
@@ -378,6 +387,7 @@ impl Board {
             number: None,
             longest: 0,
             took: Duration::ZERO,
+            skipped: [0; 2],
         };
         if self.u_boot(&world, &mut left.typed) {
             answers.on.set(stands);
@@ -500,6 +510,7 @@ impl Board {
                 self.said += out.len();
                 self.board.write_all(&out).unwrap();
                 left.longest = brain.guard.diary.longest;
+                left.skipped = brain.skipped;
                 for byte in &out {
                     terminal.take(*byte).unwrap();
                 }

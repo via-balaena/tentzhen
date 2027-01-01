@@ -1600,13 +1600,23 @@ says = "On the same: a brain that goes on, one that begins a run again by itself
 test = "tentzhen-controller-trial what_goes_wrong_at_the_other_end_is_told"
 
 [[stage.claim]]
+id = "brain-side-edges"
+says = "On the same: a pull while both lights are off with the run on is told with no light seen on after the wire; a wire that is out at the chip's start, one that goes back for a moment once the lights are off, and a pull after a Stop are each told as they were."
+test = "tentzhen-controller-trial a_pull_in_the_dark_a_wire_out_at_the_start_a_bounce_and_a_late_pull_are_told_as_they_were"
+
+[[stage.claim]]
+id = "brain-side-word"
+says = "On the same: the word is a carriage 16 mm from the middle of its rail or further, on either side."
+test = "tentzhen-controller-trial the_word_is_a_carriage_16_mm_from_the_middle_on_either_side"
+
+[[stage.claim]]
 id = "brain-side-read-back"
-says = "What that trial found is read back from its text as it was, and is refused when the text is cut or changed."
+says = "What that trial found is read back from its text as it was, and is refused when the text is cut short anywhere, and after each of eleven changes to its words, its counts and its fields. A changed digit in a time is read as another time."
 test = "tentzhen-controller-trial what_the_other_trial_says_is_read_back_and_not_when_it_is_cut"
 
 [[stage.claim]]
 id = "brain-side-joined"
-says = "The trial of the brain's side goes whole on a pretend board, whose panel, guard and app are the brain's own with the first two standing still as that trial has them, and with the trial's own program at the other end of a line that goes bit by bit: a key starts each of 33 runs, the machine stops each time and stays so, both ends are as the plan has it, and the screen says \"the panel stood still\" for the panel and \"the app asked for nothing more\" for the guard and for both."
+says = "The trial of the brain's side goes whole on a pretend board, whose panel, guard and app are the brain's own with the first two standing still as that trial has them, and with the trial's own program at the other end of a line that goes bit by bit: a key starts each of 33 runs, the machine stops each time and stays so, both ends are as the plan has it, and the screen says \"the panel stood still\" for the panel and \"the app asked for nothing more\" for the guard and for both. Each of the two parts did nothing for two seconds in twenty of the runs, by the pretend board's count, and what the Pico said is kept as a file."
 test = "xtask the_brain_s_side_fails_and_the_machine_stops_each_time"
 
 [[stage.claim]]
@@ -1616,12 +1626,12 @@ test = "xtask a_trial_of_the_brain_s_side_with_something_off_starts_no_brain"
 
 [[stage.claim]]
 id = "brain-side-wrong"
-says = "On the same: a brain whose parts never stand still, a key that nobody pressed, a hand that never pulls and one that leaves the wire out are each found, and the Pico is asked when the brain stops short."
+says = "On the same: a brain whose parts never stand still, a key that nobody pressed, a hand that never pulls and one that leaves the wire out are each found, and the Pico is asked when the brain stops short, for which the build tool says it allows 285 seconds."
 test = "xtask a_trial_of_the_brain_s_side_that_goes_wrong_says_where"
 
 [[stage.claim]]
 id = "brain-side-held"
-says = "What the Pico found in that trial is held, try by try, to the soonest and the latest that the plan has for what failed, to why the run ended, and to a wire that was put back."
+says = "What the Pico found in that trial is held, try by try, to the soonest and the latest that the plan has for what failed, to a light seen on after the word or the wire, to why the run ended, and to a wire that was put back. Every fault of a try is said, and a trial that ended at its first start is told and not taken apart."
 test = "xtask what_the_pico_found_of_the_brain_s_side_is_held_to_the_plan"
 
 [[stage.claim]]
@@ -1631,7 +1641,7 @@ test = "xtask what_the_screen_says_of_the_brain_s_side_is_held_to_the_plan"
 
 [[stage.claim]]
 id = "brain-side-same-plan"
-says = "The brain's parts, the Pico's program and the build tool count the same runs and go by the same word, each from its own numbers."
+says = "The brain's parts, the Pico's program and the build tool count the same runs and go by the same word, each from its own numbers, and those numbers and the screen's words are the plan's."
 test = "xtask both_ends_of_the_trial_of_the_brain_s_side_go_by_the_same_plan"
 
 [[stage.claim]]
@@ -1641,7 +1651,7 @@ record = "2027-01-01-vf2-pico2w-brain-side-stands"
 
 [[stage.claim]]
 id = "brain-side-on-the-bench"
-says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, with that brain's panel, its guard and both standing still for two seconds and then a hand pulling the plug's wire, the lights' pins go off within the plan's limits each time and stay off. One run of 33 tries, the second of two."
+says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, in the runs in which that brain's panel, its guard and both are to stand still for two seconds, and then with a hand pulling the plug's wire, the lights' pins go off within the plan's limits each time, and stay off for as long as the Pico looks on: three seconds, and ten after a hand. In the ten runs for both, nothing that the trial reads tells them from the guard's alone. One run of 33 tries, the second of two."
 record = "2027-01-01-vf2-pico2w-brain-side-stands-timed"
 
 [[stage.claim]]

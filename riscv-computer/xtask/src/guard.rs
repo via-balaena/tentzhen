@@ -401,6 +401,11 @@ impl Conversation {
     /// Stops QEMU, if the run is on it, and keeps what the port gave as the log.
     fn stop(&mut self) -> Result<()> {
         self.stop_qemu();
+        self.keep()
+    }
+
+    /// Keeps what the port has given so far as the log, and goes on.
+    pub(crate) fn keep(&self) -> Result<()> {
         fs::write(&self.log, &self.raw).map_err(|e| format!("{}: {e}", self.log.display()))
     }
 

@@ -1047,7 +1047,10 @@ app for what the guard did. It is what the pretend board showed, and it is not c
 brain is started, and the Mac presses the key for each run as in the section before this. For the
 last three it says when to pull the wire, 0.3 seconds into the run, and when to put it back. With
 the wire still out the controller starts nothing, and the Mac says so and tries again. It takes
-about four and a half minutes by the pretend board's clock.
+about four and a half minutes by the pretend board's clock. If a run does not begin, the Mac
+presses no more keys, and asks the Pico for what it found for up to 285 seconds: a hand's try is
+given up only after two minutes, and the one after it waits as long for its lights. What the Pico
+says is kept as it came, as `controller-stands.raw` in `riscv-computer/target/xtask/`.
 
 **What it needs** is what the trial through the board's brain does, and three things more. The
 Pico's program is to be this one: the one loaded on 2027-01-01 has no such trial. The image in the
@@ -1064,12 +1067,13 @@ know which was meant, and pulled none.
 | A brain that goes on, one that begins again by itself, no key, a hand that never pulls, a wire left out, a chip that starts again and a light that is on too soon are each told | `tested` | `what_goes_wrong_at_the_other_end_is_told` |
 | A part stands still once in a run, when the carriage is far after it was near, for two seconds, in its own runs alone | `tested` | `a_part_stands_still_once_in_a_run_when_the_carriage_is_far_and_in_its_own_runs_alone` |
 | The trial's description of the brain is the line's but for the two roles, and no other gives them | `tested` | `the_brain_whose_parts_stand_still_is_the_line_s_but_for_two_roles` |
-| The whole of it, on a pretend board that runs the brain's own parts with those two standing still, and the trial's own program at the other end of a line that goes bit by bit: 33 runs, each by a key, both ends as the plan has it. There the lights were off 110 to 135 ms after the word with the panel still, 100 to 105 ms with the guard or both, and 0.04 ms after the wire | `tested` | `the_brain_s_side_fails_and_the_machine_stops_each_time` |
+| The whole of it, on a pretend board that runs the brain's own parts with those two standing still, and the trial's own program at the other end of a line that goes bit by bit: 33 runs, each by a key, both ends as the plan has it. There the lights were off 110 to 135 ms after the word with the panel still, 100 to 105 ms with the guard or both, and 0.04 ms after the wire. Each of the two parts did nothing for two seconds in twenty of the runs, by the pretend board's count | `tested` | `the_brain_s_side_fails_and_the_machine_stops_each_time` |
 | It starts no brain with another image in the board's memory, or with a Pico whose own run ended early | `tested` | `a_trial_of_the_brain_s_side_with_something_off_starts_no_brain` |
 | A brain whose parts never stand still, two keys that nobody pressed, a hand that never pulls and one that leaves the wire out are each found, and both ends are asked | `tested` | `a_trial_of_the_brain_s_side_that_goes_wrong_says_where` |
-| Each try is held to its limits and each run to its words, and the two ends count the same runs by the same word | `tested` | `what_the_pico_found_of_the_brain_s_side_is_held_to_the_plan`, `what_the_screen_says_of_the_brain_s_side_is_held_to_the_plan`, `both_ends_of_the_trial_of_the_brain_s_side_go_by_the_same_plan` |
+| A pull while both lights are off with the run on is told with no light seen on after the wire; a wire that is out at the chip's start, one that goes back for a moment once the lights are off, and a pull after a Stop are each told as they were | `tested` | `a_pull_in_the_dark_a_wire_out_at_the_start_a_bounce_and_a_late_pull_are_told_as_they_were` |
+| Each try is held to its limits, to a light seen on after the word or the wire, to why its run ended and to a wire put back, and each run to its words. The two ends count the same runs by the same word, and the plan's numbers and words are held as they are written here | `tested` | `what_the_pico_found_of_the_brain_s_side_is_held_to_the_plan`, `what_the_screen_says_of_the_brain_s_side_is_held_to_the_plan`, `both_ends_of_the_trial_of_the_brain_s_side_go_by_the_same_plan` |
 | The brain for this trial is built for the board on both kernels, under the line's policy, as an image U-Boot can place | `tested` | `the_brain_is_built_for_the_board_under_the_board_s_policy` |
-| On the VisionFive 2 and a Pico, in the second of two runs: a key started each of 33 runs, and the lights' pins were off 120.66 to 120.70 ms after the word with the panel still, 99.82 to 100.67 ms with the guard, 99.78 to 100.70 ms with both, and 0.01 ms after the wire in each of three pulls. Each is within its limits, and nothing came on again | `measured` | record `2027-01-01-vf2-pico2w-brain-side-stands-timed` |
+| On the VisionFive 2 and a Pico, in the second of two runs: a key started each of 33 runs, and the lights' pins were off 120.66 to 120.70 ms after the word with the panel still, 99.82 to 100.67 ms with the guard, 99.78 to 100.70 ms with both, and 0.01 ms after the wire in each of three pulls. Each is within its limits, and nothing came on again. In each try a light was seen on after the word, or after the wire last read closed | `measured` | record `2027-01-01-vf2-pico2w-brain-side-stands-timed` |
 | There the screen said "the brain and the machine lost touch" after 11 of the 20 runs with the guard or both still, and "the machine stopped answering" after one pull of three; and the controller did not say why its run ended in 15 tries of 33. The plan has none of the three | `measured` | record `2027-01-01-vf2-pico2w-brain-side-stands-timed` |
 | In the first run: a key started each of 31 runs, "lost touch" after 12 of those 20, no pull, and a Pico that was silent from about 16 seconds into the run nobody pulled in | `measured` | record `2027-01-01-vf2-pico2w-brain-side-stands` |
 | Why the screen says "lost touch", why the controller does not say why its run ended, and what a Pico does when nobody pulls | `unknown` | |
@@ -1084,11 +1088,15 @@ own:
 |---|---|---|---|---|
 | the panel stood still, 10 | 120.66 to 120.70 ms after the word | 99.0 to 157.4 ms | a Stop, 7 times; nothing, 3 | "the panel stood still", 10 |
 | the guard stood still, 10 | 99.82 to 100.67 ms after the word | 98.6 to 119.4 ms | a target that ran out, 5; nothing, 5 | "the app asked for nothing more", 5; "the brain and the machine lost touch", 5 |
-| both stood still, 10 | 99.78 to 100.70 ms after the word | the same | ran out, 4; nothing, 6 | "nothing more", 4; "lost touch", 6 |
+| both were to stand still, 10 | 99.78 to 100.70 ms after the word | the same | ran out, 4; nothing, 6 | "nothing more", 4; "lost touch", 6 |
 | a hand pulled the wire, 3 | 0.01 ms after it last read closed | within 0.43 ms | the wire, 2; nothing, 1 | "it was unplugged", 2; "the machine stopped answering", 1 |
 
 - **Every time is within its limits,** and in no try did a light come on again while the Pico
-  looked on.
+  looked on. In each try a light was seen on 7 or 8 microseconds before both were seen off, so
+  each of the three pulls came with a light on.
+- **Both is not told from the guard alone.** In the ten runs in which both were to stand still,
+  the times and the words are the guard's. Nothing that the trial reads shows that the panel
+  stood still there too ("What it can't show").
 - **What was said is not as planned in 15 tries of 33.** The plan has the controller say why its
   run ended each time, and has no "lost touch" and no "stopped answering" on the screen. The
   pretend board showed none of the three. The eleven runs with "lost touch" are the eleven tries
@@ -1115,10 +1123,25 @@ both still. Then:
 never comes back, nor one that a fault stopped: the kernel still gives it its time, and it still
 holds what it held. The brain's power is not cut: with the four wires on, the board is to have
 power for as long as the Pico does ("The trial of the Pico alone"), and cutting it breaks that
-rule. A pull is timed from the last turn in which the wire read closed, so a wire that bounces is
-timed from its last touch. A hand that pulls in the moment both lights are off at the rail's end
-has nothing to time: the Pico says so of that try, and it counts as not as planned. And what the
-Pico tells of a part is the longest the lights can have been on, not how long they were.
+rule. A pull is timed from the start of the last turn in which the wire read closed before it
+first read open, and the wire is read once a turn: what it did between two readings is not in the
+time. A hand that pulls in the moment both lights are off at the rail's end has nothing to time.
+The Pico tells that try with no light seen on after the wire, and the build tool counts it as not
+as planned. And what the Pico tells of a part is the longest the lights can have been on, not how
+long they were.
+
+**Both is not told from the guard alone.** With both still, the Pico's times and the screen's
+words are what they are with the guard alone, at the bench and on the pretend board. That the
+panel stands still in those ten runs too is held by the part's own test, and by the pretend
+board's count of the rounds in which each part did nothing. On the board nothing that the trial
+reads shows it. The lines of the brain's program that hand each part its role run on seL4 alone,
+and have no test off the board (`riscv-computer/brain/src/main.rs`).
+
+**Not looked for.** Once the lights are off the Pico looks at the lights, and no longer at whether
+a run is on. Whether it would tell a run that began again with both lights off is `unknown`: it
+was read in `after`, in `firmware/controller-trial/src/theirs.rs`, and not tried. And the text
+that the Pico tells carries no check of its own: a changed digit in a time is read as another
+time.
 
 ## The stages
 
@@ -1225,6 +1248,9 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
 - **A trial that tells only at its end (stage 4).** One run that goes wrong loses what the Pico
   timed in every run before it, as on 2027-01-01. The thirty runs without a hand could be told
   before the hand's three begin.
+- **The whole brain hung, unseen (stage 4).** With both parts still the trial reads what it reads
+  with the guard alone, so the board has not shown its panel still in those runs ("The trial of
+  the brain's side", "What it can't show").
 - **Starting by itself (later).** Today the Mac loads the board's RAM each time. A brain that is
   carried has to start from its own storage.
 - **The guard's time (stage 3).** Of its 2 ms in a round, its longest turn takes 0.6 on QEMU at 2 ns
