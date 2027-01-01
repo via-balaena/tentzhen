@@ -257,8 +257,14 @@ fn the_brain_s_side_fails_and_the_machine_stops_each_time() {
                 assert!(left.typed.last().unwrap().starts_with("bootm"));
                 // Nothing that either end says tells both standing still from the guard alone.
                 // The pretend board counts it: each part did nothing in twenty runs, for two
-                // seconds of rounds of 12 ms.
-                assert_eq!(left.skipped, [20 * 166; 2], "{name}");
+                // seconds of rounds of 12 ms. That is 166 rounds, or 167 when the part's turn
+                // ended more than 4 ms after it began.
+                for (part, skipped) in ["the panel", "the guard"].into_iter().zip(left.skipped) {
+                    assert!(
+                        (20 * 166..=20 * 167).contains(&skipped),
+                        "{name}: {part} did nothing in {skipped} rounds"
+                    );
+                }
                 // Thirty runs of eight seconds and three of fifteen, or twenty with a slow hand.
                 let took = left.took.as_secs();
                 assert!((240..320).contains(&took), "{name}: {took} s");
