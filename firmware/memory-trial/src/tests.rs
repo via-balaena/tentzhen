@@ -1,5 +1,6 @@
 //! The numbers here are written out, and not taken from the code they hold: the pattern's by the
-//! same sum done elsewhere, the boot ROM's from its datasheet.
+//! same sum done elsewhere, the boot ROM's from its datasheet. One thing is the code's own:
+//! [`filled`] is made by [`fill`], whose first two words and last are held to written numbers.
 
 use super::*;
 use std::collections::HashSet;
@@ -38,6 +39,9 @@ fn no_byte_of_the_pattern_is_zero_and_no_two_words_get_the_same() {
 
 #[test]
 fn only_a_word_that_is_as_it_was_filled_counts_as_kept() {
+    // Four words written out: the first two as filled, one emptied, one with its neighbour's.
+    let four = [0x114d_1101, 0x8b29_f7c5, 0, 0x8b29_f7c5];
+    assert_eq!(kept(&four, 0x2001_1000), 2);
     let mut words = filled();
     assert_eq!(kept(&words, 0x2001_1000), 115_712);
     // Emptied, as the boot ROM is to leave it, and filled with ones.
@@ -77,17 +81,16 @@ fn the_boot_rom_is_told_what_its_datasheet_has() {
 }
 
 #[test]
-fn the_count_is_told_apart_from_what_any_other_start_leaves() {
+fn the_count_is_told_apart_from_what_two_other_starts_leave() {
     let told = |kept| Then::Loader { kept }.words()[1];
     for kept in [0, 1, 57_856, 115_711, 115_712] {
         assert_eq!(told(kept) >> 24, 0xa5, "{kept}");
         assert_eq!(told(kept) & 0x00ff_ffff, kept, "{kept}");
     }
-    // None kept is not what a start with the power just on leaves, nor what a start into memory
-    // does.
+    // None kept is not the zero that a start with the power just on leaves there. And a count of
+    // 65,536 is not the 0x0001_0000 that a start into memory leaves there.
     assert_eq!(told(0), 0xa500_0000);
-    assert_ne!(told(0), 0);
-    assert_ne!(told(64 * 1024), Then::Again.words()[1]);
-    // And a start of this program takes one that filled for nothing else.
-    assert_ne!(Then::Again.words()[6], Then::Loader { kept: 0 }.words()[6]);
+    assert_eq!(told(64 * 1024), 0xa501_0000);
+    // The start that counts takes away the word that says the memory was filled.
+    assert_eq!(Then::Loader { kept: 0 }.words()[6], 0);
 }

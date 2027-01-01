@@ -21,8 +21,8 @@ use tentzhen_memory_trial::{FILLED, HAS_FILLED, Then, WORDS, fill, kept};
 #[used]
 static IMAGE: hal::block::ImageDef = hal::block::ImageDef::secure_exe();
 
-/// Nothing starts the chip again: the watchdog is off but for the two starts below. So the
-/// computer finds no loader, which is how it knows.
+/// Nothing here starts the chip again. The computer then finds no loader, which is how it
+/// knows.
 #[panic_handler]
 fn panic(_: &core::panic::PanicInfo) -> ! {
     loop {
@@ -73,7 +73,9 @@ fn main() -> ! {
         // SAFETY: each is a register of the watchdog's that keeps any word, and does nothing else.
         unsafe { register.write_volatile(word) };
     }
-    // The watchdog starts every part of the chip again but its two clocks' sources.
+    // The watchdog is to start again every stage that this register names but the two
+    // oscillators'. By the datasheet that is a reset of the system and not of the chip: it leaves
+    // the watchdog's own registers as they are (RP2350 datasheet, 12.9.4 and 12.9.5).
     // SAFETY: every bit of the register is one part's.
     chip.PSM.wdsel().write(|w| unsafe {
         w.bits(0x01ff_ffff);

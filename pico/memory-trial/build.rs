@@ -1,6 +1,7 @@
 //! Puts the linker's script where the linker finds it. It is the line adapter's, but for how much
 //! of the memory is the program's to keep things in while it runs, its stack among them: 4 kB
-//! here. The rest is what the trial fills, and a program that needed more is not linked.
+//! here. The rest is what the trial fills. The linker is to refuse a program that places more
+//! there than fits, which was not tried.
 
 use std::{env, fs, path::PathBuf};
 

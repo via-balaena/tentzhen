@@ -3364,8 +3364,10 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     /// has 448, and the fill begins where those 4 kB end and ends where the memory does. Its
     /// unsafe code is the attribute that places what the boot ROM reads, the memory it fills taken
     /// as words, the words written to the watchdog's registers, and the register that says what a
-    /// start by the watchdog starts again. Not seen here: that the linker is given this script and
-    /// no other, which the program built shows (its stack's top is where the fill begins).
+    /// start by the watchdog starts again. The program's text is held whole, so nothing can be put
+    /// beside those, and so is the line that names the script to the linker. Not seen here: that
+    /// the linker then finds this script before any other of that name, which the program built
+    /// shows (its stack's top is where the fill begins), and which no test reads.
     #[test]
     fn the_memory_trial_has_no_radio_in_it() {
         depend_on_these_alone([
@@ -3396,26 +3398,10 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         for none in ["usb", "uart", "clocks", "pll", "timer", "steal"] {
             assert!(!main.to_lowercase().contains(none), "{none}");
         }
-        for once in [
-            "#[unsafe(link_section = \".start_block\")]",
-            "let words = unsafe { core::slice::from_raw_parts_mut(FILLED.0 as *mut u32, WORDS as \
-             usize) };",
-            "let registers = [ watchdog.scratch2().as_ptr(), watchdog.scratch3().as_ptr(), \
-             watchdog.scratch4().as_ptr(), watchdog.scratch5().as_ptr(), \
-             watchdog.scratch6().as_ptr(), watchdog.scratch7().as_ptr(), \
-             watchdog.scratch0().as_ptr(), ];",
-            "let watchdog = chip.WATCHDOG; let has_filled = watchdog.scratch0().read().bits() == \
-             HAS_FILLED;",
-            "let then = match has_filled { false => { fill(words, FILLED.0); Then::Again } true \
-             => Then::Loader { kept: kept(words, FILLED.0), }, };",
-            "for (register, word) in registers.into_iter().zip(then.words()) {",
-            "unsafe { register.write_volatile(word) };",
-            "chip.PSM.wdsel().write(|w| unsafe { w.bits(0x01ff_ffff); w.rosc().clear_bit(); \
-             w.xosc().clear_bit() });",
-            "loop { watchdog.ctrl().modify(|_, w| w.trigger().set_bit()); } }",
-        ] {
-            assert_eq!(main.matches(once).count(), 1, "{once}");
-        }
+        // The whole of it, without its comments: what ran on the Pico (record
+        // 2027-01-01-pico2w-memory-trial) did nothing that is not here.
+        let whole = " #![no_std] #![no_main]  use embedded_hal::digital::PinState; use rp235x_hal as hal; use tentzhen_memory_trial::{FILLED, HAS_FILLED, Then, WORDS, fill, kept};  #[unsafe(link_section = \".start_block\")] #[used] static IMAGE: hal::block::ImageDef = hal::block::ImageDef::secure_exe();  #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop { core::hint::spin_loop(); } }  #[hal::entry] fn main() -> ! { let mut chip = hal::pac::Peripherals::take().unwrap(); let sio = hal::Sio::new(chip.SIO); let pins = hal::gpio::Pins::new( chip.IO_BANK0, chip.PADS_BANK0, sio.gpio_bank0, &mut chip.RESETS, ); let _radio = pins.gpio23.into_push_pull_output_in_state(PinState::Low);  let watchdog = chip.WATCHDOG; let has_filled = watchdog.scratch0().read().bits() == HAS_FILLED; let words = unsafe { core::slice::from_raw_parts_mut(FILLED.0 as *mut u32, WORDS as usize) }; let then = match has_filled { false => { fill(words, FILLED.0); Then::Again } true => Then::Loader { kept: kept(words, FILLED.0), }, };  let registers = [ watchdog.scratch2().as_ptr(), watchdog.scratch3().as_ptr(), watchdog.scratch4().as_ptr(), watchdog.scratch5().as_ptr(), watchdog.scratch6().as_ptr(), watchdog.scratch7().as_ptr(), watchdog.scratch0().as_ptr(), ]; for (register, word) in registers.into_iter().zip(then.words()) { unsafe { register.write_volatile(word) }; } chip.PSM.wdsel().write(|w| unsafe { w.bits(0x01ff_ffff); w.rosc().clear_bit(); w.xosc().clear_bit() }); loop { watchdog.ctrl().modify(|_, w| w.trigger().set_bit()); } }";
+        assert_eq!(main, whole);
         assert_eq!(main.matches("unsafe").count(), 4);
         assert_eq!(main.matches("as_ptr").count(), 7);
         assert_eq!(
@@ -3438,13 +3424,19 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         ] {
             assert_eq!(build.matches(once).count(), 1, "{once}");
         }
-        // 64 kB for the program, then its 4 kB, then what it fills, to the end of 520 kB.
+        // 64 kB for the program, then its 4 kB from 0x2001_0000, then what it fills from
+        // 0x2001_1000, to the end of 520 kB at 0x2008_2000.
         let logic = code_of("firmware/memory-trial/src/lib.rs");
         let filled = "pub const FILLED: (u32, u32) = (0x2001_1000, 0x2008_2000);";
         assert_eq!(logic.matches(filled).count(), 1);
-        assert_eq!(0x2001_0000 + 4 * 1024, 0x2001_1000);
-        assert_eq!(0x2000_0000 + 520 * 1024, 0x2008_2000);
         assert!(script.contains("PROVIDE(_stack_start = ORIGIN(RAM) + LENGTH(RAM));\n"));
+        // The one script the linker is told of, by its name alone, and one file of that name.
+        let config = fs::read_to_string(root().join("pico/.cargo/config.toml")).unwrap();
+        let flags =
+            "rustflags = [\"-C\", \"link-arg=--nmagic\", \"-C\", \"link-arg=-Trp235x_riscv.x\"]\n";
+        assert_eq!(config.matches(flags).count(), 1);
+        assert_eq!(config.matches("link-arg").count(), 2);
+        assert_eq!(config.matches("rustflags").count(), 1);
     }
 
     /// The brain's panel, guard and apps are for partitions on seL4, and speak to a machine in the

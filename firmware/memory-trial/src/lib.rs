@@ -9,23 +9,27 @@
 //! way to its loader (RP2350 datasheet, build date 19/11/2026, 5.2.2, "Prepare for BOOTSEL", read
 //! 2027-01-01). This is to tell them apart, with the power kept throughout:
 //!
-//! 1. Loaded, the program fills all the memory that it isn't in with a pattern ([`fill`]), and has
-//!    the watchdog start the chip again, into the same program where it lies ([`Then::Again`]).
+//! 1. Loaded, the program fills the memory past its first 68 kB, which are set aside for it, with
+//!    a pattern ([`fill`]), and has the watchdog start the chip again, into the same program where
+//!    it lies ([`Then::Again`]).
 //! 2. Started so, it counts the words that still hold the pattern ([`kept`]), and has the watchdog
 //!    start the chip again, into the boot ROM's loader, with the count as a word the loader tells
 //!    a computer ([`Then::Loader`]).
 //! 3. The computer reads that word and all of the memory from the loader.
 //!
-//! The count is what a start with the power kept leaves by itself. What the computer then reads is
-//! what the way to the loader leaves.
+//! The count is what one such start by the watchdog leaves by itself, with the power kept. It is
+//! not the chip's deepest reset: the program has the watchdog start again what the datasheet calls
+//! the system, and not the chip (12.9.4). What the computer then reads is what the way to the
+//! loader leaves.
 
 #![cfg_attr(not(test), no_std)]
 #![forbid(unsafe_code)]
 
 /// What is filled, from the address of its first byte to that of its last and one: all of the
 /// chip's main memory but the 64 kB the program is loaded into and the 4 kB after them, which
-/// are for what it keeps while it runs, its stack among that. The linker holds it to those
-/// (`pico/memory-trial/build.rs`).
+/// are for what it keeps while it runs, its stack among that. The linker is given those 4 kB and
+/// no more to place things in (`pico/memory-trial/build.rs`). How deep the stack goes while the
+/// program runs is not checked.
 pub const FILLED: (u32, u32) = (0x2001_1000, 0x2008_2000);
 
 /// How many words that is.
@@ -60,7 +64,10 @@ const MAGIC: u32 = 0xb007_c0d3;
 /// for it: what the linker's script calls its flash.
 const PROGRAM: (u32, u32) = (0x2000_0000, 0x1_0000);
 /// What a start of this program finds in the watchdog's first register if the start before it
-/// filled the memory.
+/// filled the memory. It is taken away only by the start that counts. If that start never comes
+/// the word stays until the power is cut or the chip's RUN pin resets it (12.9.5), and a load
+/// before that would count without filling and tell of none kept: so a load is to follow a power
+/// cut.
 pub const HAS_FILLED: u32 = 0xf111_ed00;
 /// What the count is told with, so that it is no word a start of another kind leaves there. The
 /// count has the 24 bits below it.
@@ -68,7 +75,6 @@ const MARK: u32 = 0xa500_0000;
 const _: () = assert!(WORDS < 1 << 24 && FILLED.0.is_multiple_of(4));
 
 /// What the chip is to do once the watchdog starts it again.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum Then {
     /// Start this program again where it lies in memory, and have it know that it has filled.
     Again,
@@ -83,8 +89,9 @@ impl Then {
     /// the entry, which for a kind of the boot ROM's own is the magic number again (5.2.4 and
     /// 5.2.4.1). A start into memory takes where to look for the program. The loader takes a
     /// set of switches, none of them on here, and the number of a pin it uses only if a switch
-    /// says so (5.4.8.24): the count goes there, and the loader tells a computer both as the
-    /// last start's parameters (5.4.8.17).
+    /// says so (5.4.8.24, "enabled by flag in p0": the datasheet's word for it, and no pin was
+    /// watched): the count goes there, and the loader tells a computer both as the last start's
+    /// parameters (5.4.8.17).
     pub const fn words(self) -> [u32; 7] {
         let (first, second, kind, ours) = match self {
             Then::Again => (PROGRAM.0, PROGRAM.1, 3, HAS_FILLED),

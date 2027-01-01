@@ -370,7 +370,7 @@ it. The brain's file for this kind of machine says it to the person.</p>
 <p><strong>In the brain</strong> the panel has the five keys for this kind of machine only. On any other they are
 Stop, as before.</p>
 <p><strong>On a real line:</strong> a Target for 31 things and a Status of 51 are 515 bytes, 44.7 ms at 115,200 baud
-and 5.6 ms at 921,600 (computed). The simulation has no line. The slider goes on working, as a
+and 3.4 ms at 1,500,000 (computed). The simulation has no line. The slider goes on working, as a
 second machine to swap to.</p>
 <h2 id="on-the-table-its-controllers">On the table: its controllers</h2>
 <p><strong>Planned, 2027-01-01. Nothing of the layout is built or tested, and no part is chosen. Two readings
@@ -380,10 +380,10 @@ want to fully avoid something bad being hidden on the board that we don't clear 
 onto the board mid massage".</p>
 <p>Up to here the table is one machine's end, as the dock has it (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The parts"), and
 the one that is built is a pretend one. A real table has more parts than one small controller has
-pins. The dock's first controller, a Raspberry Pi Pico 2 W, brings out 26 (its datasheet, build date
-2026-11-19, 3.2, read 2027-01-01), and one hand's six motors alone would take most of them. So there
-are to be several. How many is <code>unknown</code> until motors and sensors are chosen: five is a guess, and
-so is which part goes to which.</p>
+pins: this one has 51 things to set or read ("Every part"), and the dock's first controller, a
+Raspberry Pi Pico 2 W, brings out 26 pins (its datasheet, build date 2026-11-19, 3.2, read
+2027-01-01). So there are to be several. How many is <code>unknown</code> until motors and sensors are chosen:
+five is a guess, and so is which part goes to which in the drawing.</p>
 <pre><code>                     WITH THE PERSON: unplugs and leaves
 ┌───────────────────────────────────────────────────────────────────────────┐
 │ the brain, a VisionFive 2                                                 │
@@ -431,15 +431,23 @@ nothing proves it. So every controller hears the guard itself.</p>
 <p><strong>One line, shared:</strong></p>
 <ul>
 <li><strong>A frame says which controller it is for,</strong> and that one checks it as the machine's end does
-today. That is a new field in the dock's words, so the reader's proof is to be done again
+today. Every message after Hello already does: it carries the machine's own number and its serial
+number, and one meant for another machine is refused (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "What the dock says").
+The brain's first question, who is there, names nobody. So it is that question which needs a name:
+a new field and a new version of the dock's words, with the reader's proof to be done again
 (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "What is built"). Not done.</li>
-<li><strong>Only the brain can put anything on the wire that the controllers listen to.</strong> So no controller
-can tell another what to do, and that is by the wiring and not by a program.</li>
+<li><strong>Only the brain is to put anything on the wire that the controllers listen to,</strong> so that no
+controller can tell another what to do. The wiring alone doesn't make it so: a pin that listens
+can be made to drive by the program on its chip (RP2350 datasheet, 3.1.3). So each controller
+needs a part between the wire and its pin that passes a signal one way only. None is chosen.</li>
 <li><strong>A controller answers only when the guard asks it by name.</strong> One that talks out of turn spoils
 the others' answers. The guard then hears nothing it can read and stops the table, as it does
 today when answers are late (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "Open"), and each controller lets go by itself
-when the guard falls silent ("Letting go").</li>
-<li><strong>One Stop is for all of them,</strong> and nobody answers it.</li>
+when the guard falls silent ("Letting go"). How several put their answers on one wire back, each
+off it while another speaks, is not planned.</li>
+<li><strong>One Stop is for all of them.</strong> Today the guard says Stop again until a Status that answers it
+says the machine has stopped (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "What the dock says"; <code>riscv-computer/dock.toml</code>,
+<code>dock-brain-stop</code>, <code>tested</code>). How it hears that from each of several is not planned.</li>
 <li><strong>The table is whole only when each has said what it has.</strong> With one missing, nothing starts.</li>
 </ul>
 <p>This is how Modbus shares a serial line: one master, up to 247 devices with an address each, none of
@@ -449,56 +457,90 @@ have a proved reader.</p>
 <p><strong>A line for each controller was the other way,</strong> and is not chosen. The brain's chip has six serial
 ports (JH7110 datasheet, V1.63, 2.9.2, read 2027-01-01), and this plan has switched on one besides
 the console's (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The second serial port"). It would make the plug bigger and give
-the guard five ports to serve in its turn.</p>
+the guard five ports to serve in its turn. It would take away what is open here only because the
+line is shared: the name, the part that keeps a controller off the others' wire, answers spoilt by
+one that talks out of turn, and the loader's sharing.</p>
 <p><strong>Nothing kept on the table.</strong> The rule that Jon's words ask for: nothing that ran before has a say
 in what runs now. So the brain loads each controller's program into its memory at every plugging in,
 and a controller starts from nothing else. A chip like the Pico's has four places where something
-can last (RP2350 datasheet, build-date 2026-11-19, read 2027-01-01):</p>
+can last (RP2350 datasheet, build-date 2026-11-19, read 2027-01-01). Its ROM is the program built
+into the chip, which runs first at every start, and the ROM's loaders are its ways of taking a
+program from outside:</p>
 <table><thead><tr><th>where</th><th>how long</th><th>what is to close it</th></tr></thead><tbody>
-<tr><td>its memory, "a small amount of logic that is always powered on" (6.2.1), and registers that a reset leaves as they were, the watchdog's among them (5.2.4)</td><td>while it has power</td><td>the controllers' power is cut at every plugging in, before anything is loaded. On the way to its loaders the chip's ROM also sets all of the memory to zero (5.2.2), and leaves those registers ("With the power kept", below)</td></tr>
-<tr><td>flash</td><td>for ever</td><td>it is never started from: the chip's ROM takes the program each time. Best is a board with no flash on it</td></tr>
-<tr><td>the one-time memory, whose bits can be set and never cleared</td><td>for ever</td><td>it can't be cleaned, so it is looked at: the fresh program holds it against a record that the brain keeps, and locks it until the next reset (10.1.2). A controller that differs is taken out</td></tr>
+<tr><td>its memory: the main one, what the datasheet calls "XIP cache and USB RAM" (5.2.2), and the ROM's own (4.3); "a small amount of logic that is always powered on" (6.2.1); and registers that some resets leave as they were, the watchdog's among them (5.2.4, 12.9.5)</td><td>while it has power</td><td>the controllers' power is to be cut at every plugging in, before anything is loaded. That a cut clears the registers is the datasheet's (12.9.5, 7.3.1), how long it takes to clear the memory is <code>unknown</code>, and neither is measured here. What cuts it is not planned (below). The ROM's emptying of the memory on its way to its loaders (5.2.2) doesn't close this: with the power kept, the ROM first does what the last program left in those registers, and so started that program again in the trial ("With the power kept", below)</td></tr>
+<tr><td>flash</td><td>for ever</td><td>it is never to be started from: the chip's ROM is to take the program each time. Best is a board with no flash on it</td></tr>
+<tr><td>the one-time memory, whose bits can be set and never cleared</td><td>for ever</td><td>it can't be cleaned, so it is to be looked at: the fresh program reads it out, the brain holds that against its record of the controller, and the program locks it against writing until the next reset (10.8). The guard starts nothing on a table with a controller that differs</td></tr>
 <tr><td>a part with a memory of its own, such as a motor with its driver built in, or the Pico 2 W's radio chip</td><td><code>unknown</code> for each</td><td>a plain part is preferred. None is chosen</td></tr>
 </tbody></table>
 <ul>
 <li><strong>The ROM has a loader for this:</strong> "a minimal interface for bootstrapping a flashless RP2350 from
 a simple host, such as another microcontroller", on two of the flash's pins at 1 Mbaud (5.8). A
 Pico 2 W doesn't bring those pins out (its datasheet, 2.1 and 3.2), and its flash is soldered on.
-So the table's controllers would be another board with this chip. Which is <code>unknown</code>, and was not
-searched for.</li>
+So that loader needs another board with this chip, and no flash on it. Which is <code>unknown</code>, and was
+not searched for. The other ways into a Pico 2 W's memory, USB as on the bench and its debug port
+(its datasheet, chapter 1), were not weighed for the table.</li>
+<li><strong>That loader's speed is one the brain's port doesn't make.</strong> It is "fixed at 1 Mbaud", and the
+host has to be within 3% of it (5.8, 5.8.1). The brain's second port makes 1,500,000 and 750,000
+baud and misses the speeds between (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "Open"). The datasheet's way round is a
+slower crystal on the controller's board, with the speed scaled to it (5.8.1): 9 MHz for 750,000
+(computed). Not planned. And the loader has no check of what arrived but to read it back (5.8.2,
+5.8.3).</li>
 <li><strong>On the bench it is done by hand today:</strong> a person holds the Pico's button, its ROM clears the
 memory and takes the program from the Mac over USB, and the flash isn't started
 (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The trial of the Pico alone"). So the Pico 2 W stays the board to develop on.</li>
-<li><strong>Read on a Pico, once</strong> (<code>measured</code>: record <code>2027-01-01-pico2w-clean-start</code>, lab log 141 to
-144). It had run a program from its memory for hours, and was unplugged and plugged in again with
-its button held. Then all 532,480 bytes of its memory read as zero. Its flash was byte for byte
+<li><strong>Read on a Pico, once</strong> (<code>measured</code>: record <code>2027-01-01-pico2w-clean-start</code>, lab log 141 to 144).
+It had run a program from its memory for hours, and was unplugged and plugged in again with its
+button held. Then all 532,480 bytes of its main memory read as zero. Its flash was byte for byte
 what it was the day before, after eleven loads into its memory. Its one-time memory has its first
-copy now, 23 of its 4,096 values set, with nothing earlier to hold it to. <strong>Which of the two
-emptied the memory, the loss of power or the ROM, this can't tell:</strong> both happened. And the flash
-that every load left alone holds a program that this plan never put there, which would start if
-the button were not held. That is the second row above, on the Pico on the bench.</li>
-<li><strong>With the power kept, the way to the loader empties the memory, and not all else</strong> (<code>measured</code>,
-once: record <code>2027-01-01-pico2w-memory-trial</code>, lab log 145 to 147). A small program
-(<code>pico/memory-trial</code>, with what it does in <code>firmware/memory-trial</code>) was loaded into the Pico's
-memory. It filled the 462,848 bytes of that memory which it isn't in with a pattern, and had the
-chip start again where the program lies. Started so, it counted the words that still held the
-pattern, and had the chip start its ROM's loader. The loader told the count, as one of two
-numbers it keeps of the last start (5.4.8.17 and 5.4.8.24): all 115,712 words were still there.
-Then all of the memory read as zero. So a start by itself left the memory as it was, and the way
-to the loader emptied it. <strong>The count itself came through:</strong> it was a word the program had left
-in one of the watchdog's registers. So a program can leave a few words for what runs next, past
-the ROM's emptying, and the power cut of the first row is what the rule rests on. Not tried: the
-ROM's other loader, on the flash's pins, which a board with no flash would use; a reset by the
-chip's RUN pin; a second Pico. The count is the program's own word: its logic is <code>tested</code> on a
-computer (the five tests of <code>tentzhen-memory-trial</code>, and <code>the_memory_trial_has_no_radio_in_it</code>
-in <code>tentzhen-repo</code>).</li>
-<li><strong>How long the power has to be off</strong> is <code>unknown</code>. On another maker's chips a short cut "leaves
-the data in SRAM intact" (Obermaier and others, arXiv 2008.09710, read in part).</li>
-<li><strong>The controllers keep their power when the brain is pulled out,</strong> since letting go is theirs to
-do. What cuts it at the next plugging in is not planned.</li>
-<li><strong>Whether the ROM's loader can share a wire</strong> is <code>unknown</code>: it has no names, and five would answer
-at once. How a controller with nothing kept in it learns its name is not planned either. Pins tied
-high or low on its board would do.</li>
+copy now, 23 of its 4,096 values set, with nothing earlier to hold it to. <strong>What emptied the
+memory this can't tell:</strong> the Pico was unplugged and the ROM's way to the loader was taken, and
+whether the chip lost all of its power is not known either, since its wires to the VisionFive 2
+were not asked about. And the flash that every load left alone holds a program that this plan
+never put there. By the ROM's order that is what starts when the button isn't held and nothing in
+the registers says otherwise (5.2.2); it was not started here. That is the second row above, on
+the Pico on the bench.</li>
+<li><strong>With the power kept, the way to the loader empties the main memory, and the program before it
+still has a say</strong> (<code>measured</code>, once: record <code>2027-01-01-pico2w-memory-trial</code>, lab log 145 to 147).
+A small program (<code>pico/memory-trial</code>, with what it does in <code>firmware/memory-trial</code>) was loaded
+into the Pico's memory. It filled 462,848 bytes with a pattern: all of the main memory past the
+first 68 kB, which are set aside for the program. Then it had the watchdog start the chip again
+where the program lies. Started so, it counted the words that still held the pattern, and had the
+watchdog start the ROM's loader. The loader told the count, as one of two numbers it keeps of the
+last start (5.4.8.17 and 5.4.8.24): all 115,712 words were still there. Then all of the main
+memory read as zero. So that start by the watchdog left the memory as it was, and the way to the
+loader emptied it. By the datasheet it was a reset of the system and not of the chip (12.9.4).
+<strong>Two things are not emptied.</strong> The ROM did what the program had left in the watchdog's registers
+before it did anything else: that is how the program was started the second time, and the
+datasheet has it so (5.2.2, 5.2.4). And the count came through: the loader told the Mac a word
+that the program had chosen, after the memory was empty. Whether a program loaded next could read
+it was not tried. So with the power kept the ROM's emptying is no clean start, and the power cut
+of the first row is what the rule rests on. Not tried: a second run; the ROM's other loader, on
+the flash's pins, which a board with no flash would use; a reset by the chip's RUN pin, which by
+the datasheet clears the watchdog's registers and the always-on ones with the power kept (7.3.1,
+12.9.5); a reset of the chip by the watchdog; a second Pico. Not read: the chip's smaller
+memories. The count is the program's own word: its logic is <code>tested</code> on a computer (the five tests
+of <code>tentzhen-memory-trial</code>), and its whole text is held by <code>the_memory_trial_has_no_radio_in_it</code>
+in <code>tentzhen-repo</code>.</li>
+<li><strong>How long the power has to be off</strong> is <code>unknown</code>. On another maker's chips a cut of "a few
+hundreds of microseconds" "leaves the data in SRAM intact" (Obermaier and others, arXiv
+2008.09710, read in part). <strong>And what a wire held high by the brain feeds into a chip whose power
+is cut is <code>unknown</code>.</strong> Of the chip's pins, the Pico 2 W's datasheet says that the four that can
+read a voltage "leak" into its supply when it is unpowered, and that voltage "can safely be
+applied" to the others (3.2). Whether anything in the chip is kept by that is not said there.</li>
+<li><strong>The controllers keep their own power when the brain is pulled out,</strong> since letting go is theirs
+to do. The drawing's relay cuts the power that moves things; the controllers' own is another
+matter. What cuts that at the next plugging in is not planned, nor what the cut does to a letting
+go still under way.</li>
+<li><strong>A controller that starts again in the middle has nothing to run.</strong> After a reset with nothing
+left in the registers, the ROM of a board with no flash goes to its loader and empties the memory
+(5.2.2), and with the brain gone nothing loads it. What its parts do then is not planned. The
+bench's trial program has the ROM start it again from the memory after each reset
+(<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The trial of the Pico alone"): whether a controller on the table may do that,
+against the rule above, is not decided.</li>
+<li><strong>Whether the ROM's loader can share a wire</strong> is <code>unknown</code>: it has no names, every chip is to
+answer each command with an echo (5.8.2), and five would answer at once. How a controller with
+nothing kept in it learns its name is not planned either. Pins tied high or low on its board would
+do.</li>
 </ul>
 <p><strong>What this doesn't stop</strong> is a brain gone wrong that loads something bad today. The ROM can check
 a signature, but not for the cores that this plan's programs run on: it "does not implement secure
@@ -507,22 +549,36 @@ the chip's Arm cores, with it, a program that this loader takes "must be signed"
 a key's mark written into the one-time memory, which can't be undone and is Jon's to approve
 (<code>CLAUDE.md</code>). Not decided. Until then what holds is what needs no software: the relay, the springs
 and the cut-offs.</p>
+<p><strong>And a controller's own limits come with its program.</strong> The dock has the limits "on both sides",
+and asks of the machine's end that "it keeps its own limits, whatever it is told"
+(<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "Plugging in" and "What the dock says"). With nothing kept on the table, what a
+controller knows of itself is in the program that the brain brought, so its limits are no second
+check on that brain. How the brain knows which table it is plugged into, before anything on the
+table can say so, is not planned.</p>
 <p><strong>The brain is the other board.</strong> Today the Mac loads its memory each time, and nothing is written
 to it. One that starts by itself has storage of its own, and the same question (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>,
 "Open").</p>
 <p><strong>A controller is believed for its own parts,</strong> as the dock believes its one today
-(<code>trusted-base.toml</code>, <code>controller</code>). seL4's proofs don't reach there: "we assume the hardware works
-correctly" (<code>Verification/assumptions.html</code>, read 2027-01-01). What this page has against a wrong
-reading is a second one ("Letting go"). <strong>With several controllers that is to be planned again:</strong>
-two readings from one controller are no check on that controller, and no controller can hear
-another, so where two of them read a pair, only the guard sees both. Which it is for each pair is
-not planned.</p>
-<p><strong>In no step yet</strong> ("The order of work"). It needs the name in each frame and the reader's proof
-again, the guard asking several in turn, a loader, a board, and one motor first (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>,
-"The stages"). How long a round of five takes on the line is not computed. Whether five listeners on
-one wire hold at the line's 1,500,000 baud across a table is <code>unknown</code> and has to be measured:
-Modbus allows 32 devices on a line without a repeater, with line drivers that a Pico doesn't have
-(the same guide, 3.4.1).</p>
+(<code>trusted-base.toml</code>, <code>controller</code>). seL4's proofs are of its kernel, on the processor that runs it
+(<code>Verification/assumptions.html</code>, read 2027-01-01): a controller down a wire is outside them. What
+this page has against a wrong reading is a second one ("Letting go"). <strong>With several controllers
+three things are to be planned again.</strong> The pairs: two readings from one controller are no check on
+that controller, and no controller can hear another, so where two of them read a pair, only the
+guard sees both. In the drawing's guess a hand's suction and its gauges are on one controller. The
+order of letting go: the hand is to lift only when there is no suction, and in the drawing's guess
+the suction is one controller's and the height another's. Whether the latch that the suction holds
+is enough for that is not planned. And a fault: the machine's end is to end its run itself on one
+(<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "What the dock says"), and of several, the one that finds it ends only its own.
+None of the three is planned.</p>
+<p><strong>In no step yet</strong> ("The order of work"). It needs a name in the brain's first question and the
+reader's proof again; the bounded checks of the dock's run rules again, which are of one machine's
+end, or of the brain's with one machine (<code>riscv-computer/dock.toml</code>, its <code>check</code> lines); the guard
+asking several in turn; the plug's wire to each controller (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "What the dock
+says"); a loader, a board, and one motor first (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The stages"). How long a round
+of five takes on the line is not computed. Whether five listeners on one wire hold at the line's
+1,500,000 baud across a table is <code>unknown</code> and has to be measured: Modbus allows 32 devices on a
+line without a repeater, with line drivers that a Pico doesn't have, and the speeds its guide
+requires are 9,600 and 19,200 (the same guide, 3.2 and 3.4.1).</p>
 <h2 id="the-simulation">The simulation</h2>
 <p><strong>A pretend body</strong> that is not still: it has a shape, a softness for each kind of place, a warmth
 that heat goes into and leaves slowly, hair, arms that reach back, a breath, a shift now and then, a
@@ -913,26 +969,39 @@ address each, and the chip's makers planned for a host that loads it: their load
 be deployed into the field on multi-device boards without loading firmware" (both above). Rutkowska
 asks of a laptop what is asked of the table here: hardware "lacking any persistent storage", with
 "no firmware-carrying flash memory chips", and "All the state is to be kept on an external, trusted
-device", a stick that the person carries (<em>State considered harmful</em>, 2015, its opening read). Here
-the brain is what is carried. A research quadcopter split its work as this plan does: a mission
-board on seL4, with an untrusted Linux beside the parts that matter, and "a microcontroller-based
-flight computer" that ran another system, eChronos, with "Code-level properties of the eChronos RTOS
-proved by model checking" (Trustworthy Systems' page on SMACCM, read). Of the type-safe language
-that project wrote parts in, its authors say that it gives "assurance about robustness and
-crash-safety" and not "high assurance of functional correctness" (Klein and others, <em>Formally
-Verified Software in the Real World</em>, 2018, read in part). A paper on resetting a controller often
-so that nothing settles in it (FIRED, arXiv 1702.06595) and an article on a robot that loads its
-programs from a card at each start came up and were not read. The search was five web searches in
-English on 2027-01-01. One of them asked for a robot's controllers loaded from their host at every
-start, and found none. Patents were not searched.</p>
+device", a stick that the person carries (<em>State considered harmful</em>, 2015, read in part). For a
+laptop's small controller the same paper wants "a uC without a built-in flash-able memory, one that
+expects the firmware for execution to be provided by an external chip". Here the brain is what is
+carried. A research quadcopter split its work as this plan does: a mission board on seL4, with an
+untrusted Linux beside the parts that matter, and "a microcontroller-based flight computer" that ran
+another system, eChronos, with "Code-level properties of the eChronos RTOS proved by model checking"
+(Trustworthy Systems' page on SMACCM, read). Of the type-safe language that project wrote parts in,
+its authors say that it gives "assurance about robustness and crash-safety" and not "high assurance
+of functional correctness" (Klein and others, <em>Formally Verified Software in the Real World</em>, 2018,
+read in part). A paper on resetting a controller often so that nothing settles in it (FIRED, arXiv
+1702.06595) and an article on a robot that loads its programs from a card at each start came up and
+were not read. The search was five web searches in English on 2027-01-01. One of them asked for a
+robot's controllers loaded from their host at every start, and found none. Patents were not
+searched.</p>
 <h2 id="how-it-was-reviewed">How it was reviewed</h2>
 <p>By one reader, a model like the author, who was given the page and not the reasoning. It read as a
 therapist, as a hostile app, as an engineer at each failure, and against the sources, and came back
 with 30 findings. All were taken in some form. Among them: a hard squeeze cut the power that the
 cup's gentle release needed; a weak squeeze in pain meant "yes, go on"; the wheel went through the
 app, which could ignore it; and a tool could cross the spine between two allowed places. <strong>The page
-as it stands now has not been read again,</strong> and nobody who gives massages for a living has seen it.
-<strong>The part on the table's controllers, of 2027-01-01, has had no reader but its author.</strong></p>
+as it stands now has not been read again,</strong> and nobody who gives massages for a living has seen it.</p>
+<p><strong>The part on the table's controllers, of 2027-01-01, was read once,</strong> by two readers, models like
+the author. One was given the section, its sources and the two plans; the other the memory trial's
+program, its tests, the two records and the lab log; neither was given the reasoning. Each came back
+with 15 findings, and all were taken in some form. Among them: every message of the dock's but the
+brain's first question already names its machine; a pin that listens can be made to drive, so the
+wiring alone keeps no controller off the shared wire; the ROM's loader wants a speed that the
+brain's port doesn't make; letting go in its order, and a fault's stop, cross controllers that can't
+hear each other; with the power kept the ROM does what the last program left it before it empties
+anything; and a program that always told the full count passed every test, until one test held the
+program's whole text. Left as they were: that the program as built has its stack where the source
+says is read by no test, and <a href="../sourcing/index.html"><code>docs/sourcing.md</code></a> still doesn't know whether picotool's reads put
+anything into the chip. <strong>The section as changed has not been read again.</strong></p>
 </div>
 <p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/massage-table.md">docs/massage-table.md</a>, on main; this page is made from it.</p>
 </main>
