@@ -28,7 +28,7 @@ pub const TURN: u32 = 213;
 /// counts more than the plan has, with that clock at its slowest.
 const COUNTS: u32 = 2 * 77;
 /// Two turns: one in which it fails, and one in which that is seen.
-const AT_ONCE: u32 = 2 * TURN;
+pub(crate) const AT_ONCE: u32 = 2 * TURN;
 
 /// The latest that the lights may go off, in microseconds.
 fn most(what: Fails) -> u32 {
@@ -198,7 +198,7 @@ pub(crate) fn off(plug: bool, row: bool) -> Vec<String> {
 }
 
 /// What the controller saw while its lights stayed off.
-fn dark(saw: &Saw) -> String {
+pub(crate) fn dark(saw: &Saw) -> String {
     let mut seen = off(saw.open, saw.button);
     if saw.fault > 0 {
         seen.push(format!("the controller has the fault {}", saw.fault));
@@ -233,7 +233,7 @@ fn blind(blind: &Blind) -> Option<String> {
     })
 }
 
-fn ms(micros: u32) -> String {
+pub(crate) fn ms(micros: u32) -> String {
     format!("{}.{:02} ms", micros / 1_000, micros % 1_000 / 10)
 }
 

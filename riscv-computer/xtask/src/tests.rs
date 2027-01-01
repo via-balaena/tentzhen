@@ -4,6 +4,7 @@ mod adapter;
 mod joined;
 mod line;
 mod ports;
+mod stands;
 mod trial;
 mod wires;
 
@@ -7368,7 +7369,11 @@ fn an_app_that_can_write_the_guard_s_page_keeps_the_table_going() {
 #[ignore = "builds seL4 (tools in README.md): cargo test -p xtask -- --ignored"]
 fn the_brain_is_built_for_the_board_under_the_board_s_policy() {
     let (env, _) = Env::new().unwrap();
-    let all = [System::Brain, System::BrainOnALine];
+    let all = [
+        System::Brain,
+        System::BrainOnALine,
+        System::BrainOnALineStands,
+    ];
     let each = |kernel| all.map(|system| (kernel, system));
     for (kernel, system) in [each(Kernel::Verified), each(Kernel::Debug)].concat() {
         let dir = build_board(&env, kernel, system).unwrap();
@@ -7424,22 +7429,30 @@ fn what_the_brain_s_taken_over_app_is_not_allowed_is_reported_stopped() {
     brain::faults(System::BrainTaken).unwrap();
 }
 
-/// The brain's four systems are built from one program, the first two under one policy on QEMU.
-/// The first is built for the board too, under a policy of its own. The last, whose guard has a
-/// line, is built for the board alone, under another. Their runs are [`brain`]'s: nothing else runs
-/// them.
+/// The brain's five systems are built from one program, the first two under one policy on QEMU.
+/// The first is built for the board too, under a policy of its own. The last two, whose guard has
+/// a line, are built for the board alone, under another: the one for use, and the one for the trial
+/// in which its panel and its guard stand still on purpose. Their runs are [`brain`]'s, and that
+/// trial's ([`crate::stands`]): nothing else runs them.
 #[test]
-fn the_brain_s_systems_have_their_own_names_and_one_program_and_two_are_for_the_board() {
+fn the_brain_s_systems_have_their_own_names_and_one_program_and_three_are_for_the_board() {
     let line = System::BrainOnALine;
     let all = [
         System::Brain,
         System::BrainTaken,
         System::BrainReached,
         line,
+        System::BrainOnALineStands,
     ];
     assert_eq!(
         all.map(System::name),
-        ["brain", "brain-taken", "brain-reached", "brain-line"]
+        [
+            "brain",
+            "brain-taken",
+            "brain-reached",
+            "brain-line",
+            "brain-line-stands"
+        ]
     );
     assert_eq!(
         all.map(|system| system.for_qemu().then(|| system.policy(Machine::Virt))),
@@ -7447,6 +7460,7 @@ fn the_brain_s_systems_have_their_own_names_and_one_program_and_two_are_for_the_
             Some(policy::BRAIN),
             Some(policy::BRAIN),
             Some(policy::BRAIN_REACHED),
+            None,
             None
         ]
     );
@@ -7458,6 +7472,7 @@ fn the_brain_s_systems_have_their_own_names_and_one_program_and_two_are_for_the_
             Some(policy::BRAIN_STAR64),
             None,
             None,
+            Some(policy::BRAIN_LINE_STAR64),
             Some(policy::BRAIN_LINE_STAR64)
         ]
     );

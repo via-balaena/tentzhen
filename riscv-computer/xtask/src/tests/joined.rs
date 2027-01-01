@@ -45,6 +45,53 @@ pub(super) struct Trying {
     /// Whether its ports are there, and the second one for when they are again.
     there: Arc<AtomicBool>,
     again: Option<UnixStream>,
+    hand: Hand,
+}
+
+/// A hand on the plug's wire, which does what it is told a while after.
+pub(super) struct Hand {
+    /// Whether it was told to have the wire out.
+    pub(super) told: Arc<AtomicBool>,
+    /// How long it takes, in ticks, and for how long it has known.
+    pub(super) slow: u64,
+    known: u64,
+    out: bool,
+}
+
+impl Hand {
+    pub(super) fn new(told: Arc<AtomicBool>, slow: u64) -> Self {
+        Self {
+            told,
+            slow,
+            known: 0,
+            out: false,
+        }
+    }
+
+    /// So many ticks go by. Whether the wire is out now, if that has changed.
+    fn goes(&mut self, ticks: u64) -> Option<bool> {
+        if self.told.load(Ordering::SeqCst) == self.out {
+            self.known = 0;
+            return None;
+        }
+        self.known += ticks;
+        (self.known >= self.slow).then(|| {
+            (self.out, self.known) = (!self.out, 0);
+            self.out
+        })
+    }
+}
+
+/// Everything about a Pico at its end of the wires that a test chooses.
+pub(super) struct Has {
+    pub(super) pico: Pico,
+    /// Which of its own two wires is off while it doesn't run the trial.
+    pub(super) off: [bool; 2],
+    /// How the chip is once it runs with the board.
+    pub(super) then: Make,
+    pub(super) there: Arc<AtomicBool>,
+    pub(super) again: UnixStream,
+    pub(super) hand: Hand,
 }
 
 enum Does {
@@ -68,6 +115,20 @@ impl tentzhen_controller::Line for Line {
 }
 
 impl Trying {
+    /// A Pico between two runs, whose ports are there.
+    pub(super) fn new(has: Has) -> Self {
+        Self {
+            does: Does::Between(Box::new(Between::new(has.pico.kept))),
+            pico: has.pico,
+            off: has.off,
+            then: has.then,
+            owed: 0,
+            there: has.there,
+            again: Some(has.again),
+            hand: has.hand,
+        }
+    }
+
     /// So many ticks go by. When its ports go it gives the second one that is there after.
     pub(super) fn goes(
         &mut self,
@@ -77,6 +138,9 @@ impl Trying {
         words: &mut impl Usb,
     ) -> Option<UnixStream> {
         self.owed += ticks;
+        if let Some(out) = self.hand.goes(ticks) {
+            self.pico.world.pulls(out);
+        }
         match &mut self.does {
             Does::Between(between) => {
                 self.owed = 0;
@@ -188,20 +252,20 @@ fn ran(this: Try) -> (Result<Vec<String>>, Left, Vec<String>) {
     let (look, looks) = channel();
     let over = Arc::new(AtomicBool::new(false));
     let there = Arc::new(AtomicBool::new(true));
-    let kept = pico.kept;
     let (its_there, its_over) = (there.clone(), over.clone());
     let pretend = move || {
-        let pico = Trying {
-            does: Does::Between(Box::new(Between::new(kept))),
+        let pico = Trying::new(Has {
             pico,
             off: this.off,
             then: this.then,
-            owed: 0,
             there: its_there,
-            again: Some(its_again),
-        };
+            again: its_again,
+            // Nobody touches the wire.
+            hand: Hand::new(Arc::default(), 0),
+        });
         let board = Board {
             with: this.with,
+            stands: false,
             crc: uimage::crc32(image) ^ u32::from(this.with == With::AnotherImage),
             board: its_board,
             line: its_line,

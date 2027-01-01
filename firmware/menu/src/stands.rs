@@ -1,0 +1,105 @@
+//! A part of the brain that stands still on purpose, for the trial of what fails on the brain's
+//! side (`docs/machine-dock.md`, "The trial of the brain's side"). No brain that is for use has a
+//! part that does: the brain's program takes this only in two roles, which one system's
+//! description alone gives (`tentzhen_system::brain_on_a_line_stands`).
+//!
+//! **Which part** is by how many runs have begun since the brain started: the panel in the first
+//! [`TIMES`], the guard in the next, both in those after, and none from then on. Each part counts
+//! the runs by itself, from what the guard shows, and is told nothing more.
+//!
+//! **When** is by the machine's own word: the first turn of that run in which the part finds the
+//! slider's carriage [`FAR`] from the middle of its rail, where a slider that has just started is.
+//! The part has done that turn whole. From then it does nothing at all for [`FOR`], and then goes on
+//! as if nothing had been. The machine knows when it said that word, so it can say how long after
+//! it was still driven.
+
+use tentzhen_dock::Readings;
+
+use crate::guard::Shown;
+
+/// How many runs in a row each is tried in.
+pub const TIMES: u32 = 10;
+/// How long a part stands still, in milliseconds: many times as long as anything waits for it.
+pub const FOR: u64 = 2_000;
+/// Where the slider's carriage is when its controller starts, and how far from there it is to say
+/// it is, in micrometres. At the speed the slider's app begins with, that is 0.3 s into a run.
+pub const MIDDLE: i32 = 150_000;
+pub const FAR: u32 = 16_000;
+
+/// A part that can stand still. The app can say nothing to the machine by itself, so with both of
+/// these still the whole brain is.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Part {
+    Panel,
+    Guard,
+}
+
+/// Whether `part` stands still in the run that is number `run` since the brain started, from 0.
+pub fn stands(part: Part, run: u32) -> bool {
+    match run / TIMES {
+        0 => part == Part::Panel,
+        1 => part == Part::Guard,
+        2 => true,
+        _ => false,
+    }
+}
+
+/// Whether what the machine says is the word that a part stands still on.
+pub fn far(readings: &Readings) -> bool {
+    let carriage = readings.list().first();
+    carriage.is_some_and(|at| at.abs_diff(MIDDLE) >= FAR)
+}
+
+/// One part's own count of the runs, and until when it stands still.
+pub struct Still {
+    part: Part,
+    /// The press that began the last run it saw, and how many it has seen begin.
+    press: Option<u32>,
+    runs: u32,
+    /// In that run, whether the carriage has been seen near the middle, and whether the part has
+    /// stood still.
+    near: bool,
+    stood: bool,
+    until: u64,
+}
+
+impl Still {
+    pub const fn new(part: Part) -> Self {
+        Self {
+            part,
+            press: None,
+            runs: 0,
+            near: false,
+            stood: false,
+            until: 0,
+        }
+    }
+
+    /// Whether the part goes on at `now`, in milliseconds. While it doesn't, it is to do nothing.
+    pub fn goes(&self, now: u64) -> bool {
+        now >= self.until
+    }
+
+    /// The part has done a turn, at `now`, and this is what the guard shows by the end of it. The
+    /// carriage has to have been seen near the middle in this run first: what is shown when a run
+    /// begins may be of the one before.
+    pub fn found(&mut self, now: u64, shown: &Shown) {
+        let Some((_, press)) = shown.live else {
+            return;
+        };
+        if self.press != Some(press) {
+            self.press = Some(press);
+            self.runs = self.runs.saturating_add(1);
+            (self.near, self.stood) = (false, false);
+        }
+        let Some(readings) = &shown.readings else {
+            return;
+        };
+        if !far(readings) {
+            self.near = true;
+        } else if self.near && !self.stood && stands(self.part, self.runs - 1) {
+            self.stood = true;
+            self.until = now.saturating_add(FOR);
+        }
+    }
+}

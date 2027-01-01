@@ -6,7 +6,8 @@ use xtask::{Env, Kernel, System};
 
 const USAGE: &str = "usage: cargo xtask <command>
            [step0 | step1 | step3 | step4 | step4-turned | guard1 | guard1-takeover |
-            guard1-breached | brain | brain-taken | brain-reached | brain-line],
+            guard1-breached | brain | brain-taken | brain-reached | brain-line |
+            brain-line-stands],
        step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
@@ -47,6 +48,8 @@ const USAGE: &str = "usage: cargo xtask <command>
            brain-line, the brain whose guard has a second serial port to its machine, is for
            board and board-debug alone, since QEMU's machine has one port: board-brain-line
            runs it
+           brain-line-stands, the same brain for one trial alone, in which its panel and its
+           guard stand still on purpose, is for board and board-debug alone: board-stands runs it
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
@@ -174,6 +177,17 @@ const USAGE: &str = "usage: cargo xtask <command>
            found, and hold it and what the brain's screen said to the plan. It loads nothing. It has
            U-Boot write what board-brain-line does, and starts nothing where that starts nothing, nor
            if either of the Pico's own wires is off
+  board-stands <serial port> <the line's serial port> <the second serial port>
+           with the board and the image that `board brain-line-stands` built, whose panel and guard
+           stand still on purpose, and on the other two ports the Pico 2 W that runs
+           pico/controller-trial, whose own trial is over: find the four wires right as board-wires
+           does, leave the board's second port on, have the Pico begin the trial in which it only
+           looks at its lights, start that brain, and press the key that starts each of 33 runs,
+           for about five minutes. In the first thirty a part of the brain stands still by itself.
+           In the last three it says when to pull the Pico's short wire by hand, and when to put it
+           back. Then read what the Pico found, and hold it and what the brain's screen said to the
+           plan. It loads nothing. It has U-Boot write what board-brain-line does, and starts nothing
+           where that starts nothing, nor if the Pico's own trial ended early
   firmware build the board's firmware from source, OpenSBI and U-Boot, as the two files its
            boot ROM's serial loader and U-Boot's first stage take, and hold them to the bytes
            recorded (target/xtask/firmware/u-boot/spl/u-boot-spl.bin.normal.out and
@@ -202,6 +216,7 @@ fn main() -> ExitCode {
         Some("brain-taken") => System::BrainTaken,
         Some("brain-reached") => System::BrainReached,
         Some("brain-line") => System::BrainOnALine,
+        Some("brain-line-stands") => System::BrainOnALineStands,
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
@@ -347,13 +362,14 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
-        "board-wires" | "board-brain-line" | "board-controller" => {
+        "board-wires" | "board-brain-line" | "board-controller" | "board-stands" => {
             match (args.next(), args.next(), args.next()) {
                 (Some(board), Some(line), Some(words)) => {
                     let [board, line, words] = [&board, &line, &words].map(std::path::Path::new);
                     let run = match command.as_str() {
                         "board-wires" => xtask::wires::board,
                         "board-controller" => xtask::joined::board,
+                        "board-stands" => xtask::stands::board,
                         _ => xtask::brain::line,
                     };
                     run(board, line, words).map(|lines| print(&lines))

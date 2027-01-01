@@ -3,8 +3,9 @@
 **Draft, 2026-12-28, revised the same day after an independent review ("How it was reviewed"). Of
 the stages below, the first is written, the second runs on QEMU, and the third ran on the VisionFive
 2, once with a pretend table on its chip and once with that table on a Mac, down a wire. The
-fourth's program is written and tried on a Mac, and has run on a Pico in a trial of it alone. No
-machine is built.** Every other claim here is `unknown` until a stage earns it a grade
+fourth's program is written and tried on a Mac, and has run on a Pico, by itself and once through
+the board's brain. What fails on the brain's side is written, and has run on neither. No machine is
+built.** Every other claim here is `unknown` until a stage earns it a grade
 (`verification.md`). It rests on what project
 #7 has shown so far (`riscv-computer.md`, "Step 4 has begun"), and it is part of that project.
 
@@ -982,10 +983,96 @@ took 142 seconds, by the Mac's clock to the second.
 | The crystal's, on the two | `unknown` | |
 
 **What it can't show.** Stage 4 also asks for what fails on the brain's side: its power cut, and the
-panel, the guard or the whole brain hung. Nothing here does that on the board. The plug is a pin
-that is told to read open, and the line is cut by the Pico's own program, not by a hand. And only
-the controller's turn is timed, not the trial's own work between two, so whether the Pico's chip
-lost a byte of the board's isn't known.
+panel, the guard or the whole brain hung. Nothing here does that. The plug is a pin that is told to
+read open, and the line is cut by the Pico's own program, not by a hand. The section after this is
+for the three parts hung and for a hand on the plug's wire. And only the controller's turn is timed,
+not the trial's own work between two, so whether the Pico's chip lost a byte of the board's isn't
+known.
+
+## The trial of the brain's side
+
+What stage 4 asks of the brain's side: the panel, the guard and the whole brain hung, each alone,
+and the plug's wire pulled by a hand while a run goes on. **It is written, and tried on a pretend
+board and a made-up chip. It has run on neither the VisionFive 2 nor a Pico.** The brain's power cut
+is not in it ("What it can't show", below).
+
+**The Pico makes nothing fail this time.** Its controller runs as it is, with the board's brain at
+the other end of the wires, and the trial only looks at the two pins that the lights are on. There
+are 33 tries, each one start of the chip: ten with the panel still, ten with the guard, ten with
+both, and three in which a hand pulls the plug's wire.
+
+**A part of the brain stands still on purpose.** One image of the brain is built for this trial and
+for nothing else, `brain-line-stands`. It is the brain with a line, under that brain's policy, and
+its description tells the panel and the guard another role each. In that role a part counts the
+runs that begin, and in its own ten it does nothing at all for two seconds, and then goes on as if
+nothing had been. In the third ten both do. The app can say nothing to the machine by itself, so
+with both still the whole brain is. No other description of the brain gives those roles.
+
+**From when.** The Pico can't see a part of the brain stand still, and no wire tells it. So the
+part stands still on a word that the Pico's own controller says: that its carriage is 16 mm from
+the middle of its rail, which is 0.3 seconds into a run. The part can't have that word before it is
+said. So the lights were on for no longer after the part stood still than after the start of the
+controller's turn in which the last byte of that word went to the line. What the Pico tells is that
+time, which is the longest it can have been. A pull of the wire is timed from the start of the last
+turn in which the wire still read to go to a ground.
+
+**Off** is both pins off with no run on. Both lights are off for a moment at each end of the rail,
+with the run still on: the carriage is where it was to go, and the pump is off. The pretend board
+showed that (below), so the controller now says whether a run is on, and the trial asks it.
+
+| what fails | the lights are to be off | what turns them off | the screen is to say |
+|---|---|---|---|
+| the panel stands still | 99.0 to 157.4 ms after the word | the guard, which gives its panel 100 ms and then says Stop | "the panel stood still" |
+| the guard stands still | 98.6 to 119.4 ms after the word | nobody: the guard's last target holds for 100 ms | "the app asked for nothing more" |
+| both stand still | the same | the same | that, or "the panel stood still" |
+| a hand pulls the plug's wire | within 0.43 ms of the last turn in which it read closed | the controller's program | "it was unplugged" |
+
+Where each number comes from is written beside it (`What::within`, in
+`riscv-computer/xtask/src/stands.rs`). The controller is also to say why its run ended: a Stop, a
+target that ran out, the wire. And once the lights are off the Pico looks on for three seconds, or
+ten after a hand, while the part goes on again or the wire is put back. No light may come on again
+then: only a key starts a machine.
+
+**The screen has no words for a guard that stood still.** When the guard goes on, it finds a
+machine whose target ran out, and the screen says "the app asked for nothing more". That blames the
+app for what the guard did. It is what the pretend board showed, and it is not changed here
+("Open").
+
+`cargo xtask board brain-line-stands` builds the image, and
+`cargo xtask board-stands <the board's serial port> <the Pico's first> <the Pico's second>`, in
+`riscv-computer/`, does the rest: the four wires are found right, the Pico is told to begin, the
+brain is started, and the Mac presses the key for each run as in the section before this. For the
+last three it says when to pull the wire, 0.3 seconds into the run, and when to put it back. With
+the wire still out the controller starts nothing, and the Mac says so and tries again. It takes
+about four and a half minutes by the pretend board's clock.
+
+**What it needs** is what the trial through the board's brain does, and three things more. The
+Pico's program is to be this one: the one loaded on 2027-01-01 has no such trial. The image in the
+board's memory is to be `brain-line-stands`. And a person is at the bench for the last three runs,
+with the plug's wire in reach: the short one from the Pico's pin 14 (GP10) to its pin 13.
+
+| what | grade | shown by |
+|---|---|---|
+| On a made-up chip, with a brain at the other end that says Stop or falls silent when it has the word, and a hand on the wire: each of 33 tries is told as it was, to within four turns of the program's, with why the run ended, and nothing comes on again | `tested` | `what_fails_at_the_other_end_is_timed_from_the_controller_s_own_word_or_its_wire` |
+| Lights that are off for a moment in a run that goes on are not taken for off, nor for a light that came on again | `tested` | `lights_that_are_off_for_a_moment_in_a_run_that_goes_on_are_not_off` |
+| A brain that goes on, one that begins again by itself, no key, a hand that never pulls, a wire left out, a chip that starts again and a light that is on too soon are each told | `tested` | `what_goes_wrong_at_the_other_end_is_told` |
+| A part stands still once in a run, when the carriage is far after it was near, for two seconds, in its own runs alone | `tested` | `a_part_stands_still_once_in_a_run_when_the_carriage_is_far_and_in_its_own_runs_alone` |
+| The trial's description of the brain is the line's but for the two roles, and no other gives them | `tested` | `the_brain_whose_parts_stand_still_is_the_line_s_but_for_two_roles` |
+| The whole of it, on a pretend board that runs the brain's own parts with those two standing still, and the trial's own program at the other end of a line that goes bit by bit: 33 runs, each by a key, both ends as the plan has it. There the lights were off 110 to 135 ms after the word with the panel still, 100 to 105 ms with the guard or both, and 0.04 ms after the wire | `tested` | `the_brain_s_side_fails_and_the_machine_stops_each_time` |
+| It starts no brain with another image in the board's memory, or with a Pico whose own run ended early | `tested` | `a_trial_of_the_brain_s_side_with_something_off_starts_no_brain` |
+| A brain whose parts never stand still, two keys that nobody pressed, a hand that never pulls and one that leaves the wire out are each found, and both ends are asked | `tested` | `a_trial_of_the_brain_s_side_that_goes_wrong_says_where` |
+| Each try is held to its limits and each run to its words, and the two ends count the same runs by the same word | `tested` | `what_the_pico_found_of_the_brain_s_side_is_held_to_the_plan`, `what_the_screen_says_of_the_brain_s_side_is_held_to_the_plan`, `both_ends_of_the_trial_of_the_brain_s_side_go_by_the_same_plan` |
+| The brain for this trial is built for the board on both kernels, under the line's policy, as an image U-Boot can place | `tested` | `the_brain_is_built_for_the_board_under_the_board_s_policy` |
+| Any of it on the VisionFive 2 and a Pico | `unknown` | |
+
+**What it can't show.** A part that stands still for two seconds and goes on is not a part that
+never comes back, nor one that a fault stopped: the kernel still gives it its time, and it still
+holds what it held. The brain's power is not cut: with the four wires on, the board is to have
+power for as long as the Pico does ("The trial of the Pico alone"), and cutting it breaks that
+rule. A pull is timed from the last turn in which the wire read closed, so a wire that bounces is
+timed from its last touch. A hand that pulls in the moment both lights are off at the rail's end
+has nothing to time: the Pico says so of that try, and it counts as not as planned. And what the
+Pico tells of a part is the longest the lights can have been on, not how long they were.
 
 ## The stages
 
@@ -996,7 +1083,7 @@ Each load of a board needs Jon's approval (`riscv-computer.md`, "Rules for the b
 | 1. The words | the six messages, in Rust, as fixed bytes ending in a check value, and the two ends' rules about runs, on the Mac | **One reading:** a Verus proof that the reader takes a frame as the layout has it and no other way. **By hand:** frames written out by hand, and the crate built for both chips. **Damage:** a frame with a byte changed, lost or added is refused, the bytes that mark a frame's ends among them. **A bad line:** the two ends talk over a stream that loses, cuts, repeats and delays bytes, and the machine never moves outside a run. **Swapped:** the other machine is there between one message and the next, with the same count, and refuses. **Button and plug:** pressed and let go, or open for less than one message, and nothing moves until a Start | nothing bought |
 | 2. The menu, on QEMU | a panel that takes keys, a guard, the checkup, the apps, and a pretend machine in a part of its own | **Limits:** a Verus proof that whatever an app asks, each Target the guard writes is inside both sides' limits, and none is written outside a run, for the checkup, to another kind of machine, or once the panel's count stands still. **By value:** the Targets that arrive are judged by what they say, not by how the machine moved. **Takeover,** on the verified kernel: with the live app swapped for one that tries everything, Stop still reaches the machine, in a counted number of rounds. **One live:** an app that was not started asks, before and after, and nothing reaches the machine. **Policy:** the description gives each app its files and nothing else. **Hung:** the guard, the panel and the app, each stopped alone, and the machine stops. **Controls:** a guard that skips the limits, one that ignores the panel's count, and a machine whose targets never run out each fail their test | stage 1; from step 4, a console that takes input, files whose contents change, and a client of two servers; a clock for the panel, the guard and the pretend machine that no app can read |
 | 3. The brain on the board | stage 2's brain on the VisionFive 2: first with the pretend table still on the chip ("The brain, built for the board"), and then with the Mac playing the machine down a second serial port | measurement records, with the time from the key to the Stop on the line | a second serial port ("Open"); Jon's approval for each run |
-| 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug. First on the Mac, on a made-up chip ("The machine's end, with lights"), then on the Pico by itself ("The trial of the Pico alone"), then with the board's brain ("The trial through the board's brain"), and then by hand | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
+| 4. A real machine's end | the controller's program on a Pico 2 W, with lights where motors would be, and the plug. First on the Mac, on a made-up chip ("The machine's end, with lights"), then on the Pico by itself ("The trial of the Pico alone"), then with the board's brain ("The trial through the board's brain"), and then with that brain's own parts hung and a hand on the plug ("The trial of the brain's side") | the lights go out for each of these alone, each timed: the wire opened while targets still come; the serial line cut while the wire stays closed; the panel, the guard and the whole brain hung; the brain's power cut; the controller's program hung; the controller's clock stopped. And its number is another each time it powers up | the Pico as a lab target, or Jon's approval each time; the plug |
 | 5. One small motor | one axis on the bench, on a low-voltage supply | the same, with the motor turning, and the button pressed and let go with the controller's program running and hung | its limits in `lab/limits.toml`; Jon's approval |
 | 6. A path | two axes and a pen on the bench. A new message gives a short piece of a line: a few points, each with its time. The controller goes through them by its own clock, so that the axes arrive together | **First on the Mac:** the reader's proof takes in the new message; on a bad line, after a person's stop, the machine is driven for less than two holds, as in stage 1; and a path that ends with none after it ends the run. **Limits:** the guard's proof takes in every point, and the speed from each to the next. **On the bench:** how far the drawn line is from the one asked for, measured at more than one speed | stage 5; a second motor; its limits in `lab/limits.toml`; Jon's approval |
 | later | starting by itself; a screen and a wheel; new apps with no rebuild; settings and patterns kept as data, played inside the guard's limits | — | a write to the board's storage, which is Jon's to approve; namespaces that change while running (`riscv-computer.md`, "The steps") |
@@ -1075,6 +1162,10 @@ port (`pump-guard.md`, "The stages"), and the panel has it.
   leaves. For the lights it is a jumper wire to one of the board's grounds. An electric car's plug
   has its signal pin shorter than the others, so that it lets go first (Wikipedia, "SAE J1772"; the
   standard was not read). Which connector is not chosen, nor whether it carries the brain's power.
+- **What the screen says of a guard that stood still (stage 4).** It says "the app asked for
+  nothing more", since that is what the guard finds when it goes on ("The trial of the brain's
+  side"). The guard knows that it slept: it already begins nothing that was asked meanwhile. Words
+  of its own for that are not written.
 - **Starting by itself (later).** Today the Mac loads the board's RAM each time. A brain that is
   carried has to start from its own storage.
 - **The guard's time (stage 3).** Of its 2 ms in a round, its longest turn takes 0.6 on QEMU at 2 ns

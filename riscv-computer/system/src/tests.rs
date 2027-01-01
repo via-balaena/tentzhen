@@ -6057,3 +6057,53 @@ fn the_control_s_policy_is_the_brain_s_and_the_guard_s_page_for_the_app() {
         assert_eq!(readers, [if page == "ask" { "guard" } else { "panel" }]);
     }
 }
+
+/// The description for the trial of what fails on the brain's side is the line's, but for the role
+/// that its panel and its guard are told: the two in which they stand still on purpose when that
+/// trial has them do so. The line's policy holds it as it holds the line's own, and no other
+/// description of the brain gives either role.
+#[test]
+fn the_brain_whose_parts_stand_still_is_the_line_s_but_for_two_roles() {
+    let policy = policy::load(policy::BRAIN_LINE_STAR64).unwrap();
+    let sizes = Sizes::new(false);
+    let (line, line_layout) = brain_on_a_line(&image(), &sizes, &STAR64).unwrap();
+    let (spec, layout) = brain_on_a_line_stands(&image(), &sizes, &STAR64).unwrap();
+    assert_eq!(policy::check(&spec, &policy, &star64()), Ok(()));
+    assert_eq!(format!("{layout:?}"), format!("{line_layout:?}"));
+    let told = |spec: &InputSpec, part: &str| {
+        let Object::Tcb(tcb) = named(spec, &format!("{part}_tcb_main")) else {
+            panic!()
+        };
+        tcb.extra.gprs[abi::ARG_ROLE].0
+    };
+    let parts = ["panel", "guard", "app"];
+    assert_eq!(parts.map(|part| told(&line, part)), [18, 23, 20]);
+    assert_eq!(parts.map(|part| told(&spec, part)), [24, 25, 20]);
+    assert_eq!(
+        [abi::ROLE_PANEL_STANDS, abi::ROLE_LINE_GUARD_STANDS],
+        [24, 25]
+    );
+    // Nothing else differs: the same objects by name, in their order, and the same schedule.
+    let names = |spec: &InputSpec| -> Vec<Option<String>> {
+        spec.objects.iter().map(|o| o.name.clone()).collect()
+    };
+    assert_eq!(names(&spec), names(&line));
+    assert_eq!(spec.domain_schedule, line.domain_schedule);
+    // The brain with its table on the chip gives neither role, whatever its app is.
+    for app in [BrainApp::Honest, BrainApp::Taken, BrainApp::Reaches] {
+        for platform in [&VIRT, &STAR64] {
+            let Ok((chip, _)) = brain(&image(), &sizes, platform, app) else {
+                continue;
+            };
+            let roles: Vec<u64> = chip
+                .objects
+                .iter()
+                .filter_map(|o| match &o.object {
+                    Object::Tcb(tcb) => Some(tcb.extra.gprs[abi::ARG_ROLE].0),
+                    _ => None,
+                })
+                .collect();
+            assert!(!roles.is_empty() && !roles.iter().any(|role| [24, 25].contains(role)));
+        }
+    }
+}

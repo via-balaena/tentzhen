@@ -214,7 +214,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 5074
+lines = 5101
 
 [[entry]]
 id = "nine-p-layout"
@@ -275,7 +275,7 @@ code = [
     "firmware/dock/src/machine.rs",
     "firmware/dock/src/brain.rs",
 ]
-lines = 1308
+lines = 1311
 
 [[entry]]
 id = "dock-parts"
@@ -284,8 +284,9 @@ The brain's own trusted parts, ours, which nothing proves (firmware/menu; docs/m
 "What is built"): the guard, with the check of one place against both sides' limits and the brain's \
 files for the three kinds of machine it can move, and what it keeps for one that touches people; \
 the panel, with what each key does; the screen; the panel and the guard with the pages each \
-shares, as each runs in a partition of its own; the guard's end of a serial line to the machine, \
-which no partition has yet (cable.rs); and how a thing is written in a page and read \
+shares, as each runs in a partition of its own; the guard's end of a serial line to the machine \
+(cable.rs); when a panel or a guard stands still on purpose, in one trial's brain and no other \
+(stands.rs); and how a thing is written in a page and read \
 from one that another part, which may be hostile, wrote (firmware/pages). Tests hold their rules, \
 with all the parts in one program on a computer, where nothing keeps the parts apart. That is \
 seL4's to do, and the brain's partitions run them on QEMU (riscv-computer/brain). The limits in \
@@ -297,12 +298,13 @@ code = [
     "firmware/menu/src/care.rs",
     "firmware/menu/src/guard.rs",
     "firmware/menu/src/kinds.rs",
+    "firmware/menu/src/stands.rs",
     "firmware/menu/src/panel.rs",
     "firmware/menu/src/parts.rs",
     "firmware/menu/src/screen.rs",
     "firmware/pages/src/lib.rs",
 ]
-lines = 2088
+lines = 2154
 
 [[entry]]
 id = "pretend-machines"
@@ -369,30 +371,33 @@ code = [
     "pico/controller/src/main.rs",
     "pico/controller/build.rs",
 ]
-lines = 532
+lines = 535
 
 [[entry]]
 id = "controller-trial"
 assumes = """
 The trial of the machine's end on its own chip, ours, which nothing proves (firmware/controller-trial, \
-pico/controller-trial; docs/machine-dock.md, "The trial of the Pico alone" and "The trial through the \
-board's brain"), with rp235x-hal, usb-device, usbd-serial and, between two runs, the line adapter's \
+pico/controller-trial; docs/machine-dock.md, "The trial of the Pico alone", "The trial through the \
+board's brain" and "The trial of the brain's side"), with rp235x-hal, usb-device, usbd-serial and, between two runs, the line adapter's \
 code: that it makes fail what it says, that what it reads of the lights' pins is \
 what they are at, that the chip's third clock goes on evenly through a watchdog's reset and while the \
 crystal is stopped, for which it is held to the crystal beforehand, and that it tells what it found. \
 The first part's tests run on a computer, on a made-up chip that knows what was so. What is in pico/ \
 has run once to its end on a Pico, and could not read its third clock right once the crystal had \
-stopped. It has been changed for that, and to run again with the board's brain, and has not run \
+stopped. With the crystal's left out it has run to its end there, by itself and with the board's \
+brain. It has been changed since, for the trial in which it makes nothing fail and only looks at its \
+lights while a part of the board's brain stands still or a hand pulls its wire, and has not run \
 since. No machine has the trial in it."""
 code = [
     "firmware/controller-trial/src/lib.rs",
     "firmware/controller-trial/src/between.rs",
     "firmware/controller-trial/src/kept.rs",
     "firmware/controller-trial/src/found.rs",
+    "firmware/controller-trial/src/theirs.rs",
     "pico/controller-trial/src/main.rs",
     "pico/controller-trial/build.rs",
 ]
-lines = 1326
+lines = 1806
 
 [[entry]]
 id = "touch-rules"
@@ -451,7 +456,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2765
+lines = 2778
 
 [[entry]]
 id = "riscv-computer-build"
@@ -494,8 +499,12 @@ what ran on the board is in docs/machine-dock.md, "The brain, with the table dow
 (brain.rs, table.rs), \
 and holds what the trial of the machine's end found on its chip to the plan, and for that trial's \
 run with the board's brain presses the key for each of its runs and holds the screen's reasons to the \
-plan as well (tested against a pretend board and a made-up chip; the second has not run on the board: \
+plan as well (tested against a pretend board and a made-up chip; what ran on the board is in \
 docs/machine-dock.md, "The trial through the board's brain") (trial.rs, joined.rs), \
+and for the trial of the brain's side does the same with the brain whose panel and guard stand \
+still, says when a hand is to pull the plug's wire and to put it back, and holds each try to the \
+soonest and the latest that it has for it (tested against the same; it has not run on the board: \
+docs/machine-dock.md, "The trial of the brain's side") (stands.rs), \
 and asks the board's chip at U-Boot's prompt what its first two serial ports are, for which it \
 switches the second on and off again (tested against a pretend board; what it found on the board \
 is in docs/machine-dock.md, "The second serial port") (ports.rs), \
@@ -536,6 +545,7 @@ code = [
     "riscv-computer/xtask/src/joined.rs",
     "riscv-computer/xtask/src/lib.rs",
     "riscv-computer/xtask/src/main.rs",
+    "riscv-computer/xtask/src/stands.rs",
     "riscv-computer/xtask/src/ports.rs",
     "riscv-computer/xtask/src/table.rs",
     "riscv-computer/xtask/src/trial.rs",
@@ -543,7 +553,7 @@ code = [
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 7560
+lines = 8097
 
 [[entry]]
 id = "board-firmware"
@@ -664,6 +674,6 @@ code = [
 ]
 
 [count]
-unproved = 25894
+unproved = 27023
 proved = 457
 proof = 2445

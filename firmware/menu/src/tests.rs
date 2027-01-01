@@ -1066,3 +1066,60 @@ fn the_terminal_comes_to_show_the_page_and_no_turn_sends_more_than_it_may() {
     assert!(rows[3].contains("ANY OTHER KEY STOPS IT"));
     assert!(rows[12..].iter().all(|row| row.starts_with("app|")));
 }
+
+/// A part that is to stand still in a trial does so once in a run, when it finds the carriage far
+/// from the middle of its rail after it has found it near, for two seconds from that turn, and
+/// goes on after. Which part is by how many runs have begun: the panel in the first ten, the guard
+/// in the next ten, both in the ten after, and neither from then on. A part that isn't asked to
+/// never does.
+#[test]
+fn a_part_stands_still_once_in_a_run_when_the_carriage_is_far_and_in_its_own_runs_alone() {
+    use crate::stands::{FAR, FOR, MIDDLE, Part, Still, TIMES, far, stands};
+    let runs = |part| (0..4 * TIMES).filter(move |run| stands(part, *run));
+    assert!(runs(Part::Panel).eq((0..TIMES).chain(2 * TIMES..3 * TIMES)));
+    assert!(runs(Part::Guard).eq(TIMES..3 * TIMES));
+    assert!(!stands(Part::Panel, u32::MAX) && !stands(Part::Guard, u32::MAX));
+
+    let at = |carriage: i32| Readings::of(&[carriage, 0, 0]).unwrap();
+    let edge = MIDDLE + FAR as i32;
+    assert!(far(&at(edge)) && far(&at(MIDDLE - FAR as i32)) && far(&at(0)));
+    assert!(!far(&at(edge - 1)) && !far(&at(MIDDLE)) && !far(&at(MIDDLE - FAR as i32 + 1)));
+    let shown = |press: Option<u32>, carriage: Option<i32>| Shown {
+        live: press.map(|press| (App::BackAndForth, press)),
+        readings: carriage.map(at),
+        ..Shown::NOTHING
+    };
+    for part in [Part::Panel, Part::Guard] {
+        let mut still = Still::new(part);
+        let mut now = 5;
+        // With nothing live it goes on, whatever the machine says.
+        still.found(now, &shown(None, Some(edge)));
+        assert!(still.goes(now) && still.goes(0));
+        for run in 0..4 * TIMES {
+            let press = Some(7 + run);
+            // What is shown as a run begins may be of the one before: far, and not yet near.
+            for carriage in [None, Some(edge + 5), Some(MIDDLE), Some(edge - 1)] {
+                now += 12;
+                still.found(now, &shown(press, carriage));
+                assert!(still.goes(now), "{part:?} {run}");
+            }
+            now += 12;
+            still.found(now, &shown(press, Some(edge)));
+            let stood = stands(part, run);
+            assert_eq!(still.goes(now), !stood, "{part:?} {run}");
+            assert_eq!(still.goes(now + FOR - 1), !stood);
+            assert!(still.goes(now + FOR));
+            // Once in a run, however far the carriage is after, or near and far again.
+            now += FOR;
+            for carriage in [edge + 40_000, MIDDLE, edge, 0] {
+                now += 12;
+                still.found(now, &shown(press, Some(carriage)));
+                assert!(still.goes(now), "{part:?} {run}");
+            }
+            // Between two runs nothing is live.
+            now += 12;
+            still.found(now, &shown(None, Some(MIDDLE)));
+            assert!(still.goes(now));
+        }
+    }
+}

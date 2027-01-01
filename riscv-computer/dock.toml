@@ -1575,6 +1575,70 @@ says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, with the bra
 record = "2027-01-01-vf2-pico2w-controller-trial"
 
 [[stage.claim]]
+id = "brain-side-stands"
+says = "For the trial of the brain's side: a part of the brain that is told to stand still does so once in a run, in the turn in which it finds the slider's carriage 16 mm from the middle of its rail after it has found it near, for two seconds, and goes on after. The panel does in the first ten runs, the guard in the next ten, both in the ten after, and neither from then on."
+test = "tentzhen-menu a_part_stands_still_once_in_a_run_when_the_carriage_is_far_and_in_its_own_runs_alone"
+
+[[stage.claim]]
+id = "brain-side-roles"
+says = "The description of the brain for that trial is the one with a line but for the role that its panel and its guard are told, under the same policy, and no other description of the brain gives either role."
+test = "tentzhen-system the_brain_whose_parts_stand_still_is_the_line_s_but_for_two_roles"
+
+[[stage.claim]]
+id = "brain-side-timed"
+says = "On a made-up chip, with a brain at the other end of the line that says Stop or falls silent once it has the controller's word, and a hand on the plug's wire: in each of 33 tries the lights' pins were off no later after the word, or after the wire was last read closed, than the trial says, and no more than four turns of the program's sooner. It tells why the controller's run ended, and nothing comes on again when the brain goes on or the wire is put back."
+test = "tentzhen-controller-trial what_fails_at_the_other_end_is_timed_from_the_controller_s_own_word_or_its_wire"
+
+[[stage.claim]]
+id = "brain-side-dark"
+says = "On the same: both lights off for a moment in a run that goes on, with the carriage where it was to go and the pump off, is taken neither for the lights going off nor for a light that came on again."
+test = "tentzhen-controller-trial lights_that_are_off_for_a_moment_in_a_run_that_goes_on_are_not_off"
+
+[[stage.claim]]
+id = "brain-side-told"
+says = "On the same: a brain that goes on, one that begins a run again by itself, a key that never comes, a hand that never pulls, a wire that stays out, a chip that starts again in a try, and a light that is on before a key can have come are each told."
+test = "tentzhen-controller-trial what_goes_wrong_at_the_other_end_is_told"
+
+[[stage.claim]]
+id = "brain-side-read-back"
+says = "What that trial found is read back from its text as it was, and is refused when the text is cut or changed."
+test = "tentzhen-controller-trial what_the_other_trial_says_is_read_back_and_not_when_it_is_cut"
+
+[[stage.claim]]
+id = "brain-side-joined"
+says = "The trial of the brain's side goes whole on a pretend board, whose panel, guard and app are the brain's own with the first two standing still as that trial has them, and with the trial's own program at the other end of a line that goes bit by bit: a key starts each of 33 runs, the machine stops each time and stays so, both ends are as the plan has it, and the screen says \"the panel stood still\" for the panel and \"the app asked for nothing more\" for the guard and for both."
+test = "xtask the_brain_s_side_fails_and_the_machine_stops_each_time"
+
+[[stage.claim]]
+id = "brain-side-refused"
+says = "On the same: with another image in the board's memory, or a Pico whose run by itself ended early, no brain is started."
+test = "xtask a_trial_of_the_brain_s_side_with_something_off_starts_no_brain"
+
+[[stage.claim]]
+id = "brain-side-wrong"
+says = "On the same: a brain whose parts never stand still, a key that nobody pressed, a hand that never pulls and one that leaves the wire out are each found, and the Pico is asked when the brain stops short."
+test = "xtask a_trial_of_the_brain_s_side_that_goes_wrong_says_where"
+
+[[stage.claim]]
+id = "brain-side-held"
+says = "What the Pico found in that trial is held, try by try, to the soonest and the latest that the plan has for what failed, to why the run ended, and to a wire that was put back."
+test = "xtask what_the_pico_found_of_the_brain_s_side_is_held_to_the_plan"
+
+[[stage.claim]]
+id = "brain-side-said"
+says = "What the brain's screen says of each run in that trial is held to the words that the plan has for what failed, and an error at either end is one of the whole."
+test = "xtask what_the_screen_says_of_the_brain_s_side_is_held_to_the_plan"
+
+[[stage.claim]]
+id = "brain-side-same-plan"
+says = "The brain's parts, the Pico's program and the build tool count the same runs and go by the same word, each from its own numbers."
+test = "xtask both_ends_of_the_trial_of_the_brain_s_side_go_by_the_same_plan"
+
+[[stage.claim]]
+id = "brain-side-on-the-bench"
+says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, with that brain's panel, its guard and both standing still for two seconds and then a hand pulling the plug's wire, the lights' pins go off within the plan's limits each time and stay off."
+
+[[stage.claim]]
 id = "controller-on-the-bench"
 says = "On a Pico 2 W joined to the VisionFive 2, with a light for each motor, the lights go out for each of stage 4's failures alone, each timed, and its number is another each time it powers up."
 

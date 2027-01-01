@@ -10,7 +10,7 @@ use std::vec::Vec;
 use tentzhen_controller::slider::Lights;
 use tentzhen_controller::{COUNTS, CYCLES, Chip, Controller, Line};
 
-use crate::{Bench, Fails, First, Kept, Leaves, Next, Trial};
+use crate::{Bench, Fails, First, Going, Kept, Leaves, Next, Theirs, Trial};
 
 /// How long a turn of the program takes, in nanoseconds, and how long the chip takes to start.
 pub const TURN: u64 = 40_000;
@@ -93,7 +93,7 @@ pub struct World {
     pins: Lights,
     /// When it last failed, and what; when a pin last had power.
     failed: Option<(Fails, u64)>,
-    powered: u64,
+    pub powered: u64,
     /// How far the third clock has jumped, in its counts, and how often it was read with the
     /// crystal stopped.
     jumped: u32,
@@ -143,6 +143,11 @@ impl World {
         (self.time, self.count, self.cycles) = (0, 0, 0);
         (self.crystal, self.still, self.watchdog) = (true, false, true);
         self.open = self.make.unplugged;
+    }
+
+    /// A hand pulls the plug's wire, or puts it back, and it stays so through a start.
+    pub fn pulls(&mut self, open: bool) {
+        (self.make.unplugged, self.open) = (open, open);
     }
 
     /// How fast the program's clock goes, in tenths.
@@ -280,6 +285,8 @@ pub struct Pico {
     pub starts: u32,
     before: bool,
     pub runs: Option<(Trial<'static>, Controller)>,
+    /// The trial of what fails at the other end, when that is the one that goes on.
+    pub theirs: Option<(Theirs<'static>, Controller)>,
 }
 
 impl Pico {
@@ -290,6 +297,7 @@ impl Pico {
             starts: 0,
             before,
             runs: None,
+            theirs: None,
         }
     }
 
@@ -305,23 +313,35 @@ impl Pico {
             false => self.starts * 977,
         };
         let ours = self.before || self.starts > 1;
-        let trial = Trial::wakes(self.kept, ours, first, number, self.world.make.leaves);
-        self.runs = trial.map(|trial| {
+        let going = Going::wakes(self.kept, ours, first, number, self.world.make.leaves);
+        (self.runs, self.theirs) = (None, None);
+        if going.is_some() {
             self.world.watchdog = true;
-            (trial, Controller::new(number, &mut self.world))
-        });
-        self.runs.is_some()
+        }
+        match going {
+            Some(Going::Ours(trial)) => {
+                self.runs = Some((trial, Controller::new(number, &mut self.world)));
+            }
+            Some(Going::Theirs(trial)) => {
+                self.theirs = Some((trial, Controller::new(number, &mut self.world)));
+            }
+            None => {}
+        }
+        self.runs.is_some() || self.theirs.is_some()
     }
 
     /// As long as a turn of the program's. Whether the chip starts again then: its pins are off,
     /// and [`START`] goes by before its program runs.
     pub fn turn(&mut self, line: &mut impl Line) -> bool {
         let (ended, runs) = self.world.step();
+        let world = &mut self.world;
         let again = ended
             || runs
-                && self.runs.as_mut().is_some_and(|(trial, controller)| {
-                    trial.turn(controller, line, &mut self.world) == Next::Again
-                });
+                && (self.runs.as_mut().is_some_and(|(trial, controller)| {
+                    trial.turn(controller, line, world) == Next::Again
+                }) || self.theirs.as_mut().is_some_and(|(trial, controller)| {
+                    trial.turn(controller, line, world) == Next::Again
+                }));
         if again {
             self.world.starts();
         }
