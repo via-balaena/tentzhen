@@ -186,6 +186,11 @@ impl Usb for Socket {
         match self.stream.read(into) {
             Ok(count) => count,
             Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
+            // The build tool's end is closed: it closes both of the Pico's ports once a run with
+            // the board has begun (`joined::played`), and this end is read after that. On a Mac
+            // such a read takes nothing. On Linux it fails with this, when bytes that this end
+            // gave were never read (`a_port_whose_other_end_is_closed_takes_nothing`).
+            Err(e) if e.kind() == ErrorKind::ConnectionReset => 0,
             Err(e) => panic!("{e}"),
         }
     }
@@ -208,6 +213,38 @@ impl Usb for Socket {
             }
         }
         bytes.len()
+    }
+}
+
+/// A port whose other end is closed takes nothing more, whether or not that end had read all it was
+/// given. The build tool closes its ports to the Pico while the Pico's program still runs, so the
+/// tests' port has to stand that on each system they run on: on Linux the gate's run 53104185127
+/// failed in two tests for it.
+#[test]
+fn a_port_whose_other_end_is_closed_takes_nothing() {
+    let mut into = [0; 8];
+    // What the system itself says of a socket so left, which is why `take` is as it is.
+    let (mut ours, theirs) = UnixStream::pair().unwrap();
+    ours.set_nonblocking(true).unwrap();
+    ours.write_all(b"unread").unwrap();
+    drop(theirs);
+    let says = ours.read(&mut into).map_err(|e| e.kind());
+    if cfg!(target_os = "linux") {
+        assert_eq!(says, Err(ErrorKind::ConnectionReset));
+    } else if cfg!(target_os = "macos") {
+        assert_eq!(says, Ok(0));
+    }
+
+    for unread in [&b"unread"[..], &[]] {
+        let (ours, theirs) = UnixStream::pair().unwrap();
+        let mut port = Socket::new(ours);
+        assert_eq!(port.give(unread), unread.len());
+        drop(theirs);
+        assert_eq!(port.take(&mut into), 0, "{unread:?}");
+        assert_eq!(port.take(&mut into), 0, "{unread:?}");
+        // And what it is given then is dropped, as at a run's end.
+        assert_eq!(port.give(b"more"), 4);
+        assert_eq!(port.take(&mut into), 0, "{unread:?}");
     }
 }
 
