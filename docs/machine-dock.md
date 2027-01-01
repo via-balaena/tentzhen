@@ -472,9 +472,11 @@ On the board it ran once, for 10 s, and found the wires right (`measured`,
 | lost or damaged, by the Pico's count | none |
 | the nine words outside the port that were written | as they were before |
 
-Two steps came after that, from a review of the code, and have not run on the board: pin 38 drives
-alone first, and the Pico is asked whether it hears what it sends, which it does if its GP4 and GP5
-are joined.
+Two steps came after that, from a review of the code: pin 38 drives alone first, and the Pico is
+asked whether it hears what it sends, which it does if its GP4 and GP5 are joined. They have run on
+the board once, in the check before the trial through the board's brain, and neither found anything
+(record `2027-01-01-vf2-pico2w-controller-trial`). That they find two pins that are joined has not
+been tried there.
 
 It doesn't look for the ground wire, nor for a wire on another pin than these six. One on the Pico's
 3.3 V reads like a free pin, and the board would drive against it. So the wires are looked at first.
@@ -776,7 +778,8 @@ crystal's, was not measured (record `2026-12-31-pico2w-controller-alone`). Two r
 nothing, for a wire that was off, and now it waits for both. **With another way to time the
 crystal's it did not come to its end on a Pico** (record
 `2027-01-01-pico2w-controller-trial-silent`). **So the Pico's program now leaves the crystal's out,
-and starts 80 times. As that it has not run on a chip.**
+and starts 80 times. As that it has run through once on a Pico, all of it as the plan has it**
+(record `2027-01-01-vf2-pico2w-controller-trial`).
 
 **Who holds the watch.** A program that hangs can't time its own end, and the watchdog's reset ends
 everything but a few registers, the memory, and the chip's third clock. That one is made for
@@ -846,6 +849,9 @@ A start took 12.1 to 12.2 ms. When the crystal was stopped, the first reading of
 before the failure or far past it, each time, and the trial took its time as over. The other way to
 time that one, above, was written after this run, and on a Pico it never came to its end.
 
+With the crystal's left out it ran again on 2027-01-01, and the Mac held what it found to the same
+plan. That run's figures are in record `2027-01-01-vf2-pico2w-controller-trial`.
+
 Stopping the crystal or the ring may leave a chip dead that isn't as its datasheet says, so they
 come last. It also says how long the controller's longest turn took, how fast the ring went, and
 whether any of its starts had a number that one before had.
@@ -858,7 +864,9 @@ stands that while it is off is `unknown`. The board is to be seen alive before t
 by what its serial port says: on 2027-01-01 its power cable was out, and the Pico ran on its wires
 for about five minutes before anyone looked. And with the four on and the board powered, the Mac
 did not find a Pico that was plugged in with its button held, four times of four, and with them off
-it did; why is `unknown` (record `2027-01-01-pico2w-controller-trial-silent`). The lights are for a
+it did; why is `unknown` (record `2027-01-01-pico2w-controller-trial-silent`). Later that day it
+found one so at the first try, and what differed is `unknown` too (record
+`2027-01-01-vf2-pico2w-controller-trial`). The lights are for a
 person to see. Without them, a wire
 from GP11 (pin 15) to a ground will do. It is loaded into the chip's memory as the adapter is, and
 needs Jon's approval as that does. `picotool info -a` is to say first what is in the flash, without
@@ -871,7 +879,8 @@ both have been good for two seconds the trial begins anew by itself, so one load
 stay off for another reason, it says what fault the controller has. If the port never comes, and the
 Mac isn't asking whether to allow it, the chip may have stopped in one of the tries: that is a
 finding too, and whether the lights are still on is the first thing to look at. Unplugging it ends
-it. That is what came of each load on 2027-01-01, with no lights to look at.
+it. That is what came of four loads on 2027-01-01, each with the crystal's try in it, with no lights
+to look at.
 
 | what | grade | shown by |
 |---|---|---|
@@ -884,7 +893,7 @@ it. That is what came of each load on 2027-01-01, with no lights to look at.
 | What the real chip does when each fails but the crystal | `measured` | record `2026-12-31-pico2w-controller-alone` |
 | With the crystal's other timing in it, it did not come to its end on a Pico, and as it was before that it did | `measured` | record `2027-01-01-pico2w-controller-trial-silent` |
 | With the crystal's left out it ends on a made-up chip that its stopping would end, the other eight as planned, and with it in it never ends there | `tested` | `a_trial_that_leaves_the_crystal_s_out_ends_on_a_chip_that_it_would_stop` |
-| With the crystal's left out, on a Pico | `unknown` | |
+| With the crystal's left out it came to its end on a Pico, the other eight as planned | `measured` | record `2027-01-01-vf2-pico2w-controller-trial` |
 | What it does when the crystal stops | `unknown` | |
 
 **What it can't show.** It reads the pins, not the light. If the third clock lost time while the
@@ -892,16 +901,18 @@ crystal was stopped, but less than the lights took to go off, that time would lo
 was, and nothing here would notice. A start that finds a light on ends the trial, and none is made
 to on purpose: that it would be seen rests on the datasheet, and on the same register showing both
 lights on while the program runs. It pulls no real wire and presses no real button, and its brain is
-not the board's: the four wires and the VisionFive 2 come next, and a hand after them.
+not the board's: the four wires and the VisionFive 2 are in the section after this, and a hand comes
+after them.
 
 ## The trial through the board's brain
 
 The same trial, with the brain on the VisionFive 2 in place of the one in the Pico: the keys, the
 panel, the guard, the app and the four wires are the real machine's. The Pico still makes its own
-program and clocks fail, ten times each. **It is written and tried on the Mac, on a pretend board
-and a made-up chip. It has not run on the board.** A run was begun on 2027-01-01 and went no further
-than the Pico, whose own run never ended (record `2027-01-01-pico2w-controller-trial-silent`).
-Nothing was sent to the board.
+program and clocks fail, ten times each. **It has run on the board once, with the crystal's left
+out: a key started each of 80 runs, and both ends were as the plan has it** (record
+`2027-01-01-vf2-pico2w-controller-trial`). A run begun earlier that day went no further than the
+Pico, whose own run never ended with the crystal's in it (record
+`2027-01-01-pico2w-controller-trial-silent`).
 
 **One load of the Pico does both.** Once its run by itself is over it is the line adapter, so the
 Mac finds the four wires right with the check that "A Pico 2 W as the adapter" has. Then it
@@ -941,6 +952,25 @@ brain, with the table down a wire". What the Pico found in its last run is said 
 forgets that once the next begins. A run with the board that ended early can be tried again with no
 new load of the Pico.
 
+**What the run found**, ten times each, `measured` (record
+`2027-01-01-vf2-pico2w-controller-trial`):
+
+| what failed | the lights' pins were off | by | the screen said |
+|---|---|---|---|
+| nothing: a start on purpose | | | "the machine stopped answering" |
+| the program | within 8.40 ms | the watchdog | "the machine stopped answering" |
+| its time | within 8.27 ms | the watchdog | "the machine stopped answering" |
+| the plug | within 0.00 ms, to the two places the Pico gives | the program | "it was unplugged" |
+| the line | within 99.12 ms | the program | "the machine stopped answering" |
+| the watchdog | within 1.57 ms | the program | "the machine has a fault" |
+| the ring | within 1.47 ms | the program | "the machine has a fault" |
+| the program, with the watchdog off | never, in the 300 ms it was watched | | "the machine stopped answering" |
+| the crystal | left out | | |
+
+The brain's longest turns were 139 microseconds for the panel, of its 2000, and 3220 for the guard,
+of its 6000, by its own count, and its guard's port lost no byte, by its own word. The Mac's tool
+took 142 seconds, by the Mac's clock to the second.
+
 | what | grade | shown by |
 |---|---|---|
 | The whole of it, on a pretend board that runs the brain's own parts, with the trial's own program at the other end of a line that goes bit by bit: 90 runs, each by a key, all as the plan has it. So too with the wire low while the chip starts, and with a wire that is loose for a moment. And 80 runs with the crystal's left out, on a made-up chip that its stopping would end | `tested` | `a_controller_s_trial_goes_through_the_board_s_brain` |
@@ -948,7 +978,8 @@ new load of the Pico.
 | A slow watchdog, a dead light, a light that comes on again, one that is on before any key, a restart where none should be and a key that nobody pressed are each found | `tested` | `a_controller_s_trial_that_goes_wrong_with_the_brain_says_where`, `a_chip_that_isn_t_as_it_should_be_is_told_from_one_that_is` |
 | Any other words on the screen are said to be wrong | `tested` | `what_the_brain_s_screen_says_of_a_trial_is_held_to_the_plan` |
 | Between two runs the Pico is the adapter, and begins one with the board only when told to, with both of its own wires good | `tested` | `between_two_runs_it_is_the_adapter_and_tells_what_was_found_and_begins_the_next` |
-| The same on the VisionFive 2 and a Pico | `unknown` | |
+| The same on the VisionFive 2 and a Pico, with the crystal's left out: 80 runs, each by a key, both ends as the plan has it, once | `measured` | record `2027-01-01-vf2-pico2w-controller-trial` |
+| The crystal's, on the two | `unknown` | |
 
 **What it can't show.** Stage 4 also asks for what fails on the brain's side: its power cut, and the
 panel, the guard or the whole brain hung. Nothing here does that on the board. The plug is a pin
