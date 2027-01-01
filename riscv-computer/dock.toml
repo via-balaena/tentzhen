@@ -1636,12 +1636,18 @@ test = "xtask both_ends_of_the_trial_of_the_brain_s_side_go_by_the_same_plan"
 
 [[stage.claim]]
 id = "brain-side-screen-on-the-bench"
-says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, a key started each of 31 runs of the trial of the brain's side, and after each of the ten in which the panel stood still the brain's screen said so. After the twenty in which the guard or both did, it said that the brain and the machine lost touch 12 times, which the plan does not have. The trial did not come to its end. One run."
+says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, a key started each of 31 runs of the trial of the brain's side, and after each of the ten in which the panel stood still the brain's screen said so. After the twenty in which the guard or both did, it said that the brain and the machine lost touch 12 times, which the plan does not have. The trial did not come to its end. The first of two runs."
 record = "2027-01-01-vf2-pico2w-brain-side-stands"
 
 [[stage.claim]]
 id = "brain-side-on-the-bench"
-says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, with that brain's panel, its guard and both standing still for two seconds and then a hand pulling the plug's wire, the lights' pins go off within the plan's limits each time and stay off."
+says = "On a Pico 2 W joined to the VisionFive 2 by the four wires, with that brain's panel, its guard and both standing still for two seconds and then a hand pulling the plug's wire, the lights' pins go off within the plan's limits each time and stay off. One run of 33 tries, the second of two."
+record = "2027-01-01-vf2-pico2w-brain-side-stands-timed"
+
+[[stage.claim]]
+id = "brain-side-said-on-the-bench"
+says = "In that run the screen said that the brain and the machine lost touch after 11 of the 20 runs in which the guard or both stood still, and that the machine stopped answering after one pull of three, and the controller did not say why its run ended in 15 tries of 33. The plan has none of the three."
+record = "2027-01-01-vf2-pico2w-brain-side-stands-timed"
 
 [[stage.claim]]
 id = "controller-on-the-bench"

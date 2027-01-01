@@ -1,0 +1,40 @@
+measures = "Whether, at a second try, the trial of the brain's side comes to its end on a Pico 2 W and the VisionFive 2, and when the pins of the Pico's two lights go off: with the panel of the brain that docks to machines, its guard and both standing still for two seconds on purpose, ten runs each, and then with a hand pulling the plug's wire in three, on seL4's verified kernel. It did, and the Pico timed all 33."
+setup = "As in record 2027-01-01-vf2-pico2w-brain-side-stands, half an hour before: a Raspberry Pi Pico 2 W and a VisionFive 2 joined by four wires, the Pico's GP4, GP5, GP6 and a GND to pins 37, 35, 38 and 39 of the board's header. The Pico's GP10 (pin 14) and GP11 (pin 15) each go to a ground of its own, pins 13 and 18, and there are no lights: the Pico reads its own two pins. Jon unplugged the Pico and plugged it in again with its button held, pressed the board's reset button, and said that he had found the plug's wire, the one on pins 13 and 14. Both boards, and the Debug Probe on the board's first serial port, on Jon's MacBook Pro (M4 Pro). The Pico's program was loaded into its RAM by picotool, and the board's firmware and the brain's image into its RAM over its first serial port. Nothing was written to a flash."
+log = { first = "e626b027d6d46cb8e7b73658ed2296fb5619342e9537240dedcb3dca5c509c09", last = "da99255516e496d4e970d646ab8a9c9a8117a10db53daa4bbf1dc16e47a0922a" }
+toolchain = { tentzhen = "ea78fc3", riscv64-elf-gcc = "16.2.0", rustc = "1.98.1 (48a229cea 2026-09-01) for the Pico, 1.101.0-nightly (41089d07a 2026-10-27) for the brain and the Mac's tool", picotool = "2.3.1", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "89e7c798e911a990b97526256af1d2a36a62edf35dceb3bc0836b64fcd9a71f5"
+
+[results]
+flash_written = false
+accepted = "in part. The trial came to its end, and the Pico told all 33 tries. Every time is within the plan's limits and no light came on again. The build tool's exit status was 1 all the same: what the controller and the screen said is not as planned in 15 tries and 12 runs"
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+image_sha256 = "3d728f8654ec39ff4174ce89798d9f6243cc589d1a4093cb02c5ab1bf50988ba"
+image_from = "the files of record 2027-01-01-vf2-pico2w-brain-side-stands, by their sha256. The Pico's program built again from commit ea78fc3 came out the same bytes. The Mac's tool ran at that commit"
+alone = "the Mac listed the program's ports 50 seconds after the load. 80 starts, and the build tool held what the Pico told of its run by itself to the plan: all of it as the plan has it, with the crystal's left out"
+wires = "found right before the brain was started, with the Pico as the adapter: the wire from its GP4 on pin 37 and on no other of the three, and 256 bytes each way as they were sent"
+keys = "a key started each of 33 runs, once the screen said that Enter starts and 0.7 seconds had passed. None began in those, nor while the Pico still looked at its lights"
+panel_still = "ten tries, all timed: the lights' pins were off 120.66 to 120.70 ms after the start of the controller's turn in which its word went to the line. The plan's limits are 99.0 to 157.4 ms"
+guard_still = "ten tries, all timed: off 99.82 to 100.67 ms after that. The limits are 98.6 to 119.4 ms"
+both_still = "ten tries, all timed: off 99.78 to 100.70 ms after that. The same limits"
+by_hand = "three pulls by Jon, all timed: the pins were off 0.01 ms after the start of the last turn in which the wire read to go to a ground, in each of the three. The limit is 0.43 ms. The wire was back for the last 4.43 s and the last 6.15 s of the ten that the Pico looked on in tries 31 and 32, and was not read back in the ten of try 33"
+stays_off = "in no try did a light come on again in the time the Pico looked on, which is three seconds after the pins went off, and ten after a hand"
+times_are = "the Pico's own, by its timer, to the microsecond it gives. What it tells of a part that stood still is the longest the lights can have been on, not how long they were"
+ended = "the controller said why its run ended in 18 tries: a Stop in 7 of the panel's ten, a target that ran out in 5 of the guard's and 4 of both's, the wire in 2 of the hand's three. In 15 it did not say in the time the Pico looked on: tries 5, 6 and 8; 12, 13, 14, 15 and 20; 21, 23, 24, 28, 29 and 30; and 33. The plan has it say each time. Why it did not is unknown"
+screen = "the panel still: that the panel stood still, 10 of 10, as planned. The guard still: that the app asked for nothing more 5 times, and that the brain and the machine lost touch 5 times, in runs 12, 13, 14, 15 and 20. Both still: nothing more 4 times and lost touch 6, in runs 21, 23, 24, 28, 29 and 30. A hand's pull: that it was unplugged twice, and in run 33 that the machine stopped answering. The plan has neither lost touch nor stopped answering there, and the pretend board showed neither. Why the board differs is unknown"
+same_runs = "the eleven runs in which the screen said lost touch are the eleven tries with the guard or both still in which the controller did not say why its run ended, and run 33 is the hand's one"
+screen_how = "by the build tool, and again by a replay of the recording of the board's first port, a script of this run's: the same reason for each of the 33 runs, in the same order"
+numbers = "33 starts of the chip in the trial, and no number that one before had"
+turn = "the controller's longest: 122 microseconds"
+longest_turns = "by the brain's own count: the panel's 132 us of its 2000 and the guard's 3220 us of its 6000"
+line = "the guard said that its port lost bytes or had them damaged 0 times and that it cut 0 messages"
+by_the_mac = "the Pico was loaded at 11:26:17Z and its ports came at 11:27:07Z. The board's firmware went from 11:27:22Z to 11:30:10Z and the image from 11:30:11Z to 11:32:39Z. date printed 11:32:57Z before the build tool's command and 11:37:34Z after it. The Pico's page was asked for again at 11:39:21Z. Each is to the second"
+writes = "at U-Boot's prompt 310 mw commands and 574 md commands were typed, with crc32 and fdt, and bootm started the image in RAM. None of sixteen commands that write a store is in the recording"
+not_tried = "a run in which nobody pulls, with lights fitted, to see what the Pico of the run before did; lights, of which only the pins were read; a third run; the brain's power cut; another Pico or another board; the debug kernel"
