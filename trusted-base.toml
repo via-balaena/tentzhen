@@ -408,8 +408,8 @@ kept, ours, which nothing proves (firmware/memory-trial, pico/memory-trial; docs
 the memory it is not in, that it counts truly what is left of that after a start by the watchdog, \
 that the count reaches a computer through the boot ROM's loader as the chip's datasheet has it, \
 and that the radio's switch is held low from its first act. The first part's tests run on a \
-computer. What is in pico/ has been built and has not run on a chip. No machine has the trial in \
-it."""
+computer. What is in pico/ has run once on a Pico 2 W, where the loader told its count and the \
+memory then read as empty. No machine has the trial in it."""
 code = [
     "firmware/memory-trial/src/lib.rs",
     "pico/memory-trial/src/main.rs",

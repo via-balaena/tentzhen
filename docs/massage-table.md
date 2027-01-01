@@ -387,11 +387,11 @@ second machine to swap to.
 
 ## On the table: its controllers
 
-**Planned, 2027-01-01. Nothing of the layout is built or tested, and no part is chosen. One reading
-was made on a Pico, and a trial for a second is written ("Read on a Pico, once" and the point after
-it, below).** Jon, that day: "the visionfive2 leaves with me. the picos stay put on the massage
-table"; and of what stays: "I just want to fully avoid something bad being hidden on the board that
-we don't clear then it comes back onto the board mid massage".
+**Planned, 2027-01-01. Nothing of the layout is built or tested, and no part is chosen. Two readings
+were made on a Pico ("Read on a Pico, once" and the point after it, below).** Jon, that day: "the
+visionfive2 leaves with me. the picos stay put on the massage table"; and of what stays: "I just
+want to fully avoid something bad being hidden on the board that we don't clear then it comes back
+onto the board mid massage".
 
 Up to here the table is one machine's end, as the dock has it (`machine-dock.md`, "The parts"), and
 the one that is built is a pretend one. A real table has more parts than one small controller has
@@ -478,7 +478,7 @@ can last (RP2350 datasheet, build-date 2026-11-19, read 2027-01-01):
 
 | where | how long | what is to close it |
 |---|---|---|
-| its memory, and "a small amount of logic that is always powered on" (6.2.1) | while it has power | the controllers' power is cut at every plugging in, before anything is loaded. On the way to its loaders the chip's ROM also sets all of the memory to zero (5.2.2) |
+| its memory, "a small amount of logic that is always powered on" (6.2.1), and registers that a reset leaves as they were, the watchdog's among them (5.2.4) | while it has power | the controllers' power is cut at every plugging in, before anything is loaded. On the way to its loaders the chip's ROM also sets all of the memory to zero (5.2.2), and leaves those registers ("With the power kept", below) |
 | flash | for ever | it is never started from: the chip's ROM takes the program each time. Best is a board with no flash on it |
 | the one-time memory, whose bits can be set and never cleared | for ever | it can't be cleaned, so it is looked at: the fresh program holds it against a record that the brain keeps, and locks it until the next reset (10.1.2). A controller that differs is taken out |
 | a part with a memory of its own, such as a motor with its driver built in, or the Pico 2 W's radio chip | `unknown` for each | a plain part is preferred. None is chosen |
@@ -499,17 +499,21 @@ can last (RP2350 datasheet, build-date 2026-11-19, read 2027-01-01):
   emptied the memory, the loss of power or the ROM, this can't tell:** both happened. And the flash
   that every load left alone holds a program that this plan never put there, which would start if
   the button were not held. That is the second row above, on the Pico on the bench.
-- **A program to tell the two apart is written, and has not run on a Pico** (`pico/memory-trial`,
-  with what it does in `firmware/memory-trial`). Loaded into a Pico's memory, it fills the 462,848
-  bytes of that memory which it isn't in with a pattern, and has the chip start again where the
-  program lies. Started so, it counts the words that still hold the pattern, and has the chip start
-  its ROM's loader. The power is kept throughout. The loader tells a computer the count, as one of
-  two numbers it keeps of the last start (5.4.8.17 and 5.4.8.24), and the computer then reads all
-  of the memory. Words that were all there after the first start and are gone after the second
-  were emptied on the way to the loader, with the power on. `tested` on a computer: the pattern,
-  the count and the words for the ROM (the five tests of `tentzhen-memory-trial`), and what the
-  program touches on the chip (`the_memory_trial_has_no_radio_in_it`, in `tentzhen-repo`). What a
-  chip does with it is `unknown`.
+- **With the power kept, the way to the loader empties the memory, and not all else** (`measured`,
+  once: record `2027-01-01-pico2w-memory-trial`, lab log 145 to 147). A small program
+  (`pico/memory-trial`, with what it does in `firmware/memory-trial`) was loaded into the Pico's
+  memory. It filled the 462,848 bytes of that memory which it isn't in with a pattern, and had the
+  chip start again where the program lies. Started so, it counted the words that still held the
+  pattern, and had the chip start its ROM's loader. The loader told the count, as one of two
+  numbers it keeps of the last start (5.4.8.17 and 5.4.8.24): all 115,712 words were still there.
+  Then all of the memory read as zero. So a start by itself left the memory as it was, and the way
+  to the loader emptied it. **The count itself came through:** it was a word the program had left
+  in one of the watchdog's registers. So a program can leave a few words for what runs next, past
+  the ROM's emptying, and the power cut of the first row is what the rule rests on. Not tried: the
+  ROM's other loader, on the flash's pins, which a board with no flash would use; a reset by the
+  chip's RUN pin; a second Pico. The count is the program's own word: its logic is `tested` on a
+  computer (the five tests of `tentzhen-memory-trial`, and `the_memory_trial_has_no_radio_in_it`
+  in `tentzhen-repo`).
 - **How long the power has to be off** is `unknown`. On another maker's chips a short cut "leaves
   the data in SRAM intact" (Obermaier and others, arXiv 2008.09710, read in part).
 - **The controllers keep their power when the brain is pulled out,** since letting go is theirs to
