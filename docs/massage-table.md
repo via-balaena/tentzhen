@@ -577,10 +577,13 @@ program from outside:
   bench's trial program has the ROM start it again from the memory after each reset
   (`machine-dock.md`, "The trial of the Pico alone"): whether a controller on the table may do that,
   against the rule above, is not decided.
-- **Whether the ROM's loader can share a wire** is `unknown`: it has no names, every chip is to
-  answer each command with an echo (5.8.2), and five would answer at once. How a controller with
-  nothing kept in it learns its name is not planned either. Pins tied high or low on its board would
-  do.
+- **The ROM's loader has no names, so only one controller may be in it at a time.** Every chip is to
+  answer each command with an echo (5.8.2), and five would answer at once. A chip held in reset by
+  its RUN pin drives neither of the loader's two pins, which are pulled up (9.3). So the brain could
+  hold all but one there and load them in turn, which takes a way to each one's RUN pin. Whether
+  that works is `unknown` and was not tried, as is that a controller already running stays quiet
+  through the bytes meant for the next one's loader. How a controller with nothing kept in it learns
+  its name is not planned either. Pins tied high or low on its board would do.
 
 **What this doesn't stop** is a brain gone wrong that loads something bad today. The ROM can check
 a signature, but not for the cores that this plan's programs run on: it "does not implement secure

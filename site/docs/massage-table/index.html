@@ -555,10 +555,13 @@ left in the registers, the ROM of a board with no flash goes to its loader and e
 bench's trial program has the ROM start it again from the memory after each reset
 (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "The trial of the Pico alone"): whether a controller on the table may do that,
 against the rule above, is not decided.</li>
-<li><strong>Whether the ROM's loader can share a wire</strong> is <code>unknown</code>: it has no names, every chip is to
-answer each command with an echo (5.8.2), and five would answer at once. How a controller with
-nothing kept in it learns its name is not planned either. Pins tied high or low on its board would
-do.</li>
+<li><strong>The ROM's loader has no names, so only one controller may be in it at a time.</strong> Every chip is to
+answer each command with an echo (5.8.2), and five would answer at once. A chip held in reset by
+its RUN pin drives neither of the loader's two pins, which are pulled up (9.3). So the brain could
+hold all but one there and load them in turn, which takes a way to each one's RUN pin. Whether
+that works is <code>unknown</code> and was not tried, as is that a controller already running stays quiet
+through the bytes meant for the next one's loader. How a controller with nothing kept in it learns
+its name is not planned either. Pins tied high or low on its board would do.</li>
 </ul>
 <p><strong>What this doesn't stop</strong> is a brain gone wrong that loads something bad today. The ROM can check
 a signature, but not for the cores that this plan's programs run on: it "does not implement secure
