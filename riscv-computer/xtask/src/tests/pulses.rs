@@ -356,7 +356,9 @@ fn goes(mut both: Both, mut board: UnixStream, meter: UnixStream, done: &AtomicB
         let mut keys = [0; 64];
         let count = match board.read(&mut keys) {
             Ok(count) => count,
-            Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
+            // The build tool's end is gone at a run's end: where a Mac says that nothing more
+            // comes, Linux says a reset if bytes were left unread there.
+            Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::ConnectionReset) => 0,
             Err(e) => panic!("{e}"),
         };
         for key in &keys[..count] {
