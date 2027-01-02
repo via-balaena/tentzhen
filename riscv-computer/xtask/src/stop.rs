@@ -68,7 +68,7 @@ pub const UNFED: usize = 23;
 pub const AFTER: usize = 3;
 /// How long the board's line is listened to at the end. No test tells how long: a pretend board's
 /// line has given its bytes before it is listened to.
-const HEARD: Duration = Duration::from_secs(1);
+pub(crate) const HEARD: Duration = Duration::from_secs(1);
 
 /// A stretch of the meter's, and a report, in milliseconds.
 const STRETCH_MS: u64 = WINDOW as u64 / 1_000;
@@ -212,6 +212,17 @@ struct Before {
     asserted: u32,
 }
 
+impl Before {
+    /// The words as they are, with U-Boot at its prompt.
+    fn of(board: &mut Conversation) -> Result<Self> {
+        Ok(Self {
+            bus: word(board, BUS_CLOCK_AT)?,
+            core: word(board, CORE_CLOCK_AT)?,
+            asserted: word(board, RESETS_ASSERTED_AT)?,
+        })
+    }
+}
+
 /// Has the watchdog start the chip again with its pulses on and the meter looking on, U-Boot at
 /// its prompt. `clock` is this computer's. The pulses are to be coming, or nothing is written,
 /// and the watchdog is not to be on, or none of its words is. It is set to start the chip again
@@ -233,11 +244,7 @@ pub fn ask(
         );
     }
     board.typed("\x03", PROMPT_WITHIN)?;
-    let before = Before {
-        bus: word(board, BUS_CLOCK_AT)?,
-        core: word(board, CORE_CLOCK_AT)?,
-        asserted: word(board, RESETS_ASSERTED_AT)?,
-    };
+    let before = Before::of(board)?;
 
     let mut control = None;
     let wrong = match tried(board, meter, clock, &before, &mut control) {
@@ -310,14 +317,10 @@ fn rate(
     Ok((slowest as u64, fastest as u64))
 }
 
-fn tried(
-    board: &mut Conversation,
-    meter: &mut Meter,
-    clock: &dyn Fn() -> Duration,
-    before: &Before,
-    its: &mut Option<u32>,
-) -> Result<Stopped> {
-    // Its clocks are on and its resets released before a word of its own is read.
+/// Has U-Boot give the watchdog its clocks, where they were off, and release its resets, where
+/// they were held, before a word of its own is read: its control, which is what this gives, is
+/// then to say that it is not on.
+fn made_ready(board: &mut Conversation, before: &Before) -> Result<u32> {
     for (at, was) in [(BUS_CLOCK_AT, before.bus), (CORE_CLOCK_AT, before.core)] {
         if was & CLOCK_ON == 0 {
             set(board, at, was | CLOCK_ON)?;
@@ -340,7 +343,31 @@ fn tried(
              was written"
         ));
     }
+    Ok(control)
+}
 
+/// The watchdog made ready for a program that is to start it itself and that holds neither its
+/// clocks nor its resets, with U-Boot at its prompt ([`made_ready`]): none of the watchdog's own
+/// words is written. If that goes wrong, every word that was changed is put back.
+pub(crate) fn ready(board: &mut Conversation) -> Result<()> {
+    let before = Before::of(board)?;
+    let Err(wrong) = made_ready(board, &before) else {
+        return Ok(());
+    };
+    Err(match let_go(board, &before, None) {
+        Ok(()) => format!("{wrong}; what was written is as it was"),
+        Err(e) => format!("{wrong}; and {e}"),
+    })
+}
+
+fn tried(
+    board: &mut Conversation,
+    meter: &mut Meter,
+    clock: &dyn Fn() -> Duration,
+    before: &Before,
+    its: &mut Option<u32>,
+) -> Result<Stopped> {
+    let control = made_ready(board, before)?;
     *its = Some(control);
     let (slowest, fastest) = rate(board, clock, control)?;
     if !within_a_tenth(slowest, fastest) {

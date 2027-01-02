@@ -9,6 +9,7 @@ mod stands;
 mod stop;
 mod trial;
 mod usage;
+mod watched;
 mod wires;
 
 /// Step 0's test (`docs/riscv-computer.md`, "The steps"): seL4 with the verified configuration's
@@ -7376,6 +7377,7 @@ fn the_brain_is_built_for_the_board_under_the_board_s_policy() {
         System::Brain,
         System::BrainOnALine,
         System::BrainOnALineStands,
+        System::BrainWatched,
     ];
     let each = |kernel| all.map(|system| (kernel, system));
     for (kernel, system) in [each(Kernel::Verified), each(Kernel::Debug)].concat() {
@@ -7399,6 +7401,10 @@ fn the_brain_is_built_for_the_board_under_the_board_s_policy() {
         ];
         match system {
             System::Brain => its.push(("table_diary", 0x6000_3000)),
+            System::BrainWatched => {
+                its.insert(2, ("watchdog", 0x1307_0000));
+                its.push(("table_diary", 0x6000_3000));
+            }
             _ => its.insert(1, ("line", tentzhen_system::LINE_PADDR)),
         }
         assert_eq!(fixed, its, "{} {}", kernel.name(), system.name());
@@ -7412,6 +7418,10 @@ fn the_brain_is_built_for_the_board_under_the_board_s_policy() {
     assert_eq!(
         build(&env, Kernel::Verified, System::BrainOnALine).err(),
         Some("brain-line is built for the board alone".to_string())
+    );
+    assert_eq!(
+        build(&env, Kernel::Verified, System::BrainWatched).err(),
+        Some("brain-watched is built for the board alone".to_string())
     );
 }
 
@@ -7432,13 +7442,15 @@ fn what_the_brain_s_taken_over_app_is_not_allowed_is_reported_stopped() {
     brain::faults(System::BrainTaken).unwrap();
 }
 
-/// The brain's five systems are built from one program, the first two under one policy on QEMU.
-/// The first is built for the board too, under a policy of its own. The last two, whose guard has
+/// The brain's six systems are built from one program, the first two under one policy on QEMU.
+/// The first is built for the board too, under a policy of its own. The next two, whose guard has
 /// a line, are built for the board alone, under another: the one for use, and the one for the trial
-/// in which its panel and its guard stand still on purpose. Their runs are [`brain`]'s, and that
-/// trial's ([`crate::stands`]): nothing else runs them.
+/// in which its panel and its guard stand still on purpose. The last, whose guard feeds the chip's
+/// watchdog, is built for the board alone too, under the board's policy with the watchdog's page
+/// after it. Their runs are [`brain`]'s, and those trials' ([`crate::stands`],
+/// [`crate::watched`]): nothing else runs them.
 #[test]
-fn the_brain_s_systems_have_their_own_names_and_one_program_and_three_are_for_the_board() {
+fn the_brain_s_systems_have_their_own_names_and_one_program_and_four_are_for_the_board() {
     let line = System::BrainOnALine;
     let all = [
         System::Brain,
@@ -7446,6 +7458,7 @@ fn the_brain_s_systems_have_their_own_names_and_one_program_and_three_are_for_th
         System::BrainReached,
         line,
         System::BrainOnALineStands,
+        System::BrainWatched,
     ];
     assert_eq!(
         all.map(System::name),
@@ -7454,7 +7467,8 @@ fn the_brain_s_systems_have_their_own_names_and_one_program_and_three_are_for_th
             "brain-taken",
             "brain-reached",
             "brain-line",
-            "brain-line-stands"
+            "brain-line-stands",
+            "brain-watched"
         ]
     );
     assert_eq!(
@@ -7463,6 +7477,7 @@ fn the_brain_s_systems_have_their_own_names_and_one_program_and_three_are_for_th
             Some(policy::BRAIN),
             Some(policy::BRAIN),
             Some(policy::BRAIN_REACHED),
+            None,
             None,
             None
         ]
@@ -7476,9 +7491,13 @@ fn the_brain_s_systems_have_their_own_names_and_one_program_and_three_are_for_th
             None,
             None,
             Some(policy::BRAIN_LINE_STAR64),
-            Some(policy::BRAIN_LINE_STAR64)
+            Some(policy::BRAIN_LINE_STAR64),
+            Some(policy::BRAIN_WATCHED_STAR64)
         ]
     );
+    // The last one's policy is the board's, word for word, and then the watchdog's page.
+    let added = policy::BRAIN_WATCHED_STAR64.strip_prefix(policy::BRAIN_STAR64);
+    assert!(added.is_some_and(|added| added.contains("name = \"watchdog\"")));
     for system in all {
         assert_eq!(system.partition(), "tentzhen-brain");
         assert!(system.is_the_brain_s() && !system.is_the_guard_s());

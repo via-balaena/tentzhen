@@ -776,8 +776,9 @@ by a test, and a program that is fetched is neither.
 
 ## A table with no controllers, step by step
 
-**Begun 2027-01-02. Step 1's trial is written and `tested` on a pretend board. Nothing of it has run
-on the boards, and the other steps are not written.** Jon, that day, once the pulses had been
+**Begun 2027-01-02. Step 1 is written, both halves, and `tested` on a pretend board. Nothing of it
+has run on the boards, and the other steps are not written.** Jon, that day, once the pulses had
+been
 measured: "can we figure all of these out in one arc?"; and then: "let's start now and everything
 can just be in one big pr".
 
@@ -790,7 +791,7 @@ through the plug is a matter of the plug, and is not a step here.
 
 | step | what is to be shown | with what | where it stands |
 |---|---|---|---|
-| 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | the trial at U-Boot's prompt is `tested` on a pretend board and has not run; the guard's part is not written |
+| 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | both halves are written and `tested` on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. Neither has run on the boards |
 | 2 | A part of the brain sets the pulses' rate | a partition that holds the pulse block's page | not written |
 | 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | not written |
 | 4 | What pin 35 does from the board's reset until the brain runs | the meter | not written; step 1's trial tells what the pin reads once the chip has started again |
@@ -875,18 +876,93 @@ were, and its least and most to that record, to the number.
 
 **What the trial can't show:**
 
-- That the guard feeds the watchdog. Here the build tool does, by typing at U-Boot. On seL4 the
-  guard is to hold the watchdog's page and feed it once in each of its turns, and a guard that
-  stands still for good is to be seen to end the pulses. That is the second half of step 1, and it
-  is not written.
-- That the pulses end soon enough. Eight seconds is what the trial counts, so that a feed that is
-  typed at U-Boot a line at a time is never late. What a table needs is far shorter, and is the
-  guard's to set: its turn comes once in 12 ms.
+- That the guard feeds the watchdog. Here the build tool does, by typing at U-Boot. The second half,
+  below, has the guard do it.
+- That the pulses end soon enough. Eight seconds is what this trial counts, so that a feed that is
+  typed at U-Boot a line at a time is never late. What the guard gives it is a tenth of a second,
+  below.
 - A brain that is pulled out of the dock. The watchdog is in the brain, and goes with it. What the
   table's end of the wire does then is the first of the two later steps.
 - A chip that is not started again by its watchdog at all, for a reason the trial does not make: it
   says so if it sees it, and says no more.
 - Anything of the meter's that the pulse measurement could not show, above.
+
+**The second half: the guard feeds it.** Written 2027-01-02, and `tested` on the pretend board. It
+has run on no chip.
+
+- **The driver** is `riscv-computer/jh7110-watchdog`. It starts the watchdog and feeds it, with the
+  words that the maker's drivers write, in their order. It reads the watchdog's control and writes
+  four of its words, and no other, and it has nothing that stops a watchdog. It is `tested` against
+  a model written from the same reading (`starting_stops_it_sets_it_and_has_it_count_last`,
+  `feeding_clears_it_and_gives_it_its_count_once_more`,
+  `a_watchdog_that_is_not_fed_starts_the_chip_again_at_twice_its_count`, in that crate).
+- **The system** is `brain-watched`: the brain with its pretend table beside it, for the board
+  alone. Its guard maps the watchdog's first page besides, and no other part does. Its policy is the
+  board's, word for word, and after it that page, which the guard alone may read and write
+  (`riscv-computer/system/brain-watched-star64-policy.toml`;
+  `the_watched_brain_is_the_board_s_with_the_watchdog_s_page_for_the_guard_alone`). A part that may
+  write the watchdog may end every other part's run, and may keep the chip from being started again.
+  Here that part is the guard, which every run rests on already.
+- **What the guard does with it** (`riscv-computer/brain/src/main.rs`): it starts the watchdog with
+  50 ms to count, feeds it at once, and feeds it at the end of each of its turns, which come once in
+  12 ms. Left unfed, the watchdog is then to start the chip again after 100 ms by its papers. That
+  is as long as the guard itself gives a panel whose count stands still. The two numbers are this
+  plan's, from no measurement, and Jon has not chosen them.
+- **For the trial alone**, that guard stops for good on purpose at the end of the turn in which a
+  run has begun (`falls`, in `firmware/menu/src/stands.rs`;
+  `a_guard_that_is_to_stop_for_good_stops_when_a_run_begins_and_not_before`). No other description
+  of the brain gives the role in which it does, and no brain for use is to have it.
+
+**Its trial** is `cargo xtask board-watched` (`riscv-computer/xtask/src/watched.rs`), with U-Boot at
+its prompt, the pulses on as `board-pulses` leaves them, and the image that `cargo xtask board
+brain-watched` built in the board's memory. It loads nothing:
+
+1. It types nothing unless steady pulses come to the meter.
+2. It has U-Boot look at the image and the timer, as for every brain, and then give the watchdog its
+   two clocks and release its two resets, since the guard's partition holds neither. It writes none
+   of the watchdog's own words. If the watchdog is on already, or is not reported out of reset,
+   every word is put back and nothing is started.
+3. It starts the image. By the brain's screen it has someone lie down on the pretend table, and says
+   that every tool is clean, so that the next key begins a run.
+4. It reads what the meter told meanwhile, and thirty reports more, 24 seconds, in which it does
+   nothing. None of them may have a stretch without pulses. The guard is feeding the watchdog all
+   that time.
+5. It sends the key that begins a run, at which this guard stops. The meter tells when the pulses
+   ended, as a least and a most after the key was sent, and what its pin read in the three reports
+   after. The board's line tells whether the chip's boot ROM asks for a program: it does if the
+   line ends with two `C` or more, since the brain's own screen can end with one.
+
+The trial says whether its least and most hold what the papers give, which is 90 to 162 ms after the
+key: the watchdog's 50 ms twice over, a tenth either way for its rate, and at the most 50 ms more
+for the key's way to the guard. A run whose pulses end before the key, go on after it, or end and
+come again is refused, and says which.
+
+All of that is `tested` on the pretend board (`riscv-computer/xtask/src/tests/watched.rs`:
+`the_guard_feeds_the_watchdog_and_the_pulses_end_once_it_has_stopped`,
+`nothing_is_started_with_no_pulses_another_image_or_a_watchdog_that_is_on_or_held`,
+`a_run_whose_pulses_end_early_or_go_on_or_come_again_is_refused`,
+`a_watchdog_that_bites_at_once_and_a_pin_that_reads_low_after_are_told_as_they_are` and
+`the_pulses_end_when_the_papers_say_if_90_to_162_ms_is_within_what_was_found`). On it the brain's
+own four parts take their turns, and the pretend guard feeds the pretend watchdog through the
+brain's own driver. What that guard does with the driver, and when it stops, is written there a
+second time, from a reading of the brain's program. The program itself is built for seL4 on both of
+the board's kernels, under its policy (`the_brain_is_built_for_the_board_under_the_board_s_policy`),
+and what its guard does in this role has run on nothing. As with the first half, the tests hold the
+tool's least and most to the pretend's own record, to the number.
+
+**What the second trial can't show:**
+
+- Which of two things happened when the pulses go on after the key: a guard that did not stop, or a
+  watchdog that started nothing again. It says that it was one of them.
+- How long the key takes to reach the guard. The 50 ms it is allowed is not measured.
+- The watchdog's rate. It is not taken here: the first trial takes it.
+- That a tenth of a second is soon enough for a table, or too soon for a brain whose guard is late
+  once. The number is this plan's.
+- A guard that goes on taking its turns and does wrong. The watchdog tells only that its turns have
+  ended, by whatever ends them: its own stop, a fault, or a kernel that runs it no more. The trial
+  makes the first of those alone.
+- What the pin does from the chip's start until a brain runs again, which is step 4, and a brain
+  that is pulled out of the dock.
 
 **What already exists.** For the watchdog, the two drivers above, in C. A search for one in Rust,
 for seL4 or for its driver framework gave Linux's driver and its patches, and no other (one search,

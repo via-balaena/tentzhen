@@ -12,6 +12,8 @@
 //! The part has done that turn whole. From then it does nothing at all for [`FOR`], and then goes on
 //! as if nothing had been. The machine knows when it said that word, so it can say how long after
 //! it was still driven.
+//!
+//! For the trial of the chip's watchdog a guard stops for good instead ([`falls`]).
 
 use tentzhen_dock::Readings;
 
@@ -42,6 +44,15 @@ pub fn stands(part: Part, run: u32) -> bool {
         2 => true,
         _ => false,
     }
+}
+
+/// Whether a guard that is to stop for good on purpose stops now, having done its turn: it does
+/// once a run is live. That is for the trial of the chip's watchdog, which is to start the chip
+/// again when the guard runs no more (`docs/massage-table.md`, "A table with no controllers, step
+/// by step"). No brain that is for use has such a guard: the brain's program takes this only in
+/// one role, which one system's description alone gives (`tentzhen_system::brain_watched`).
+pub fn falls(shown: &Shown) -> bool {
+    shown.live.is_some()
 }
 
 /// Whether what the machine says is the word that a part stands still on.

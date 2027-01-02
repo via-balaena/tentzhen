@@ -3,18 +3,28 @@
 //! its papers say, and the meter looks at the pin as its program does. The two have one clock,
 //! their own, which goes on as the meter looks. It is what the papers say and not the chips.
 
+use std::cell::{Cell, RefCell};
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
+use std::rc::Rc;
 use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tentzhen_jh7110_watchdog::{Registers, Watchdog, counts};
+use tentzhen_menu::outside::{AppPages, AppPart, TablePages, TablePart};
+use tentzhen_menu::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart};
+use tentzhen_menu::stands::falls;
+use tentzhen_partition_abi as abi;
 use tentzhen_pulse_meter::{Chip, Meter as Program, Port, Report, WINDOW, WINDOWS, hello};
 
-use super::log_in;
 use super::ports::{Words, does};
-use crate::guard::{CLOCK_ON, Conversation, PROMPT, RESETS_ASSERTED_AT, RESETS_RELEASED_AT};
+use super::{Bytes, log_in};
+use crate::guard::{
+    CLOCK_ON, Conversation, PROMPT, RESETS_ASSERTED_AT, RESETS_RELEASED_AT, TIMER_CLOCKS_AT,
+    last_before_threads,
+};
 use crate::pulses::{
     self, AGAIN, CARRIES_PULSES, CLOCK_AT, CONTROL, COUNT, COUNTS, Found, HIGH_AT, LOW_AT, Meter,
     PIN, RESET, RUNS, Rate, STAYS, STEADY, STEP, Watched,
@@ -35,6 +45,11 @@ const DOG_TICK: u64 = 41_667;
 const ASKS: u64 = 130_000_000_000;
 /// How long the pretend waits for the build tool at the most, when it is the tool's turn.
 const TURN: Duration = Duration::from_millis(500);
+/// How long after U-Boot starts the brain's image its parts take their first turns, in
+/// picoseconds. The board's own is not measured.
+pub(super) const BOOTS: u64 = 300_000_000_000;
+/// A round of the brain's schedule, in picoseconds.
+const ROUND_PS: u64 = crate::brain::ROUND * 1_000_000_000;
 
 /// The pretend's time as the build tool may look at it, in picoseconds, whether it has looked
 /// since U-Boot last gave its prompt, and every time that it was given, in order.
@@ -48,11 +63,34 @@ pub(super) struct Clock {
 impl Clock {
     /// The time, which is looked at.
     pub(super) fn looked_at(&self) -> Duration {
-        self.looked.store(true, Ordering::Relaxed);
-        let at = Duration::from_nanos(self.now.load(Ordering::Relaxed) / 1_000);
+        let at = self.glanced_at();
         self.looks.lock().unwrap().push(at);
         at
     }
+
+    /// The time, looked at with nothing kept of the look: for a tool that looks over and over
+    /// while it waits for a screen.
+    pub(super) fn glanced_at(&self) -> Duration {
+        self.looked.store(true, Ordering::Relaxed);
+        Duration::from_nanos(self.now.load(Ordering::Relaxed) / 1_000)
+    }
+}
+
+/// What is wrong with the pretend's brain.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum BrainIs {
+    Right,
+    /// Its guard goes on taking turns, and feeding, once a run has begun.
+    NeverFalls,
+    /// It is the brain for use: its guard holds no watchdog, and goes on.
+    Unwatched,
+    /// Its guard stops for good after so many turns, whatever is live.
+    FallsAt(u64),
+    /// It is right, and takes eight seconds from U-Boot's last line to its parts' first turns.
+    SlowToStart,
+    /// Its guard goes on as [`BrainIs::NeverFalls`], and at so many turns its panel is given
+    /// the key that begins a run, which the build tool did not send.
+    KeyedAt(u64),
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -119,6 +157,8 @@ pub(super) enum Wrong {
     BiteLeavesPulses,
     /// A second and a half after the chip started again, pulses come to the meter once more.
     ComesBack,
+    /// The meter's fifth line, which is a report, never reaches the build tool.
+    LosesAReport,
 }
 
 /// The board, the wire and the time.
@@ -170,6 +210,18 @@ pub(super) struct Both {
     pub(super) restarted: Option<u64>,
     /// How many keys were typed at the chip once it had started again.
     pub(super) unheard: usize,
+    /// The CRC-32 of what is in the chip's RAM where an image is looked for, if anything is, and
+    /// what is wrong with the brain that it is the image of.
+    pub(super) image: Option<u32>,
+    pub(super) brain: BrainIs,
+    /// Every line that was typed at U-Boot, and every Ctrl-C, in order.
+    pub(super) lines: Vec<String>,
+    /// When U-Boot started the image, in picoseconds, if it did.
+    pub(super) started: Option<u64>,
+    /// Each key that the brain was given, and when.
+    pub(super) keyed: Vec<(Duration, u8)>,
+    /// When the brain's guard stopped for good, if it did.
+    pub(super) fell: Option<Duration>,
     /// The time, for the build tool.
     pub(super) clock: Arc<Clock>,
 }
@@ -178,6 +230,10 @@ impl Both {
     pub(super) fn new(wrong: Wrong) -> Self {
         let mut words = BTreeMap::from([
             (CLOCK_AT, 0),
+            // The timer's two clocks are on, and its resets released, as the firmware built from
+            // source was found to leave the first and this tool the second.
+            (TIMER_CLOCKS_AT, CLOCK_ON),
+            (TIMER_CLOCKS_AT + 4, CLOCK_ON),
             (stop::BUS_CLOCK_AT, 0),
             (stop::CORE_CLOCK_AT, 0),
             (RESETS_ASSERTED_AT, 0xff9f_f0ff),
@@ -238,7 +294,42 @@ impl Both {
             },
             restarted: None,
             unheard: 0,
+            image: None,
+            brain: BrainIs::Right,
+            lines: Vec::new(),
+            started: None,
+            keyed: Vec::new(),
+            fell: None,
             clock: Arc::default(),
+        }
+    }
+
+    /// With the brain's image in its RAM, whose CRC-32 there is `crc`, and whose brain is so.
+    pub(super) fn with_image(mut self, crc: u32, brain: BrainIs) -> Self {
+        (self.image, self.brain) = (Some(crc), brain);
+        self
+    }
+
+    /// What U-Boot says to `line`, if it is one of those that start an image: nothing to the last,
+    /// which starts it. With no image in its RAM it knows none of them.
+    fn boots(&mut self, line: &str) -> Option<Option<String>> {
+        let crc = self.image?;
+        let words: Vec<&str> = line.split(' ').collect();
+        let number = |n: &str| u64::from_str_radix(n.trim_start_matches("0x"), 16).unwrap();
+        match words[..] {
+            ["crc32", at, size] => {
+                let (at, size) = (number(at), number(size));
+                let to = at + size - 1;
+                Some(Some(format!(
+                    "crc32 for {at:08x} ... {to:08x} ==> {crc:08x}\r\n"
+                )))
+            }
+            ["fdt", "move", ..] => Some(Some("Working FDT set to 46000000\r\n".into())),
+            ["bootm", ..] => {
+                self.started = Some(self.now);
+                Some(None)
+            }
+            _ => None,
         }
     }
 
@@ -499,12 +590,169 @@ impl Words for Both {
 /// comes of it.
 const CARRIED_OUT: u64 = 3_217_000_000;
 
+/// A page of the brain's, or several: for as long as the test runs.
+type Page = &'static [Cell<u32>];
+
+/// The watchdog's control as the driver is to read it, and what the driver wrote of the
+/// watchdog's words, by offset.
+#[derive(Default)]
+struct Wired {
+    control: u32,
+    wrote: Vec<(usize, u32)>,
+}
+
+/// What the pretend guard's driver reads and writes, kept until it is handed to the chip.
+#[derive(Clone, Default)]
+struct Wires(Rc<RefCell<Wired>>);
+
+impl Registers for Wires {
+    fn read(&mut self, offset: usize) -> u32 {
+        assert_eq!(offset, tentzhen_jh7110_watchdog::CONTROL);
+        self.0.borrow().control
+    }
+
+    fn write(&mut self, offset: usize, value: u32) {
+        self.0.borrow_mut().wrote.push((offset, value));
+    }
+}
+
+/// The brain on the pretend chip, once U-Boot has started its image: its four parts, which are
+/// the brain's own, a turn each in a round of 12 ms of the pretend's time. The guard holds the
+/// watchdog through the brain's own driver, and does with it what the brain's program has its
+/// guard do (`brain/src/main.rs`, read and not run): it starts it and feeds it before its first
+/// turn, feeds it after each turn, and stops for good after the turn in which a run has begun.
+/// It is not seL4 and not the chip: each part has its whole turn at one moment.
+struct Brain {
+    panel: Box<PanelPart>,
+    panel_pages: PanelPages<Page>,
+    guard: Box<GuardPart>,
+    guard_pages: GuardPages<Page>,
+    app: Box<AppPart>,
+    app_pages: AppPages<Page>,
+    table: Box<TablePart>,
+    table_pages: TablePages<Page>,
+    wires: Wires,
+    dog: Option<Watchdog<Wires>>,
+    /// When its parts take their first turns, in picoseconds, and how many rounds they have had.
+    began: u64,
+    rounds: u64,
+}
+
+impl Brain {
+    fn new(began: u64) -> Self {
+        let memory = [1, 1, 1, 1, PERSON_PAGES, 1, 1, 1, 1].map(|pages| -> Page {
+            Box::leak(vec![Cell::new(0); pages * 1_024].into_boxed_slice())
+        });
+        let [order, wheel, shown, look, person, said, answer, ask, canvas] = memory;
+        Self {
+            panel: Box::new(PanelPart::new()),
+            panel_pages: PanelPages {
+                order,
+                wheel,
+                shown,
+                canvas,
+            },
+            guard: Box::new(GuardPart::new(1)),
+            guard_pages: GuardPages {
+                order,
+                ask,
+                answer,
+                shown,
+                look,
+                person,
+                said,
+            },
+            app: Box::new(AppPart::new()),
+            app_pages: AppPages {
+                look,
+                wheel,
+                person,
+                ask,
+                canvas,
+            },
+            table: Box::new(TablePart::new(
+                tentzhen_massage::body::Make::USUAL,
+                2,
+                3_000,
+            )),
+            table_pages: TablePages { said, answer },
+            wires: Wires::default(),
+            dog: None,
+            began,
+            rounds: 0,
+        }
+    }
+
+    /// When its next round is.
+    fn next(&self) -> u64 {
+        self.began + self.rounds * ROUND_PS
+    }
+
+    /// One round: the panel takes `keys` and sends what it does to `out`, then the guard, the
+    /// app and the table.
+    fn round(&mut self, both: &mut Both, keys: &mut Vec<u8>, out: &mut Vec<u8>) {
+        // The first turn is at 0, as on the board, whose clock begins there.
+        let now = self.rounds * crate::brain::ROUND;
+        let mut sent = Bytes(match self.rounds {
+            0 => b"\x1b[2J".to_vec(),
+            _ => Vec::new(),
+        });
+        if both.brain == BrainIs::KeyedAt(self.rounds) {
+            keys.push(tentzhen_menu::panel::PICK[0]);
+        }
+        let keys = keys.drain(..).map(Ok);
+        self.panel.turn(now, keys, &mut self.panel_pages, &mut sent);
+        out.extend(sent.0);
+        if self.rounds == 0 && both.brain != BrainIs::Unwatched {
+            self.wires.0.borrow_mut().control = both.dog_control;
+            let mut dog = Watchdog::start(self.wires.clone(), counts(abi::WATCHDOG_MS));
+            dog.feed();
+            self.dog = Some(dog);
+            self.hands(both);
+        }
+        if both.fell.is_none() {
+            self.guard.turn(now, &mut self.guard_pages);
+            if let Some(dog) = &mut self.dog {
+                dog.feed();
+            }
+            self.hands(both);
+            let stops = match both.brain {
+                BrainIs::NeverFalls | BrainIs::Unwatched | BrainIs::KeyedAt(_) => false,
+                BrainIs::FallsAt(turns) => self.rounds + 1 >= turns,
+                BrainIs::Right | BrainIs::SlowToStart => falls(&self.guard.guard.shown()),
+            };
+            if stops {
+                both.fell.get_or_insert(both.at());
+            }
+        }
+        self.app.turn(&mut self.app_pages);
+        self.table.turn(now, &mut self.table_pages);
+        self.rounds += 1;
+    }
+
+    /// Hands the chip what the guard's driver wrote. A write to a watchdog without its clocks
+    /// never ends, and the guard with it.
+    fn hands(&mut self, both: &mut Both) {
+        let wrote = std::mem::take(&mut self.wires.0.borrow_mut().wrote);
+        for (offset, value) in wrote {
+            if both.fell.is_none() && both.write(stop::WATCHDOG + offset as u64, value).is_none() {
+                both.fell = Some(both.at());
+            }
+        }
+    }
+}
+
 /// The meter's chip: each time it asks the time, a look has gone by. And U-Boot's line, if one
-/// was typed: it is carried out when its time has come, and what U-Boot says to it is kept.
+/// was typed: it is carried out when its time has come, and what U-Boot says to it is kept. And
+/// the brain, once its image was started: a round of its parts when its time has come, with the
+/// keys that came for it, and what its panel sends kept.
 struct Looks<'a> {
     both: &'a mut Both,
     typed: &'a mut Option<(u64, String)>,
     said: &'a mut Option<Option<String>>,
+    brain: &'a mut Option<Brain>,
+    keys: &'a mut Vec<u8>,
+    out: &'a mut Vec<u8>,
 }
 
 impl Chip for Looks<'_> {
@@ -513,7 +761,26 @@ impl Chip for Looks<'_> {
         self.both.clock.now.store(self.both.now, Ordering::Relaxed);
         if matches!(self.typed, Some((at, _)) if *at <= self.both.now) {
             let (_, line) = self.typed.take().unwrap();
-            *self.said = Some(does(self.both, &line));
+            self.both.lines.push(line.clone());
+            *self.said = Some(match self.both.boots(&line) {
+                Some(said) => said,
+                None => does(self.both, &line),
+            });
+        }
+        if let (Some(started), None) = (self.both.started, self.both.restarted) {
+            let brain = self.brain.get_or_insert_with(|| {
+                let loader = "\r\n## Booting kernel from Legacy Image at a0000000 ...\r\n";
+                self.out.extend(loader.bytes());
+                self.out
+                    .extend(last_before_threads(Kernel::Verified).bytes());
+                Brain::new(match self.both.brain {
+                    BrainIs::SlowToStart => started + 8_000_000_000_000,
+                    _ => started + BOOTS,
+                })
+            });
+            if self.both.now >= brain.next() {
+                brain.round(self.both, self.keys, self.out);
+            }
         }
         (self.both.now / 1_000_000) as u32
     }
@@ -532,6 +799,9 @@ struct Usb {
     told: bool,
     /// What the meter has told that was not taken as a line yet.
     text: Vec<u8>,
+    /// How many whole lines the meter has told, and which of them is lost on its way, if one is.
+    given: usize,
+    loses: Option<usize>,
 }
 
 impl Usb {
@@ -562,12 +832,17 @@ impl Port for Usb {
     }
 
     fn give(&mut self, bytes: &[u8]) -> usize {
-        let count = match self.port.write(bytes) {
-            Ok(count) => count,
-            Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
-            // The build tool's end is gone at a run's end.
-            Err(_) => bytes.len(),
+        let count = match self.loses == Some(self.given) {
+            // Lost on its way: the meter is rid of it, and the build tool never has it.
+            true => bytes.len(),
+            false => match self.port.write(bytes) {
+                Ok(count) => count,
+                Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
+                // The build tool's end is gone at a run's end.
+                Err(_) => bytes.len(),
+            },
         };
+        self.given += usize::from(bytes[..count].ends_with(b"\n"));
         self.told |= bytes[..count].ends_with(b"\n");
         self.text.extend(&bytes[..count]);
         count
@@ -596,6 +871,8 @@ pub(super) fn goes(
         sent: false,
         told: false,
         text: Vec::new(),
+        given: 0,
+        loses: (both.wrong == Wrong::LosesAReport).then_some(4),
     };
     let mut program = Program::default();
     if both.wrong == Wrong::Other {
@@ -604,6 +881,7 @@ pub(super) fn goes(
     }
     let (mut line, mut hangs, mut asks) = (String::new(), false, 0);
     let (mut typed, mut said) = (None, None);
+    let (mut brain, mut for_brain, mut out) = (None, Vec::new(), Vec::new());
     let (mut turn, mut since) = (false, Instant::now());
     while !done.load(Ordering::Relaxed) {
         if turn {
@@ -617,6 +895,9 @@ pub(super) fn goes(
                 both: &mut both,
                 typed: &mut typed,
                 said: &mut said,
+                brain: &mut brain,
+                keys: &mut for_brain,
+                out: &mut out,
             };
             if looks.both.wrong == Wrong::Other {
                 // No meter looks, and the time goes on all the same.
@@ -624,6 +905,7 @@ pub(super) fn goes(
             } else {
                 program.turn(&mut looks, &mut port);
             }
+            sends(&mut board, &std::mem::take(&mut out));
             let at = both.at();
             both.told
                 .extend(port.lines().into_iter().map(|line| (at, line)));
@@ -659,6 +941,12 @@ pub(super) fn goes(
         };
         turn &= count == 0;
         for key in &keys[..count] {
+            if both.started.is_some() && both.restarted.is_none() {
+                // The brain's, for its panel's next turn.
+                both.keyed.push((both.at(), *key));
+                for_brain.push(*key);
+                continue;
+            }
             let said = match key {
                 _ if hangs => {
                     both.unheard += usize::from(both.restarted.is_some());
@@ -666,6 +954,7 @@ pub(super) fn goes(
                 }
                 0x03 => {
                     line.clear();
+                    both.lines.push("\x03".into());
                     format!("<INTERRUPT>\r\n{PROMPT}")
                 }
                 b'\r' => {
@@ -682,6 +971,19 @@ pub(super) fn goes(
         }
     }
     both
+}
+
+/// Gives the build tool's end all of `bytes`, unless that end is gone.
+fn sends(board: &mut UnixStream, mut bytes: &[u8]) {
+    while !bytes.is_empty() {
+        match board.write(bytes) {
+            Ok(count) => bytes = &bytes[count..],
+            Err(e) if e.kind() == ErrorKind::WouldBlock => {
+                std::thread::sleep(Duration::from_micros(20));
+            }
+            Err(_) => return,
+        }
+    }
 }
 
 /// A conversation over `stream`, whose bytes are kept as `log` in the test's folder.

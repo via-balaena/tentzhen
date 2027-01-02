@@ -2,9 +2,9 @@
 # the repo's, because it builds with rust-sel4's nightly compiler (rust-toolchain.toml).
 [workspace]
 resolver = "3"
-members = ["brain", "goldfish-rtc", "guard1", "jh7110-timer", "ns16550", "partition-abi", "step0", "step1", "step3", "step4", "system", "turns", "xtask"]
+members = ["brain", "goldfish-rtc", "guard1", "jh7110-timer", "jh7110-watchdog", "ns16550", "partition-abi", "step0", "step1", "step3", "step4", "system", "turns", "xtask"]
 # The partition is built only for seL4, by xtask; `cargo test` here tests the rest on the host.
-default-members = ["goldfish-rtc", "jh7110-timer", "ns16550", "partition-abi", "system", "turns", "xtask"]
+default-members = ["goldfish-rtc", "jh7110-timer", "jh7110-watchdog", "ns16550", "partition-abi", "system", "turns", "xtask"]
 
 [workspace.package]
 edition = "2024"

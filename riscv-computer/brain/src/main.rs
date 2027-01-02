@@ -18,6 +18,11 @@
 //! For the trial of what fails on the brain's side the panel and the guard have a second role each,
 //! in which they stand still on purpose when that trial has them do so (`tentzhen_menu::stands`).
 //!
+//! For the trial of the chip's watchdog the guard has a role in which it holds the watchdog's page
+//! too, on the board alone (`brain_watched`, in `tentzhen-system`): it starts the watchdog, feeds
+//! it at the end of each of its turns, and stops for good on purpose once a run has begun
+//! (`tentzhen_menu::stands::falls`), after which the watchdog is to start the chip again.
+//!
 //! For the Takeover the app's partition has other threads (`tentzhen-system`, `brain`): four that
 //! each try one thing the app is not allowed, and one that is the app until its hands are on
 //! someone and is then taken over (`tentzhen_menu::wild`).
@@ -41,7 +46,7 @@ use tentzhen_menu::parts::{
     GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart, SENDS, Turns,
 };
 use tentzhen_menu::screen::Out;
-use tentzhen_menu::stands::{Part, Still};
+use tentzhen_menu::stands::{Part, Still, falls};
 use tentzhen_menu::wild::Wild;
 use tentzhen_ninep::page::Words;
 use tentzhen_ns16550::{Later, Uart};
@@ -53,6 +58,9 @@ use tentzhen_partition_abi as abi;
 use tentzhen_goldfish_rtc as _;
 #[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
 use tentzhen_jh7110_timer as _;
+// And QEMU's machine has no such watchdog.
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+use tentzhen_jh7110_watchdog as _;
 
 sel4::sel4_cfg_if! {
     if #[sel4_cfg(PLAT_QEMU_RISCV_VIRT)] {
@@ -63,6 +71,9 @@ sel4::sel4_cfg_if! {
 }
 
 const _: () = assert!(abi::PERSON_PAGES == PERSON_PAGES as u64);
+// Left unfed, the watchdog starts the chip again after as long as the guard itself gives a panel
+// whose count stands still.
+const _: () = assert!(2 * abi::WATCHDOG_MS as u64 == tentzhen_menu::guard::PANEL_STILL);
 
 /// How many words a page of memory has.
 const WORDS: usize = 1_024;
@@ -129,7 +140,16 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, top: u
             let still = (role == abi::ROLE_PANEL_STANDS).then(|| Still::new(Part::Panel));
             panel(uart, page, clock, stack, still)
         }
-        abi::ROLE_GUARD if uart == 0 && page != 0 && clock != 0 => guard(page, clock, stack),
+        abi::ROLE_GUARD if uart == 0 && page != 0 && clock != 0 => guard(page, clock, stack, None),
+        abi::ROLE_GUARD_WATCHED if uart == 0 && page != 0 && clock != 0 => {
+            let at = page + abi::guard::WATCHDOG * abi::CHANNEL_STRIDE;
+            // SAFETY: the description that gives this role maps the watchdog's first page there,
+            // uncached, to be read and written, in this partition alone, for its life.
+            match unsafe { Fed::started(at) } {
+                Some(fed) => guard(page, clock, stack, Some(fed)),
+                None => say(format_args!("tentzhen-brain: no watchdog on this machine")),
+            }
+        }
         abi::ROLE_LINE_GUARD | abi::ROLE_LINE_GUARD_STANDS
             if uart != 0 && page != 0 && clock != 0 =>
         {
@@ -277,6 +297,53 @@ impl Clock {
 
     fn now(&mut self) -> u64 {
         self.0.ticks() * 1_000 / (tentzhen_jh7110_timer::HZ / 1_000_000)
+    }
+}
+
+/// The chip's watchdog, started, in the guard that feeds it (`tentzhen-jh7110-watchdog`): left
+/// unfed for twice [`abi::WATCHDOG_MS`], it starts the chip again.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct Fed(tentzhen_jh7110_watchdog::Watchdog<tentzhen_jh7110_watchdog::Mmio>);
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl Fed {
+    /// Starts the watchdog, and feeds it at once, so that its count is the one given here
+    /// whatever it counted from before.
+    ///
+    /// # Safety
+    ///
+    /// The description maps the watchdog's first page at `at`, uncached, to be read and written,
+    /// for the partition's life.
+    unsafe fn started(at: u64) -> Option<Self> {
+        // SAFETY: the caller's.
+        let registers = unsafe { tentzhen_jh7110_watchdog::Mmio::new(at as *mut u8) };
+        let count = tentzhen_jh7110_watchdog::counts(abi::WATCHDOG_MS);
+        let mut fed = Self(tentzhen_jh7110_watchdog::Watchdog::start(registers, count));
+        fed.feed();
+        Some(fed)
+    }
+
+    fn feed(&mut self) {
+        self.0.feed();
+    }
+}
+
+/// QEMU's machine has no such watchdog, and no description for it gives a guard that role: there
+/// is none of these.
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+enum Fed {}
+
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+impl Fed {
+    /// # Safety
+    ///
+    /// None to keep: nothing is reached.
+    unsafe fn started(_: u64) -> Option<Self> {
+        None
+    }
+
+    fn feed(&mut self) {
+        match *self {}
     }
 }
 
@@ -428,7 +495,11 @@ fn guard_pages(page: u64) -> GuardPages<Pages> {
     }
 }
 
-fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
+/// The guard. With `fed`, it has started the chip's watchdog, and feeds it at the end of each of
+/// its turns: a guard that takes no more turns feeds it no more. That one is for a trial alone,
+/// and stops for good on purpose at the end of the turn in which a run has begun, having fed the
+/// watchdog a last time.
+fn guard(page: u64, clock: u64, mut stack: Stack, mut fed: Option<Fed>) -> ! {
     // SAFETY: the description maps the clock's registers here, to be read, and on the board to be
     // written too, in this partition alone.
     let mut rounds = Rounds::by(unsafe { Clock::started(clock) });
@@ -446,6 +517,12 @@ fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
             part.turn(now, &mut pages);
             let _ = leave(&mut diary, &part.diary);
             rounds.done();
+            if let Some(fed) = &mut fed {
+                fed.feed();
+                if falls(&part.guard.shown()) {
+                    halt()
+                }
+            }
         }
         a_while();
     }

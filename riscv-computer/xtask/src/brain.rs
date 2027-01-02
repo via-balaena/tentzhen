@@ -322,7 +322,7 @@ pub enum Eyes {
 
 /// A run, with the build tool at the terminal.
 pub struct Sitting {
-    port: Conversation,
+    pub(crate) port: Conversation,
     eyes: Eyes,
     /// The time by the eyes' clock when the run was looked at last.
     pub(crate) now: u64,
@@ -406,7 +406,7 @@ impl Sitting {
     }
 
     /// Takes what the port gave, and what the parts wrote.
-    fn look(&mut self) -> Result<()> {
+    pub(crate) fn look(&mut self) -> Result<()> {
         self.port.listen(Instant::now() + self.waits)?;
         match &mut self.eyes {
             Eyes::Memory { ram, .. } => {
@@ -486,9 +486,9 @@ impl Sitting {
         self.port.send(&[key])
     }
 
-    /// From the start to where hands press on someone, by keys alone, each on what the screen says.
-    /// A helper says yes to `cups` too, or not.
-    fn sits_down(&mut self, cups: bool) -> Result<()> {
+    /// From the start to the menu with someone on the table and every tool said to be clean, by
+    /// keys alone, each on what the screen says: the next key may begin a run.
+    pub(crate) fn lies_down(&mut self) -> Result<()> {
         self.until("every part takes turns", 10_000, Self::is_up)?;
         // The guard is to see the table empty, and then someone lies down.
         self.until("the menu", 5_000, |s| {
@@ -501,7 +501,13 @@ impl Sitting {
         }
         self.until("the tools are clean", 2_000, |s| {
             s.terminal.says("every tool is clean") && !s.terminal.says("c every tool is clean")
-        })?;
+        })
+    }
+
+    /// From the start to where hands press on someone, by keys alone, each on what the screen says.
+    /// A helper says yes to `cups` too, or not.
+    fn sits_down(&mut self, cups: bool) -> Result<()> {
+        self.lies_down()?;
         if cups {
             self.pass(700)?;
             self.key(CUPS)?;

@@ -1067,6 +1067,33 @@ fn the_terminal_comes_to_show_the_page_and_no_turn_sends_more_than_it_may() {
     assert!(rows[12..].iter().all(|row| row.starts_with("app|")));
 }
 
+/// A guard that is to stop for good in a trial does so in the round in which a key begins a run,
+/// and in none before, however long the machine has been ready. A key that begins nothing, with
+/// no machine there, stops no guard; and a run that is over leaves it going.
+#[test]
+fn a_guard_that_is_to_stop_for_good_stops_when_a_run_begins_and_not_before() {
+    use crate::stands::falls;
+    let mut world = ready(0);
+    for _ in 0..rounds(2_000) {
+        world.round(&[]);
+        assert!(!falls(&world.shown));
+    }
+    world.round(&[ENTER]);
+    assert!(falls(&world.shown));
+    assert_eq!(world.shown.place, Place::Live);
+    // A key ends the run, and then nothing is live.
+    go(&mut world, 200);
+    world.round(&[Ok(b' ')]);
+    go(&mut world, 200);
+    assert!(!falls(&world.shown) && world.shown.why == Some(Why::Key));
+
+    let mut nobody = World::new(7);
+    go(&mut nobody, QUIET + 200);
+    nobody.round(&[ENTER]);
+    go(&mut nobody, 200);
+    assert!(!falls(&nobody.shown) && nobody.shown.place == Place::Nobody);
+}
+
 /// A part that is to stand still in a trial does so once in a run, when it finds the carriage far
 /// from the middle of its rail after it has found it near, for two seconds from that turn, and
 /// goes on after. Which part is by how many runs have begun: the panel in the first ten, the guard

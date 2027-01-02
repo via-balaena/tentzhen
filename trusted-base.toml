@@ -179,8 +179,10 @@ the pump guard's stage 1 partitions, for QEMU and for the board \
 the reader of QEMU's clock that its pump side uses there (goldfish-rtc), and three of the \
 brain's parts at once, the clock its pump side \
 makes of the board's timer, which has counted there (jh7110-timer), and which the brain's guard \
-starts there and two of its other parts read, the pump side's \
-own code, \
+starts there and two of its other parts read, the driver by which one brain's guard starts the \
+chip's watchdog and feeds it, written from the chip maker's two drivers and run on no chip \
+(jh7110-watchdog; docs/massage-table.md, "A table with no controllers, step by step"), the pump \
+side's own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
 file), step 4's partitions (riscv-computer/step4), a console and its two clients, with what they \
@@ -205,6 +207,7 @@ code = [
     "riscv-computer/guard1/src/main.rs",
     "riscv-computer/goldfish-rtc/src/lib.rs",
     "riscv-computer/jh7110-timer/src/lib.rs",
+    "riscv-computer/jh7110-watchdog/src/lib.rs",
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
     "firmware/pump-guard/src/lib.rs",
@@ -214,7 +217,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 5101
+lines = 5206
 
 [[entry]]
 id = "nine-p-layout"
@@ -285,7 +288,8 @@ The brain's own trusted parts, ours, which nothing proves (firmware/menu; docs/m
 files for the three kinds of machine it can move, and what it keeps for one that touches people; \
 the panel, with what each key does; the screen; the panel and the guard with the pages each \
 shares, as each runs in a partition of its own; the guard's end of a serial line to the machine \
-(cable.rs); when a panel or a guard stands still on purpose, in one trial's brain and no other \
+(cable.rs); when a panel or a guard stands still on purpose, in one trial's brain and no other, \
+and when a guard stops for good on purpose, in another trial's \
 (stands.rs); and how a thing is written in a page and read \
 from one that another part, which may be hostile, wrote (firmware/pages). Tests hold their rules, \
 with all the parts in one program on a computer, where nothing keeps the parts apart. That is \
@@ -304,7 +308,7 @@ code = [
     "firmware/menu/src/screen.rs",
     "firmware/pages/src/lib.rs",
 ]
-lines = 2154
+lines = 2157
 
 [[entry]]
 id = "pretend-machines"
@@ -514,7 +518,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2778
+lines = 2801
 
 [[entry]]
 id = "riscv-computer-build"
@@ -583,6 +587,12 @@ pulses ended, and stops it and puts every word back if anything goes wrong while
 answers (tested against that pretend board, with a watchdog that does what the chip maker's \
 drivers say; it has not run on the board: docs/massage-table.md, "A table with no controllers, \
 step by step") (stop.rs), \
+and from the same prompt has the watchdog given its clocks and taken out of reset, starts the \
+brain whose guard feeds it, works that brain by its screen to where a key begins a run, and \
+holds what the meter tells of the pulses before that key, at which that guard stops, and of when \
+they ended after it (tested against that pretend board with the brain's own parts on it, whose \
+guard feeds the pretend watchdog through the brain's own driver; it has not run on the board: \
+the same section) (watched.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
 line's mark, and holds each client's lines to its name and what the description's view of the \
 console is to give it, on QEMU and, for step 4, over the board's \
@@ -624,9 +634,10 @@ code = [
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/usage.rs",
+    "riscv-computer/xtask/src/watched.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 9093
+lines = 9412
 
 [[entry]]
 id = "board-firmware"
@@ -747,6 +758,6 @@ code = [
 ]
 
 [count]
-unproved = 28828
+unproved = 29278
 proved = 457
 proof = 2445

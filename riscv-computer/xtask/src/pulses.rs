@@ -131,22 +131,31 @@ impl Meter {
     /// Reports that it had told before are passed over, up to its name, [`PASSED_OVER`] at the
     /// most.
     pub(crate) fn begin(&mut self) -> Result<()> {
+        self.begin_past(PASSED_OVER).map(|_| ())
+    }
+
+    /// [`Meter::begin`] for a meter that was left unread for a while: the reports that it had
+    /// told before, which are given and not passed over, may be `most`.
+    pub(crate) fn begin_past(&mut self, most: usize) -> Result<Vec<Report>> {
         self.port.send(b"\n")?;
-        let name = hello();
-        for _ in 0..=PASSED_OVER {
+        let (name, mut passed) = (hello(), Vec::new());
+        while passed.len() <= most {
             let line = self.line()?;
             if line == name.as_str() {
-                return Ok(());
+                return Ok(passed);
             }
-            if Report::read(&line).is_none() {
-                return Err(format!(
-                    "the meter was asked to begin again and told {line:?}"
-                ));
+            match Report::read(&line) {
+                Some(report) => passed.push(report),
+                None => {
+                    return Err(format!(
+                        "the meter was asked to begin again and told {line:?}"
+                    ));
+                }
             }
         }
         Err(format!(
-            "the meter was asked to begin again, and told more than {PASSED_OVER} reports and \
-             not its name"
+            "the meter was asked to begin again, and told more than {most} reports and not its \
+             name"
         ))
     }
 

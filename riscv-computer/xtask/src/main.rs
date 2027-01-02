@@ -26,6 +26,7 @@ fn main() -> ExitCode {
         Some("brain-reached") => System::BrainReached,
         Some("brain-line") => System::BrainOnALine,
         Some("brain-line-stands") => System::BrainOnALineStands,
+        Some("brain-watched") => System::BrainWatched,
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
@@ -222,6 +223,16 @@ fn main() -> ExitCode {
             (Some(board), Some(meter)) => {
                 let [board, meter] = [&board, &meter].map(std::path::Path::new);
                 xtask::stop::board(board, meter).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
+        "board-watched" => match (args.next(), args.next()) {
+            (Some(board), Some(meter)) => {
+                let [board, meter] = [&board, &meter].map(std::path::Path::new);
+                xtask::watched::board(board, meter).map(|lines| print(&lines))
             }
             _ => {
                 eprintln!("{USAGE}");

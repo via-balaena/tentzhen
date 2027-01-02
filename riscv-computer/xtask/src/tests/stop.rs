@@ -88,13 +88,13 @@ const READY: [(u64, u32); 3] = [
 /// line. The pretend's time goes faster than the tool's, so a tool that is slow to be run for a
 /// moment looks at the clock later than it would have. What it is to find is then worked out
 /// here from the looks that it did take, to the number.
-struct Kept<'a> {
+pub(super) struct Kept<'a> {
     both: &'a Both,
     looks: Vec<Duration>,
 }
 
 impl<'a> Kept<'a> {
-    fn by(both: &'a Both) -> Self {
+    pub(super) fn by(both: &'a Both) -> Self {
         Self {
             both,
             looks: both.clock.looks.lock().unwrap().clone(),
@@ -102,13 +102,13 @@ impl<'a> Kept<'a> {
     }
 
     /// The tool's last look at the clock by `at`.
-    fn before(&self, at: Duration) -> Duration {
+    pub(super) fn before(&self, at: Duration) -> Duration {
         let look = self.looks.iter().rfind(|look| **look <= at);
         *look.unwrap_or_else(|| panic!("no look by {at:?}"))
     }
 
     /// Its first look from `at` on.
-    fn after(&self, at: Duration) -> Duration {
+    pub(super) fn after(&self, at: Duration) -> Duration {
         let look = self.looks.iter().find(|look| **look >= at);
         *look.unwrap_or_else(|| panic!("no look from {at:?} on"))
     }
@@ -142,12 +142,18 @@ impl<'a> Kept<'a> {
         apart.as_millis() as u64
     }
 
-    /// How long after the last feed the pulses ended, in milliseconds, the least and the most.
-    /// The least is by the stretches with two pulses that the meter told of once it had begun
-    /// again for the last time. The most is from the look before the last four writes, which
-    /// are the last feed, to the look after the first report with a stretch without two, less
-    /// all such stretches of that report but one.
+    /// How long after the last feed the pulses ended, in milliseconds, the least and the most
+    /// ([`Kept::ended_since`]): from the look before the last four writes, which are the last
+    /// feed.
     fn ended(&self) -> (u64, u64) {
+        self.ended_since(self.both.wrote_at[self.both.wrote_at.len() - FEED.len()])
+    }
+
+    /// How long after `since` the pulses ended, in milliseconds, the least and the most. The
+    /// least is by the stretches with two pulses that the meter told of once it had begun again
+    /// for the last time. The most is from the look before `since` to the look after the first
+    /// report with a stretch without two, less all such stretches of that report but one.
+    pub(super) fn ended_since(&self, since: Duration) -> (u64, u64) {
         let (told, name) = (&self.both.told, hello());
         let begun = told.iter().rposition(|(_, line)| line == name.as_str());
         let (mut pulsing, mut first) = (0, None);
@@ -160,8 +166,7 @@ impl<'a> Kept<'a> {
             }
         }
         let (at, silent) = first.unwrap();
-        let fed = self.both.wrote_at[self.both.wrote_at.len() - FEED.len()];
-        let took = self.after(at) - self.before(fed);
+        let took = self.after(at) - self.before(since);
         (
             (pulsing - 1) * 8,
             took.as_millis() as u64 + 1 - (silent - 1) * 8,

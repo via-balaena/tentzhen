@@ -1,0 +1,20 @@
+# What the policy of the brain whose guard feeds the chip's watchdog adds to the board's
+# (brain-star64-policy.toml), after which it is read, the two as one file
+# (`policy::BRAIN_WATCHED_STAR64`, in system/src/policy.rs): the watchdog's page, which the guard
+# alone reads and writes (docs/massage-table.md, "A table with no controllers, step by step").
+#
+# Not fed in time, the watchdog starts the whole chip again. So a part that may write it may end
+# every other part's run, and may keep the chip from being started again when the guard runs no
+# more. Here that part is the guard, which every run rests on already.
+
+# The watchdog's page: the first page of the chip's watchdog, which holds every register its driver
+# reads or writes, its lock among them.
+[[label]]
+name = "watchdog"
+objects = ["watchdog"]
+devices = ["/soc/wdog@13070000"]
+
+[[allow]]
+from = "guard"
+to = "watchdog"
+auth = ["Read", "Write"]
