@@ -175,8 +175,8 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            still runs after it: the board is to be reset before the meter loses its power
   pulse-watch <the meter's serial port> <seconds>
            with the Pico 2 W that runs pico/pulse-meter on that port: take what it tells of the
-           pulses on its pin for so many seconds, and print how steady they were. It asks the
-           meter alone, and loads nothing
+           pulses on its pin for so many seconds, and print how steady they were and how many
+           times the pin rose. It asks the meter alone, and loads nothing
   board-brain <serial port>
            with the brain's image, as board brain last built it, in the board's RAM at
            0xa0000000 and U-Boot at its prompt: start it, and work it by keys and its screen, for

@@ -3532,11 +3532,14 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
     }
 
     /// The pulse meter keeps the radio off ([`radio_is_off_first_in`]), and drives no other pin:
-    /// the one it reads is taken as an input that is pulled high. Its ports are the line
-    /// adapter's, and its linker's script is the adapter's, unchanged. Its unsafe code is the
-    /// attribute that places what the boot ROM reads. Its text is held whole, so nothing can be
-    /// put beside what is read here. Not seen here: what the chip's library does with a pin by
-    /// itself, nor that it enables no interrupt.
+    /// the one it reads is pulled high and given to one of the chip's pulse blocks, which was
+    /// set to count that pin's rises before, and the pin's own switch is set never to drive
+    /// straight after, before the count begins. Its ports are the line adapter's, and its
+    /// linker's script is the adapter's, unchanged. Its unsafe code is the attribute that places
+    /// what the boot ROM reads. Its text is held whole, so nothing can be put beside what is
+    /// read here. Not seen here: what the chip's library does with a pin by itself, what the
+    /// chip's block does with its pin, which the chip's datasheet says, nor that it enables no
+    /// interrupt.
     #[test]
     fn the_pulse_meter_has_no_radio_in_it() {
         depend_on_these_alone([
@@ -3569,34 +3572,55 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
                 "firmware/line-adapter/src/ports.rs",
             ],
         );
-        let whole = " #![no_std] #![no_main]  use embedded_hal::digital::{InputPin, PinState}; use rp235x_hal as hal; use tentzhen_line_adapter::{PIECE, Usb, ports::Ports}; use tentzhen_pulse_meter::{Chip, Meter, Port};  use hal::gpio::bank0::Gpio5; use hal::gpio::{FunctionSioInput, Pin, PullUp}; use usb_device::bus::UsbBusAllocator;  #[unsafe(link_section = \".start_block\")] #[used] static IMAGE: hal::block::ImageDef = hal::block::ImageDef::secure_exe();  const CRYSTAL: u32 = 12_000_000;  #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop { core::hint::spin_loop(); } }  struct Watched { timer: hal::Timer<hal::timer::CopyableTimer0>, pin: Pin<Gpio5, FunctionSioInput, PullUp>, }  impl Chip for Watched { fn now(&mut self) -> u32 { self.timer.get_counter_low() }  fn high(&mut self) -> bool { self.pin.is_high().unwrap_or(false) } }  struct To<'a, U: Usb>(&'a mut U);  impl<U: Usb> Port for To<'_, U> { fn open(&self) -> bool { self.0.open() }  fn asked(&mut self) -> bool { self.0.take(&mut [0; PIECE]) > 0 }  fn give(&mut self, bytes: &[u8]) -> usize { self.0.give(bytes) } }  #[hal::entry] fn main() -> ! { let mut chip = hal::pac::Peripherals::take().unwrap(); let sio = hal::Sio::new(chip.SIO); let pins = hal::gpio::Pins::new( chip.IO_BANK0, chip.PADS_BANK0, sio.gpio_bank0, &mut chip.RESETS, ); let _radio = pins.gpio23.into_push_pull_output_in_state(PinState::Low);  let mut watchdog = hal::Watchdog::new(chip.WATCHDOG); let clocks = hal::clocks::init_clocks_and_plls( CRYSTAL, chip.XOSC, chip.CLOCKS, chip.PLL_SYS, chip.PLL_USB, &mut chip.RESETS, &mut watchdog, ) .ok() .unwrap(); let mut watched = Watched { timer: hal::Timer::new_timer0(chip.TIMER0, &mut chip.RESETS, &clocks), pin: pins.gpio5.reconfigure(), };  let bus = UsbBusAllocator::new(hal::usb::UsbBus::new( chip.USB, chip.USB_DPRAM, clocks.usb_clock, true, &mut chip.RESETS, )); let mut ports = Ports::named(&bus, \"Tentzhen pulse meter\").ok().unwrap();  let mut meter = Meter::default(); loop { ports.poll(); meter.turn(&mut watched, &mut To(&mut ports.line)); } }";
+        let whole = " #![no_std] #![no_main]  use embedded_hal::digital::{InputPin, PinState}; use rp235x_hal as hal; use tentzhen_line_adapter::{PIECE, Usb, ports::Ports}; use tentzhen_pulse_meter::{Chip, Meter, Port};  use hal::gpio::bank0::Gpio5; use hal::gpio::{FunctionPwm, OutputEnableOverride, Pin, PullUp}; use hal::pwm::{CountRisingEdge, Pwm2, Slice, Slices}; use usb_device::bus::UsbBusAllocator;  #[unsafe(link_section = \".start_block\")] #[used] static IMAGE: hal::block::ImageDef = hal::block::ImageDef::secure_exe();  const CRYSTAL: u32 = 12_000_000;  #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop { core::hint::spin_loop(); } }  struct Watched { timer: hal::Timer<hal::timer::CopyableTimer0>, pin: Pin<Gpio5, FunctionPwm, PullUp>, counter: Slice<Pwm2, CountRisingEdge>, }  impl Chip for Watched { fn now(&mut self) -> u32 { self.timer.get_counter_low() }  fn high(&mut self) -> bool { self.pin.as_input().is_high().unwrap_or(false) }  fn rises(&mut self) -> u16 { self.counter.get_counter() } }  struct To<'a, U: Usb>(&'a mut U);  impl<U: Usb> Port for To<'_, U> { fn open(&self) -> bool { self.0.open() }  fn asked(&mut self) -> bool { self.0.take(&mut [0; PIECE]) > 0 }  fn give(&mut self, bytes: &[u8]) -> usize { self.0.give(bytes) } }  #[hal::entry] fn main() -> ! { let mut chip = hal::pac::Peripherals::take().unwrap(); let sio = hal::Sio::new(chip.SIO); let pins = hal::gpio::Pins::new( chip.IO_BANK0, chip.PADS_BANK0, sio.gpio_bank0, &mut chip.RESETS, ); let _radio = pins.gpio23.into_push_pull_output_in_state(PinState::Low);  let mut watchdog = hal::Watchdog::new(chip.WATCHDOG); let clocks = hal::clocks::init_clocks_and_plls( CRYSTAL, chip.XOSC, chip.CLOCKS, chip.PLL_SYS, chip.PLL_USB, &mut chip.RESETS, &mut watchdog, ) .ok() .unwrap(); let mut counter = Slices::new(chip.PWM, &mut chip.RESETS) .pwm2 .into_mode::<CountRisingEdge>(); counter.set_div_int(1); counter.set_div_frac(0); counter.set_top(u16::MAX); let mut pin = counter.input_from(pins.gpio5.into_pull_type::<PullUp>()); pin.set_output_enable_override(OutputEnableOverride::Disable); counter.enable(); let mut watched = Watched { timer: hal::Timer::new_timer0(chip.TIMER0, &mut chip.RESETS, &clocks), pin, counter, };  let bus = UsbBusAllocator::new(hal::usb::UsbBus::new( chip.USB, chip.USB_DPRAM, clocks.usb_clock, true, &mut chip.RESETS, )); let mut ports = Ports::named(&bus, \"Tentzhen pulse meter\").ok().unwrap();  let mut meter = Meter::default(); loop { ports.poll(); meter.turn(&mut watched, &mut To(&mut ports.line)); } }";
         assert_eq!(main, whole);
         assert_eq!(main.to_lowercase().matches("radio").count(), 1);
         // Where the pin's type is from, twice over, and where it is kept; the kinds of pin; the
         // pins' type; the chip's half of them; the radio's switch; and the pin that is read.
         assert_eq!(main.to_lowercase().matches("gpio").count(), 8);
-        // One pin is made to drive, the radio's, and one is taken to be read.
-        assert_eq!(main.matches("into_").count(), 1);
-        assert_eq!(main.matches("pin: pins.gpio5.reconfigure(), };").count(), 1);
-        assert_eq!(
-            main.matches("pin: Pin<Gpio5, FunctionSioInput, PullUp>, }")
-                .count(),
-            1
-        );
-        for none in [
-            "output",
-            "set_high",
-            "set_low",
-            "toggle",
-            "uart",
-            "pwm",
-            "steal",
-            "interrupt",
-            "enable",
+        // One pin is made to drive, the radio's. The pulse block is set to count rises, and
+        // the pin that is read is pulled high.
+        assert_eq!(main.matches("into_").count(), 3);
+        // In this order: the block is set to count its pin's rises, by ones and all the way
+        // round; it is given its one pin, pulled high; that pin's own switch is set never to
+        // drive, which giving it to the block had set back; and the count begins.
+        let counts = "let mut counter = Slices::new(chip.PWM, &mut chip.RESETS) .pwm2 \
+                      .into_mode::<CountRisingEdge>(); counter.set_div_int(1); \
+                      counter.set_div_frac(0); counter.set_top(u16::MAX); let mut pin = \
+                      counter.input_from(pins.gpio5.into_pull_type::<PullUp>()); \
+                      pin.set_output_enable_override(OutputEnableOverride::Disable); \
+                      counter.enable();";
+        for once in [
+            counts,
+            "pin: Pin<Gpio5, FunctionPwm, PullUp>, counter: Slice<Pwm2, CountRisingEdge>, }",
+            "fn high(&mut self) -> bool { self.pin.as_input().is_high().unwrap_or(false) }",
+            "fn rises(&mut self) -> u16 { self.counter.get_counter() }",
         ] {
-            let found = main.to_lowercase().matches(none).count();
-            // The radio's switch is the one output.
-            assert_eq!(found, usize::from(none == "output"), "{none}");
+            assert_eq!(main.matches(once).count(), 1, "{once}");
+        }
+        for (name, times) in [
+            // The radio's switch is the one output. The other three are the setting that keeps
+            // the read pin from driving: where it is from, what sets it, and what it is set to.
+            ("output", 4),
+            // Those three, and what begins the count.
+            ("enable", 4),
+            // The pulse block: the kind of pin that is its own, where that is from and in the
+            // read pin's type; where its types are from, twice over; in the count's type; and
+            // where it is taken from the chip, twice over.
+            ("pwm", 7),
+            ("set_high", 0),
+            ("set_low", 0),
+            ("toggle", 0),
+            ("uart", 0),
+            ("steal", 0),
+            ("interrupt", 0),
+            ("irq", 0),
+            ("output_to", 0),
+            ("channel", 0),
+            ("duty", 0),
+        ] {
+            let found = main.to_lowercase().matches(name).count();
+            assert_eq!(found, times, "{name}");
         }
         assert_eq!(main.matches("unsafe").count(), 1);
         assert_eq!(

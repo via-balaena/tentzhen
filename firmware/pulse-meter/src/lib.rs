@@ -10,6 +10,10 @@
 //! clock: a rise is timed to the microsecond it was found in, so a time between two rises is
 //! within one microsecond of what the meter gives, and no nearer.
 //!
+//! Besides the times it tells how many times the pin rose, by a count of the chip's own that
+//! misses none, whether the pin was being watched or not: each report has how many there were
+//! from when the meter last began to that report's end.
+//!
 //! Anything the computer sends begins the reports again: the line that is being told is told
 //! to its end, then the name, and then a report that is the first, of stretches that all began
 //! after that. So a computer that changes what is on the pin can have a report that is wholly of
@@ -30,9 +34,9 @@ pub const WINDOWS: u32 = 100;
 /// microseconds or more under it, three, two, one, the same, and so on up to four or more over.
 pub const PLACES: usize = 9;
 /// The longest line it tells, in bytes.
-pub const LINE: usize = 192;
+pub const LINE: usize = 224;
 /// What it tells first of a port that was opened, with its two numbers after it.
-pub const NAME: &str = "tentzhen pulse meter 1";
+pub const NAME: &str = "tentzhen pulse meter 2";
 
 /// The chip's clock and the pin.
 pub trait Chip {
@@ -40,6 +44,10 @@ pub trait Chip {
     fn now(&mut self) -> u32;
     /// Whether the pin reads high.
     fn high(&mut self) -> bool;
+    /// How many times the pin has risen, by a count of the chip's own that misses none. It goes
+    /// round at 65,536, so it is to be asked before the pin has risen that often again: the meter
+    /// asks each turn.
+    fn rises(&mut self) -> u16;
 }
 
 /// The computer's end.
@@ -71,6 +79,9 @@ pub struct Report {
     pub silent: u32,
     /// Whether the pin read high at the end.
     pub high: bool,
+    /// How many times the pin rose from when the meter last began to the end of this report, by
+    /// the chip's own count, watched or not.
+    pub rises: u64,
 }
 
 impl Report {
@@ -99,12 +110,13 @@ impl Report {
             by,
             silent,
             high,
+            rises,
         } = self;
         let _ = write!(text, "p {number} {times} {first} {least} {most} {sum}");
         for count in by {
             let _ = write!(text, " {count}");
         }
-        let _ = writeln!(text, " {silent} {}", if *high { 'h' } else { 'l' });
+        let _ = writeln!(text, " {silent} {} {rises}", if *high { 'h' } else { 'l' });
         text
     }
 
@@ -134,6 +146,7 @@ impl Report {
             "l" => false,
             _ => return None,
         };
+        report.rises = words.next()?.parse().ok()?;
         let whole = words.next().is_none() && report.by.iter().sum::<u32>() == report.times;
         (whole && report.line().as_str() == line).then_some(report)
     }
@@ -190,6 +203,10 @@ pub struct Meter {
     report: Report,
     /// The stretches of the report so far.
     windows: u32,
+    /// The pin's rises since it last began, and what the chip's count read when they were last
+    /// added up.
+    rises: u64,
+    counted: u16,
 }
 
 impl Meter {
@@ -202,6 +219,7 @@ impl Meter {
             *self = Self::default();
             return;
         }
+        self.count(chip);
         self.again |= port.asked();
         if self.told < self.tells.count {
             self.told += port.give(&self.tells.bytes[self.told..self.tells.count]);
@@ -210,14 +228,17 @@ impl Meter {
         if self.again || !self.named {
             *self = Self {
                 named: true,
+                counted: self.counted,
                 ..Self::default()
             };
             self.tell(hello());
             return;
         }
         let (times, high) = watch(chip, &mut self.report);
+        self.count(chip);
         self.report.silent += u32::from(times == 0);
         self.report.high = high;
+        self.report.rises = self.rises;
         self.windows += 1;
         if self.windows == WINDOWS {
             self.tell(self.report.line());
@@ -227,6 +248,13 @@ impl Meter {
                 ..Report::default()
             };
         }
+    }
+
+    /// Adds the rises that the chip has counted since this was last done.
+    fn count(&mut self, chip: &mut impl Chip) {
+        let now = chip.rises();
+        self.rises += u64::from(now.wrapping_sub(self.counted));
+        self.counted = now;
     }
 
     fn tell(&mut self, text: Text) {

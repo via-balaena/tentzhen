@@ -6,6 +6,12 @@
 //! |---|---|
 //! | GP5 | in: the pulses. It is pulled high, so with no wire on it it reads high and still |
 //!
+//! The pin's rises are counted by the chip itself, besides: GP5 is the second pin of one of the
+//! chip's own pulse blocks, which is set to count once for each rise on that pin, and then takes
+//! the pin as an input (RP2350 datasheet, build-date 2026-11-19, 12.5.2.5). The pin's own switch
+//! is set never to drive, whatever that block does. The count is the chip's, of what its pin
+//! takes for a rise: it can't tell a pulse from noise on the wire.
+//!
 //! It drives no pin but the one that keeps the radio off. The computer finds the line adapter's
 //! two serial ports under another name. The first tells what the meter found, and begins again
 //! when it is sent anything. The second is not read.
@@ -19,7 +25,8 @@ use tentzhen_line_adapter::{PIECE, Usb, ports::Ports};
 use tentzhen_pulse_meter::{Chip, Meter, Port};
 
 use hal::gpio::bank0::Gpio5;
-use hal::gpio::{FunctionSioInput, Pin, PullUp};
+use hal::gpio::{FunctionPwm, OutputEnableOverride, Pin, PullUp};
+use hal::pwm::{CountRisingEdge, Pwm2, Slice, Slices};
 use usb_device::bus::UsbBusAllocator;
 
 /// What the boot ROM reads to know that this is a program, and for which cores.
@@ -38,10 +45,12 @@ fn panic(_: &core::panic::PanicInfo) -> ! {
     }
 }
 
-/// The clock, which counts the crystal's microseconds, and the pin.
+/// The clock, which counts the crystal's microseconds, the pin, and the chip's count of the
+/// pin's rises.
 struct Watched {
     timer: hal::Timer<hal::timer::CopyableTimer0>,
-    pin: Pin<Gpio5, FunctionSioInput, PullUp>,
+    pin: Pin<Gpio5, FunctionPwm, PullUp>,
+    counter: Slice<Pwm2, CountRisingEdge>,
 }
 
 impl Chip for Watched {
@@ -50,7 +59,11 @@ impl Chip for Watched {
     }
 
     fn high(&mut self) -> bool {
-        self.pin.is_high().unwrap_or(false)
+        self.pin.as_input().is_high().unwrap_or(false)
+    }
+
+    fn rises(&mut self) -> u16 {
+        self.counter.get_counter()
     }
 }
 
@@ -97,9 +110,23 @@ fn main() -> ! {
     )
     .ok()
     .unwrap();
+    // The count of the pin's rises. The block is set to count rises before the pin is its own,
+    // so it takes the pin as an input from the first. The pin's own switch is set never to drive
+    // straight after, and not before: the chip's library sets that switch back when it gives a
+    // pin to a block (`rp235x-hal` 0.4.0, `gpio/pin.rs`, `set_function`). The count begins last.
+    let mut counter = Slices::new(chip.PWM, &mut chip.RESETS)
+        .pwm2
+        .into_mode::<CountRisingEdge>();
+    counter.set_div_int(1);
+    counter.set_div_frac(0);
+    counter.set_top(u16::MAX);
+    let mut pin = counter.input_from(pins.gpio5.into_pull_type::<PullUp>());
+    pin.set_output_enable_override(OutputEnableOverride::Disable);
+    counter.enable();
     let mut watched = Watched {
         timer: hal::Timer::new_timer0(chip.TIMER0, &mut chip.RESETS, &clocks),
-        pin: pins.gpio5.reconfigure(),
+        pin,
+        counter,
     };
 
     let bus = UsbBusAllocator::new(hal::usb::UsbBus::new(

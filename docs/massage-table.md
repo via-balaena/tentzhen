@@ -746,26 +746,28 @@ no pin but the radio's switch, which it holds low (`pico/pulse-meter`;
 time from one rise of the pin to the next by the chip's count of microseconds, in stretches of 8 ms,
 and every hundred stretches tells how many it took, the least, the most and the sum
 (`firmware/pulse-meter`, `tested` on a made-up pin: `a_steady_train_is_told_as_it_is`,
-`one_long_time_among_many_is_found`). It ran on the Pico 2 W for that one run.
+`one_long_time_among_many_is_found`). It ran on the Pico 2 W for that one run, as it then was: the
+record has its program's sha256. Since then it has been given a count of every rise as well (step 3,
+below), and as it is now it has run on no chip.
 
 **What it can't show:**
 
 - A time is right to a microsecond and to how long the meter takes to look at its pin once, which is
-  not measured. What comes between two stretches is not seen
-  (`what_falls_between_two_stretches_is_not_counted`), so the pulses are not counted, and one that
-  went missing there is missed.
+  not measured. What comes between two stretches is not timed
+  (`what_falls_between_two_stretches_is_not_timed`), and in that run it was not seen at all: the
+  pulses were not counted, and one that went missing there was missed.
 - The meter's clock is its own crystal, which nothing here holds to a better one. The rate it finds
   for the block's clock is by that crystal.
 - How long the pin is high in a pulse. The meter times from one rise to the next.
-- A part of the brain setting the rate. That takes a partition that holds the block's page, which is
-  not built. It could set the rate in its own turn only: once in a round of 12 ms at the most.
-- How many pulses went out. A motor that is moved by counting its steps needs that, and nothing here
-  reads it back. Not planned.
+- A part of the brain setting the rate. That takes a partition that holds the block's page: step 2,
+  below. It could set the rate in its own turn only: once in a round of 12 ms at the most.
+- How many pulses went out. A motor that is moved by counting its steps needs that, and nothing in
+  that run read it back: step 3, below.
 - The rest of a table with no controllers: what the brain's pins do on a motor's driver before the
   brain has started, a wire for each motor through the plug, a reader for the sensors that give a
   voltage (a search of the chip's datasheet for a converter that reads one on a pin found none), and
-  letting go in order once the brain is pulled out ("Letting go"). None is planned. The controllers
-  above stay the plan until Jon says otherwise.
+  letting go in order once the brain is pulled out ("Letting go"). What of these is being tried is
+  in the steps below. The controllers above stay the plan until Jon says otherwise.
 
 **What already exists.** For the block, Linux's driver above. None in Rust was looked for: the tool
 has U-Boot write the block's four words. For the meter, a logic analyser is the usual tool, and a
@@ -776,10 +778,10 @@ by a test, and a program that is fetched is neither.
 
 ## A table with no controllers, step by step
 
-**Begun 2027-01-02. Steps 1 and 2 are written, and `tested` on a pretend board. Nothing of them has
-run on the boards, and the other steps are not written.** Jon, that day, once the pulses had been
-measured: "can we figure all of these out in one arc?"; and then: "let's start now and everything
-can just be in one big pr".
+**Begun 2027-01-02. Steps 1 and 2 are written, and `tested` on a pretend board, and of step 3 the
+meter's half, `tested` on a made-up pin. Nothing of them has run on the boards, and the rest is not
+written.** Jon, that day, once the pulses had been measured: "can we figure all of these out in one
+arc?"; and then: "let's start now and everything can just be in one big pr".
 
 The controllers above stay the plan until Jon says otherwise. These steps find out what a table
 without them would rest on, one measurement at a time, so that the choice is made on what was seen.
@@ -792,7 +794,7 @@ through the plug is a matter of the plug, and is not a step here.
 |---|---|---|---|
 | 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | both halves are written and `tested` on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. Neither has run on the boards |
 | 2 | A part of the brain sets the pulses' rate | a partition that holds the pulse block's page | written and `tested` on a pretend board: the driver, the system, and its trial. It has not run on the boards |
-| 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | not written |
+| 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | the meter's half is written and `tested` on a made-up pin: it counts every rise. It has run on no chip. The brain's half is not written |
 | 4 | What pin 35 does from the board's reset until the brain runs | the meter | not written; step 1's trial tells what the pin reads once the chip has started again |
 | later | The pulses end when the brain is pulled out of the dock | a part on the table | not chosen |
 | later | A sensor's voltage is read | a converter chip on a bus of the brain's | not chosen |
@@ -1082,13 +1084,16 @@ that the pretend stops by itself).
 - The key's way in apart from the part's own time. The least and most after each key hold both.
 - That a partition's writes do what U-Boot's did. The pretend block takes both alike.
 - What the pin does while the block stands still. The tool tells what the meter read, high or low,
-  and holds it to nothing. The maker's driver names the block's registers and the nine bits of its
-  control as the specification of an open design names them, the OpenCores PTC core, and by that
-  design's own file a control of nothing lets go of the pin (`ptc_spec.pdf` and
-  `rtl/verilog/ptc_top.v`, in the copy at `freecores/ptc` on GitHub, ab84924, read 2027-01-02;
-  nothing is taken from them). Whether the chip's block is that design inside is `unknown`. If it
-  is, nothing drives the pin while the block stands still as this driver has it, which a motor's
-  driver is not to be left with.
+  and holds it to nothing. Something drives the pin then: the pulse measurement set it to drive
+  always, whatever the block says of its output (`board-pulses`, the pin's byte in the word at
+  0x1304003c), and no part of the brain has that word. At what level is `unknown`. The maker's
+  driver names the block's registers and the nine bits of its control as the specification of an
+  open design names them, the OpenCores PTC core, and by that design's own file a block that is
+  stopped leaves its output as it was, high or low by where in a pulse the stop fell, and one that
+  is started again from a stop that left it high gives no rise in its first pulse (`ptc_spec.pdf`
+  and `rtl/verilog/ptc_top.v`, in the copy at `freecores/ptc` on GitHub, ab84924, read 2027-01-02;
+  nothing is taken from them). Whether the chip's block is that design inside is `unknown`, and step
+  3 is to measure both before it counts on either.
 - A line that gives late what the brain wrote. The pretend's line gives it at once, so no test
   notices a tool that waits less for the line to go quiet than this one does, and how long this
   lab's serial adapter holds back what the board sent was not measured. The tool goes by the screen
@@ -1106,6 +1111,56 @@ it in Rust, for seL4 or for its driver framework, gave none (2027-01-02; none of
 opened). By that search's summaries there are two things near it: a newer driver for Linux, in C,
 that names the block as an OpenCores design which StarFive's chips use, and a layer for pulse
 drivers in Rust in Linux, with a driver for another maker's chip.
+
+**Step 3: how many pulses went out. The meter's half**, written 2027-01-02 and `tested` on a made-up
+pin. It has run on no chip. To say whether the brain's count of its own pulses is right, something
+else has to count them, and the meter did not: between two stretches it looks after its USB, and a
+pulse that came then was not seen ("What it can't show", above). Now the meter's chip counts them by
+itself:
+
+- **The chip's own counter.** GP5 is the second pin of one of the RP2350's pulse blocks, and one of
+  such a block's modes is "Count once with each rising edge detected on the B pin", in which "the B
+  pin becomes an input" (RP2350 datasheet, build-date 2026-11-19, 12.5.2.5, read 2027-01-02). The
+  program sets the block to that, gives it the pin, sets the pin's own switch never to drive, and
+  begins the count, in that order (`pico/pulse-meter/src/main.rs`, held word for word by
+  `the_pulse_meter_has_no_radio_in_it`). The switch is set after the pin is given, because the
+  chip's library sets it back when it gives a pin to a block (`rp235x-hal` 0.4.0, `src/gpio/pin.rs`,
+  `set_function`, read that day). The pin's level is read as before, for the times.
+- **A count that does not go round.** The chip's count is of 16 bits. The meter asks for it each
+  turn and adds what came since (`the_chip_s_count_may_go_round`: 150,000 rises are told as that
+  many). At the fastest rate here, some 50,000 pulses a second, the chip's count goes round in 1.3
+  s. A turn watches the pin for 8 ms, and how long the USB takes between two is not measured.
+- **What a report tells.** Each report's line ends with how many times the pin rose from when the
+  meter last began to that report's end, watched or not (`every_rise_is_counted_watched_or_not`: of
+  forty short pulses, 5 to 12 come while the pin is not looked at, and each report says forty).
+  Anything the computer sends begins the count again with the reports
+  (`what_the_computer_sends_begins_the_count_again`). The meter's first line now says `tentzhen
+  pulse meter 2`, and the build tool writes nothing with the meter that did not count
+  (`with_no_pulses_nothing_is_written`). `cargo xtask pulse-watch` prints the count of its last
+  report.
+
+**What the count can't show, and what no test here sees:**
+
+- That the chip counts as its datasheet says, and that the pin still reads once it is the block's.
+  The program's new lines have run on nothing. Its first run on the Pico tells: the count is to be
+  no less than the times between two pulses and one more for each stretch, and the pin's level is to
+  be told as before.
+- A pulse from noise. The count is of what the chip's pin takes for a rise. The datasheet asks that
+  what is counted be high, and low, for longer than one period of the chip's system clock each,
+  which the chip's library sets to 150 MHz (`rp235x-hal` 0.4.0, `PLL_SYS_150MHZ`). By the numbers
+  the brain writes, a pulse at the fastest rate here is low for half of its 20 µs and high for the
+  rest; how long the pin is high was not measured.
+- When the count begins. It begins in the meter's own turn, once the meter has taken what the
+  computer sent, and not at the moment the computer sent it. So a trial that is to count all of a
+  run's pulses begins the meter while the pin is still.
+- A pulse that comes while the meter is away, in the build tool's tests. Their pretend board counts
+  the rises that its meter's looks found, and its time stands still while the meter does not look.
+  So they show that the tool reads the count (`pulses_that_go_on_are_watched_report_by_report`), and
+  no more than that.
+
+**What already exists.** The counter is the chip's own, through its library's mode for it
+(`rp235x-hal` 0.4.0, `pwm`, `CountRisingEdge`). Nothing else was looked for: the measurement's own
+search is above.
 
 ## The simulation
 

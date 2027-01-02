@@ -206,7 +206,7 @@ pub(super) enum Wrong {
     Grounded,
     /// Something else drives the meter's pin, with pulses.
     Busy,
-    /// The meter is another: it says so, and no more.
+    /// The meter is another, the one that did not count yet: it says so, and no more.
     Other,
     /// When the low count is lowered, the count is past the new one already.
     Past,
@@ -274,6 +274,11 @@ pub(super) struct Both {
     block_writes: usize,
     /// Whether the board's pin drove against a ground.
     fought: bool,
+    /// How many times the meter's pin has risen, which the meter's chip counts by itself, and
+    /// what the pin read last. The pretend's meter is never away from its pin, so these are the
+    /// rises that its looks found.
+    pub(super) rose: u64,
+    read: Option<bool>,
     /// Whether the block has stopped for good, and how often its count was written while it ran.
     died: bool,
     again: usize,
@@ -362,6 +367,8 @@ impl Both {
             level: false,
             block_writes: 0,
             fought: false,
+            rose: 0,
+            read: None,
             died: false,
             again: 0,
             dog_load: u32::MAX,
@@ -951,7 +958,14 @@ impl Chip for Looks<'_> {
     }
 
     fn high(&mut self) -> bool {
-        self.both.pin()
+        let reads = self.both.pin();
+        self.both.rose += u64::from(reads && self.both.read == Some(false));
+        self.both.read = Some(reads);
+        reads
+    }
+
+    fn rises(&mut self) -> u16 {
+        self.both.rose as u16
     }
 }
 
@@ -1042,7 +1056,7 @@ pub(super) fn goes(
     };
     let mut program = Program::default();
     if both.wrong == Wrong::Other {
-        let other = hello().as_str().replace(" 1 ", " 2 ");
+        let other = hello().as_str().replace(" 2 ", " 1 ");
         assert_eq!(port.give(other.as_bytes()), other.len());
     }
     let (mut line, mut hangs, mut asks) = (String::new(), false, 0);
@@ -1471,6 +1485,7 @@ fn report(number: u32, times: u32) -> Report {
         by: [0, 0, 0, 1, times - 1, 0, 0, 0, 0],
         silent: 0,
         high: true,
+        rises: u64::from(number + 1) * u64::from(times + 100),
     }
 }
 
@@ -1498,7 +1513,7 @@ fn the_meter_is_held_to_its_name_and_its_reports_to_their_numbers() {
     for (lines, says) in [
         (format!("{p0}{name}{p0}{p1}"), "the meter's first line is"),
         (
-            format!("tentzhen pulse meter 1 {WINDOW} 99\n{name}{p0}{p1}"),
+            format!("tentzhen pulse meter 2 {WINDOW} 99\n{name}{p0}{p1}"),
             "the meter's first line is",
         ),
         (
@@ -1613,7 +1628,12 @@ fn pulses_that_go_on_are_watched_report_by_report() {
         last = ms;
         assert_eq!(Report::read(told).unwrap().number as usize, number);
     }
-    assert_eq!(seen.lines().len(), 3);
+    // A stretch has one rise more than it has times between two, and a rise that falls between
+    // two stretches is counted as well: there is one look between two.
+    let (times, stretches) = (u64::from(seen.all.times), 6 * u64::from(WINDOWS));
+    let counted = times + stretches..=times + 2 * stretches;
+    assert!(counted.contains(&seen.rises), "{} {times}", seen.rises);
+    assert_eq!(seen.lines().len(), 4);
 }
 
 /// Pulses that end while they are watched are told: the reports after it have stretches with no
@@ -1687,6 +1707,7 @@ fn what_a_run_found_is_said_so() {
         silent: 1,
         odd: 2,
         unsteady: 3,
+        rises: 3_200_345,
     };
     assert_eq!(
         seen.lines(),
@@ -1695,6 +1716,7 @@ fn what_a_run_found_is_said_so() {
             "3180000 times between two pulses, 50.0200 us each on average, each 49 to 51 us",
             "reports with a stretch that had no two pulses: 1; with a time 4 us or more from \
              their first: 2; with times more than 3 us apart: 3",
+            "the pin rose 3200345 times in all, by the meter's chip's own count, watched or not",
         ]
     );
     let _ = (NEVER, with_byte);

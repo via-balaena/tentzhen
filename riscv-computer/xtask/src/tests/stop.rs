@@ -274,8 +274,8 @@ fn with_no_pulses_nothing_is_written() {
     assert_eq!(both.wrote, []);
 
     let (said, both) = wrong(test, Both::left_on(Wrong::Other));
-    let other = "the meter's first line is \"tentzhen pulse meter 2 8000 100\\n\", and was to be \
-                 \"tentzhen pulse meter 1 8000 100\\n\"";
+    let other = "the meter's first line is \"tentzhen pulse meter 1 8000 100\\n\", and was to be \
+                 \"tentzhen pulse meter 2 8000 100\\n\"";
     assert_eq!(said, other);
     assert_eq!(both.wrote, []);
 }
@@ -451,7 +451,8 @@ fn pulses_that_end_while_the_watchdog_is_fed_are_said() {
     assert!(said.ends_with("; what was written is as it was"), "{said}");
     let report: Vec<&str> = said.split('"').nth(1).unwrap().split(' ').collect();
     let number = |at: usize| report[at].parse::<u32>().unwrap();
-    assert!(number(2) > 0 && number(report.len() - 2) > 0, "{said}");
+    // It has times between two pulses, and stretches without two.
+    assert!(number(2) > 0 && number(report.len() - 3) > 0, "{said}");
     assert_eq!(both.wrote[both.wrote.len() - 6..], BACK);
     assert!(as_it_was(&both) && both.restarted.is_none());
 }

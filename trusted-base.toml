@@ -456,15 +456,18 @@ program is built on, rp235x-hal, with the line adapter's two serial ports: that 
 time from one rise of its pin to the next by the chip's own count of microseconds, in stretches \
 of 8 ms, and tells how many it took, the least, the most and all together; that it drives no \
 pin but the radio's switch, which is held low from its first act; and that anything it is sent \
-begins its reports again. What falls between two stretches it does not see. How long it takes \
-to look at its pin once is not measured, and a time is right to that and a microsecond. What \
-is in pico/ ran on a Pico 2 W for one run (record 2027-01-02-vf2-pico2w-pulses)."""
+begins its reports again. What falls between two stretches it does not time. How long it takes \
+to look at its pin once is not measured, and a time is right to that and a microsecond. And that \
+it counts every rise of that pin, watched or not, by a counter of the chip's own that is set to \
+count the pin's rises and is asked each turn, before it can have gone round: the count is of \
+what the chip's pin takes for a rise. What is in pico/ ran on a Pico 2 W for one run, before it \
+counted (record 2027-01-02-vf2-pico2w-pulses). As it is now it has run on no chip."""
 code = [
     "firmware/pulse-meter/src/lib.rs",
     "pico/pulse-meter/src/main.rs",
     "pico/pulse-meter/build.rs",
 ]
-lines = 279
+lines = 309
 
 [[entry]]
 id = "touch-rules"
@@ -649,7 +652,7 @@ code = [
     "riscv-computer/xtask/src/watched.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 9851
+lines = 9857
 
 [[entry]]
 id = "board-firmware"
@@ -770,6 +773,6 @@ code = [
 ]
 
 [count]
-unproved = 29881
+unproved = 29917
 proved = 457
 proof = 2445

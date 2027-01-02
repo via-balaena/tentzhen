@@ -11,6 +11,10 @@ struct Pin {
     from: u32,
     level: Box<dyn Fn(u64) -> bool>,
     looks: u64,
+    /// How many times the pin has risen by a time, which the chip's own count has, from
+    /// whatever that count read when the script began.
+    rose: Box<dyn Fn(u64) -> u64>,
+    counted_from: u16,
 }
 
 impl Pin {
@@ -21,12 +25,30 @@ impl Pin {
             from: 0,
             level: Box::new(level),
             looks: 0,
+            rose: Box::new(|_| 0),
+            counted_from: 0,
         }
     }
 
     /// High for the first half of every `period` nanoseconds.
     fn train(period: u64) -> Self {
-        Self::new(150, move |ns| ns % period < period / 2)
+        Self {
+            rose: Box::new(move |ns| ns / period),
+            ..Self::new(150, move |ns| ns % period < period / 2)
+        }
+    }
+
+    /// Low, but for `rises` pulses of a microsecond each that begin `every` nanoseconds apart,
+    /// the first at `from`.
+    fn few(rises: u64, from: u64, every: u64) -> Self {
+        let within = move |ns: u64| ns >= from && (ns - from) / every < rises;
+        Self {
+            rose: Box::new(move |ns| match ns >= from {
+                true => ((ns - from) / every + 1).min(rises),
+                false => 0,
+            }),
+            ..Self::new(150, move |ns| within(ns) && (ns - from) % every < 1_000)
+        }
     }
 }
 
@@ -40,6 +62,10 @@ impl Chip for Pin {
     fn high(&mut self) -> bool {
         self.ns += self.step;
         (self.level)(self.ns)
+    }
+
+    fn rises(&mut self) -> u16 {
+        self.counted_from.wrapping_add((self.rose)(self.ns) as u16)
     }
 }
 
@@ -164,7 +190,7 @@ fn a_report_is_just_what_its_times_were() {
     assert_eq!(report, told);
     assert_eq!(
         report.line().as_str(),
-        "p 0 8 50 44 58 402 2 0 0 1 2 1 0 0 2 0 l\n"
+        "p 0 8 50 44 58 402 2 0 0 1 2 1 0 0 2 0 l 0\n"
     );
 }
 
@@ -200,7 +226,7 @@ fn one_long_time_among_many_is_found() {
 /// The time from the last rise of one stretch to the first of the next is no time between two
 /// pulses, however long the meter was away, and is not taken for one.
 #[test]
-fn what_falls_between_two_stretches_is_not_counted() {
+fn what_falls_between_two_stretches_is_not_timed() {
     for away in [0, 40_000, 3_000_000, 1_000_000_000] {
         let (mut pin, mut out) = (Pin::train(50_000), Out::taking(63));
         let report = told(&mut pin, &mut out, 1, away)[0];
@@ -224,7 +250,7 @@ fn a_pin_that_stands_still_is_told_as_silent() {
         };
         assert_eq!(report, none);
         let level = if high { 'h' } else { 'l' };
-        let line = format!("p 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 100 {level}\n");
+        let line = format!("p 0 0 0 0 0 0 0 0 0 0 0 0 0 0 0 100 {level} 0\n");
         assert_eq!(out.lines()[1], line);
     }
     // One rise in a stretch is no time either.
@@ -248,6 +274,7 @@ fn a_line_is_read_back_as_it_was_told() {
         by: [0, 0, 0, 0, u32::MAX, 0, 0, 0, 0],
         silent: u32::MAX,
         high: true,
+        rises: u64::MAX,
     };
     let usual = Report {
         number: 7,
@@ -259,6 +286,7 @@ fn a_line_is_read_back_as_it_was_told() {
         by: [0, 0, 0, 120, 15_600, 179, 0, 0, 1],
         silent: 0,
         high: false,
+        rises: 1_234_567,
     };
     for report in [most, usual, Report::default()] {
         let line = report.line();
@@ -270,24 +298,31 @@ fn a_line_is_read_back_as_it_was_told() {
         by: [u32::MAX; PLACES],
         ..most
     };
-    assert_eq!(longest.line().as_str().len(), 190);
-    assert!(longest.line().as_str().ends_with(" h\n"));
-    let line = "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l\n";
+    assert_eq!(longest.line().as_str().len(), 211);
+    assert!(
+        longest
+            .line()
+            .as_str()
+            .ends_with(" h 18446744073709551615\n")
+    );
+    let line = "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l 1234567\n";
     assert_eq!(usual.line().as_str(), line);
 
     let not = [
-        // Cut short, with and without its end.
-        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0\n",
-        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l",
+        // Cut short, with and without its end, and as the first meter told one.
+        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l\n",
+        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l 1234567",
         // A count that is one off, so the places don't come to the times.
-        "p 7 15900 50 49 83 795033 0 0 0 121 15600 179 0 0 1 0 l\n",
+        "p 7 15900 50 49 83 795033 0 0 0 121 15600 179 0 0 1 0 l 1234567\n",
         // A word too many, a number written another way, another letter, and the name.
-        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l l\n",
-        "p 07 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l\n",
-        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 x\n",
-        "q 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l\n",
-        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 4294967296 l\n",
-        "tentzhen pulse meter 1 8000 100\n",
+        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l 1234567 0\n",
+        "p 07 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l 1234567\n",
+        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l 01234567\n",
+        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 x 1234567\n",
+        "q 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l 1234567\n",
+        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 4294967296 l 1234567\n",
+        "p 7 15900 50 49 83 795033 0 0 0 120 15600 179 0 0 1 0 l 18446744073709551616\n",
+        "tentzhen pulse meter 2 8000 100\n",
         "",
     ];
     for line in not {
@@ -321,7 +356,7 @@ fn a_port_that_is_opened_is_told_the_name_and_then_reports_from_the_first() {
         out.open = false;
         meter.turn(&mut pin, &mut out);
     }
-    assert_eq!(hello().as_str(), "tentzhen pulse meter 1 8000 100\n");
+    assert_eq!(hello().as_str(), "tentzhen pulse meter 2 8000 100\n");
 }
 
 /// Anything the computer sends begins the reports again, wherever it falls: the line that was
@@ -431,4 +466,125 @@ fn a_stretch_is_as_long_as_it_says() {
     meter.turn(&mut pin, &mut out);
     assert_eq!(out.lines().len(), 2);
     assert_eq!((WINDOW, WINDOWS, PLACES), (8_000, 100, 9));
+}
+
+/// What each of some reports says of the rises.
+fn rises(reports: &[Report]) -> Vec<u64> {
+    reports.iter().map(|report| report.rises).collect()
+}
+
+/// Every rise is counted, by the chip's own count, whether the pin was being watched or not.
+/// Forty short pulses come while the first report's stretches go by, some of them in the time
+/// between two stretches, when the pin is not looked at: each report has forty.
+#[test]
+fn every_rise_is_counted_watched_or_not() {
+    // A turn is a stretch of 8 ms and then 2 ms away, and the pulses are 3.7 ms apart.
+    let (from, every) = (8_500_000, 3_700_000);
+    let mut pin = Pin::few(40, from, every);
+    let (mut out, mut meter) = (Out::taking(63), Meter::default());
+    // When each turn that looked at the pin began and ended, by the pin's own clock.
+    let mut watched = Vec::new();
+    while out.lines().len() < 4 || !out.got.ends_with(b"\n") {
+        let (began, looks) = (pin.ns, pin.looks);
+        meter.turn(&mut pin, &mut out);
+        if pin.looks > looks {
+            watched.push(began..=pin.ns);
+        }
+        pin.ns += 2_000_000;
+    }
+    let away = (0..40).filter(|pulse| {
+        let rose = from + pulse * every;
+        !watched.iter().any(|turn| turn.contains(&rose))
+    });
+    assert!((5..=12).contains(&away.count()));
+    assert_eq!(rises(&out.reports()), [40, 40, 40]);
+    assert!(out.lines()[1].ends_with(" l 40\n"));
+
+    // Twenty thousand a second for three reports: what each tells is what the pin's own rule
+    // gives for a moment between that report's last stretch and the telling of its line, in
+    // which at most one more pulse came.
+    let (mut pin, mut out) = (Pin::train(50_000), Out::taking(63));
+    let mut meter = Meter::default();
+    let mut rose = Vec::new();
+    while rose.len() < 3 {
+        let (lines, before) = (out.lines().len(), (pin.rose)(pin.ns));
+        meter.turn(&mut pin, &mut out);
+        pin.ns += 40_000;
+        // The turn after a report's last stretch begins to tell its line.
+        if out.lines().len() > lines && lines >= 1 {
+            rose.push(before);
+        }
+    }
+    let told: Vec<u64> = out.reports().iter().map(|report| report.rises).collect();
+    for (told, rose) in told.iter().zip(&rose) {
+        assert!(rose - 2 <= *told && told <= rose, "{told} {rose}");
+    }
+    // A report is of 100 stretches of 8 ms and the 40 us away after each, at 50 us a pulse.
+    assert!((16_000..16_200).contains(&(told[1] - told[0])), "{told:?}");
+    assert!((16_000..16_200).contains(&(told[2] - told[1])), "{told:?}");
+}
+
+/// The chip's count goes round at 65,536, and the meter's does not: with the chip's count at
+/// 65,530 when the port is opened, twenty rises are told as twenty, and 150,000 as that.
+#[test]
+fn the_chip_s_count_may_go_round() {
+    let mut pin = Pin {
+        counted_from: 65_530,
+        ..Pin::few(20, 8_500_000, 10_000_000)
+    };
+    let mut out = Out::taking(63);
+    let reports = told(&mut pin, &mut out, 2, 2_000_000);
+    assert_eq!(rises(&reports), [20, 20]);
+
+    // 150,000 pulses, 5 us apart, so that some 1,600 come in each stretch.
+    let mut pin = Pin {
+        counted_from: 65_530,
+        ..Pin::few(150_000, 1_000_000, 5_000)
+    };
+    let mut out = Out::taking(63);
+    let reports = told(&mut pin, &mut out, 2, 2_000_000);
+    assert_eq!(rises(&reports), [150_000, 150_000]);
+}
+
+/// What the computer sends begins the count again too: the rises before it are in no report
+/// after it.
+#[test]
+fn what_the_computer_sends_begins_the_count_again() {
+    // Five pulses in the first report's time, and three more 2.5 s on.
+    let first =
+        |ns: u64| (8_500_000..58_500_000).contains(&ns) && (ns - 8_500_000) % 10_000_000 < 1_000;
+    let then = |ns: u64| {
+        (2_500_000_000..2_530_000_000).contains(&ns) && (ns - 2_500_000_000) % 10_000_000 < 1_000
+    };
+    let mut pin = Pin {
+        rose: Box::new(|ns| match ns {
+            0..8_500_000 => 0,
+            8_500_000..2_500_000_000 => ((ns - 8_500_000) / 10_000_000 + 1).min(5),
+            _ => 5 + ((ns - 2_500_000_000) / 10_000_000 + 1).min(3),
+        }),
+        ..Pin::new(150, move |ns| first(ns) || then(ns))
+    };
+    let mut out = Out::taking(63);
+    let mut meter = Meter::default();
+    while out.lines().len() < 3 || !out.got.ends_with(b"\n") {
+        meter.turn(&mut pin, &mut out);
+        pin.ns += 2_000_000;
+    }
+    assert!(pin.ns < 2_400_000_000);
+    assert!(out.lines()[1].ends_with(" 5\n") && out.lines()[2].ends_with(" 5\n"));
+    out.sent = true;
+    while out.lines().len() < 6 || !out.got.ends_with(b"\n") {
+        meter.turn(&mut pin, &mut out);
+        pin.ns += 2_000_000;
+    }
+    let lines = out.lines();
+    assert_eq!(lines[3], format!("{NAME} {WINDOW} {WINDOWS}\n"));
+    assert!(
+        lines[4].starts_with("p 0 ") && lines[4].ends_with(" l 3\n"),
+        "{lines:?}"
+    );
+    assert!(
+        lines[5].starts_with("p 1 ") && lines[5].ends_with(" l 3\n"),
+        "{lines:?}"
+    );
 }
