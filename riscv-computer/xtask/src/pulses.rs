@@ -602,21 +602,22 @@ impl Watched {
 /// Has the meter begin again and takes its reports until `enough` says so of how many there are,
 /// each with when it came, in milliseconds from when the meter began again, as a line of `log`:
 /// which is written whatever comes of it.
-pub fn watched(
+pub fn told(
     meter: &mut Meter,
     mut enough: impl FnMut(usize) -> bool,
     log: &Path,
-) -> Result<Watched> {
-    let (mut told, mut text) = (Vec::<Report>::new(), String::new());
+) -> Result<Vec<(u64, Report)>> {
+    let (mut told, mut text) = (Vec::<(u64, Report)>::new(), String::new());
     let went: Result<()> = (|| {
         meter.named()?;
         meter.begin()?;
         let began = Instant::now();
         loop {
             let next = meter.report(told.len())?;
-            told.push(next);
+            let at = u64::try_from(began.elapsed().as_millis()).unwrap_or(u64::MAX);
+            told.push((at, next));
             let line = next.line();
-            let _ = write!(text, "{} {}", began.elapsed().as_millis(), line.as_str());
+            let _ = write!(text, "{at} {}", line.as_str());
             if enough(told.len()) {
                 return Ok(());
             }
@@ -624,6 +625,18 @@ pub fn watched(
     })();
     std::fs::write(log, text).map_err(|e| format!("{}: {e}", log.display()))?;
     went?;
+    Ok(told)
+}
+
+/// [`told`], and what those reports say of pulses that go on.
+pub fn watched(
+    meter: &mut Meter,
+    enough: impl FnMut(usize) -> bool,
+    log: &Path,
+) -> Result<Watched> {
+    let told: Vec<Report> = (told(meter, enough, log)?.into_iter())
+        .map(|(_, report)| report)
+        .collect();
     Watched::of(&told)
 }
 

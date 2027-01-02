@@ -183,6 +183,11 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            with the Pico 2 W that runs pico/pulse-meter on that port: take what it tells of the
            pulses on its pin for so many seconds, and print how steady they were and how many
            times the pin rose. It asks the meter alone, and loads nothing
+  pin-watch <the meter's serial port> <seconds>
+           with the same meter: take what it tells for so many seconds, whether pulses come or
+           not, and print what its pin did report by report, how many times it rose and what
+           it read at each report's end. For a pin of the board's that nothing has set, from
+           the board's reset until a brain runs. It asks the meter alone, and loads nothing
   board-brain <serial port>
            with the brain's image, as board brain last built it, in the board's RAM at
            0xa0000000 and U-Boot at its prompt: start it, and work it by keys and its screen, for
@@ -272,5 +277,6 @@ pub fn names_no_system(command: &str) -> bool {
             | "board-pulsed"
             | "board-counted"
             | "pulse-watch"
+            | "pin-watch"
     )
 }

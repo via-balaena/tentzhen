@@ -53,6 +53,7 @@ pub mod exchange;
 pub mod firmware;
 pub mod guard;
 pub mod joined;
+pub mod pin;
 pub mod ports;
 pub mod pulsed;
 pub mod pulses;

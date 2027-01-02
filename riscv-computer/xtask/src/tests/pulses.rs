@@ -1331,6 +1331,26 @@ fn watching(test: &str, both: Both, reports: usize) -> (Result<Watched>, String)
     (seen, std::fs::read_to_string(log).unwrap())
 }
 
+/// The reports of a watch of `reports` reports on `both`, each with when it came, and what was
+/// kept of them.
+pub(super) fn telling(
+    test: &str,
+    both: Both,
+    reports: usize,
+) -> (Result<Vec<(u64, Report)>>, String) {
+    let [(board, its_board), (meter, its_meter)] = [(); 2].map(|()| UnixStream::pair().unwrap());
+    let done = Arc::new(AtomicBool::new(false));
+    let over = done.clone();
+    let ends = std::thread::spawn(move || goes(both, its_board, its_meter, &over));
+    let mut meter = Meter::over(on(test, meter, "pin-watch.raw"));
+    let log = log_in(test).with_file_name("pin-watch.txt");
+    let told = pulses::told(&mut meter, |told| told >= reports, &log);
+    done.store(true, Ordering::Relaxed);
+    ends.join().unwrap();
+    drop(board);
+    (told, std::fs::read_to_string(log).unwrap())
+}
+
 /// What a run that goes right writes, in order, with the words as [`Both::new`] has them.
 fn writes() -> Vec<(u64, u32)> {
     let rate = |counts: u32| {

@@ -254,16 +254,22 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
-        "pulse-watch" => match (args.next(), args.next().map(|seconds| seconds.parse())) {
-            (Some(meter), Some(Ok(seconds))) => {
-                xtask::pulses::watch(std::path::Path::new(&meter), seconds)
-                    .map(|lines| print(&lines))
+        "pulse-watch" | "pin-watch" => {
+            match (args.next(), args.next().map(|seconds| seconds.parse())) {
+                (Some(meter), Some(Ok(seconds))) => {
+                    let meter = std::path::Path::new(&meter);
+                    let seen = match command.as_str() {
+                        "pulse-watch" => xtask::pulses::watch(meter, seconds),
+                        _ => xtask::pin::watch(meter, seconds),
+                    };
+                    seen.map(|lines| print(&lines))
+                }
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
             }
-            _ => {
-                eprintln!("{USAGE}");
-                return ExitCode::FAILURE;
-            }
-        },
+        }
         "board-brain" => match args.next() {
             Some(port) => {
                 xtask::brain::board(std::path::Path::new(&port)).map(|seen| print(&seen.lines()))

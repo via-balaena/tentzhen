@@ -778,8 +778,8 @@ by a test, and a program that is fetched is neither.
 
 ## A table with no controllers, step by step
 
-**Begun 2027-01-02. Steps 1, 2 and 3 are written, and `tested` on a pretend board and a made-up pin.
-Nothing of them has run on the boards, and step 4 is not written.** Jon, that day, once the pulses
+**Begun 2027-01-02. Steps 1 to 4 are written, and `tested` on a pretend board and a made-up pin.
+Nothing of them has run on the boards.** Jon, that day, once the pulses
 had been measured: "can we figure all of these out in one arc?"; and then: "let's start now and
 everything can just be in one big pr".
 
@@ -795,7 +795,7 @@ through the plug is a matter of the plug, and is not a step here.
 | 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | both halves are written and `tested` on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. Neither has run on the boards |
 | 2 | A part of the brain sets the pulses' rate | a partition that holds the pulse block's page | written and `tested` on a pretend board: the driver, the system, and its trial. It has not run on the boards |
 | 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | written and `tested`: the meter counts every rise, on a made-up pin; the table part counts its own pulses, against a model of the block; and the trial holds the one count to the other, on a pretend board. None of it has run on a chip |
-| 4 | What pin 35 does from the board's reset until the brain runs | the meter | not written; step 1's trial tells what the pin reads once the chip has started again |
+| 4 | What pin 35 does from the board's reset until the brain runs | the meter | written and `tested` on a pretend board: a tool that tells what the pin did, report by report. Its run is not made. Step 1's trial tells what the pin reads once the chip has started again |
 | later | The pulses end when the brain is pulled out of the dock | a part on the table | not chosen |
 | later | A sensor's voltage is read | a converter chip on a bus of the brain's | not chosen |
 
@@ -1267,6 +1267,59 @@ under and two over is told as that
 
 **What already exists.** The maker's driver, which counts nothing. No other way of counting this
 block's pulses was searched for.
+
+**Step 4: what the pin does before the brain runs**, written 2027-01-02, and `tested` on reports
+made by hand and on the pretend board. It has run on no chip. A motor's driver takes each rise of
+its step pin for a step. So what matters of a pin, from the board's reset until the brain's first
+turn, is whether it rises and at what level it stands, and the meter tells both: its chip counts
+every rise, and each report has what the pin read at its end.
+
+- **The tool** is `cargo xtask pin-watch`, with the meter's port and a number of seconds
+  (`riscv-computer/xtask/src/pin.rs`). It takes the meter's reports for so long, whether pulses come
+  or not, and prints what the pin did: the reports, one after another, in which it did not rise and
+  read the same at their ends are one line, and those in which it rose are one, with how many times
+  (`what_a_pin_did_is_told_span_by_span`). The meter's first report is what the others are counted
+  from, and what the pin did in it is not told. On the pretend board a pin that nothing has set does
+  not rise and reads high, and one with pulses on it is one line with all of its rises
+  (`a_pin_that_nothing_has_set_does_not_rise_and_reads_high`,
+  `a_pin_with_pulses_on_it_is_one_span_of_all_its_rises`). It asks the meter alone.
+- **The run it is for** is not made. Each load in it needs Jon's word, and his press of the board's
+  reset. With the wire from pin 35 on the meter, as in the pulse measurement, and the meter's
+  program in the Pico: `pin-watch` is started for some minutes; Jon presses the board's reset; the
+  firmware is loaded into the board's memory and U-Boot comes to its prompt; and a brain's image is
+  loaded and started, with no `board-pulses` before it, so that nothing of ours has set the pin.
+  Once the watch has ended, the board is reset, the firmware loaded again and `board-pulses` run:
+  its own checks show that the wire was on the pin. What a table needs to see there is no rise, from
+  the reset on.
+- **What the trials above do to the pin, by their own making.** `board-pulses` sets pin 35 to carry
+  the block's output from U-Boot's prompt and leaves the pulses on, and they go on until the brain's
+  table part has the block stand still at its first turn. On the board they went on while U-Boot
+  took the brain's image and while the brain was started (`measured`, record
+  `2027-01-02-vf2-pico2w-pulses`). That is so that the wire and the meter are seen to work before a
+  trial counts on them, and a table could not have it. And no part of the brain sets the pin: the
+  pulsed brain's policy gives its table part the pulse block's page and no part the pin controller's
+  (`riscv-computer/system/brain-pulsed-star64-policy.toml`). So on a table with no controllers
+  something else has to switch the pin to the block, and only once the block stands still with its
+  pin low: the firmware, or a part of the brain that is given the pin controller's words, in which
+  that pin's bytes lie beside those of three other pins (`riscv-computer/xtask/src/pulses.rs`,
+  `PIN`). Which is not chosen, and is Jon's to choose.
+
+**What it can't show:**
+
+- Whether a pin that reads high is driven high or is let go. The meter pulls its pin up
+  (`pico/pulse-meter/src/main.rs`), and on the pretend board a pin that nothing drives reads high
+  for that. What a motor's driver would take such a pin for is not told.
+- When in a report's 0.8 s the pin did a thing, and a fall that a rise undid within one report but
+  by that rise.
+- What the pin does while the board's power comes on. With wires between the two boards, the board
+  is to have power before the Pico does (`docs/machine-dock.md`, "The trial of the Pico alone",
+  "What it needs"), so the meter is not looking then. The run is from the reset button on.
+- A rise that is too short for the meter's chip to count (step 3, "What the count can't show").
+- Any pin but pin 35, and any firmware but the one that is loaded: what a pin does before the brain
+  runs is the firmware's doing as much as the chip's.
+
+**What already exists.** A logic analyser is the usual tool for this, as said of the pulse
+measurement above, and the meter is used for the reason given there. Nothing else was looked for.
 
 ## The simulation
 

@@ -3,6 +3,7 @@ use super::*;
 mod adapter;
 mod joined;
 mod line;
+mod pin;
 mod ports;
 mod pulsed;
 mod pulses;
