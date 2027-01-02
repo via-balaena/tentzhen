@@ -596,8 +596,9 @@ and from the same prompt, with those pulses on, takes how fast the chip's watchd
 starts it, feeds it for a while and then no more, and holds what the meter tells of when the \
 pulses ended, and stops it and puts every word back if anything goes wrong while U-Boot still \
 answers (tested against that pretend board, with a watchdog that does what the chip maker's \
-drivers say; it has not run on the board: docs/massage-table.md, "A table with no controllers, \
-step by step") (stop.rs), \
+drivers say; it ran on the board once, and the pulses ended when the watchdog's papers say: \
+record 2027-01-02-vf2-pico2w-watchdog-stop; docs/massage-table.md, "A table with no \
+controllers, step by step") (stop.rs), \
 and from the same prompt has the watchdog given its clocks and taken out of reset, starts the \
 brain whose guard feeds it, works that brain by its screen to where a key begins a run, and \
 holds what the meter tells of the pulses before that key, at which that guard stops, and of when \

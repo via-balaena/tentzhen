@@ -1,0 +1,32 @@
+measures = "Whether the chip's own watchdog, started from U-Boot's prompt and then fed no more, ends the pulses that the VisionFive 2's own pulse block makes, and how long after the last feed, by a Pico 2 W on the pin. And what the pin and the board's line do once the chip has started again."
+setup = "A VisionFive 2 and a Raspberry Pi Pico 2 W, with the wires of record 2027-01-02-vf2-pico2w-counted: nothing was said of them since that run, and nobody else looked at them. The Pico runs pico/pulse-meter from its RAM, the program of that record by its sha256. The board was started from its boot ROM's serial loader with our firmware, all of it in RAM, while cargo xtask pin-watch took the meter's reports. At U-Boot's prompt, with no seL4 and nothing else loaded, cargo xtask board-pulses switched the pulse block on and left its pulses on, and cargo xtask board-stop ran. That tool types at U-Boot: it reads the watchdog's count twice, three seconds apart, with the watchdog not set to start the chip again; starts it as the chip maker's drivers do, with 96000000 to count and set to start the chip again; feeds it once in each of thirty reports of the meter's; and then feeds it once more, and no more. The meter tells when the pulses ended. After it the board's line was listened to, with nothing sent, and cargo xtask pin-watch took the meter's reports once more. The Mac is a MacBook Pro (M4 Pro); the board's console goes through a Debug Probe."
+log = { first = "51cff8aaebde69dff76a15441e4278ad7d123367987f9e3e6aa0fa49a17f57c7", last = "2ba16f92af5c73513da5a3a6e85706fb2dfd04941c9d8c2dfea764e192cd3043" }
+toolchain = { tentzhen = "1c38c7b", riscv64-elf-gcc = "16.2.0", rustc = "1.98.1 (48a229cea 2026-09-01) for the Pico, 1.101.0-nightly (41089d07a 2026-10-27) for the Mac's tool", picotool = "2.3.1", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "c4b8724cbfa2423175f50b0f0773b9dd96405bf6b40ad84e1d13b13890c68e4b"
+
+[results]
+flash_written = false
+accepted = "yes. The build tool's exit status was 0 for the three watches of the pin, for the measurement that turns the pulses on and for the trial"
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+image_from = "the firmware of record 2027-01-02-vf2-pico2w-pulses, by its sha256. No image of seL4 was loaded. The Pico's program is that of record 2027-01-02-vf2-pico2w-counted, built from commit 7fe70b4. The Mac's tool ran at commit 1c38c7b, which changes no program"
+meter_alive = "before anything was sent to the board the meter told 4 reports: in the 3 after the first its pin did not rise, and read high at the end of each"
+pin_before_u_boot = "a second run of what record 2027-01-02-vf2-pico2w-counted has: from the boot ROM's asking for a program, through the load of both stages of the firmware, to 19 seconds after U-Boot was at its prompt, 237 reports after the first, by 190.5 s, in which the pin did not rise, by the meter's chip's own count, and read high at the end of each. The press of the board's reset was not in the watch"
+pulses_on = "cargo xtask board-pulses, as in record 2027-01-02-vf2-pico2w-pulses, and the board's bytes were the same as in that record by their sha256. The block's clock was 49499006 Hz by the meter's count of microseconds. Left on at 2500 counts: 50.5261 us a pulse on average, each 50 to 51 us"
+rate = "the watchdog's count went down 23903085 to 24090445 a second by the Mac's clock. Its papers give 24000000"
+fed = "given 96000000 to count, set to start the chip again, and fed once in each of 30 reports of the meter's, 24.0 s in all, its feeds 827 ms apart at the most: the pulses went on, 471986 times between two pulses, each 50 to 51 us, and no stretch was without two"
+ended = "fed no more, the pulses ended 7.98 to 8.04 s after the last feed. The count twice over takes 7.97 to 8.03 s at the rate that was found, which is when the papers say the chip starts again"
+after = "in the 3 reports after that no pulse came, and the meter's pin read high at the end of each. In 12 reports more, from 29 seconds after the trial ended, the pin did not rise, by the meter's chip's own count, and read high at the end of each. Whether it was driven high or let go is not told: the meter pulls its pin up"
+line = "from the last feed on the board's line gave, after U-Boot's prompt, the line (C)StarFive between two line ends and then 25 C. From 22 seconds after the trial ended it gave 45 C in 6 seconds and no other byte. That is how the chip's boot ROM begins and asks for a program"
+times_are = "the least of when the pulses ended is by the meter's stretches, which begin once the last feed is done. The most is by the Mac's clock, from before that feed was begun until the report with the first stretch without pulses was got. The watchdog's rate is by the Mac's clock and two reads of its count at U-Boot's prompt. Nothing here holds the Pico's crystal or the Mac's clock to a better one"
+by_the_mac = "the Pico was loaded at 16:57:00Z and its ports came by 16:57:03Z. The first watch of the pin ran from 16:57:20Z to 16:57:24Z. The second began at 16:57:24Z, the board's firmware went from 16:57:28Z to 17:00:16Z, and that watch's last report came by 17:00:35Z. The pulses were turned on from 17:00:42Z to 17:01:25Z. The trial ran from 17:01:32Z to 17:02:12Z. The board's line was listened to from 17:02:34Z, and the last watch ran from 17:02:41Z to 17:02:52Z"
+writes = "at U-Boot's prompt in the three recordings: version, bdinfo, 22 md.l and 214 mw.l, and no other command"
+not_tried = "the brain's guard feeding the watchdog, on seL4; a count shorter than four seconds; a second run; what the pulse block's own words are once the chip has started again; what a motor's driver would take the pin for then; another board or another Pico; a clock better than the Pico's and the Mac's"
+left = "the chip in its boot ROM's loader, with nothing sent to it since, and the meter running on the Pico"

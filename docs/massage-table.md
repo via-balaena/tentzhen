@@ -778,12 +778,13 @@ by a test, and a program that is fetched is neither.
 
 ## A table with no controllers, step by step
 
-**Begun 2027-01-02. Steps 1 to 4 are written, and `tested` on a pretend board and a made-up pin.
-Step 3's trial ran on the boards once, that day, and the brain's count of its pulses was the meter's
-(`measured`, record `2027-01-02-vf2-pico2w-counted`). Step 1's trials, step 2's own trial and the
-whole of step 4's run are not made.** Jon, that day, once the pulses had been measured: "can we
-figure all of these out in one arc?"; and then: "let's start now and everything can just be in one
-big pr".
+**Begun 2027-01-02. Steps 1 to 4 are written, and `tested` on a pretend board and a made-up pin. Two
+trials ran on the boards that day, once each (`measured`). In step 3's the brain's count of its
+pulses was the meter's (record `2027-01-02-vf2-pico2w-counted`). In the first half of step 1's the
+chip's watchdog, fed no more, ended the pulses 7.98 to 8.04 s after the last feed (record
+`2027-01-02-vf2-pico2w-watchdog-stop`). Step 1's second half, step 2's own trial and the whole of
+step 4's run are not made.** Jon, that day, once the pulses had been measured: "can we figure all of
+these out in one arc?"; and then: "let's start now and everything can just be in one big pr".
 
 The controllers above stay the plan until Jon says otherwise. These steps find out what a table
 without them would rest on, one measurement at a time, so that the choice is made on what was seen.
@@ -794,10 +795,10 @@ through the plug is a matter of the plug, and is not a step here.
 
 | step | what is to be shown | with what | where it stands |
 |---|---|---|---|
-| 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | both halves are written and `tested` on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. Neither has run on the boards |
+| 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | both halves are written and `tested` on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. The first ran on the boards once: fed no more, the watchdog ended the pulses 7.98 to 8.04 s after the last feed, and the chip started again in its boot ROM (`measured`, record `2027-01-02-vf2-pico2w-watchdog-stop`). The guard's feeding has not run on the boards |
 | 2 | A part of the brain sets the pulses' rate | a partition that holds the pulse block's page | written and `tested` on a pretend board: the driver, the system, and its trial. Its steps ran on the boards once, on the kernel that prints, within step 3's trial (`measured`, record `2027-01-02-vf2-pico2w-counted`). Its own trial, on the kernel that does not print, has not run |
 | 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | written and `tested`: the meter counts every rise, on a made-up pin; the table part counts its own pulses, against a model of the block; and the trial holds the one count to the other, on a pretend board. Run on the boards once: the table part told 264,635 pulses and the meter's chip counted 264,635 (`measured`, record `2027-01-02-vf2-pico2w-counted`), on the kernel that prints |
-| 4 | What pin 35 does from the board's reset until the brain runs | the meter | written and `tested` on a pretend board: a tool that tells what the pin did, report by report. A part of its run is made: from the boot ROM's asking for a program to U-Boot's prompt the pin did not rise, and read high (`measured`, the same record). From the press of the reset, and while a brain starts, it is not made. Step 1's trial tells what the pin reads once the chip has started again |
+| 4 | What pin 35 does from the board's reset until the brain runs | the meter | written and `tested` on a pretend board: a tool that tells what the pin did, report by report. A part of its run is made: from the boot ROM's asking for a program to U-Boot's prompt the pin did not rise, and read high (`measured`, twice: records `2027-01-02-vf2-pico2w-counted` and `2027-01-02-vf2-pico2w-watchdog-stop`). From the press of the reset, and while a brain starts, it is not made. Once the chip had started again by its watchdog, in step 1's trial, the pin read high and did not rise |
 | later | The pulses end when the brain is pulled out of the dock | a part on the table | not chosen |
 | later | A sensor's voltage is read | a converter chip on a bus of the brain's | not chosen |
 
@@ -833,7 +834,7 @@ starts the whole chip again if no program does. What was read of it, 2027-01-02:
   `2027-01-02-vf2-pico2w-pulses`: the word read 1fff9fff). The clocks were not read.
 - Not read: the watchdog's own paper. Not known from any paper that was read: what the chip's start
   by its watchdog does to the block that makes the pulses and to the pin, and what the board does
-  after it.
+  after it. What one run showed of that is below.
 
 **The trial** is `cargo xtask board-stop` (`riscv-computer/xtask/src/stop.rs`), with U-Boot at its
 prompt, no seL4, and the pulses on as `board-pulses` leaves them. It loads and starts nothing. It
@@ -876,6 +877,24 @@ faster than the tool's, so it waits for the tool where the tool's turn is; the b
 keeps its own record of when the tool looked at its clock, of when each word was written and of when
 the meter told each line, and the tests hold the rate that the tool found, how far apart its feeds
 were, and its least and most to that record, to the number.
+
+**What the boards showed,** in one run on 2027-01-02 (`measured`, record
+`2027-01-02-vf2-pico2w-watchdog-stop`; lab log 166 to 172):
+
+- **The count's rate.** The watchdog's count went down 23,903,085 to 24,090,445 a second by the
+  Mac's clock. The papers give 24,000,000.
+- **Fed, the pulses went on.** With four seconds to count and a feed in each of thirty reports, 24 s
+  in all, every stretch had pulses, each 50 to 51 µs apart.
+- **Fed no more, they ended** 7.98 to 8.04 s after the last feed. The count twice over takes 7.97 to
+  8.03 s at the rate that was found.
+- **The chip started again.** The board's line gave the boot ROM's own first line, and then its
+  asking for a program.
+- **The pin after that** did not rise, in the 3 reports that the trial takes and in 12 more, and
+  read high at the end of each. Whether it was driven high or let go is not told: the meter pulls
+  its pin up.
+
+That is one run, with the build tool feeding from U-Boot's prompt, and eight seconds from the last
+feed to the stop.
 
 **What the trial can't show:**
 
@@ -1325,7 +1344,8 @@ read at its end.
   both stages of the firmware, to 18 seconds after U-Boot was at its prompt, the pin did not rise in
   237 reports, and read high at the end of each. The board was already in its boot ROM when the
   watch began, and the pulses were turned on after it ended. Not in it: the press of the reset, and
-  a brain's start with no pulses turned on before.
+  a brain's start with no pulses turned on before. A second run that day found the same (record
+  `2027-01-02-vf2-pico2w-watchdog-stop`, `pin_before_u_boot`; lab log 168).
 - **What the trials above do to the pin, by their own making.** `board-pulses` sets pin 35 to carry
   the block's output from U-Boot's prompt and leaves the pulses on, and they go on until the brain's
   table part has the block stand still at its first turn. On the board they went on while U-Boot
