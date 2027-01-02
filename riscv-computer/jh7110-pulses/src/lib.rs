@@ -49,13 +49,13 @@
 //! partition is not given: a block whose clock is off, which is held in reset, or whose output
 //! is on no pin, makes no pulse that leaves the chip.
 //!
-//! `unknown`, besides: that a partition's writes do what U-Boot's did; that the block's count
-//! reads back whole while it runs; and that the block's clock and the part's are made from one
-//! crystal, so that `hz` is theirs exactly.
+//! `unknown`, besides: that the block's clock and the part's are made from one crystal, so that
+//! `hz` is theirs exactly. That a partition's writes do what U-Boot's did, and that the block's
+//! count reads back whole while it runs, no test here sees.
 //!
 //! The device is reached through [`Block`], so the driver is tested on the host against a model
-//! of it (the tests below), and is to run on seL4 against the mapped device ([`Mmio`]). It has
-//! run on no chip.
+//! of it (the tests below), and runs on seL4 against the mapped device ([`Mmio`]). It ran on the
+//! board once: the count it told was a meter's (record `2027-01-02-vf2-pico2w-counted`).
 #![cfg_attr(not(test), no_std)]
 
 /// Its count, written, and read.

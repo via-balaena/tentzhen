@@ -184,8 +184,9 @@ chip's watchdog and feeds it, written from the chip maker's two drivers and run 
 (jh7110-watchdog; docs/massage-table.md, "A table with no controllers, step by step"), the \
 driver by which one brain's table part sets the rate of the chip's own pulses and counts them, \
 written from the chip maker's driver, what the pulse measurement found and the file of the open \
-design that the maker's driver names its registers after, and run on no chip (jh7110-pulses; \
-the same section), the pump \
+design that the maker's driver names its registers after, and run on the board once, on the \
+kernel that prints, where its count was a meter's (record 2027-01-02-vf2-pico2w-counted) \
+(jh7110-pulses; the same section), the pump \
 side's own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
@@ -461,8 +462,9 @@ begins its reports again. What falls between two stretches it does not time. How
 to look at its pin once is not measured, and a time is right to that and a microsecond. And that \
 it counts every rise of that pin, watched or not, by a counter of the chip's own that is set to \
 count the pin's rises and is asked each turn, before it can have gone round: the count is of \
-what the chip's pin takes for a rise, and goes on when the reports begin again. What is in pico/ ran on a Pico 2 W for one run, before it \
-counted (record 2027-01-02-vf2-pico2w-pulses). As it is now it has run on no chip."""
+what the chip's pin takes for a rise, and goes on when the reports begin again. What is in pico/ ran on a Pico 2 W for one run before it \
+counted (record 2027-01-02-vf2-pico2w-pulses), and for one as it is now, in which its count of a \
+run's pulses was the brain's own (record 2027-01-02-vf2-pico2w-counted)."""
 code = [
     "firmware/pulse-meter/src/lib.rs",
     "pico/pulse-meter/src/main.rs",
@@ -607,14 +609,15 @@ works that brain by its screen to where a key begins a run, and holds what the m
 the pulses to their end while the image starts, to the four rates in their order from the key \
 that begins a run, and to their end at the key that stops it (tested against that pretend \
 board with the brain's own parts on it, whose table part sets the pretend block through the \
-brain's own driver; it has not run on the board: the same section) (pulsed.rs), \
+brain's own driver; on the board it has run only within the trial that follows, on the kernel \
+that prints: the same section) (pulsed.rs), \
 and with that brain on the kernel that prints takes out of its screen's bytes those by which \
 its table part tells how many pulses went out, and holds that to how many times the meter's \
-pin rose in the run (tested against the same pretend board; it has not run on the board: the \
-same section) (pulsed.rs, brain.rs), \
+pin rose in the run (tested against the same pretend board; it ran on the board once, and the \
+two counts were the same: record 2027-01-02-vf2-pico2w-counted) (pulsed.rs, brain.rs), \
 and tells what the meter's pin did report by report, how many times it rose and what it read, \
 whether pulses come or not (tested on reports made by hand and against that pretend board; it \
-has not run on a chip: the same section) (pin.rs), \
+ran on the boards for a part of the run it is for: the same record) (pin.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
 line's mark, and holds each client's lines to its name and what the description's view of the \
 console is to give it, on QEMU and, for step 4, over the board's \
