@@ -186,8 +186,10 @@ once, where the pulses ended when that guard stopped (record \
 (jh7110-watchdog; docs/massage-table.md, "A table with no controllers, step by step"), the \
 driver by which one brain's table part sets the rate of the chip's own pulses and counts them, \
 written from the chip maker's driver, what the pulse measurement found and the file of the open \
-design that the maker's driver names its registers after, and run on the board once, on the \
-kernel that prints, where its count was a meter's (record 2027-01-02-vf2-pico2w-counted) \
+design that the maker's driver names its registers after, and run on the board twice: on the \
+kernel that prints, where its count was a meter's (record 2027-01-02-vf2-pico2w-counted), and \
+on the one that does not, where its four rates came in their order (record \
+2027-01-02-vf2-pico2w-rates) \
 (jh7110-pulses; the same section), the pump \
 side's own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
@@ -613,8 +615,9 @@ works that brain by its screen to where a key begins a run, and holds what the m
 the pulses to their end while the image starts, to the four rates in their order from the key \
 that begins a run, and to their end at the key that stops it (tested against that pretend \
 board with the brain's own parts on it, whose table part sets the pretend block through the \
-brain's own driver; on the board it has run only within the trial that follows, on the kernel \
-that prints: the same section) (pulsed.rs), \
+brain's own driver; it ran on the board once, on the kernel that does not print, and the \
+four rates came in their order between the two keys: record 2027-01-02-vf2-pico2w-rates) \
+(pulsed.rs), \
 and with that brain on the kernel that prints takes out of its screen's bytes those by which \
 its table part tells how many pulses went out, and holds that to how many times the meter's \
 pin rose in the run (tested against the same pretend board; it ran on the board once, and the \

@@ -55,7 +55,9 @@
 //!
 //! The device is reached through [`Block`], so the driver is tested on the host against a model
 //! of it (the tests below), and runs on seL4 against the mapped device ([`Mmio`]). It ran on the
-//! board once: the count it told was a meter's (record `2027-01-02-vf2-pico2w-counted`).
+//! board twice, once on each kernel. On the one that prints, the count it told was a meter's
+//! (record `2027-01-02-vf2-pico2w-counted`). On the one that does not, its four rates came at the
+//! times that U-Boot's writes gave (record `2027-01-02-vf2-pico2w-rates`).
 #![cfg_attr(not(test), no_std)]
 
 /// Its count, written, and read.
