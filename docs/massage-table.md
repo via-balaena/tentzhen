@@ -774,6 +774,129 @@ calls itself work in progress (one search, 2027-01-02; neither was opened). Not 
 the Pico's programs in this repo holds the radio's switch low from its first act and is held whole
 by a test, and a program that is fetched is neither.
 
+## A table with no controllers, step by step
+
+**Begun 2027-01-02. Step 1's trial is written and `tested` on a pretend board. Nothing of it has run
+on the boards, and the other steps are not written.** Jon, that day, once the pulses had been
+measured: "can we figure all of these out in one arc?"; and then: "let's start now and everything
+can just be in one big pr".
+
+The controllers above stay the plan until Jon says otherwise. These steps find out what a table
+without them would rest on, one measurement at a time, so that the choice is made on what was seen.
+The pulse measurement left open what such a table needs besides even pulses ("What it can't show",
+above). Four of those can be tried with what is on the bench now: the VisionFive 2, the Pico 2 W as
+the meter, and the wire from pin 35. Two need a part that is not on it. A wire for each motor
+through the plug is a matter of the plug, and is not a step here.
+
+| step | what is to be shown | with what | where it stands |
+|---|---|---|---|
+| 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | the trial at U-Boot's prompt is `tested` on a pretend board and has not run; the guard's part is not written |
+| 2 | A part of the brain sets the pulses' rate | a partition that holds the pulse block's page | not written |
+| 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | not written |
+| 4 | What pin 35 does from the board's reset until the brain runs | the meter | not written; step 1's trial tells what the pin reads once the chip has started again |
+| later | The pulses end when the brain is pulled out of the dock | a part on the table | not chosen |
+| later | A sensor's voltage is read | a converter chip on a bus of the brain's | not chosen |
+
+**Step 1: the stop.** The chip's pulses go on whatever its programs do. That is what makes them
+even, and it is also what is wrong with them: a brain that hangs leaves them coming. With
+controllers on the table, each is to let go by itself when the guard falls silent ("On the table:
+its controllers"). With none, something in the brain's own chip has to end the pulses when the guard
+runs no more.
+
+The chip has a watchdog: a count that goes down, which a program begins again in time, and which
+starts the whole chip again if no program does. What was read of it, 2027-01-02:
+
+- Where it is, 0x13070000: Linux v6.18, `jh7110.dtsi`, `watchdog@13070000`.
+- Its words, their bits, its key, and the order they are written in to start it, to feed it and to
+  stop it: Linux v6.18's `drivers/watchdog/starfive-wdt.c` and U-Boot v2026.10's
+  `drivers/watchdog/starfive_wdt.c`, which agree. Nothing is taken from them but those. Both say
+  that it takes its count twice over to start the chip again (`double_timeout`). By how Linux's
+  driver works out the time that is left (`starfive_wdt_get_timeleft`), the first time it has
+  counted to nothing it begins again, and the second time it starts the chip again, if its control
+  is set to.
+- Its two clocks' switches, 0x130201e8 and 0x130201ec, and its two resets, bits 13 and 14 of the
+  word at 0x13020304: the chip's manual, preliminary V2, tables 123, 124, 194 and 198.
+- How fast it counts: with the board's oscillator, by Linux v6.18's `clk-starfive-jh7110-sys.c`, and
+  that is 24 MHz by the board's device tree (`jh7110-common.dtsi`). So a count of 96,000,000 is four
+  seconds, and eight until the chip starts again.
+- What U-Boot does with it on this board: its driver switches the two clocks on and releases the two
+  resets when it is made ready, which U-Boot does for every watchdog as it starts (`initr_watchdog`
+  in `drivers/watchdog/wdt-uclass.c`, and `starfive_wdt_probe`, both at v2026.10). By that file it
+  starts a watchdog only where it is built to or the device tree asks, and it feeds only one that it
+  started itself. U-Boot's own words as it starts on this board are "Not starting
+  watchdog@13070000", in this lab's recordings of it, which are not in the repo. That the two resets
+  are released under this firmware is `measured` (records `2026-12-26-vf2-guard1-timer-in-reset` and
+  `2027-01-02-vf2-pico2w-pulses`: the word read 1fff9fff). The clocks were not read.
+- Not read: the watchdog's own paper. Not known from any paper that was read: what the chip's start
+  by its watchdog does to the block that makes the pulses and to the pin, and what the board does
+  after it.
+
+**The trial** is `cargo xtask board-stop` (`riscv-computer/xtask/src/stop.rs`), with U-Boot at its
+prompt, no seL4, and the pulses on as `board-pulses` leaves them. It loads and starts nothing. It
+does four things, in about a minute:
+
+1. It takes the count's rate. The watchdog counts from the most there is, not set to start the chip
+   again, and its count is read twice, three seconds apart by this computer's clock. Then it is
+   stopped. If the rate is not the papers' within a tenth, the trial ends there: a watchdog whose
+   rate is not known is not set to start the chip again.
+2. It starts the watchdog as the maker's drivers start it, with four seconds to count and set to
+   start the chip again.
+3. It feeds it once in each of thirty reports of the meter's, 24 seconds, which is three times what
+   the papers give an unfed one. Each report is to have pulses in every stretch.
+4. It feeds it once more, and no more. The meter tells when the pulses ended, and what its pin read
+   in the three reports after. The board's own line tells whether the chip's boot ROM asks for a
+   program, as it does after a reset.
+
+When the pulses ended is given as a least and a most after the last feed. The meter begins its
+reports again once that feed is done, so the stretches that it counts are all after the feed, and
+each is no shorter than its program makes it: that gives the least. The most is by this computer's
+clock, from before that feed was begun until the report with the first stretch without pulses was
+got. The trial says whether the two hold the time that the papers give, which is the count twice
+over at the rate that was found.
+
+It writes nothing unless steady pulses come to the meter, and none of the watchdog's words if the
+watchdog is on already. If anything goes wrong while U-Boot still answers, it stops the watchdog and
+puts back every word that it changed; if U-Boot answers no more, it says so, and says what the
+board's line gave. A chip that has started again has lost what was loaded into it, so the firmware
+is loaded again before anything else is asked of the board.
+
+All of that is `tested` against the pretend board of the pulse measurement, which now has a watchdog
+(`riscv-computer/xtask/src/tests/stop.rs`; among them
+`a_watchdog_that_is_fed_lets_the_pulses_go_on_and_one_that_is_not_ends_them`,
+`a_count_at_another_rate_is_not_set_to_start_the_chip_again`,
+`a_rate_is_within_a_tenth_of_the_papers_to_the_count`,
+`a_watchdog_that_counts_once_over_is_told_apart` and
+`pulses_that_end_with_u_boot_still_there_are_said`). That watchdog does what the two drivers say, so
+it and the tool are from one reading, and what was misread is wrong in both. The pretend's time goes
+faster than the tool's, so it waits for the tool where the tool's turn is; the boards do not. It
+keeps its own record of when the tool looked at its clock, of when each word was written and of when
+the meter told each line, and the tests hold the rate that the tool found, how far apart its feeds
+were, and its least and most to that record, to the number.
+
+**What the trial can't show:**
+
+- That the guard feeds the watchdog. Here the build tool does, by typing at U-Boot. On seL4 the
+  guard is to hold the watchdog's page and feed it once in each of its turns, and a guard that
+  stands still for good is to be seen to end the pulses. That is the second half of step 1, and it
+  is not written.
+- That the pulses end soon enough. Eight seconds is what the trial counts, so that a feed that is
+  typed at U-Boot a line at a time is never late. What a table needs is far shorter, and is the
+  guard's to set: its turn comes once in 12 ms.
+- A brain that is pulled out of the dock. The watchdog is in the brain, and goes with it. What the
+  table's end of the wire does then is the first of the two later steps.
+- A chip that is not started again by its watchdog at all, for a reason the trial does not make: it
+  says so if it sees it, and says no more.
+- Anything of the meter's that the pulse measurement could not show, above.
+
+**What already exists.** For the watchdog, the two drivers above, in C. A search for one in Rust,
+for seL4 or for its driver framework gave Linux's driver and its patches, and no other (one search,
+2027-01-02; none of its results was opened). A watchdog in the path of a motor's pulses is an old
+idea: by the summaries of one search that day, there is a patent on a drive whose watchdog blocks
+the pulses while its processor runs on (US11502629), and there are motor drivers with a watchdog
+input of their own. None was opened, and none is said to be a chip's own watchdog ending that chip's
+own pulses. U-Boot has a `wdt` command, and this build has it. It is not used: the trial is to write
+the words that the guard will write.
+
 ## The simulation
 
 **A pretend body** that is not still: it has a shape, a softness for each kind of place, a warmth

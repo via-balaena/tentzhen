@@ -134,6 +134,17 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            writes nothing if the meter's pin is not high and still, if the firmware left that
            block out of reset, or if the pin is in use; and if anything goes wrong it puts them
            back
+  board-stop <serial port> <the meter's serial port>
+           with U-Boot at its prompt and the chip's pulses on, as board-pulses leaves them, and
+           the meter on the other port: start the chip's own watchdog, feed it for 24 seconds,
+           and then feed it no more, for about a minute in all. It prints whether the pulses
+           went on while the watchdog was fed, and when they ended once it was not. It loads and
+           starts nothing. It has U-Boot write the watchdog's registers, its two clocks'
+           switches, 0x130201e8 and 0x130201ec, and one word of the reset controller,
+           0x13020304; it writes nothing if no pulses come to the meter, and none of the
+           watchdog's words if the watchdog is on already. A watchdog that is not fed starts
+           the chip again: what was loaded into the board is gone then, and it is to be loaded
+           again
   pulse-watch <the meter's serial port> <seconds>
            with the Pico 2 W that runs pico/pulse-meter on that port: take what it tells of the
            pulses on its pin for so many seconds, and print how steady they were. It asks the
@@ -222,6 +233,7 @@ pub fn names_no_system(command: &str) -> bool {
             | "adapter-test"
             | "controller-trial"
             | "board-pulses"
+            | "board-stop"
             | "pulse-watch"
     )
 }

@@ -6,8 +6,9 @@
 use std::collections::BTreeMap;
 use std::io::{ErrorKind, Read as _, Write as _};
 use std::os::unix::net::UnixStream;
-use std::sync::Arc;
-use std::sync::atomic::{AtomicBool, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
+use std::sync::{Arc, Mutex};
+use std::time::{Duration, Instant};
 
 use tentzhen_pulse_meter::{Chip, Meter as Program, Port, Report, WINDOW, WINDOWS, hello};
 
@@ -18,6 +19,7 @@ use crate::pulses::{
     self, AGAIN, CARRIES_PULSES, CLOCK_AT, CONTROL, COUNT, COUNTS, Found, HIGH_AT, LOW_AT, Meter,
     PIN, RESET, RUNS, Rate, STAYS, STEADY, STEP, Watched,
 };
+use crate::stop;
 use crate::wires::{ALWAYS, CARRIES_AT, DRIVES_AT, NEVER, PAD_LISTENS, pad_at, with_byte};
 use crate::{Kernel, Result};
 
@@ -27,9 +29,34 @@ const LOOK: u64 = 700_000;
 const PLACE: u32 = PIN - 60;
 /// Where the block's count goes round.
 const ROUND: u64 = 1 << 32;
+/// How long a count of the watchdog's takes, in picoseconds: the oscillator's 24 MHz.
+const DOG_TICK: u64 = 41_667;
+/// How far apart the boot ROM's asks for a program are, in picoseconds.
+const ASKS: u64 = 130_000_000_000;
+/// How long the pretend waits for the build tool at the most, when it is the tool's turn.
+const TURN: Duration = Duration::from_millis(500);
+
+/// The pretend's time as the build tool may look at it, in picoseconds, whether it has looked
+/// since U-Boot last gave its prompt, and every time that it was given, in order.
+#[derive(Debug, Default)]
+pub(super) struct Clock {
+    now: AtomicU64,
+    looked: AtomicBool,
+    pub(super) looks: Mutex<Vec<Duration>>,
+}
+
+impl Clock {
+    /// The time, which is looked at.
+    pub(super) fn looked_at(&self) -> Duration {
+        self.looked.store(true, Ordering::Relaxed);
+        let at = Duration::from_nanos(self.now.load(Ordering::Relaxed) / 1_000);
+        self.looks.lock().unwrap().push(at);
+        at
+    }
+}
 
 #[derive(Clone, Copy, Debug, PartialEq)]
-enum Wrong {
+pub(super) enum Wrong {
     Nothing,
     /// The firmware left the block out of reset.
     OutOfReset,
@@ -63,20 +90,54 @@ enum Wrong {
     Past,
     /// The pulses end at this time, in picoseconds, as if the block were held in reset then.
     Ends(u64),
+    /// The firmware left the watchdog's clocks on and its resets released.
+    DogReady,
+    /// The firmware left the watchdog on: this is its control.
+    DogRuns(u32),
+    /// The firmware left one of the watchdog's clocks on and one of its resets released, and the
+    /// other reset is never reported released.
+    DogHeld,
+    /// As [`Wrong::DogHeld`], and the clock that was off stays on once it is switched on.
+    Sticks,
+    /// Once the chip has started again its pin reads low.
+    LowAfter,
+    /// The watchdog's count stands still.
+    DogDead,
+    /// A count of the watchdog's takes so long, in picoseconds, and not what its papers say.
+    DogTick(u64),
+    /// Once it counts, the watchdog is not stopped by a write.
+    WontStop,
+    /// The board hangs at the watchdog's words.
+    DogHangs,
+    /// The watchdog never starts the chip again.
+    NoBite,
+    /// The watchdog starts the chip again the first time it has counted to nothing.
+    BitesOnce,
+    /// The watchdog holds the block that makes the pulses in reset, and starts nothing again.
+    OnlyPulses,
+    /// The chip starts again, and pulses still come to the meter.
+    BiteLeavesPulses,
+    /// A second and a half after the chip started again, pulses come to the meter once more.
+    ComesBack,
 }
 
 /// The board, the wire and the time.
 #[derive(Clone, Debug)]
-struct Both {
-    wrong: Wrong,
+pub(super) struct Both {
+    pub(super) wrong: Wrong,
     /// The time, in picoseconds.
     now: u64,
     /// How long a count of the block's clock takes, in picoseconds.
     tick: u64,
-    /// The chip's words but the block's.
-    words: BTreeMap<u64, u32>,
-    /// Every word that was written, in order.
-    wrote: Vec<(u64, u32)>,
+    /// The chip's words but the block's and the watchdog's.
+    pub(super) words: BTreeMap<u64, u32>,
+    /// Every word that was written, in order, and when each was.
+    pub(super) wrote: Vec<(u64, u32)>,
+    pub(super) wrote_at: Vec<Duration>,
+    /// Each read of the watchdog's count, and when it was.
+    pub(super) counted: Vec<(u32, Duration)>,
+    /// Each line that the meter told, and when it had.
+    pub(super) told: Vec<(Duration, String)>,
     /// The block's words.
     high_at: u32,
     low_at: u32,
@@ -92,18 +153,48 @@ struct Both {
     /// Whether the block has stopped for good, and how often its count was written while it ran.
     died: bool,
     again: usize,
+    /// The watchdog: what it counts down from, its control, whether its words may be written,
+    /// whether it has counted to nothing since its count last began, and when that was. It is
+    /// what the chip maker's two drivers say of it: it counts down with its clock, a write to its
+    /// fourth word or to what it counts from begins the count again, and having counted to
+    /// nothing twice with its second bit set it starts the chip again. Its own paper was not
+    /// read.
+    dog_load: u32,
+    pub(super) dog_control: u32,
+    dog_open: bool,
+    dog_raised: bool,
+    dog_since: u64,
+    dog_tick: u64,
+    /// When the chip started again, if it did: its words are as new then, U-Boot is gone, and
+    /// its boot ROM asks for a program.
+    pub(super) restarted: Option<u64>,
+    /// How many keys were typed at the chip once it had started again.
+    pub(super) unheard: usize,
+    /// The time, for the build tool.
+    pub(super) clock: Arc<Clock>,
 }
 
 impl Both {
-    fn new(wrong: Wrong) -> Self {
+    pub(super) fn new(wrong: Wrong) -> Self {
         let mut words = BTreeMap::from([
             (CLOCK_AT, 0),
+            (stop::BUS_CLOCK_AT, 0),
+            (stop::CORE_CLOCK_AT, 0),
             (RESETS_ASSERTED_AT, 0xff9f_f0ff),
             (DRIVES_AT, 0x0101_0101),
             (CARRIES_AT, 0),
             (pad_at(PIN), 0x01),
         ]);
         match wrong {
+            Wrong::DogHeld | Wrong::Sticks => {
+                words.insert(stop::BUS_CLOCK_AT, CLOCK_ON);
+                words.insert(RESETS_ASSERTED_AT, 0xff9f_d0ff);
+            }
+            Wrong::DogReady | Wrong::DogRuns(_) => {
+                words.insert(stop::BUS_CLOCK_AT, CLOCK_ON);
+                words.insert(stop::CORE_CLOCK_AT, CLOCK_ON);
+                words.insert(RESETS_ASSERTED_AT, 0xff9f_90ff);
+            }
             Wrong::OutOfReset | Wrong::OutAndHeld => {
                 words.insert(CLOCK_AT, CLOCK_ON);
                 words.insert(RESETS_ASSERTED_AT, 0xff9f_e0ff);
@@ -120,6 +211,9 @@ impl Both {
             tick: 20_000,
             words,
             wrote: Vec::new(),
+            wrote_at: Vec::new(),
+            counted: Vec::new(),
+            told: Vec::new(),
             high_at: 0,
             low_at: 0,
             control: 0,
@@ -130,19 +224,40 @@ impl Both {
             fought: false,
             died: false,
             again: 0,
+            dog_load: u32::MAX,
+            dog_control: match wrong {
+                Wrong::DogRuns(control) => control,
+                _ => 0,
+            },
+            dog_open: false,
+            dog_raised: false,
+            dog_since: 0,
+            dog_tick: match wrong {
+                Wrong::DogTick(tick) => tick,
+                _ => DOG_TICK,
+            },
+            restarted: None,
+            unheard: 0,
+            clock: Arc::default(),
         }
     }
 
     /// As a run that went right leaves it.
-    fn left_on(wrong: Wrong) -> Self {
+    pub(super) fn left_on(wrong: Wrong) -> Self {
         let mut both = Self::new(wrong);
         both.words.insert(CLOCK_AT, CLOCK_ON);
-        both.words.insert(RESETS_ASSERTED_AT, 0xff9f_e0ff);
+        let asserted = both.words[&RESETS_ASSERTED_AT] & !RESET;
+        both.words.insert(RESETS_ASSERTED_AT, asserted);
         both.words.insert(DRIVES_AT, 0x0001_0101);
         both.words.insert(CARRIES_AT, CARRIES_PULSES << 24);
         both.words.insert(pad_at(PIN), PAD_LISTENS);
         (both.high_at, both.low_at, both.control) = (STAYS / 2, STAYS, RUNS);
         both
+    }
+
+    /// The time as the build tool is given it ([`Clock::looked_at`]).
+    fn at(&self) -> Duration {
+        Duration::from_nanos(self.now / 1_000)
     }
 
     /// Whether the block has its clock and is out of reset.
@@ -172,6 +287,53 @@ impl Both {
         (count, high < count)
     }
 
+    /// Whether the watchdog has its clocks and is out of reset.
+    fn dog_on(&self) -> bool {
+        let clocks = self.words[&stop::BUS_CLOCK_AT] & self.words[&stop::CORE_CLOCK_AT];
+        clocks & CLOCK_ON != 0 && self.words[&RESETS_ASSERTED_AT] & stop::RESETS == 0
+    }
+
+    /// The watchdog's count now.
+    fn dog_value(&self) -> u32 {
+        if self.dog_control & stop::COUNTS == 0 || self.wrong == Wrong::DogDead {
+            return self.dog_load;
+        }
+        let gone = (self.now - self.dog_since) / self.dog_tick;
+        u64::from(self.dog_load).saturating_sub(gone) as u32
+    }
+
+    /// The watchdog's count, up to now: when it comes to nothing it begins again, and the second
+    /// time since it was fed the chip starts again, if the watchdog is set to.
+    fn bites(&mut self) {
+        let counts = self.dog_control & stop::COUNTS != 0 && self.wrong != Wrong::DogDead;
+        let span = (u64::from(self.dog_load) * self.dog_tick).max(1);
+        if self.restarted.is_some() || !counts || self.now - self.dog_since < span {
+            return;
+        }
+        if !self.dog_on() {
+            // Without its clocks it does not count.
+            self.dog_since = self.now;
+            return;
+        }
+        self.dog_since += span;
+        let set = self.dog_control & stop::STARTS_AGAIN != 0 && self.wrong != Wrong::NoBite;
+        if !set || !(self.dog_raised || self.wrong == Wrong::BitesOnce) {
+            self.dog_raised = true;
+            return;
+        }
+        (self.high_at, self.low_at, self.control) = (0, 0, 0);
+        (self.count, self.level) = (0, false);
+        (self.dog_control, self.dog_open, self.dog_raised) = (0, false, false);
+        if self.wrong == Wrong::OnlyPulses {
+            let asserted = self.words[&RESETS_ASSERTED_AT] | RESET;
+            self.words.insert(RESETS_ASSERTED_AT, asserted);
+            return;
+        }
+        let new = Self::new(Wrong::Nothing);
+        (self.words, self.dog_load) = (new.words, new.dog_load);
+        self.restarted = Some(self.dog_since);
+    }
+
     /// The count and the pin are as they are now, and the clock goes on as it went.
     fn settle(&mut self) {
         (self.count, self.level) = self.state(self.now);
@@ -180,6 +342,16 @@ impl Both {
 
     /// What the meter's pin reads: pulled high at both ends if nothing drives it.
     fn pin(&mut self) -> bool {
+        self.bites();
+        let other = self.now / 25_000_000 % 2 == 0;
+        match (self.wrong, self.restarted) {
+            (Wrong::BiteLeavesPulses, Some(_)) => return other,
+            (Wrong::LowAfter, Some(_)) => return false,
+            (Wrong::ComesBack, Some(then)) if self.now >= then + 1_500_000_000_000 => {
+                return other;
+            }
+            _ => {}
+        }
         let drives = self.words[&DRIVES_AT] >> (8 * PLACE) & 0x3f == ALWAYS;
         let carries = match self.words[&CARRIES_AT] >> (8 * PLACE) & 0x7f {
             CARRIES_PULSES => self.wrong != Wrong::Dead && !self.died && self.state(self.now).1,
@@ -205,12 +377,31 @@ impl Words for Both {
     fn typed(&mut self, _line: &str) {}
 
     fn read(&mut self, at: u64) -> Option<u32> {
+        self.bites();
+        if self.restarted.is_some() {
+            return None;
+        }
         match at {
+            stop::LOAD | stop::VALUE | stop::CONTROL | stop::CLEAR | stop::LOCK => {
+                if !self.dog_on() || self.wrong == Wrong::DogHangs {
+                    return None;
+                }
+                Some(match at {
+                    stop::LOAD => self.dog_load,
+                    stop::VALUE => {
+                        self.counted.push((self.dog_value(), self.at()));
+                        self.dog_value()
+                    }
+                    stop::CONTROL => self.dog_control,
+                    _ => 0,
+                })
+            }
             RESETS_RELEASED_AT => {
                 let released = !self.words[&RESETS_ASSERTED_AT];
                 Some(match self.wrong {
                     Wrong::Held | Wrong::OutAndHeld => released & !RESET,
                     Wrong::SaysReleased => released | RESET,
+                    Wrong::DogHeld | Wrong::Sticks => released & !(1 << 14),
                     _ => released,
                 })
             }
@@ -231,9 +422,36 @@ impl Words for Both {
     }
 
     fn write(&mut self, at: u64, value: u32) -> Option<()> {
+        self.bites();
+        if self.restarted.is_some() {
+            return None;
+        }
         self.wrote.push((at, value));
+        self.wrote_at.push(self.at());
         self.settle();
         match at {
+            stop::LOAD | stop::CONTROL | stop::CLEAR | stop::LOCK => {
+                if !self.dog_on() {
+                    return None;
+                }
+                match at {
+                    stop::LOCK => self.dog_open = value == stop::KEY,
+                    // Locked, it takes nothing.
+                    _ if !self.dog_open => {}
+                    stop::LOAD => (self.dog_load, self.dog_since) = (value, self.now),
+                    stop::CLEAR => (self.dog_raised, self.dog_since) = (false, self.now),
+                    _ => {
+                        let stops = self.dog_control & !value & stop::COUNTS != 0;
+                        if value & !self.dog_control & stop::COUNTS != 0 {
+                            (self.dog_raised, self.dog_since) = (false, self.now);
+                        }
+                        if !(stops && self.wrong == Wrong::WontStop) {
+                            self.dog_control = value;
+                        }
+                    }
+                }
+            }
+            stop::VALUE => panic!("it is only read"),
             COUNT | HIGH_AT | LOW_AT | CONTROL => {
                 if !self.on() || self.wrong == Wrong::Hangs(self.block_writes) {
                     return None;
@@ -259,7 +477,10 @@ impl Words for Both {
             _ => {
                 assert!(self.words.contains_key(&at), "wrote {at:#x}");
                 let sticks = self.wrong == Wrong::NoWireSticks && at == DRIVES_AT;
-                if !sticks || self.words[&at] == 0x0101_0101 {
+                let stays = self.wrong == Wrong::Sticks
+                    && at == stop::CORE_CLOCK_AT
+                    && self.words[&at] & CLOCK_ON != 0;
+                if !stays && (!sticks || self.words[&at] == 0x0101_0101) {
                     self.words.insert(at, value);
                 }
                 if !self.on() && at == RESETS_ASSERTED_AT {
@@ -289,6 +510,7 @@ struct Looks<'a> {
 impl Chip for Looks<'_> {
     fn now(&mut self) -> u32 {
         self.both.now += LOOK;
+        self.both.clock.now.store(self.both.now, Ordering::Relaxed);
         if matches!(self.typed, Some((at, _)) if *at <= self.both.now) {
             let (_, line) = self.typed.take().unwrap();
             *self.said = Some(does(self.both, &line));
@@ -302,7 +524,33 @@ impl Chip for Looks<'_> {
 }
 
 /// The meter's port, which the build tool has open.
-struct Usb(UnixStream);
+struct Usb {
+    port: UnixStream,
+    /// Whether the tool has sent something that the meter's program has not yet been told of.
+    sent: bool,
+    /// Whether the meter has told a whole line since this was last looked at.
+    told: bool,
+    /// What the meter has told that was not taken as a line yet.
+    text: Vec<u8>,
+}
+
+impl Usb {
+    /// Whether the build tool has sent something.
+    fn heard(&mut self) -> bool {
+        self.sent |= matches!(self.port.read(&mut [0; 64]), Ok(count) if count > 0);
+        self.sent
+    }
+
+    /// The whole lines that the meter has told since this was last asked.
+    fn lines(&mut self) -> Vec<String> {
+        let mut lines = Vec::new();
+        while let Some(end) = self.text.iter().position(|byte| *byte == b'\n') {
+            let line: Vec<u8> = self.text.drain(..=end).collect();
+            lines.push(String::from_utf8(line).unwrap());
+        }
+        lines
+    }
+}
 
 impl Port for Usb {
     fn open(&self) -> bool {
@@ -310,48 +558,96 @@ impl Port for Usb {
     }
 
     fn asked(&mut self) -> bool {
-        matches!(self.0.read(&mut [0; 64]), Ok(count) if count > 0)
+        self.heard() && std::mem::take(&mut self.sent)
     }
 
     fn give(&mut self, bytes: &[u8]) -> usize {
-        match self.0.write(bytes) {
+        let count = match self.port.write(bytes) {
             Ok(count) => count,
             Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
             // The build tool's end is gone at a run's end.
             Err(_) => bytes.len(),
-        }
+        };
+        self.told |= bytes[..count].ends_with(b"\n");
+        self.text.extend(&bytes[..count]);
+        count
     }
 }
 
 /// The board at U-Boot's prompt and the meter's program, until `done`: a stretch of the meter's,
 /// in which the line that was typed is carried out, and then what was typed meanwhile.
-fn goes(mut both: Both, mut board: UnixStream, meter: UnixStream, done: &AtomicBool) -> Both {
+///
+/// The pretend's time goes on as fast as this computer makes it, which is faster than the build
+/// tool's own. So once the watchdog has its clocks and U-Boot has given its prompt, and once the
+/// watchdog counts and the meter has told a line, it is the tool's turn: the time stands still
+/// until the tool is heard from, by a key, by a byte to the meter or by a look at the clock,
+/// [`TURN`] at the most. A tool that is slow to be run is then no watchdog left unfed, and the
+/// time that the tool looks at is the time of what it has just been given.
+pub(super) fn goes(
+    mut both: Both,
+    mut board: UnixStream,
+    meter: UnixStream,
+    done: &AtomicBool,
+) -> Both {
     board.set_nonblocking(true).unwrap();
     meter.set_nonblocking(true).unwrap();
-    let (mut port, mut program) = (Usb(meter), Program::default());
+    let mut port = Usb {
+        port: meter,
+        sent: false,
+        told: false,
+        text: Vec::new(),
+    };
+    let mut program = Program::default();
     if both.wrong == Wrong::Other {
         let other = hello().as_str().replace(" 1 ", " 2 ");
         assert_eq!(port.give(other.as_bytes()), other.len());
     }
-    let (mut line, mut hangs) = (String::new(), false);
+    let (mut line, mut hangs, mut asks) = (String::new(), false, 0);
     let (mut typed, mut said) = (None, None);
+    let (mut turn, mut since) = (false, Instant::now());
     while !done.load(Ordering::Relaxed) {
-        let mut looks = Looks {
-            both: &mut both,
-            typed: &mut typed,
-            said: &mut said,
-        };
-        if looks.both.wrong == Wrong::Other {
-            // No meter looks, and the time goes on all the same.
-            looks.now();
+        if turn {
+            let looked = both.clock.looked.load(Ordering::Relaxed);
+            turn = !(port.heard() || looked || since.elapsed() >= TURN);
+            if turn {
+                std::thread::sleep(Duration::from_micros(20));
+            }
         } else {
-            program.turn(&mut looks, &mut port);
+            let mut looks = Looks {
+                both: &mut both,
+                typed: &mut typed,
+                said: &mut said,
+            };
+            if looks.both.wrong == Wrong::Other {
+                // No meter looks, and the time goes on all the same.
+                looks.now();
+            } else {
+                program.turn(&mut looks, &mut port);
+            }
+            let at = both.at();
+            both.told
+                .extend(port.lines().into_iter().map(|line| (at, line)));
+            let counts = both.dog_control & stop::COUNTS != 0 && both.restarted.is_none();
+            if std::mem::take(&mut port.told) && counts {
+                both.clock.looked.store(false, Ordering::Relaxed);
+                (turn, since) = (true, Instant::now());
+            }
         }
         if let Some(said) = said.take() {
             hangs = said.is_none();
+            both.clock.looked.store(false, Ordering::Relaxed);
+            (turn, since) = (!hangs && both.dog_on(), Instant::now());
             let said = said.map_or(String::new(), |said| format!("\r\n{said}{PROMPT}"));
             // The build tool's end is gone at a run's end.
             let _ = board.write_all(said.as_bytes());
+        }
+        if both.restarted.is_some() {
+            // U-Boot is gone, and the boot ROM asks for a program.
+            hangs = true;
+            if both.now >= asks {
+                let _ = board.write_all(b"C");
+                asks = both.now + ASKS;
+            }
         }
         let mut keys = [0; 64];
         let count = match board.read(&mut keys) {
@@ -361,9 +657,13 @@ fn goes(mut both: Both, mut board: UnixStream, meter: UnixStream, done: &AtomicB
             Err(e) if matches!(e.kind(), ErrorKind::WouldBlock | ErrorKind::ConnectionReset) => 0,
             Err(e) => panic!("{e}"),
         };
+        turn &= count == 0;
         for key in &keys[..count] {
             let said = match key {
-                _ if hangs => continue,
+                _ if hangs => {
+                    both.unheard += usize::from(both.restarted.is_some());
+                    continue;
+                }
                 0x03 => {
                     line.clear();
                     format!("<INTERRUPT>\r\n{PROMPT}")
@@ -385,7 +685,7 @@ fn goes(mut both: Both, mut board: UnixStream, meter: UnixStream, done: &AtomicB
 }
 
 /// A conversation over `stream`, whose bytes are kept as `log` in the test's folder.
-fn on(test: &str, stream: UnixStream, log: &str) -> Conversation {
+pub(super) fn on(test: &str, stream: UnixStream, log: &str) -> Conversation {
     let to = stream.try_clone().unwrap();
     let log = log_in(test).with_file_name(log);
     Conversation::over(None, to, stream, Kernel::Verified, log)

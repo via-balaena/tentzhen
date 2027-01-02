@@ -218,6 +218,16 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
+        "board-stop" => match (args.next(), args.next()) {
+            (Some(board), Some(meter)) => {
+                let [board, meter] = [&board, &meter].map(std::path::Path::new);
+                xtask::stop::board(board, meter).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
         "pulse-watch" => match (args.next(), args.next().map(|seconds| seconds.parse())) {
             (Some(meter), Some(Ok(seconds))) => {
                 xtask::pulses::watch(std::path::Path::new(&meter), seconds)

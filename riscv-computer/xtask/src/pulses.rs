@@ -130,7 +130,7 @@ impl Meter {
     /// Has the meter begin again: what it tells from here on is wholly of after this was called.
     /// Reports that it had told before are passed over, up to its name, [`PASSED_OVER`] at the
     /// most.
-    fn begin(&mut self) -> Result<()> {
+    pub(crate) fn begin(&mut self) -> Result<()> {
         self.port.send(b"\n")?;
         let name = hello();
         for _ in 0..=PASSED_OVER {
@@ -152,7 +152,7 @@ impl Meter {
 
     /// Its next report, which is to be numbered `number`. Before its first the meter may say its
     /// name once more, as it does if its port was opened twice: [`PASSED_OVER`] times at the most.
-    fn report(&mut self, number: usize) -> Result<Report> {
+    pub(crate) fn report(&mut self, number: usize) -> Result<Report> {
         let name = hello();
         let mut line = self.line()?;
         for _ in 0..PASSED_OVER {
@@ -177,6 +177,11 @@ impl Meter {
         self.begin()?;
         self.reports(count)
     }
+
+    /// Keeps what its port has given so far as the port's log.
+    pub(crate) fn keep(&self) -> Result<()> {
+        self.port.keep()
+    }
 }
 
 /// What the meter found at one count.
@@ -195,7 +200,7 @@ pub struct Rate {
 
 impl Rate {
     /// Of these reports together. One with no time in it has no least and no most.
-    fn of(counts: u32, reports: &[Report]) -> Self {
+    pub(crate) fn of(counts: u32, reports: &[Report]) -> Self {
         let timed = || reports.iter().filter(|report| report.times > 0);
         Self {
             counts,
@@ -382,7 +387,7 @@ pub fn ask(board: &mut Conversation, meter: &mut Meter) -> Result<Found> {
 }
 
 /// Writes a word, and finds it there.
-fn set(board: &mut Conversation, at: u64, value: u32) -> Result<()> {
+pub(crate) fn set(board: &mut Conversation, at: u64, value: u32) -> Result<()> {
     write(board, at, value)?;
     match word(board, at)? {
         now if now == value => Ok(()),
@@ -616,7 +621,7 @@ pub fn asked(mut c: Conversation, meter: &mut Meter) -> Result<Found> {
     let log = c.log.clone();
     let mut found = None;
     let went = ask(&mut c, meter).map(|all| found = Some(all));
-    let kept = meter.port.keep();
+    let kept = meter.keep();
     run_and_log(went, c.end_raw(), &log)?;
     kept?;
     found.ok_or_else(|| "nothing was found".into())
@@ -631,6 +636,6 @@ pub fn watch(meter: &Path, seconds: u64) -> Result<Vec<String>> {
     let log = env.out.join("pulse-watch.txt");
     let began = Instant::now();
     let seen = watched(&mut meter, |_| began.elapsed().as_secs() >= seconds, &log);
-    meter.port.keep()?;
+    meter.keep()?;
     seen.map(|seen| seen.lines())
 }

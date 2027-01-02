@@ -56,6 +56,7 @@ pub mod joined;
 pub mod ports;
 pub mod pulses;
 pub mod stands;
+pub mod stop;
 pub mod table;
 pub mod trial;
 pub mod turns;

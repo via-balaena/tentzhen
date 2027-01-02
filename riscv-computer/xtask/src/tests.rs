@@ -6,6 +6,7 @@ mod line;
 mod ports;
 mod pulses;
 mod stands;
+mod stop;
 mod trial;
 mod usage;
 mod wires;
