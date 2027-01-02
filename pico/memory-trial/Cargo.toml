@@ -1,0 +1,16 @@
+[package]
+name = "memory-trial"
+version = "0.0.0"
+description = "The trial of what a Raspberry Pi Pico 2 W's memory still holds once the chip has started again with its power kept: it fills the memory, starts again and counts, and starts the chip's loader, which tells a computer the count"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# No driver of the radio's is to be here, and a test holds the list as it is (tentzhen-repo,
+# `the_memory_trial_has_no_radio_in_it`). It has no USB and no line: the chip's own loader tells
+# what it found.
+[dependencies]
+embedded-hal = "=1.0.0"
+rp235x-hal = { version = "=0.4.0", features = ["rt", "critical-section-impl"] }
+tentzhen-memory-trial = { path = "../../firmware/memory-trial" }

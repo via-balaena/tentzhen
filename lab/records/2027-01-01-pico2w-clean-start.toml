@@ -1,0 +1,15 @@
+measures = "Whether anything of a program that has run on a Pico 2 W is left in its memory once it has been unplugged and plugged in again with its button held, whether its flash is as it was when it was last read, and what its one-time memory holds. Read with picotool's commands that read. Whether any of them puts a helper of picotool's own into the chip is not known (docs/sourcing.md); the main memory read as zero before them and after. No program of ours was loaded."
+setup = "A Raspberry Pi Pico 2 W on the USB of Jon's MacBook Pro (M4 Pro). It had run the trial program of lab log 135 from its memory since 11:26Z, and the Mac still listed its serial ports shortly before 18:37Z. Then Jon unplugged it and plugged it in again with its button held. Whether its four wires to a VisionFive 2 were on was not asked; Jon had reset that board, and nothing was sent to it. There is no meter: what is counted is bytes of the files that picotool wrote on the Mac."
+log = { first = "88d7ab27e4902bb80c1cc06c147d4a24ae21d11e6956aae4b4182916cbcd3866", last = "fc04008e3965625f1ec049c22cedce5709b05a4dde1f1a357da08c6655df5310" }
+toolchain = { tentzhen = "6fa082a", picotool = "2.3.1" }
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "89e7c798e911a990b97526256af1d2a36a62edf35dceb3bc0836b64fcd9a71f5"
+
+[results]
+memory = "all 532480 bytes of the chip's main memory read as zero, in a first read before anything else was asked of the chip, and in a second after the other reads"
+flash = "4194304 bytes with the sha256 that lab log 110 has, c8f4421f378cc029284959ad609cbd6c15910e9480fd3bc465d500bc63d74427: not one byte differs from 2026-12-31T19:08Z, after eleven loads into the chip's memory (lab log 111 to 135) and the runs between. It holds an Arm program. That the chip starts it when the button is not held is the datasheet's order (RP2350 datasheet, 5.2.2), and was not seen here"
+one_time_memory = "4096 values, 23 of them other than zero. It is a first copy, kept on Jon's Mac to hold a later reading to: there is none from before to compare it with"
+cannot_tell = "whether the memory was emptied by the loss of power or by the chip's ROM on its way to the loader (RP2350 datasheet, build date 19/11/2026, 5.2.2, read 2027-01-01). The Pico was unplugged from the Mac, and the ROM's way to the loader was taken. Whether the chip lost all of its power is not known either: its wires to a VisionFive 2 were not asked about. A reset with the power kept was not tried here"
+not_read = "the small part of the chip that keeps its power while the core has it, and the radio chip. Nothing was started, so whether a start without the button takes the flash's program was not seen here"
