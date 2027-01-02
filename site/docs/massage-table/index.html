@@ -476,9 +476,14 @@ program from outside:</p>
 <li><strong>The ROM has a loader for this:</strong> "a minimal interface for bootstrapping a flashless RP2350 from
 a simple host, such as another microcontroller", on two of the flash's pins at 1 Mbaud (5.8). A
 Pico 2 W doesn't bring those pins out (its datasheet, 2.1 and 3.2), and its flash is soldered on.
-So that loader needs another board with this chip, and no flash on it. Which is <code>unknown</code>, and was
-not searched for. The other ways into a Pico 2 W's memory, USB as on the bench and its debug port
-(its datasheet, chapter 1), were not weighed for the table.</li>
+So that loader needs another board with this chip, and no flash on it. One is sold by a small
+maker, 8086 Consultancy, through Lectronz (found 2027-01-02 in one search; not bought, and what is
+on it is known here from its listing alone, which is not kept). The same maker has a library that
+loads "a flashless RP235x" by this loader (<code>8086net/CircuitPython_UARTboot</code>, its README). And one
+RP2350 has loaded another this way down ten metres of RS-485, with a start that takes "a second or
+so" (Hackaday, "Exploring The RP2350's UART-Bootloader", 2025-05-11, on Thomas Pfister's account,
+which was not read here). The other ways into a Pico 2 W's memory, USB as on the bench and its
+debug port (its datasheet, chapter 1), were not weighed for the table.</li>
 <li><strong>That loader's speed is one the brain's second port doesn't make. Three other ports of its chip
 may.</strong> It is "fixed at 1 Mbaud", and the host has to be within 3% of it (5.8, 5.8.1). The brain's
 second port makes 1,500,000 and 750,000 baud and misses the speeds between (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>,
