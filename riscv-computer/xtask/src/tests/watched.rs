@@ -11,7 +11,7 @@ use std::time::Duration;
 
 use tentzhen_pulse_meter::{Report, hello};
 
-use super::pulses::{BOOTS, Both, BrainIs, Wrong, goes, on};
+use super::pulses::{BOOTS, Both, BrainIs, TOLD_IN, Wrong, goes, on};
 use super::stop::Kept;
 use crate::pulses::{Meter, Rate};
 use crate::watched::{self, Fell, asks_at_the_end, by_the_papers};
@@ -30,7 +30,7 @@ fn tried_keeping(test: &str, both: Both, log: &str) -> (Result<Fell>, Both) {
     let (done, clock) = (Arc::new(AtomicBool::new(false)), both.clock.clone());
     let over = done.clone();
     let ends = std::thread::spawn(move || goes(both, its_board, its_meter, &over));
-    let mut meter = Meter::over(on(test, meter, log));
+    let mut meter = Meter::given(on(test, meter, log), TOLD_IN);
     let screen = clock.clone();
     let found = watched::run(
         on(test, board, "brain-watched.raw"),

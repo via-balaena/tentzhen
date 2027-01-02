@@ -10,7 +10,7 @@ use std::time::Duration;
 
 use tentzhen_pulse_meter::{Report, WINDOWS, hello};
 
-use super::pulses::{Both, Wrong, goes, on};
+use super::pulses::{Both, TOLD_IN, Wrong, goes, on};
 use crate::Result;
 use crate::guard::{CLOCK_ON, RESETS_ASSERTED_AT};
 use crate::pulses::{Meter, Rate};
@@ -25,7 +25,7 @@ fn tried(test: &str, both: Both) -> (Result<Stopped>, Both) {
     let (done, clock) = (Arc::new(AtomicBool::new(false)), both.clock.clone());
     let over = done.clone();
     let ends = std::thread::spawn(move || goes(both, its_board, its_meter, &over));
-    let mut meter = Meter::over(on(test, meter, "stop-meter.raw"));
+    let mut meter = Meter::given(on(test, meter, "stop-meter.raw"), TOLD_IN);
     let found = stop::asked(on(test, board, "board-stop.raw"), &mut meter, &|| {
         clock.looked_at()
     });

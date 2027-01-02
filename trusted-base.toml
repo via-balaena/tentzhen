@@ -672,7 +672,7 @@ code = [
     "riscv-computer/xtask/src/watched.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 10106
+lines = 10111
 
 [[entry]]
 id = "board-firmware"
@@ -793,6 +793,6 @@ code = [
 ]
 
 [count]
-unproved = 30423
+unproved = 30428
 proved = 457
 proof = 2445

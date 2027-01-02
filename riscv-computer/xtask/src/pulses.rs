@@ -84,19 +84,29 @@ pub struct Meter {
     port: Conversation,
     /// What came and is no whole line yet.
     text: Vec<u8>,
+    /// How long it may take to tell a line.
+    within: Duration,
 }
 
 impl Meter {
     pub fn over(port: Conversation) -> Self {
+        Self::given(port, TOLD_WITHIN)
+    }
+
+    /// A meter that may take `within` to tell a line. The tool gives its own [`TOLD_WITHIN`]. The
+    /// tests give a pretend meter longer: its time is not this computer's, so how long it takes
+    /// to tell a line says nothing of it.
+    pub(crate) fn given(port: Conversation, within: Duration) -> Self {
         Self {
             port,
             text: Vec::new(),
+            within,
         }
     }
 
     /// The next whole line.
     fn line(&mut self) -> Result<String> {
-        let until = Instant::now() + TOLD_WITHIN;
+        let until = Instant::now() + self.within;
         loop {
             if let Some(end) = self.text.iter().position(|byte| *byte == b'\n') {
                 let line: Vec<u8> = self.text.drain(..=end).collect();
@@ -107,7 +117,7 @@ impl Meter {
                 None => {
                     return Err(format!(
                         "the meter told no whole line in {} s",
-                        TOLD_WITHIN.as_secs()
+                        self.within.as_secs()
                     ));
                 }
             }

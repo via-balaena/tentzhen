@@ -36,6 +36,13 @@ use crate::{Kernel, Result};
 
 /// How long the meter takes to look at its pin once, in picoseconds. Its own is not measured.
 const LOOK: u64 = 700_000;
+/// How long a pretend meter may take to tell the build tool a line, by this computer's clock. Its
+/// time is its own, and a report of it is more than a million looks, so how long one takes to
+/// come is how fast this computer runs the pretend, and says nothing of the meter. With the
+/// tool's own three seconds, five tests failed on the Quality Gate's computer, each with no whole
+/// line in that time (its run 53342625604), and passed where they were written.
+pub(super) const TOLD_IN: Duration = Duration::from_secs(120);
+const _: () = assert!((WINDOW as u64) * (WINDOWS as u64) * 1_000_000 / LOOK > 1_000_000);
 /// The pin's byte in the words that hold GPIO60 to 63.
 const PLACE: u32 = PIN - 60;
 /// Where the block's count goes round.
@@ -1310,7 +1317,7 @@ fn tried(test: &str, both: Both) -> (Result<Found>, Both) {
     let done = Arc::new(AtomicBool::new(false));
     let over = done.clone();
     let ends = std::thread::spawn(move || goes(both, its_board, its_meter, &over));
-    let mut meter = Meter::over(on(test, meter, "pulse-meter.raw"));
+    let mut meter = Meter::given(on(test, meter, "pulse-meter.raw"), TOLD_IN);
     let found = pulses::asked(on(test, board, "board-pulses.raw"), &mut meter);
     done.store(true, Ordering::Relaxed);
     (found, ends.join().unwrap())
@@ -1322,7 +1329,7 @@ fn watching(test: &str, both: Both, reports: usize) -> (Result<Watched>, String)
     let done = Arc::new(AtomicBool::new(false));
     let over = done.clone();
     let ends = std::thread::spawn(move || goes(both, its_board, its_meter, &over));
-    let mut meter = Meter::over(on(test, meter, "pulse-watch.raw"));
+    let mut meter = Meter::given(on(test, meter, "pulse-watch.raw"), TOLD_IN);
     let log = log_in(test).with_file_name("pulse-watch.txt");
     let seen = pulses::watched(&mut meter, |told| told >= reports, &log);
     done.store(true, Ordering::Relaxed);
@@ -1342,7 +1349,7 @@ pub(super) fn telling(
     let done = Arc::new(AtomicBool::new(false));
     let over = done.clone();
     let ends = std::thread::spawn(move || goes(both, its_board, its_meter, &over));
-    let mut meter = Meter::over(on(test, meter, "pin-watch.raw"));
+    let mut meter = Meter::given(on(test, meter, "pin-watch.raw"), TOLD_IN);
     let log = log_in(test).with_file_name("pin-watch.txt");
     let told = pulses::told(&mut meter, |told| told >= reports, &log);
     done.store(true, Ordering::Relaxed);
