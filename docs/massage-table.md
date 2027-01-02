@@ -666,6 +666,91 @@ of five takes on the line is not computed. Whether five listeners on one wire ho
 line without a repeater, with line drivers that a Pico doesn't have, and the speeds its guide
 requires are 9,600 and 19,200 (the same guide, 3.2 and 3.4.1).
 
+## Pulses from the brain's own chip
+
+**Written and tried against a pretend board, 2027-01-02. It has run on no board, and nothing here is
+measured.** Jon, that day, of a table with no controllers between the brain and its motors: "trying
+to take away areas where things could hide/make the schematic more pure"; and then: "let's settle
+the motors with one measurement of pulse timing from the brain."
+
+Each controller above is a program that nothing proves, with a memory of its own. Without them the
+brain's own pins would be on the motors' drivers. No such table is planned here. One question comes
+before any of it. A driver of the kind that takes a pulse for each step of its motor moves the motor
+as evenly as the pulses come, and none is chosen. Can the brain make them come evenly?
+
+**Not from a program of the brain's.** Its parts take turns. The panel and the guard each run for
+one of the kernel's ticks and wait five; the app and the table run two and wait four
+(`riscv-computer/system/brain-star64-policy.toml`). A tick is 2 ms (`TICK`,
+`riscv-computer/system/src/lib.rs`). So a round is 12 ms, and the guard is stopped for 10 of them. A
+part that made the pulses itself would make none while it waits. That the board keeps such turns, to
+within 6 microseconds, is `measured` for step 3's schedule (record
+`2026-12-27-vf2-step3-turns-on-the-board`), and for the brain's it is not.
+
+**From a block of the chip that makes them by itself.** The chip has eight pulse outputs with a
+32-bit count (JH7110 datasheet, V1.63, 2.9.10). Its maker's Linux driver sets one with two numbers:
+a pulse's length in counts of a clock, and that length less the time the pin is to be high
+(`pwm-starfive-ptc.c`, at 6d6aee0 of the maker's branch `JH7110_VisionFive2_devel`; nothing is taken
+from it but where the registers are and what their bits are). By that arithmetic the pin is low up
+to the first number and high from there to the second, where the count begins again. The block's own
+paper was not read. Once it is set, no program is in the way. Where the block is in the chip's
+memory is from Linux v6.18 (`jh7110.dtsi`, `pwm@120d0000`, a node that is marked disabled there);
+its clock's switch and its reset are from the chip's manual (preliminary V2, tables 122, 194 and
+198); and the number that puts its first output on a pin is from Linux v6.18 (`jh7110-pinfunc.h`).
+All were read 2027-01-02. `unknown` until it is measured: how fast its clock is on this board,
+whether a pulse takes the count that was written or one more, what the pin does while the rate is
+changed, and whether the block is as those papers say at all.
+
+**The measurement** is `cargo xtask board-pulses` (`riscv-computer/xtask/src/pulses.rs`), with
+U-Boot at its prompt and no seL4. It switches the block on, puts its first output on pin 35 of the
+header, and has a meter time the pulses: at four rates, the slowest a fiftieth of the fastest; then
+ten times while the same rate is written again as the maker's driver writes one, which begins the
+count again; then ten times while the second number alone is moved up and back down, with the count
+left running. It leaves the pulses on. Then the brain is started from the same prompt as before
+(`board-brain`), and `cargo xtask pulse-watch` takes the meter's reports while the brain's parts
+take their turns. That second run is the one that answers the question: the pulses are to come as
+evenly beside a running brain as without one.
+
+It writes nothing unless the block is held in reset, the pin is not in use, and the meter reads its
+pin high and still. If anything goes wrong after that it puts every word back. Both are `tested`
+against a pretend board (`nothing_is_written_where_a_run_is_not_to_begin`,
+`what_goes_wrong_after_the_first_write_has_every_word_put_back`). That board's block does what the
+paragraph above says, so it and the tool are from one reading, and what was misread is wrong in
+both.
+
+**The meter** is the Pico 2 W, with the wire from pin 35 on its GP5, where the line's trials had it
+(`machine-dock.md`, "A Pico 2 W as the adapter"), and a ground. Its program only listens: it drives
+no pin but the radio's switch, which it holds low (`pico/pulse-meter`;
+`the_pulse_meter_has_no_radio_in_it`). So no wire can join two pins that both drive. It takes the
+time from one rise of the pin to the next by the chip's count of microseconds, in stretches of 8 ms,
+and every hundred stretches tells how many it took, the least, the most and the sum
+(`firmware/pulse-meter`, `tested` on a made-up pin: `a_steady_train_is_told_as_it_is`,
+`one_long_time_among_many_is_found`). It is built, and has run on no chip.
+
+**What it can't show:**
+
+- A time is right to a microsecond and to how long the meter takes to look at its pin once, which is
+  not measured. What comes between two stretches is not seen
+  (`what_falls_between_two_stretches_is_not_counted`), so the pulses are not counted, and one that
+  went missing there is missed.
+- The meter's clock is its own crystal, which nothing here holds to a better one. The rate it finds
+  for the block's clock is by that crystal.
+- A part of the brain setting the rate. That takes a partition that holds the block's page, which is
+  not built. It could set the rate in its own turn only: once in a round of 12 ms at the most.
+- How many pulses went out. A motor that is moved by counting its steps needs that, and nothing here
+  reads it back. Not planned.
+- The rest of a table with no controllers: what the brain's pins do on a motor's driver before the
+  brain has started, a wire for each motor through the plug, a reader for the sensors that give a
+  voltage (a search of the chip's datasheet for a converter that reads one on a pin found none), and
+  letting go in order once the brain is pulled out ("Letting go"). None is planned. The controllers
+  above stay the plan until Jon says otherwise.
+
+**What already exists.** For the block, Linux's driver above. None in Rust was looked for: the tool
+has U-Boot write the block's four words. For the meter, a logic analyser is the usual tool, and a
+Pico can be made one: sigrok-pico, for the Pico's first chip, and a fork of it for this one that
+calls itself work in progress (one search, 2027-01-02; neither was opened). Not used here: each of
+the Pico's programs in this repo holds the radio's switch low from its first act and is held whole
+by a test, and a program that is fetched is neither.
+
 ## The simulation
 
 **A pretend body** that is not still: it has a shape, a softness for each kind of place, a warmth
@@ -1126,3 +1211,12 @@ the stand-in's part of it, and 15 to the stand-in's program and what it is built
 at each, but for one of the 15, which the build refused before any test ran. That search changes
 code that is there. It finds no check that was never written, and nothing that the routine and the
 stand-in misread together.
+
+**The part on pulses from the brain's own chip, of 2027-01-02, was read by its author alone.** Its
+code was broken on purpose in the same way: 41 changes to the meter's logic, 68 to the build tool's
+part, and 15 to the meter's program and what it is built from. A test failed at each, but for one of
+the meter's, which changes nothing that a caller sees, and one of the tool's, which the build
+refuses. Eight were missed at first: three of the meter's, one of them by a test that ran on without
+end, and five of the tool's. Each now has a test, or a pretend board, of its own. The same limits
+hold: that search changes code that is there, and the tool and its pretend board are from one
+reading of the chip's papers. Nothing of it has met a board.

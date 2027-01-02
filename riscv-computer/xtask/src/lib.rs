@@ -54,6 +54,7 @@ pub mod firmware;
 pub mod guard;
 pub mod joined;
 pub mod ports;
+pub mod pulses;
 pub mod stands;
 pub mod table;
 pub mod trial;

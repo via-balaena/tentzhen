@@ -36,6 +36,9 @@ tentzhen-ninep = { path = "../../firmware/ninep" }
 tentzhen-pages = { path = "../../firmware/pages" }
 tentzhen-partition-abi = { path = "../partition-abi" }
 tentzhen-system = { path = "../system" }
+# What the pulse meter tells of the pulses on its pin, for the build tool to read them by
+# (src/pulses.rs).
+tentzhen-pulse-meter = { path = "../../firmware/pulse-meter" }
 # The lines step 3's timekeeper writes, for the build tool to read them by (src/turns.rs).
 tentzhen-turns = { path = "../turns" }
 # The simulated well, played as the pump guard's controller on QEMU (src/guard.rs): its tank, its

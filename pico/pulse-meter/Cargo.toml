@@ -1,0 +1,19 @@
+[package]
+name = "pulse-meter"
+version = "0.0.0"
+description = "Tentzhen's pulse meter on a Raspberry Pi Pico 2 W: it times the pulses on one pin by the board's crystal and tells a computer over USB, with the radio off"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# As the line adapter: the chip's own library with no operating system, on a RISC-V core, and for
+# its reasons (docs/machine-dock.md, "A Pico 2 W as the adapter"). Its USB is the line adapter's two
+# serial ports, of which it tells on the first. No driver of the radio's is to be here, and a test
+# holds the list as it is (tentzhen-repo, `the_pulse_meter_has_no_radio_in_it`).
+[dependencies]
+embedded-hal = "=1.0.0"
+rp235x-hal = { version = "=0.4.0", features = ["rt", "critical-section-impl"] }
+tentzhen-line-adapter = { path = "../../firmware/line-adapter" }
+tentzhen-pulse-meter = { path = "../../firmware/pulse-meter" }
+usb-device = "=0.3.3"

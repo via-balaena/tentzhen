@@ -122,6 +122,22 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            loads and starts nothing. It has U-Boot write the second port's registers and three
            words of the chip's clock and reset controller, 0x1302024c, 0x13020250 and
            0x13020300, and writes nothing if the firmware left that port out of reset
+  board-pulses <serial port> <the meter's serial port>
+           with U-Boot at its prompt, and on the other port the Pico 2 W that runs
+           pico/pulse-meter, whose GP5 has the wire from pin 35 of the board's header: switch on
+           the block of the chip that makes pulses by itself, have its first output on that pin,
+           and have the meter time the pulses, at four rates and then while the rate is set again
+           and while it is moved, for about a minute. It prints what the meter found, and leaves
+           the pulses on. It loads and starts nothing. It has U-Boot write that block's
+           registers, two words of the chip's clock and reset controller, 0x130201e4 and
+           0x13020304, and three that set the pin, 0x1304003c, 0x1304007c and 0x1304021c; it
+           writes nothing if the meter's pin is not high and still, if the firmware left that
+           block out of reset, or if the pin is in use; and if anything goes wrong it puts them
+           back
+  pulse-watch <the meter's serial port> <seconds>
+           with the Pico 2 W that runs pico/pulse-meter on that port: take what it tells of the
+           pulses on its pin for so many seconds, and print how steady they were. It asks the
+           meter alone, and loads nothing
   board-brain <serial port>
            with the brain's image, as board brain last built it, in the board's RAM at
            0xa0000000 and U-Boot at its prompt: start it, and work it by keys and its screen, for
@@ -205,5 +221,7 @@ pub fn names_no_system(command: &str) -> bool {
             | "board-stands"
             | "adapter-test"
             | "controller-trial"
+            | "board-pulses"
+            | "pulse-watch"
     )
 }

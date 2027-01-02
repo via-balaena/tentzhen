@@ -694,6 +694,17 @@ dependencies = [
 ]
 
 [[package]]
+name = "pulse-meter"
+version = "0.0.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "rp235x-hal",
+ "tentzhen-line-adapter",
+ "tentzhen-pulse-meter",
+ "usb-device",
+]
+
+[[package]]
 name = "quote"
 version = "1.0.47"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -998,6 +1009,10 @@ version = "0.0.0"
 
 [[package]]
 name = "tentzhen-memory-trial"
+version = "0.0.0"
+
+[[package]]
+name = "tentzhen-pulse-meter"
 version = "0.0.0"
 
 [[package]]

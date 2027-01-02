@@ -439,6 +439,25 @@ code = [
 lines = 419
 
 [[entry]]
+id = "pulse-meter"
+assumes = """
+The pulse meter, ours, which nothing proves (firmware/pulse-meter, pico/pulse-meter; \
+docs/massage-table.md, "Pulses from the brain's own chip"), and the chip's library that its \
+program is built on, rp235x-hal, with the line adapter's two serial ports: that it takes the \
+time from one rise of its pin to the next by the chip's own count of microseconds, in stretches \
+of 8 ms, and tells how many it took, the least, the most and all together; that it drives no \
+pin but the radio's switch, which is held low from its first act; and that anything it is sent \
+begins its reports again. What falls between two stretches it does not see. How long it takes \
+to look at its pin once is not measured, and a time is right to that and a microsecond. What \
+is in pico/ has been built and has run on no chip."""
+code = [
+    "firmware/pulse-meter/src/lib.rs",
+    "pico/pulse-meter/src/main.rs",
+    "pico/pulse-meter/build.rs",
+]
+lines = 279
+
+[[entry]]
 id = "touch-rules"
 assumes = """
 The guard's rules for a machine that touches people, ours, which nothing proves (firmware/touch; \
@@ -552,6 +571,11 @@ the port's pins drive once it has found the adapter's wire by listening, and put
 leaves the port on for that brain \
 (tested against a pretend board and adapter; what it found on the board is in docs/machine-dock.md, \
 "A Pico 2 W as the adapter") (wires.rs), \
+and from the same prompt switches on the block of the chip that makes pulses by itself, has \
+its first output on a pin, sets its rate, and holds what the pulse meter tells of the pulses, \
+and puts every word back if anything goes wrong, or leaves the pulses on (tested against a \
+pretend board whose block does what its papers say, joined to the meter's own loop; it has not \
+run on the board: docs/massage-table.md, "Pulses from the brain's own chip") (pulses.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
 line's mark, and holds each client's lines to its name and what the description's view of the \
 console is to give it, on QEMU and, for step 4, over the board's \
@@ -586,6 +610,7 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/stands.rs",
     "riscv-computer/xtask/src/ports.rs",
+    "riscv-computer/xtask/src/pulses.rs",
     "riscv-computer/xtask/src/table.rs",
     "riscv-computer/xtask/src/trial.rs",
     "riscv-computer/xtask/src/turns.rs",
@@ -593,7 +618,7 @@ code = [
     "riscv-computer/xtask/src/usage.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 8163
+lines = 8687
 
 [[entry]]
 id = "board-firmware"
@@ -714,6 +739,6 @@ code = [
 ]
 
 [count]
-unproved = 27619
+unproved = 28422
 proved = 457
 proof = 2445

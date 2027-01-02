@@ -9,6 +9,7 @@ members = [
     "line-adapter",
     "loader-stand-in",
     "memory-trial",
+    "pulse-meter",
 ]
 
 [workspace.package]

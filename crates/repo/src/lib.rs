@@ -3531,6 +3531,87 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         assert!(script.contains("PROVIDE(_stack_start = ORIGIN(RAM) + LENGTH(RAM));\n"));
     }
 
+    /// The pulse meter keeps the radio off ([`radio_is_off_first_in`]), and drives no other pin:
+    /// the one it reads is taken as an input that is pulled high. Its ports are the line
+    /// adapter's, and its linker's script is the adapter's, unchanged. Its unsafe code is the
+    /// attribute that places what the boot ROM reads. Its text is held whole, so nothing can be
+    /// put beside what is read here. Not seen here: what the chip's library does with a pin by
+    /// itself, nor that it enables no interrupt.
+    #[test]
+    fn the_pulse_meter_has_no_radio_in_it() {
+        depend_on_these_alone([
+            (
+                "pico/pulse-meter",
+                vec![
+                    "embedded-hal",
+                    "rp235x-hal",
+                    "tentzhen-line-adapter",
+                    "tentzhen-pulse-meter",
+                    "usb-device",
+                ],
+            ),
+            ("firmware/pulse-meter", vec![]),
+        ]);
+        for dir in ["pico/pulse-meter", "firmware/pulse-meter"] {
+            assert_eq!(
+                dependencies_of(dir, "dev-dependencies"),
+                Vec::<String>::new(),
+                "{dir}"
+            );
+        }
+        let main = radio_is_off_first_in(
+            "pico/pulse-meter/src/main.rs",
+            ("fn main() -> !", 3),
+            "_radio",
+            &[
+                "firmware/pulse-meter/src/lib.rs",
+                "firmware/line-adapter/src/lib.rs",
+                "firmware/line-adapter/src/ports.rs",
+            ],
+        );
+        let whole = " #![no_std] #![no_main]  use embedded_hal::digital::{InputPin, PinState}; use rp235x_hal as hal; use tentzhen_line_adapter::{PIECE, Usb, ports::Ports}; use tentzhen_pulse_meter::{Chip, Meter, Port};  use hal::gpio::bank0::Gpio5; use hal::gpio::{FunctionSioInput, Pin, PullUp}; use usb_device::bus::UsbBusAllocator;  #[unsafe(link_section = \".start_block\")] #[used] static IMAGE: hal::block::ImageDef = hal::block::ImageDef::secure_exe();  const CRYSTAL: u32 = 12_000_000;  #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop { core::hint::spin_loop(); } }  struct Watched { timer: hal::Timer<hal::timer::CopyableTimer0>, pin: Pin<Gpio5, FunctionSioInput, PullUp>, }  impl Chip for Watched { fn now(&mut self) -> u32 { self.timer.get_counter_low() }  fn high(&mut self) -> bool { self.pin.is_high().unwrap_or(false) } }  struct To<'a, U: Usb>(&'a mut U);  impl<U: Usb> Port for To<'_, U> { fn open(&self) -> bool { self.0.open() }  fn asked(&mut self) -> bool { self.0.take(&mut [0; PIECE]) > 0 }  fn give(&mut self, bytes: &[u8]) -> usize { self.0.give(bytes) } }  #[hal::entry] fn main() -> ! { let mut chip = hal::pac::Peripherals::take().unwrap(); let sio = hal::Sio::new(chip.SIO); let pins = hal::gpio::Pins::new( chip.IO_BANK0, chip.PADS_BANK0, sio.gpio_bank0, &mut chip.RESETS, ); let _radio = pins.gpio23.into_push_pull_output_in_state(PinState::Low);  let mut watchdog = hal::Watchdog::new(chip.WATCHDOG); let clocks = hal::clocks::init_clocks_and_plls( CRYSTAL, chip.XOSC, chip.CLOCKS, chip.PLL_SYS, chip.PLL_USB, &mut chip.RESETS, &mut watchdog, ) .ok() .unwrap(); let mut watched = Watched { timer: hal::Timer::new_timer0(chip.TIMER0, &mut chip.RESETS, &clocks), pin: pins.gpio5.reconfigure(), };  let bus = UsbBusAllocator::new(hal::usb::UsbBus::new( chip.USB, chip.USB_DPRAM, clocks.usb_clock, true, &mut chip.RESETS, )); let mut ports = Ports::named(&bus, \"Tentzhen pulse meter\").ok().unwrap();  let mut meter = Meter::default(); loop { ports.poll(); meter.turn(&mut watched, &mut To(&mut ports.line)); } }";
+        assert_eq!(main, whole);
+        assert_eq!(main.to_lowercase().matches("radio").count(), 1);
+        // Where the pin's type is from, twice over, and where it is kept; the kinds of pin; the
+        // pins' type; the chip's half of them; the radio's switch; and the pin that is read.
+        assert_eq!(main.to_lowercase().matches("gpio").count(), 8);
+        // One pin is made to drive, the radio's, and one is taken to be read.
+        assert_eq!(main.matches("into_").count(), 1);
+        assert_eq!(main.matches("pin: pins.gpio5.reconfigure(), };").count(), 1);
+        assert_eq!(
+            main.matches("pin: Pin<Gpio5, FunctionSioInput, PullUp>, }")
+                .count(),
+            1
+        );
+        for none in [
+            "output",
+            "set_high",
+            "set_low",
+            "toggle",
+            "uart",
+            "pwm",
+            "steal",
+            "interrupt",
+            "enable",
+        ] {
+            let found = main.to_lowercase().matches(none).count();
+            // The radio's switch is the one output.
+            assert_eq!(found, usize::from(none == "output"), "{none}");
+        }
+        assert_eq!(main.matches("unsafe").count(), 1);
+        assert_eq!(
+            code_of("pico/pulse-meter/build.rs"),
+            code_of("pico/controller-trial/build.rs")
+        );
+        let build = code_of("pico/pulse-meter/build.rs");
+        for once in [
+            "let script = \"../line-adapter/rp235x_riscv.x\";",
+            "fs::copy(script, out.join(\"rp235x_riscv.x\")).expect(\"the script is copied\");",
+        ] {
+            assert_eq!(build.matches(once).count(), 1, "{once}");
+        }
+    }
+
     /// The brain's panel, guard and apps are for partitions on seL4, and speak to a machine in the
     /// dock's words, so their crate depends on those, on the pages the parts leave things in for
     /// each other, and on the massage table's own crates: its parts by name, the guard's rules, its

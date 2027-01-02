@@ -4,6 +4,7 @@ mod adapter;
 mod joined;
 mod line;
 mod ports;
+mod pulses;
 mod stands;
 mod trial;
 mod usage;

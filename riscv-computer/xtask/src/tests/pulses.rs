@@ -1,0 +1,929 @@
+//! The pulse measurement tried on a pretend board whose pin is on the meter's own loop
+//! (`crate::pulses`, `tentzhen_pulse_meter::Meter`): the board's block counts and sets its pin as
+//! its papers say, and the meter looks at the pin as its program does. The two have one clock,
+//! their own, which goes on as the meter looks. It is what the papers say and not the chips.
+
+use std::collections::BTreeMap;
+use std::io::{ErrorKind, Read as _, Write as _};
+use std::os::unix::net::UnixStream;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, Ordering};
+
+use tentzhen_pulse_meter::{Chip, Meter as Program, Port, Report, WINDOW, WINDOWS, hello};
+
+use super::log_in;
+use super::ports::{Words, does};
+use crate::guard::{CLOCK_ON, Conversation, PROMPT, RESETS_ASSERTED_AT, RESETS_RELEASED_AT};
+use crate::pulses::{
+    self, AGAIN, CARRIES_PULSES, CLOCK_AT, CONTROL, COUNT, COUNTS, Found, HIGH_AT, LOW_AT, Meter,
+    PIN, RESET, RUNS, Rate, STAYS, STEADY, STEP, Watched,
+};
+use crate::wires::{ALWAYS, CARRIES_AT, DRIVES_AT, NEVER, PAD_LISTENS, pad_at, with_byte};
+use crate::{Kernel, Result};
+
+/// How long the meter takes to look at its pin once, in picoseconds. Its own is not measured.
+const LOOK: u64 = 700_000;
+/// The pin's byte in the words that hold GPIO60 to 63.
+const PLACE: u32 = PIN - 60;
+/// Where the block's count goes round.
+const ROUND: u64 = 1 << 32;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum Wrong {
+    Nothing,
+    /// The firmware left the block out of reset.
+    OutOfReset,
+    /// The pin drives already, and is high.
+    InUse,
+    /// The block's reset is never reported released.
+    Held,
+    /// The block's reset is reported released while it is held.
+    SaysReleased,
+    /// The block's reset is not held, and is not reported released.
+    OutAndHeld,
+    /// The wire is off, and the word that says when the pin drives keeps what it was first
+    /// written.
+    NoWireSticks,
+    /// The block makes no pulse once its count was written while it runs, so many times and
+    /// once more.
+    DiesAgain(usize),
+    /// The block makes no pulse: its pin stays low.
+    Dead,
+    /// The board hangs at this write to the block, counted from 0.
+    Hangs(usize),
+    /// The wire is off.
+    NoWire,
+    /// The meter's pin is on a ground.
+    Grounded,
+    /// Something else drives the meter's pin, with pulses.
+    Busy,
+    /// The meter is another: it says so, and no more.
+    Other,
+    /// When the low count is lowered, the count is past the new one already.
+    Past,
+    /// The pulses end at this time, in picoseconds, as if the block were held in reset then.
+    Ends(u64),
+}
+
+/// The board, the wire and the time.
+#[derive(Clone, Debug)]
+struct Both {
+    wrong: Wrong,
+    /// The time, in picoseconds.
+    now: u64,
+    /// How long a count of the block's clock takes, in picoseconds.
+    tick: u64,
+    /// The chip's words but the block's.
+    words: BTreeMap<u64, u32>,
+    /// Every word that was written, in order.
+    wrote: Vec<(u64, u32)>,
+    /// The block's words.
+    high_at: u32,
+    low_at: u32,
+    control: u32,
+    /// The block's count and its pin, as they were at `since`.
+    since: u64,
+    count: u64,
+    level: bool,
+    /// How often the block was written.
+    block_writes: usize,
+    /// Whether the board's pin drove against a ground.
+    fought: bool,
+    /// Whether the block has stopped for good, and how often its count was written while it ran.
+    died: bool,
+    again: usize,
+}
+
+impl Both {
+    fn new(wrong: Wrong) -> Self {
+        let mut words = BTreeMap::from([
+            (CLOCK_AT, 0),
+            (RESETS_ASSERTED_AT, 0xff9f_f0ff),
+            (DRIVES_AT, 0x0101_0101),
+            (CARRIES_AT, 0),
+            (pad_at(PIN), 0x01),
+        ]);
+        match wrong {
+            Wrong::OutOfReset | Wrong::OutAndHeld => {
+                words.insert(CLOCK_AT, CLOCK_ON);
+                words.insert(RESETS_ASSERTED_AT, 0xff9f_e0ff);
+            }
+            Wrong::InUse => {
+                words.insert(DRIVES_AT, 0x0001_0101);
+                words.insert(CARRIES_AT, 0x0100_0000);
+            }
+            _ => {}
+        }
+        Self {
+            wrong,
+            now: 0,
+            tick: 20_000,
+            words,
+            wrote: Vec::new(),
+            high_at: 0,
+            low_at: 0,
+            control: 0,
+            since: 0,
+            count: 0,
+            level: false,
+            block_writes: 0,
+            fought: false,
+            died: false,
+            again: 0,
+        }
+    }
+
+    /// As a run that went right leaves it.
+    fn left_on(wrong: Wrong) -> Self {
+        let mut both = Self::new(wrong);
+        both.words.insert(CLOCK_AT, CLOCK_ON);
+        both.words.insert(RESETS_ASSERTED_AT, 0xff9f_e0ff);
+        both.words.insert(DRIVES_AT, 0x0001_0101);
+        both.words.insert(CARRIES_AT, CARRIES_PULSES << 24);
+        both.words.insert(pad_at(PIN), PAD_LISTENS);
+        (both.high_at, both.low_at, both.control) = (STAYS / 2, STAYS, RUNS);
+        both
+    }
+
+    /// Whether the block has its clock and is out of reset.
+    fn on(&self) -> bool {
+        self.words[&CLOCK_AT] & CLOCK_ON != 0 && self.words[&RESETS_ASSERTED_AT] & RESET == 0
+    }
+
+    /// The block's count and its pin at a time from `since` on. The count goes up with the clock.
+    /// Having been where the pin goes high, the pin is high. Having been where it goes low, the
+    /// pin is low and the count begins again. A count that is past that goes all the way round.
+    fn state(&self, at: u64) -> (u64, bool) {
+        if !self.on() || self.control & 1 == 0 {
+            return (self.count, self.level);
+        }
+        let ticks = (at - self.since) / self.tick;
+        let (high, low) = (u64::from(self.high_at), u64::from(self.low_at));
+        let first = if self.count <= low {
+            low - self.count + 1
+        } else {
+            ROUND - self.count
+        };
+        if ticks < first {
+            let count = self.count + ticks;
+            return (count, self.level || self.count <= high && high < count);
+        }
+        let count = (ticks - first) % (low + 1);
+        (count, high < count)
+    }
+
+    /// The count and the pin are as they are now, and the clock goes on as it went.
+    fn settle(&mut self) {
+        (self.count, self.level) = self.state(self.now);
+        self.since += (self.now - self.since) / self.tick * self.tick;
+    }
+
+    /// What the meter's pin reads: pulled high at both ends if nothing drives it.
+    fn pin(&mut self) -> bool {
+        let drives = self.words[&DRIVES_AT] >> (8 * PLACE) & 0x3f == ALWAYS;
+        let carries = match self.words[&CARRIES_AT] >> (8 * PLACE) & 0x7f {
+            CARRIES_PULSES => self.wrong != Wrong::Dead && !self.died && self.state(self.now).1,
+            // `GPOUT_LOW` and `GPOUT_HIGH`.
+            0 => false,
+            1 => true,
+            other => panic!("the pin carries {other}"),
+        };
+        match self.wrong {
+            Wrong::NoWire | Wrong::NoWireSticks => true,
+            Wrong::Grounded => {
+                self.fought |= drives && carries;
+                false
+            }
+            Wrong::Busy => self.now / 25_000_000 % 2 == 0,
+            Wrong::Ends(then) if self.now >= then => true,
+            _ => !drives || carries,
+        }
+    }
+}
+
+impl Words for Both {
+    fn typed(&mut self, _line: &str) {}
+
+    fn read(&mut self, at: u64) -> Option<u32> {
+        match at {
+            RESETS_RELEASED_AT => {
+                let released = !self.words[&RESETS_ASSERTED_AT];
+                Some(match self.wrong {
+                    Wrong::Held | Wrong::OutAndHeld => released & !RESET,
+                    Wrong::SaysReleased => released | RESET,
+                    _ => released,
+                })
+            }
+            COUNT | HIGH_AT | LOW_AT | CONTROL => {
+                if !self.on() {
+                    return None;
+                }
+                self.settle();
+                Some(match at {
+                    COUNT => self.count as u32,
+                    HIGH_AT => self.high_at,
+                    LOW_AT => self.low_at,
+                    _ => self.control,
+                })
+            }
+            _ => Some(*(self.words.get(&at)).unwrap_or_else(|| panic!("read {at:#x}"))),
+        }
+    }
+
+    fn write(&mut self, at: u64, value: u32) -> Option<()> {
+        self.wrote.push((at, value));
+        self.settle();
+        match at {
+            COUNT | HIGH_AT | LOW_AT | CONTROL => {
+                if !self.on() || self.wrong == Wrong::Hangs(self.block_writes) {
+                    return None;
+                }
+                self.block_writes += 1;
+                if at == COUNT && self.control & 1 != 0 {
+                    self.died |= self.wrong == Wrong::DiesAgain(self.again);
+                    self.again += 1;
+                }
+                match at {
+                    COUNT => self.count = u64::from(value),
+                    HIGH_AT => self.high_at = value,
+                    LOW_AT => {
+                        if self.wrong == Wrong::Past && value < self.low_at {
+                            self.count = u64::from(value) + 1;
+                        }
+                        self.low_at = value;
+                    }
+                    _ => self.control = value,
+                }
+            }
+            RESETS_RELEASED_AT => panic!("it is only read"),
+            _ => {
+                assert!(self.words.contains_key(&at), "wrote {at:#x}");
+                let sticks = self.wrong == Wrong::NoWireSticks && at == DRIVES_AT;
+                if !sticks || self.words[&at] == 0x0101_0101 {
+                    self.words.insert(at, value);
+                }
+                if !self.on() && at == RESETS_ASSERTED_AT {
+                    // Held in reset, the block is as new.
+                    (self.high_at, self.low_at, self.control) = (0, 0, 0);
+                    (self.count, self.level) = (0, false);
+                }
+            }
+        }
+        Some(())
+    }
+}
+
+/// How long after a line was typed U-Boot carries it out, in picoseconds: at the bench that is
+/// whenever, and here it is so long into a stretch of the meter's, where the meter sees what
+/// comes of it.
+const CARRIED_OUT: u64 = 3_217_000_000;
+
+/// The meter's chip: each time it asks the time, a look has gone by. And U-Boot's line, if one
+/// was typed: it is carried out when its time has come, and what U-Boot says to it is kept.
+struct Looks<'a> {
+    both: &'a mut Both,
+    typed: &'a mut Option<(u64, String)>,
+    said: &'a mut Option<Option<String>>,
+}
+
+impl Chip for Looks<'_> {
+    fn now(&mut self) -> u32 {
+        self.both.now += LOOK;
+        if matches!(self.typed, Some((at, _)) if *at <= self.both.now) {
+            let (_, line) = self.typed.take().unwrap();
+            *self.said = Some(does(self.both, &line));
+        }
+        (self.both.now / 1_000_000) as u32
+    }
+
+    fn high(&mut self) -> bool {
+        self.both.pin()
+    }
+}
+
+/// The meter's port, which the build tool has open.
+struct Usb(UnixStream);
+
+impl Port for Usb {
+    fn open(&self) -> bool {
+        true
+    }
+
+    fn asked(&mut self) -> bool {
+        matches!(self.0.read(&mut [0; 64]), Ok(count) if count > 0)
+    }
+
+    fn give(&mut self, bytes: &[u8]) -> usize {
+        match self.0.write(bytes) {
+            Ok(count) => count,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
+            // The build tool's end is gone at a run's end.
+            Err(_) => bytes.len(),
+        }
+    }
+}
+
+/// The board at U-Boot's prompt and the meter's program, until `done`: a stretch of the meter's,
+/// in which the line that was typed is carried out, and then what was typed meanwhile.
+fn goes(mut both: Both, mut board: UnixStream, meter: UnixStream, done: &AtomicBool) -> Both {
+    board.set_nonblocking(true).unwrap();
+    meter.set_nonblocking(true).unwrap();
+    let (mut port, mut program) = (Usb(meter), Program::default());
+    if both.wrong == Wrong::Other {
+        let other = hello().as_str().replace(" 1 ", " 2 ");
+        assert_eq!(port.give(other.as_bytes()), other.len());
+    }
+    let (mut line, mut hangs) = (String::new(), false);
+    let (mut typed, mut said) = (None, None);
+    while !done.load(Ordering::Relaxed) {
+        let mut looks = Looks {
+            both: &mut both,
+            typed: &mut typed,
+            said: &mut said,
+        };
+        if looks.both.wrong == Wrong::Other {
+            // No meter looks, and the time goes on all the same.
+            looks.now();
+        } else {
+            program.turn(&mut looks, &mut port);
+        }
+        if let Some(said) = said.take() {
+            hangs = said.is_none();
+            let said = said.map_or(String::new(), |said| format!("\r\n{said}{PROMPT}"));
+            // The build tool's end is gone at a run's end.
+            let _ = board.write_all(said.as_bytes());
+        }
+        let mut keys = [0; 64];
+        let count = match board.read(&mut keys) {
+            Ok(count) => count,
+            Err(e) if e.kind() == ErrorKind::WouldBlock => 0,
+            Err(e) => panic!("{e}"),
+        };
+        for key in &keys[..count] {
+            let said = match key {
+                _ if hangs => continue,
+                0x03 => {
+                    line.clear();
+                    format!("<INTERRUPT>\r\n{PROMPT}")
+                }
+                b'\r' => {
+                    assert!(typed.is_none(), "a line before U-Boot's prompt");
+                    typed = Some((both.now + CARRIED_OUT, std::mem::take(&mut line)));
+                    continue;
+                }
+                key => {
+                    line.push(char::from(*key));
+                    char::from(*key).to_string()
+                }
+            };
+            let _ = board.write_all(said.as_bytes());
+        }
+    }
+    both
+}
+
+/// A conversation over `stream`, whose bytes are kept as `log` in the test's folder.
+fn on(test: &str, stream: UnixStream, log: &str) -> Conversation {
+    let to = stream.try_clone().unwrap();
+    let log = log_in(test).with_file_name(log);
+    Conversation::over(None, to, stream, Kernel::Verified, log)
+}
+
+/// The measurement on `both`, and the board after it.
+fn tried(test: &str, both: Both) -> (Result<Found>, Both) {
+    let [(board, its_board), (meter, its_meter)] = [(); 2].map(|()| UnixStream::pair().unwrap());
+    let done = Arc::new(AtomicBool::new(false));
+    let over = done.clone();
+    let ends = std::thread::spawn(move || goes(both, its_board, its_meter, &over));
+    let mut meter = Meter::over(on(test, meter, "pulse-meter.raw"));
+    let found = pulses::asked(on(test, board, "board-pulses.raw"), &mut meter);
+    done.store(true, Ordering::Relaxed);
+    (found, ends.join().unwrap())
+}
+
+/// A watch of `reports` reports on `both`.
+fn watching(test: &str, both: Both, reports: usize) -> (Result<Watched>, String) {
+    let [(board, its_board), (meter, its_meter)] = [(); 2].map(|()| UnixStream::pair().unwrap());
+    let done = Arc::new(AtomicBool::new(false));
+    let over = done.clone();
+    let ends = std::thread::spawn(move || goes(both, its_board, its_meter, &over));
+    let mut meter = Meter::over(on(test, meter, "pulse-watch.raw"));
+    let log = log_in(test).with_file_name("pulse-watch.txt");
+    let seen = pulses::watched(&mut meter, |told| told >= reports, &log);
+    done.store(true, Ordering::Relaxed);
+    ends.join().unwrap();
+    drop(board);
+    (seen, std::fs::read_to_string(log).unwrap())
+}
+
+/// What a run that goes right writes, in order, with the words as [`Both::new`] has them.
+fn writes() -> Vec<(u64, u32)> {
+    let rate = |counts: u32| {
+        [
+            (CONTROL, 0),
+            (HIGH_AT, counts / 2),
+            (LOW_AT, counts),
+            (COUNT, 0),
+            (CONTROL, 0x9),
+        ]
+    };
+    let mut writes = vec![
+        (0x1302_01e4, 0x8000_0000),
+        (0x1302_0304, 0xff9f_e0ff),
+        (0x120d_000c, 0),
+        (0x1304_021c, 0x09),
+        (0x1304_007c, 0x1800_0000),
+        (0x1304_003c, 0x0001_0101),
+    ];
+    for counts in [50_000, 10_000, 2_500, 1_000, 2_500] {
+        writes.extend(rate(counts));
+    }
+    for _ in 0..10 {
+        writes.extend([(HIGH_AT, 1_250), (LOW_AT, 2_500), (COUNT, 0)]);
+    }
+    for _ in 0..5 {
+        writes.extend([(LOW_AT, 2_600), (LOW_AT, 2_500)]);
+    }
+    writes.extend(rate(2_500));
+    writes
+}
+
+/// The block's words are where its papers have them.
+#[test]
+fn the_block_s_words_are_where_its_papers_have_them() {
+    assert_eq!(
+        [COUNT, HIGH_AT, LOW_AT, CONTROL],
+        [0x120d_0000, 0x120d_0004, 0x120d_0008, 0x120d_000c]
+    );
+    assert_eq!((CLOCK_AT, CLOCK_ON), (0x1302_01e4, 1 << 31));
+    assert_eq!(
+        (RESETS_ASSERTED_AT, RESETS_RELEASED_AT, RESET),
+        (0x1302_0304, 0x1302_0314, 1 << 12)
+    );
+    assert_eq!(
+        (PIN, pad_at(PIN), CARRIES_PULSES, RUNS),
+        (63, 0x1304_021c, 24, 0x9)
+    );
+    assert_eq!(
+        (COUNTS, STAYS, STEP, AGAIN),
+        ([50_000, 10_000, 2_500, 1_000], 2_500, 100, 10)
+    );
+}
+
+/// With a clock of 50 MHz, and of 49.5: the clock is found, and that a pulse takes one count more
+/// than the number written, as this block's does; each rate is steady; and the pulses are left
+/// on, with what was written just what a run is to write.
+#[test]
+fn the_chip_s_own_pulses_are_timed_and_left_on() {
+    for (tick, hz) in [(20_000, 50e6), (20_202, 49.5e6)] {
+        let mut both = Both::new(Wrong::Nothing);
+        both.tick = tick;
+        let (found, mut after) = tried(&format!("pulses-{tick}"), both);
+        let found = found.unwrap();
+        let (clock, beyond) = found.clock();
+        assert!((clock / hz - 1.0).abs() < 1e-3, "{clock}");
+        assert!((beyond - 1.0).abs() < 0.3, "{beyond}");
+        for (rate, counts) in found.rates.iter().zip(COUNTS) {
+            let us = f64::from(counts + 1) * tick as f64 / 1e6;
+            assert_eq!(rate.counts, counts);
+            assert!((rate.each() / us - 1.0).abs() < 1e-3, "{rate:?}");
+            assert!(rate.steady() && rate.silent == 0, "{rate:?}");
+            // Two reports of them, but for what falls between two stretches.
+            let most = 1.6e6 / us;
+            assert!(f64::from(rate.times) > most * 0.9 - 200.0, "{rate:?}");
+            assert!(f64::from(rate.times) < most, "{rate:?}");
+        }
+        assert_eq!(found.reads, [25_000, 50_000, RUNS]);
+        // Set again, this block makes one pulse that is longer, and less than two.
+        let us = f64::from(STAYS + 1) * tick as f64 / 1e6;
+        assert!(f64::from(found.again.least) > us - 2.0, "{:?}", found.again);
+        assert!(
+            f64::from(found.again.most) < 2.0 * us + 2.0,
+            "{:?}",
+            found.again
+        );
+        assert!(found.odd >= 1 && found.odd as usize <= AGAIN, "{found:#?}");
+        // Twenty reports of them.
+        let twenty = 20.0 * 0.8e6 / us;
+        assert!(
+            f64::from(found.again.times) > twenty * 0.98,
+            "{:?}",
+            found.again
+        );
+        assert!(f64::from(found.again.times) < twenty, "{:?}", found.again);
+        // Moved, it makes none that is shorter, and none that is longer unless the count was
+        // past the lower number, which it is one time in twenty-six.
+        let moved = found.moved;
+        assert!(f64::from(moved.least) > us - 2.0, "{moved:?}");
+        assert!(
+            moved.silent > 0 || f64::from(moved.most) < us * 1.04 + 2.0,
+            "{moved:?}"
+        );
+        assert!(
+            found.left.steady() && found.left.silent == 0,
+            "{:?}",
+            found.left
+        );
+        assert!(
+            (found.left.each() / us - 1.0).abs() < 1e-3,
+            "{:?}",
+            found.left
+        );
+
+        assert_eq!(after.wrote, writes());
+        // What each port gave is kept.
+        let kept = |name: &str| {
+            let dir =
+                std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/xtask-tests");
+            std::fs::read_to_string(dir.join(format!("pulses-{tick}")).join(name)).unwrap()
+        };
+        assert!(kept("pulse-meter.raw").starts_with(hello().as_str()));
+        assert_eq!(
+            kept("pulse-meter.raw").matches(hello().as_str()).count(),
+            27
+        );
+        assert!(kept("board-pulses.raw").contains("mw.l 0x120d000c 0x9"));
+        let left = Both::left_on(Wrong::Nothing);
+        assert_eq!(after.words, left.words);
+        assert_eq!(
+            (after.high_at, after.low_at, after.control),
+            (left.high_at, left.low_at, left.control)
+        );
+        // And they go on.
+        let mut highs = 0;
+        for _ in 0..1_000 {
+            after.now += LOOK;
+            highs += u32::from(after.pin());
+        }
+        assert!((400..600).contains(&highs), "{highs}");
+        assert_eq!(found.lines().len(), 10);
+    }
+}
+
+/// A count that is past the lower number when the low count is lowered goes all the way round,
+/// which takes this block 86 s: the run says how many stretches had no pulses, and leaves the
+/// pulses on and steady all the same.
+#[test]
+fn a_count_that_goes_all_the_way_round_is_told_and_the_pulses_are_left_on() {
+    let (found, after) = tried("pulses-past", Both::new(Wrong::Past));
+    let found = found.unwrap();
+    assert!(found.moved.silent > 8 * WINDOWS, "{:?}", found.moved);
+    // A report with no time in it has no least.
+    assert!(found.moved.least >= 49, "{:?}", found.moved);
+    assert!(
+        found.left.steady() && found.left.silent == 0,
+        "{:?}",
+        found.left
+    );
+    assert_eq!(after.wrote, writes());
+    let said = found.lines().join("\n");
+    assert!(said.contains(&format!(
+        "{} stretches had no two pulses",
+        found.moved.silent
+    )));
+}
+
+/// Nothing is written to a board that was not left as a run is to find it, nor with a meter whose
+/// pin is not high and still, nor with another meter.
+#[test]
+fn nothing_is_written_where_a_run_is_not_to_begin() {
+    for (wrong, says) in [
+        (Wrong::OutOfReset, "out of reset"),
+        (Wrong::SaysReleased, "out of reset"),
+        (Wrong::OutAndHeld, "out of reset"),
+        (Wrong::InUse, "GPIO63 is in use"),
+        (Wrong::Grounded, "is to read high and still"),
+        (Wrong::Busy, "is to read high and still"),
+        (Wrong::Other, "the meter's first line is"),
+    ] {
+        let (found, after) = tried(&format!("pulses-{wrong:?}"), Both::new(wrong));
+        let e = found.unwrap_err();
+        assert!(e.contains(says), "{wrong:?}: {e}");
+        assert!(after.wrote.is_empty(), "{wrong:?}: {:x?}", after.wrote);
+        assert!(!after.fought, "{wrong:?}");
+    }
+}
+
+/// With no wire, with a block that makes no pulse, or with a reset that is not reported released,
+/// every word is put back, the pin's first, and the block is held in reset as it was.
+#[test]
+fn what_goes_wrong_after_the_first_write_has_every_word_put_back() {
+    for (wrong, says) in [
+        (
+            Wrong::NoWire,
+            "is the wire from pin 35 on the meter's GP5? Its pin reads high",
+        ),
+        (
+            Wrong::Dead,
+            "no pulse came to the meter at 50000 counts: is the wire from pin 35 on the meter's \
+             GP5? Its pin reads low",
+        ),
+        (
+            Wrong::DiesAgain(0),
+            "no pulse came to the meter once 2500 counts were set again",
+        ),
+        (
+            Wrong::DiesAgain(9),
+            "no pulse came to the meter once 2500 counts were set again",
+        ),
+        (Wrong::Held, "the block's reset is not reported released"),
+    ] {
+        let (found, after) = tried(&format!("pulses-{wrong:?}"), Both::new(wrong));
+        let e = found.unwrap_err();
+        assert!(e.contains(says), "{wrong:?}: {e}");
+        assert!(!e.contains("; and "), "{wrong:?}: {e}");
+        assert_eq!(after.words, Both::new(wrong).words, "{wrong:?}");
+        // The pin is the first to be put back, so that it drives nothing meanwhile.
+        let back = [
+            (0x1304_003c, 0x0101_0101),
+            (0x1304_007c, 0),
+            (0x1304_021c, 0x01),
+            (0x1302_0304, 0xff9f_f0ff),
+            (0x1302_01e4, 0),
+        ];
+        assert_eq!(after.wrote[after.wrote.len() - 5..], back, "{wrong:?}");
+        assert_eq!(
+            (after.high_at, after.low_at, after.control),
+            (0, 0, 0),
+            "{wrong:?}"
+        );
+        assert!(!after.on(), "{wrong:?}");
+    }
+}
+
+/// A word that is not as it was once all were put back is named, after what went wrong first.
+#[test]
+fn a_word_that_is_not_as_it_was_is_named() {
+    let (found, after) = tried("pulses-sticks", Both::new(Wrong::NoWireSticks));
+    let e = found.unwrap_err();
+    // And then where the board's bytes are kept.
+    let says = "no pulse came to the meter at 50000 counts: is the wire from pin 35 on the \
+                meter's GP5? Its pin reads high; and the board is not as it was: 0x1304003c reads \
+                00010101 and was 01010101 (";
+    assert!(e.starts_with(says), "{e}");
+    // The others were put back all the same.
+    let mut left = Both::new(Wrong::Nothing).words;
+    left.insert(DRIVES_AT, 0x0001_0101);
+    assert_eq!(after.words, left);
+}
+
+/// A board that hangs is said to need its reset, at whichever write to the block it hangs.
+#[test]
+fn a_board_that_hangs_is_said_to_need_its_reset() {
+    for at in [0, 1, 5, 27, 40] {
+        let (found, after) = tried(&format!("pulses-hangs-{at}"), Both::new(Wrong::Hangs(at)));
+        let e = found.unwrap_err();
+        assert!(
+            e.contains("the board doesn't answer, and nothing was put back: reset it"),
+            "{e}"
+        );
+        assert_eq!(after.block_writes, at);
+    }
+}
+
+/// A meter that tells `lines` and no more. Its end is to be kept until the test's.
+fn told(test: &str, lines: &str) -> (Meter, UnixStream) {
+    let (ours, mut its) = UnixStream::pair().unwrap();
+    its.write_all(lines.as_bytes()).unwrap();
+    (Meter::over(on(test, ours, "pulse-meter.raw")), its)
+}
+
+fn report(number: u32, times: u32) -> Report {
+    Report {
+        number,
+        times,
+        first: 50,
+        least: 49,
+        most: 51,
+        sum: 50 * u64::from(times),
+        by: [0, 0, 0, 1, times - 1, 0, 0, 0, 0],
+        silent: 0,
+        high: true,
+    }
+}
+
+/// The meter is held to its name, and its reports to their numbers. Reports from before it began
+/// again are passed over, and nothing else is.
+#[test]
+fn the_meter_is_held_to_its_name_and_its_reports_to_their_numbers() {
+    let name = hello();
+    let (name, p) = (name.as_str(), |number| report(number, 100).line());
+    let (p0, p1, p2, p7) = (p(0), p(1), p(2), p(7));
+    let (p0, p1, p2, p7) = (p0.as_str(), p1.as_str(), p2.as_str(), p7.as_str());
+    let first = |lines: &str| {
+        let (mut meter, its) = told("pulses-told", lines);
+        let went = meter.named().and_then(|()| meter.fresh(2));
+        drop(its);
+        went
+    };
+    let right = first(&format!("{name}{p0}{p7}{name}{p0}{p1}{p2}")).unwrap();
+    assert_eq!(right, [report(0, 100), report(1, 100)]);
+    // A port that was opened twice has the meter say its name twice.
+    let twice = first(&format!("{name}{name}{name}{p0}{p1}")).unwrap();
+    assert_eq!(twice, right);
+    let names = |count: usize| name.repeat(count);
+    assert_eq!(first(&format!("{}{p0}{p1}", names(10))).unwrap(), right);
+    for (lines, says) in [
+        (format!("{p0}{name}{p0}{p1}"), "the meter's first line is"),
+        (
+            format!("tentzhen pulse meter 1 {WINDOW} 99\n{name}{p0}{p1}"),
+            "the meter's first line is",
+        ),
+        (
+            format!("{name}{p0}x\n{name}{p0}{p1}"),
+            "was asked to begin again and told \"x\\n\"",
+        ),
+        (format!("{name}{name}{p1}{p2}"), "for its report 0"),
+        (format!("{name}{name}{p0}{p2}"), "for its report 1"),
+        (format!("{name}{name}{p0}{name}"), "for its report 1"),
+        (format!("{}{p0}{p1}", names(11)), "for its report 0"),
+        (
+            format!("{name}{name}{p0}{}", &p1[..p1.len() - 2]),
+            "the meter told no whole line in 3 s",
+        ),
+    ] {
+        let e = first(&lines).unwrap_err();
+        assert!(e.contains(says), "{lines:?}: {e}");
+    }
+}
+
+/// A meter that goes on with its reports and never says its name again is not waited for.
+#[test]
+fn a_meter_that_never_begins_again_is_not_waited_for() {
+    let name = hello();
+    let reports = |count: u32| (0..count).map(|n| report(n, 100).line().as_str().to_owned());
+    let lines = |count| format!("{}{}", name.as_str(), reports(count).collect::<String>());
+    let (mut meter, _its) = told("pulses-goes-on", &(lines(8) + name.as_str()));
+    meter.named().unwrap();
+    assert_eq!(meter.fresh(0).unwrap(), []);
+    let (mut meter, _its) = told("pulses-goes-on", &(lines(9) + name.as_str()));
+    meter.named().unwrap();
+    let e = meter.fresh(0).unwrap_err();
+    assert!(
+        e.contains("told more than 8 reports and not its name"),
+        "{e}"
+    );
+}
+
+/// A watch holds the reports to their numbers, and keeps those that came before one that was
+/// wrong.
+#[test]
+fn a_watch_keeps_the_reports_that_came_before_a_wrong_one() {
+    let name = hello();
+    let (name, p) = (name.as_str(), |number| report(number, 100).line());
+    let (p0, p1, p3) = (p(0), p(1), p(3));
+    let (p0, p1, p3) = (p0.as_str(), p1.as_str(), p3.as_str());
+    let (mut meter, _its) = told("pulses-watch-wrong", &format!("{name}{name}{p0}{p1}{p3}"));
+    let log = log_in("pulses-watch-wrong").with_file_name("pulse-watch.txt");
+    let e = pulses::watched(&mut meter, |_| false, &log).unwrap_err();
+    assert!(e.contains("for its report 2"), "{e}");
+    let kept = std::fs::read_to_string(log).unwrap();
+    let lines: Vec<&str> = kept.split_inclusive('\n').collect();
+    assert_eq!(lines.len(), 2);
+    assert!(lines[0].ends_with(&format!(" {p0}")) && lines[1].ends_with(&format!(" {p1}")));
+}
+
+/// What is counted of reports: the times that are four microseconds or more from their report's
+/// first, shorter or longer; and of a watch's reports, those with a silent stretch, those with
+/// such a time, and those whose least and most are more than three apart.
+#[test]
+fn what_is_counted_of_the_reports() {
+    let mut short = report(0, 100);
+    (short.by, short.least) = ([2, 0, 0, 0, 98, 0, 0, 0, 0], 40);
+    let mut long = report(1, 100);
+    (long.by, long.most) = ([0, 0, 0, 0, 97, 0, 0, 0, 3], 90);
+    let mut wide = report(2, 100);
+    (wide.by, wide.least, wide.most) = ([0, 0, 50, 0, 0, 0, 0, 50, 0], 48, 53);
+    let mut silent = report(3, 100);
+    silent.silent = 7;
+    let even = report(4, 100);
+    assert_eq!(pulses::odd(&[short, long, wide, silent, even]), 5);
+    assert_eq!(pulses::odd(&[wide, silent, even]), 0);
+    let seen = Watched::of(&[short, long, wide, silent, even, even]).unwrap();
+    assert_eq!(
+        (seen.reports, seen.silent, seen.odd, seen.unsteady),
+        (6, 1, 2, 3)
+    );
+    assert_eq!(
+        (seen.all.times, seen.all.least, seen.all.most),
+        (600, 40, 90)
+    );
+    assert_eq!((seen.all.sum, seen.all.silent), (30_000, 7));
+    let none = Report {
+        times: 0,
+        by: [0; 9],
+        ..report(0, 1)
+    };
+    assert_eq!(
+        Watched::of(&[none, none]).unwrap_err(),
+        "no pulse came in 2 reports"
+    );
+}
+
+/// Pulses that go on are watched report by report, and each report is kept with when it came.
+#[test]
+fn pulses_that_go_on_are_watched_report_by_report() {
+    let (seen, log) = watching("pulses-watched", Both::left_on(Wrong::Nothing), 6);
+    let seen = seen.unwrap();
+    assert_eq!(
+        (seen.reports, seen.silent, seen.odd, seen.unsteady),
+        (6, 0, 0, 0)
+    );
+    assert!((seen.all.each() - 50.02).abs() < 0.01, "{:?}", seen.all);
+    assert!(seen.all.most - seen.all.least <= STEADY);
+    let lines: Vec<&str> = log.split_inclusive('\n').collect();
+    assert_eq!(lines.len(), 6);
+    let mut last = 0;
+    for (number, line) in lines.iter().enumerate() {
+        let (ms, told) = line.split_once(' ').unwrap();
+        let ms: u64 = ms.parse().unwrap();
+        assert!(ms >= last);
+        last = ms;
+        assert_eq!(Report::read(told).unwrap().number as usize, number);
+    }
+    assert_eq!(seen.lines().len(), 3);
+}
+
+/// Pulses that end while they are watched are told: the reports after it have stretches with no
+/// pulses. And with none at all the watch fails, with its reports kept all the same.
+#[test]
+fn pulses_that_end_while_they_are_watched_are_told() {
+    let ends = Both::left_on(Wrong::Ends(2_000_000_000_000));
+    let (seen, log) = watching("pulses-end", ends, 6);
+    let seen = seen.unwrap();
+    // The first two reports are over by then, and the third is not.
+    assert_eq!((seen.reports, seen.silent), (6, 4), "{log}");
+    let (seen, log) = watching("pulses-none", Both::new(Wrong::Nothing), 3);
+    assert_eq!(seen.unwrap_err(), "no pulse came in 3 reports");
+    assert_eq!(log.lines().count(), 3);
+    // And another meter is not watched.
+    let (seen, log) = watching("pulses-watch-other", Both::new(Wrong::Other), 1);
+    let e = seen.unwrap_err();
+    assert!(e.contains("the meter's first line is"), "{e}");
+    assert_eq!(log, "");
+}
+
+/// What a run found is said so.
+#[test]
+fn what_a_run_found_is_said_so() {
+    let rate = |counts, times, least, most, sum, silent| Rate {
+        counts,
+        times,
+        least,
+        most,
+        sum,
+        silent,
+    };
+    let found = Found {
+        rates: [
+            rate(50_000, 1_400, 999, 1_001, 1_400_028, 0),
+            rate(10_000, 7_800, 199, 201, 1_560_000, 0),
+            rate(2_500, 31_800, 49, 51, 1_590_636, 0),
+            rate(1_000, 79_600, 19, 27, 1_593_592, 2),
+        ],
+        reads: [25_000, 50_000, 9],
+        again: rate(2_500, 318_000, 49, 97, 15_906_360, 0),
+        odd: 9,
+        moved: rate(2_500, 300_000, 49, 53, 15_300_000, 100),
+        left: rate(2_500, 31_800, 49, 51, 1_590_636, 0),
+    };
+    assert_eq!(
+        found.lines(),
+        [
+            "the block's clock is 50000000 Hz by the meter's crystal, and a pulse takes 1.00 \
+             counts more than the number written",
+            "50000 counts: 1000.0200 us a pulse, 999.98 a second; 1400 times, each 999 to 1001 us",
+            "10000 counts: 200.0000 us a pulse, 5000.00 a second; 7800 times, each 199 to 201 us",
+            "2500 counts: 50.0200 us a pulse, 19992.00 a second; 31800 times, each 49 to 51 us",
+            "1000 counts: 20.0200 us a pulse, 49950.05 a second; 79600 times, each 19 to 27 us; 2 \
+             stretches had no two pulses: NOT STEADY",
+            "the block's words read back as 000061a8 0000c350 00000009, and were written as \
+             000061a8 0000c350 00000009",
+            "set again 10 times at 2500 counts, as its maker's driver sets it: 318000 times, each \
+             49 to 97 us; 9 were 4 us or more from the first of their report",
+            "its low count moved 10 times between 2500 and 2600, the count left running: 300000 \
+             times, each 49 to 53 us; 100 stretches had no two pulses",
+            "left on at 2500 counts: 50.0200 us a pulse, 19992.00 a second; 31800 times, each 49 \
+             to 51 us",
+            "the pulses go on until the board is reset: press its reset before the meter is \
+             unplugged",
+        ]
+    );
+    let seen = Watched {
+        reports: 200,
+        all: rate(0, 3_180_000, 49, 51, 159_063_600, 0),
+        silent: 1,
+        odd: 2,
+        unsteady: 3,
+    };
+    assert_eq!(
+        seen.lines(),
+        [
+            "200 reports, one after another, of 100 stretches of 8 ms each",
+            "3180000 times between two pulses, 50.0200 us each on average, each 49 to 51 us",
+            "reports with a stretch that had no two pulses: 1; with a time 4 us or more from \
+             their first: 2; with times more than 3 us apart: 3",
+        ]
+    );
+    let _ = (NEVER, with_byte);
+}

@@ -768,6 +768,10 @@ name = "tentzhen-partition-abi"
 version = "0.0.0"
 
 [[package]]
+name = "tentzhen-pulse-meter"
+version = "0.0.0"
+
+[[package]]
 name = "tentzhen-pump-guard"
 version = "0.0.0"
 
@@ -959,6 +963,7 @@ dependencies = [
  "tentzhen-ns16550",
  "tentzhen-pages",
  "tentzhen-partition-abi",
+ "tentzhen-pulse-meter",
  "tentzhen-pump-guard",
  "tentzhen-system",
  "tentzhen-turns",
