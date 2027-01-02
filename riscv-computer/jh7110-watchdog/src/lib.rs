@@ -22,14 +22,17 @@
 //! controller, which the partition is not given: a watchdog whose clocks are off, or which is
 //! held in reset, does not count, and starts nothing again. There is nothing here that stops it.
 //!
-//! `unknown`, each read in those drivers or assumed, and not measured: how fast it counts, which
-//! the drivers take from its clock, the board's oscillator by their tables, 24 MHz ([`HZ`]); that
-//! the count begins again from what was last written at 0x000; and what the chip's start by its
-//! watchdog does to the chip's other blocks.
+//! Read in those drivers or assumed: how fast it counts, which the drivers take from its clock,
+//! the board's oscillator by their tables, 24 MHz ([`HZ`]); that the count begins again from what
+//! was last written at 0x000; and what the chip's start by its watchdog does to the chip's other
+//! blocks. No test here sees those. Two runs on the board bear on them: its count went down 23.9
+//! to 24.1 million a second, and a watchdog that was fed no more ended the chip's own pulses when
+//! its papers say (records `2027-01-02-vf2-pico2w-watchdog-stop` and
+//! `2027-01-02-vf2-pico2w-watchdog-guard`).
 //!
 //! The device is reached through [`Registers`], so the driver is tested on the host against a
-//! model of it (the tests below), written from the above, and is to run on seL4 against the
-//! mapped device ([`Mmio`]). It has run on no chip.
+//! model of it (the tests below), written from the above, and runs on seL4 against the mapped
+//! device ([`Mmio`]). It ran on the board once, in the guard of one brain (the second record).
 #![cfg_attr(not(test), no_std)]
 
 /// What it counts down from, written.

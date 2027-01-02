@@ -180,7 +180,9 @@ the reader of QEMU's clock that its pump side uses there (goldfish-rtc), and thr
 brain's parts at once, the clock its pump side \
 makes of the board's timer, which has counted there (jh7110-timer), and which the brain's guard \
 starts there and two of its other parts read, the driver by which one brain's guard starts the \
-chip's watchdog and feeds it, written from the chip maker's two drivers and run on no chip \
+chip's watchdog and feeds it, written from the chip maker's two drivers and run on the board \
+once, where the pulses ended when that guard stopped (record \
+2027-01-02-vf2-pico2w-watchdog-guard) \
 (jh7110-watchdog; docs/massage-table.md, "A table with no controllers, step by step"), the \
 driver by which one brain's table part sets the rate of the chip's own pulses and counts them, \
 written from the chip maker's driver, what the pulse measurement found and the file of the open \
@@ -603,8 +605,9 @@ and from the same prompt has the watchdog given its clocks and taken out of rese
 brain whose guard feeds it, works that brain by its screen to where a key begins a run, and \
 holds what the meter tells of the pulses before that key, at which that guard stops, and of when \
 they ended after it (tested against that pretend board with the brain's own parts on it, whose \
-guard feeds the pretend watchdog through the brain's own driver; it has not run on the board: \
-the same section) (watched.rs), \
+guard feeds the pretend watchdog through the brain's own driver; it ran on the board once, \
+and the pulses ended when the watchdog's papers say: record \
+2027-01-02-vf2-pico2w-watchdog-guard) (watched.rs), \
 and from the same prompt, with those pulses on, starts the brain whose table part sets them, \
 works that brain by its screen to where a key begins a run, and holds what the meter tells of \
 the pulses to their end while the image starts, to the four rates in their order from the key \

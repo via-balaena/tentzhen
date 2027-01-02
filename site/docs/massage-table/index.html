@@ -740,13 +740,15 @@ calls itself work in progress (one search, 2027-01-02; neither was opened). Not 
 the Pico's programs in this repo holds the radio's switch low from its first act and is held whole
 by a test, and a program that is fetched is neither.</p>
 <h2 id="a-table-with-no-controllers-step-by-step">A table with no controllers, step by step</h2>
-<p><strong>Begun 2027-01-02. Steps 1 to 4 are written, and <code>tested</code> on a pretend board and a made-up pin. Two
-trials ran on the boards that day, once each (<code>measured</code>). In step 3's the brain's count of its
-pulses was the meter's (record <code>2027-01-02-vf2-pico2w-counted</code>). In the first half of step 1's the
-chip's watchdog, fed no more, ended the pulses 7.98 to 8.04 s after the last feed (record
-<code>2027-01-02-vf2-pico2w-watchdog-stop</code>). Step 1's second half, step 2's own trial and the whole of
-step 4's run are not made.</strong> Jon, that day, once the pulses had been measured: "can we figure all of
-these out in one arc?"; and then: "let's start now and everything can just be in one big pr".</p>
+<p><strong>Begun 2027-01-02. Steps 1 to 4 are written, and <code>tested</code> on a pretend board and a made-up pin.
+Three trials ran on the boards that day, once each (<code>measured</code>). In step 3's the brain's count of
+its pulses was the meter's (record <code>2027-01-02-vf2-pico2w-counted</code>). In the first half of step 1's
+the chip's watchdog, fed no more from U-Boot's prompt, ended the pulses 7.98 to 8.04 s after the
+last feed (record <code>2027-01-02-vf2-pico2w-watchdog-stop</code>). In the second half the brain's guard fed
+it on seL4, and the pulses ended 96 to 119 ms after the key at which that guard stops (record
+<code>2027-01-02-vf2-pico2w-watchdog-guard</code>). Step 2's own trial and the whole of step 4's run are not
+made.</strong> Jon, that day, once the pulses had been measured: "can we figure all of these out in one
+arc?"; and then: "let's start now and everything can just be in one big pr".</p>
 <p>The controllers above stay the plan until Jon says otherwise. These steps find out what a table
 without them would rest on, one measurement at a time, so that the choice is made on what was seen.
 The pulse measurement left open what such a table needs besides even pulses ("What it can't show",
@@ -754,10 +756,10 @@ above). Four of those can be tried with what is on the bench now: the VisionFive
 the meter, and the wire from pin 35. Two need a part that is not on it. A wire for each motor
 through the plug is a matter of the plug, and is not a step here.</p>
 <table><thead><tr><th>step</th><th>what is to be shown</th><th>with what</th><th>where it stands</th></tr></thead><tbody>
-<tr><td>1</td><td>The pulses end when the brain's guard runs no more</td><td>the chip's own watchdog, which the guard feeds</td><td>both halves are written and <code>tested</code> on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. The first ran on the boards once: fed no more, the watchdog ended the pulses 7.98 to 8.04 s after the last feed, and the chip started again in its boot ROM (<code>measured</code>, record <code>2027-01-02-vf2-pico2w-watchdog-stop</code>). The guard's feeding has not run on the boards</td></tr>
+<tr><td>1</td><td>The pulses end when the brain's guard runs no more</td><td>the chip's own watchdog, which the guard feeds</td><td>both halves are written and <code>tested</code> on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. Each ran on the boards once (<code>measured</code>). Fed no more from U-Boot's prompt, the watchdog ended the pulses 7.98 to 8.04 s after the last feed (record <code>2027-01-02-vf2-pico2w-watchdog-stop</code>). Fed by the brain's guard on seL4, the pulses went on, and ended 96 to 119 ms after the key at which that guard stops (record <code>2027-01-02-vf2-pico2w-watchdog-guard</code>). Each time the chip started again in its boot ROM</td></tr>
 <tr><td>2</td><td>A part of the brain sets the pulses' rate</td><td>a partition that holds the pulse block's page</td><td>written and <code>tested</code> on a pretend board: the driver, the system, and its trial. Its steps ran on the boards once, on the kernel that prints, within step 3's trial (<code>measured</code>, record <code>2027-01-02-vf2-pico2w-counted</code>). Its own trial, on the kernel that does not print, has not run</td></tr>
 <tr><td>3</td><td>The brain knows how many pulses went out</td><td>the block's own count, read by that part, against a meter that counts every pulse</td><td>written and <code>tested</code>: the meter counts every rise, on a made-up pin; the table part counts its own pulses, against a model of the block; and the trial holds the one count to the other, on a pretend board. Run on the boards once: the table part told 264,635 pulses and the meter's chip counted 264,635 (<code>measured</code>, record <code>2027-01-02-vf2-pico2w-counted</code>), on the kernel that prints</td></tr>
-<tr><td>4</td><td>What pin 35 does from the board's reset until the brain runs</td><td>the meter</td><td>written and <code>tested</code> on a pretend board: a tool that tells what the pin did, report by report. A part of its run is made: from the boot ROM's asking for a program to U-Boot's prompt the pin did not rise, and read high (<code>measured</code>, twice: records <code>2027-01-02-vf2-pico2w-counted</code> and <code>2027-01-02-vf2-pico2w-watchdog-stop</code>). From the press of the reset, and while a brain starts, it is not made. Once the chip had started again by its watchdog, in step 1's trial, the pin read high and did not rise</td></tr>
+<tr><td>4</td><td>What pin 35 does from the board's reset until the brain runs</td><td>the meter</td><td>written and <code>tested</code> on a pretend board: a tool that tells what the pin did, report by report. A part of its run is made: from the boot ROM's asking for a program to U-Boot's prompt the pin did not rise, and read high (<code>measured</code>, three times: records <code>2027-01-02-vf2-pico2w-counted</code>, <code>2027-01-02-vf2-pico2w-watchdog-stop</code> and <code>2027-01-02-vf2-pico2w-watchdog-guard</code>). From the press of the reset, and while a brain starts, it is not made. Once the chip had started again by its watchdog, in step 1's trial, the pin read high and did not rise</td></tr>
 <tr><td>later</td><td>The pulses end when the brain is pulled out of the dock</td><td>a part on the table</td><td>not chosen</td></tr>
 <tr><td>later</td><td>A sensor's voltage is read</td><td>a converter chip on a bus of the brain's</td><td>not chosen</td></tr>
 </tbody></table>
@@ -864,7 +866,7 @@ says so if it sees it, and says no more.</li>
 <li>Anything of the meter's that the pulse measurement could not show, above.</li>
 </ul>
 <p><strong>The second half: the guard feeds it.</strong> Written 2027-01-02, and <code>tested</code> on the pretend board. It
-has run on no chip.</p>
+ran on the boards once, that day ("What the boards showed of the guard", below).</p>
 <ul>
 <li><strong>The driver</strong> is <code>riscv-computer/jh7110-watchdog</code>. It starts the watchdog and feeds it, with the
 words that the maker's drivers write, in their order. It reads the watchdog's control and writes
@@ -921,8 +923,22 @@ own four parts take their turns, and the pretend guard feeds the pretend watchdo
 brain's own driver. What that guard does with the driver, and when it stops, is written there a
 second time, from a reading of the brain's program. The program itself is built for seL4 on both of
 the board's kernels, under its policy (<code>the_brain_is_built_for_the_board_under_the_board_s_policy</code>),
-and what its guard does in this role has run on nothing. As with the first half, the tests hold the
-tool's least and most to the pretend's own record, to the number.</p>
+and what its guard does in this role ran on the board once (below). As with the first half, the
+tests hold the tool's least and most to the pretend's own record, to the number.</p>
+<p><strong>What the boards showed of the guard,</strong> in one run on 2027-01-02, with the brain on the verified
+kernel (<code>measured</code>, record <code>2027-01-02-vf2-pico2w-watchdog-guard</code>; lab log 175 to 183):</p>
+<ul>
+<li><strong>The watchdog was as U-Boot leaves it.</strong> Its two clocks read on, its two resets read released,
+and it was not on. The tool wrote none of its words.</li>
+<li><strong>With the guard feeding, the pulses went on</strong>: while the image was started, and for 24 s more,
+every stretch had pulses, each 50 to 51 µs apart.</li>
+<li><strong>When the guard stopped, they ended</strong> 96 to 119 ms after the key was sent. The papers give 90 to
+162 ms.</li>
+<li><strong>The chip started again.</strong> The board's line ended with the boot ROM's own first line and its
+asking for a program. After that the meter's pin did not rise, in 3 reports and 12 more, and read
+high at the end of each.</li>
+</ul>
+<p>That is one run, and the guard stopped by the trial's own making.</p>
 <p><strong>What the second trial can't show:</strong></p>
 <ul>
 <li>Which of two things happened when the pulses go on after the key: a guard that did not stop, or a
@@ -1283,8 +1299,9 @@ there is no rise, from the reset on.</li>
 both stages of the firmware, to 18 seconds after U-Boot was at its prompt, the pin did not rise in
 237 reports, and read high at the end of each. The board was already in its boot ROM when the
 watch began, and the pulses were turned on after it ended. Not in it: the press of the reset, and
-a brain's start with no pulses turned on before. A second run that day found the same (record
-<code>2027-01-02-vf2-pico2w-watchdog-stop</code>, <code>pin_before_u_boot</code>; lab log 168).</li>
+a brain's start with no pulses turned on before. A second and a third run that day found the same
+(records <code>2027-01-02-vf2-pico2w-watchdog-stop</code> and <code>2027-01-02-vf2-pico2w-watchdog-guard</code>,
+<code>pin_before_u_boot</code>; lab log 168 and 177).</li>
 <li><strong>What the trials above do to the pin, by their own making.</strong> <code>board-pulses</code> sets pin 35 to carry
 the block's output from U-Boot's prompt and leaves the pulses on, and they go on until the brain's
 table part has the block stand still at its first turn. On the board they went on while U-Boot
