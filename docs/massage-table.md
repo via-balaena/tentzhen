@@ -501,12 +501,21 @@ program from outside:
   So that loader needs another board with this chip, and no flash on it. Which is `unknown`, and was
   not searched for. The other ways into a Pico 2 W's memory, USB as on the bench and its debug port
   (its datasheet, chapter 1), were not weighed for the table.
-- **That loader's speed is one the brain's port doesn't make.** It is "fixed at 1 Mbaud", and the
-  host has to be within 3% of it (5.8, 5.8.1). The brain's second port makes 1,500,000 and 750,000
-  baud and misses the speeds between (`machine-dock.md`, "Open"). The datasheet's way round is a
-  slower crystal on the controller's board, with the speed scaled to it (5.8.1): 9 MHz for 750,000
-  (computed). Not planned. And the loader has no check of what arrived but to read it back (5.8.2,
-  5.8.3).
+- **That loader's speed is one the brain's second port doesn't make. Three other ports of its chip
+  may.** It is "fixed at 1 Mbaud", and the host has to be within 3% of it (5.8, 5.8.1). The brain's
+  second port makes 1,500,000 and 750,000 baud and misses the speeds between (`machine-dock.md`,
+  "Open"), with its own whole-number divider; whether it has a finer one was not read. Ports 3, 4
+  and 5 each have a divider before them that it lacks, counted in 256ths, of half a PLL's clock
+  (JH7110 manual, preliminary V2, tables 5, 149, 153, 155 and 157; its datasheet, 2.9.2: "Use the
+  fraction in SYSTOP_CRG"; that the low eight bits are the fraction is a comment in its maker's
+  Linux driver, `clk-starfive-jh7110-gen.c` at 6d6aee0; read 2027-01-02). With the PLLs as Linux
+  v6.18 takes them when nothing tells it, that is 594 or 500 MHz, and 1,000,000 baud comes of a
+  division by 12.375 and the port's own by 3, or of 15.625 and 2 (computed). None of it was tried:
+  those ports were not switched on, and what the firmware leaves their clock's source at was not
+  read, nor which of the header's pins they can have. The RP2350 datasheet's way round is a slower
+  crystal on the controller's board, with the speed scaled to it (5.8.1): 9 MHz for 750,000
+  (computed). Neither is planned. And the loader has no check of what arrived but to read it back
+  (5.8.2, 5.8.3).
 - **On the bench it is done by hand today:** a person holds the Pico's button, its ROM clears the
   memory and takes the program from the Mac over USB, and the flash isn't started
   (`machine-dock.md`, "The trial of the Pico alone"). So the Pico 2 W stays the board to develop on.
@@ -1052,9 +1061,12 @@ program, its tests, the two records and the lab log; neither was given the reaso
 with 15 findings, and all were taken in some form. Among them: every message of the dock's but the
 brain's first question already names its machine; a pin that listens can be made to drive, so the
 wiring alone keeps no controller off the shared wire; the ROM's loader wants a speed that the
-brain's port doesn't make; letting go in its order, and a fault's stop, cross controllers that can't
-hear each other; with the power kept the ROM does what the last program left it before it empties
-anything; and a program that always told the full count passed every test, until one test held the
-program's whole text. Left as they were: that the program as built has its stack where the source
-says is read by no test, and `docs/sourcing.md` still doesn't know whether picotool's reads put
-anything into the chip. **The section as changed has not been read again.**
+brain's second port doesn't make; letting go in its order, and a fault's stop, cross controllers
+that can't hear each other; with the power kept the ROM does what the last program left it before it
+empties anything; and a program that always told the full count passed every test, until one test
+held the program's whole text. Left as they were: that the program as built has its stack where the
+source says is read by no test, and `docs/sourcing.md` still doesn't know whether picotool's reads
+put anything into the chip. **The section as changed has not been read again.** On 2027-01-02 a
+question of Jon's found that the part on the loader's speed, which that reading had added, had
+looked at one of the chip's six serial ports. It now names the three that may make that speed, and
+is as unread as the rest.
