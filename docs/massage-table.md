@@ -668,10 +668,11 @@ requires are 9,600 and 19,200 (the same guide, 3.2 and 3.4.1).
 
 ## Pulses from the brain's own chip
 
-**Written and tried against a pretend board, 2027-01-02. It has run on no board, and nothing here is
-measured.** Jon, that day, of a table with no controllers between the brain and its motors: "trying
-to take away areas where things could hide/make the schematic more pure"; and then: "let's settle
-the motors with one measurement of pulse timing from the brain."
+**Measured once on the boards, 2027-01-02 (record `2027-01-02-vf2-pico2w-pulses`): the chip's own
+pulses came as evenly beside a running brain as without one, to the meter's microsecond.** Jon, that
+day, of a table with no controllers between the brain and its motors: "trying to take away areas
+where things could hide/make the schematic more pure"; and then: "let's settle the motors with one
+measurement of pulse timing from the brain."
 
 Each controller above is a program that nothing proves, with a memory of its own. Without them the
 brain's own pins would be on the motors' drivers. No such table is planned here. One question comes
@@ -696,9 +697,9 @@ paper was not read. Once it is set, no program is in the way. Where the block is
 memory is from Linux v6.18 (`jh7110.dtsi`, `pwm@120d0000`, a node that is marked disabled there);
 its clock's switch and its reset are from the chip's manual (preliminary V2, tables 122, 194 and
 198); and the number that puts its first output on a pin is from Linux v6.18 (`jh7110-pinfunc.h`).
-All were read 2027-01-02. `unknown` until it is measured: how fast its clock is on this board,
-whether a pulse takes the count that was written or one more, what the pin does while the rate is
-changed, and whether the block is as those papers say at all.
+All were read 2027-01-02. Four things no paper that was read could settle: how fast its clock is on
+this board, whether a pulse takes the count that was written or one more, what the pin does while
+the rate is changed, and whether the block is as those papers say at all.
 
 **The measurement** is `cargo xtask board-pulses` (`riscv-computer/xtask/src/pulses.rs`), with
 U-Boot at its prompt and no seL4. It switches the block on, puts its first output on pin 35 of the
@@ -717,6 +718,27 @@ against a pretend board (`nothing_is_written_where_a_run_is_not_to_begin`,
 paragraph above says, so it and the tool are from one reading, and what was misread is wrong in
 both.
 
+**What it found,** in one run on 2027-01-02 (`measured`, record `2027-01-02-vf2-pico2w-pulses`;
+every time is by the Pico's own count of microseconds):
+
+- The block's words are where the papers have them: they read back as they were written, and pulses
+  came at each of the four rates. Its clock is 49,499,111 Hz by the meter's crystal, and a pulse
+  takes one count more than the number written.
+- At one rate, every time from a pulse to the next was within two microseconds of the rest: 1010 to
+  1011 µs, 201 to 203, 50 to 51, and 20 to 21.
+- Written again as the maker's driver writes a rate, which sets the count to 0, a time of up to 101
+  µs came where the rest were 50 to 51. With the second number alone moved and the count left
+  running, every time was from 50 to 53 µs, which are the two rates' own, and no stretch was without
+  pulses.
+- Beside the brain, from before it was started until after its massage had gone to its end, 313
+  reports one after another held 4,924,480 times, each 50 to 51 µs: as in the 250 reports taken
+  while U-Boot took the image in. None was 4 µs from the first of its report, and no stretch was
+  without pulses.
+
+So the pulses came as evenly beside a running brain as without one, to the meter's microsecond, in
+what the meter saw: its times add up to 99.3 % of the watch, and the rest fell between two
+stretches. It is one run, on one board, at one rate beside the brain.
+
 **The meter** is the Pico 2 W, with the wire from pin 35 on its GP5, where the line's trials had it
 (`machine-dock.md`, "A Pico 2 W as the adapter"), and a ground. Its program only listens: it drives
 no pin but the radio's switch, which it holds low (`pico/pulse-meter`;
@@ -724,7 +746,7 @@ no pin but the radio's switch, which it holds low (`pico/pulse-meter`;
 time from one rise of the pin to the next by the chip's count of microseconds, in stretches of 8 ms,
 and every hundred stretches tells how many it took, the least, the most and the sum
 (`firmware/pulse-meter`, `tested` on a made-up pin: `a_steady_train_is_told_as_it_is`,
-`one_long_time_among_many_is_found`). It is built, and has run on no chip.
+`one_long_time_among_many_is_found`). It ran on the Pico 2 W for that one run.
 
 **What it can't show:**
 
@@ -734,6 +756,7 @@ and every hundred stretches tells how many it took, the least, the most and the 
   went missing there is missed.
 - The meter's clock is its own crystal, which nothing here holds to a better one. The rate it finds
   for the block's clock is by that crystal.
+- How long the pin is high in a pulse. The meter times from one rise to the next.
 - A part of the brain setting the rate. That takes a partition that holds the block's page, which is
   not built. It could set the rate in its own turn only: once in a round of 12 ms at the most.
 - How many pulses went out. A motor that is moved by counting its steps needs that, and nothing here
@@ -1219,4 +1242,5 @@ the meter's, which changes nothing that a caller sees, and one of the tool's, wh
 refuses. Eight were missed at first: three of the meter's, one of them by a test that ran on without
 end, and five of the tool's. Each now has a test, or a pretend board, of its own. The same limits
 hold: that search changes code that is there, and the tool and its pretend board are from one
-reading of the chip's papers. Nothing of it has met a board.
+reading of the chip's papers. The tool then ran on the boards once, and went to its end (record
+`2027-01-02-vf2-pico2w-pulses`).

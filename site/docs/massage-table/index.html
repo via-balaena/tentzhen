@@ -640,10 +640,11 @@ of five takes on the line is not computed. Whether five listeners on one wire ho
 line without a repeater, with line drivers that a Pico doesn't have, and the speeds its guide
 requires are 9,600 and 19,200 (the same guide, 3.2 and 3.4.1).</p>
 <h2 id="pulses-from-the-brains-own-chip">Pulses from the brain's own chip</h2>
-<p><strong>Written and tried against a pretend board, 2027-01-02. It has run on no board, and nothing here is
-measured.</strong> Jon, that day, of a table with no controllers between the brain and its motors: "trying
-to take away areas where things could hide/make the schematic more pure"; and then: "let's settle
-the motors with one measurement of pulse timing from the brain."</p>
+<p><strong>Measured once on the boards, 2027-01-02 (record <code>2027-01-02-vf2-pico2w-pulses</code>): the chip's own
+pulses came as evenly beside a running brain as without one, to the meter's microsecond.</strong> Jon, that
+day, of a table with no controllers between the brain and its motors: "trying to take away areas
+where things could hide/make the schematic more pure"; and then: "let's settle the motors with one
+measurement of pulse timing from the brain."</p>
 <p>Each controller above is a program that nothing proves, with a memory of its own. Without them the
 brain's own pins would be on the motors' drivers. No such table is planned here. One question comes
 before any of it. A driver of the kind that takes a pulse for each step of its motor moves the motor
@@ -665,9 +666,9 @@ paper was not read. Once it is set, no program is in the way. Where the block is
 memory is from Linux v6.18 (<code>jh7110.dtsi</code>, <code>pwm@120d0000</code>, a node that is marked disabled there);
 its clock's switch and its reset are from the chip's manual (preliminary V2, tables 122, 194 and
 198); and the number that puts its first output on a pin is from Linux v6.18 (<code>jh7110-pinfunc.h</code>).
-All were read 2027-01-02. <code>unknown</code> until it is measured: how fast its clock is on this board,
-whether a pulse takes the count that was written or one more, what the pin does while the rate is
-changed, and whether the block is as those papers say at all.</p>
+All were read 2027-01-02. Four things no paper that was read could settle: how fast its clock is on
+this board, whether a pulse takes the count that was written or one more, what the pin does while
+the rate is changed, and whether the block is as those papers say at all.</p>
 <p><strong>The measurement</strong> is <code>cargo xtask board-pulses</code> (<code>riscv-computer/xtask/src/pulses.rs</code>), with
 U-Boot at its prompt and no seL4. It switches the block on, puts its first output on pin 35 of the
 header, and has a meter time the pulses: at four rates, the slowest a fiftieth of the fastest; then
@@ -683,6 +684,26 @@ against a pretend board (<code>nothing_is_written_where_a_run_is_not_to_begin</c
 <code>what_goes_wrong_after_the_first_write_has_every_word_put_back</code>). That board's block does what the
 paragraph above says, so it and the tool are from one reading, and what was misread is wrong in
 both.</p>
+<p><strong>What it found,</strong> in one run on 2027-01-02 (<code>measured</code>, record <code>2027-01-02-vf2-pico2w-pulses</code>;
+every time is by the Pico's own count of microseconds):</p>
+<ul>
+<li>The block's words are where the papers have them: they read back as they were written, and pulses
+came at each of the four rates. Its clock is 49,499,111 Hz by the meter's crystal, and a pulse
+takes one count more than the number written.</li>
+<li>At one rate, every time from a pulse to the next was within two microseconds of the rest: 1010 to
+1011 µs, 201 to 203, 50 to 51, and 20 to 21.</li>
+<li>Written again as the maker's driver writes a rate, which sets the count to 0, a time of up to 101
+µs came where the rest were 50 to 51. With the second number alone moved and the count left
+running, every time was from 50 to 53 µs, which are the two rates' own, and no stretch was without
+pulses.</li>
+<li>Beside the brain, from before it was started until after its massage had gone to its end, 313
+reports one after another held 4,924,480 times, each 50 to 51 µs: as in the 250 reports taken
+while U-Boot took the image in. None was 4 µs from the first of its report, and no stretch was
+without pulses.</li>
+</ul>
+<p>So the pulses came as evenly beside a running brain as without one, to the meter's microsecond, in
+what the meter saw: its times add up to 99.3 % of the watch, and the rest fell between two
+stretches. It is one run, on one board, at one rate beside the brain.</p>
 <p><strong>The meter</strong> is the Pico 2 W, with the wire from pin 35 on its GP5, where the line's trials had it
 (<a href="../machine-dock/index.html"><code>machine-dock.md</code></a>, "A Pico 2 W as the adapter"), and a ground. Its program only listens: it drives
 no pin but the radio's switch, which it holds low (<code>pico/pulse-meter</code>;
@@ -690,7 +711,7 @@ no pin but the radio's switch, which it holds low (<code>pico/pulse-meter</code>
 time from one rise of the pin to the next by the chip's count of microseconds, in stretches of 8 ms,
 and every hundred stretches tells how many it took, the least, the most and the sum
 (<code>firmware/pulse-meter</code>, <code>tested</code> on a made-up pin: <code>a_steady_train_is_told_as_it_is</code>,
-<code>one_long_time_among_many_is_found</code>). It is built, and has run on no chip.</p>
+<code>one_long_time_among_many_is_found</code>). It ran on the Pico 2 W for that one run.</p>
 <p><strong>What it can't show:</strong></p>
 <ul>
 <li>A time is right to a microsecond and to how long the meter takes to look at its pin once, which is
@@ -699,6 +720,7 @@ not measured. What comes between two stretches is not seen
 went missing there is missed.</li>
 <li>The meter's clock is its own crystal, which nothing here holds to a better one. The rate it finds
 for the block's clock is by that crystal.</li>
+<li>How long the pin is high in a pulse. The meter times from one rise to the next.</li>
 <li>A part of the brain setting the rate. That takes a partition that holds the block's page, which is
 not built. It could set the rate in its own turn only: once in a round of 12 ms at the most.</li>
 <li>How many pulses went out. A motor that is moved by counting its steps needs that, and nothing here
@@ -1153,7 +1175,8 @@ the meter's, which changes nothing that a caller sees, and one of the tool's, wh
 refuses. Eight were missed at first: three of the meter's, one of them by a test that ran on without
 end, and five of the tool's. Each now has a test, or a pretend board, of its own. The same limits
 hold: that search changes code that is there, and the tool and its pretend board are from one
-reading of the chip's papers. Nothing of it has met a board.</p>
+reading of the chip's papers. The tool then ran on the boards once, and went to its end (record
+<code>2027-01-02-vf2-pico2w-pulses</code>).</p>
 </div>
 <p class="notice">Written in <a href="https://github.com/via-balaena/tentzhen/blob/main/docs/massage-table.md">docs/massage-table.md</a>, on main; this page is made from it.</p>
 </main>

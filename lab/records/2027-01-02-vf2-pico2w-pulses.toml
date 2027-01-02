@@ -1,0 +1,36 @@
+measures = "Whether the pulse block of the VisionFive 2's own chip, switched on and set through U-Boot, makes pulses that come evenly, by a Pico 2 W that times them from one rise to the next: at four rates, while a rate is set again and while it is moved, and then while the brain that docks to machines is started and runs a massage beside them."
+setup = "A VisionFive 2 and a Raspberry Pi Pico 2 W, wired by Jon's word as for record 2027-01-01-vf2-pico2w-brain-side-stands-timed: the Pico's GP4, GP5, GP6 and a GND to pins 37, 35, 38 and 39 of the board's header, and on the Pico pin 14 to pin 13 and pin 15 to pin 18. Nobody else looked at the wires. This run uses two of them: pin 35 (GPIO63), on which the block's first output is put, to the Pico's GP5, and the ground. The Pico runs pico/pulse-meter from its RAM, which drives no pin but the radio's switch, held low, and reads GP5 with its pull-up on: it takes each time from one rise to the next by the chip's count of microseconds, in stretches of 8 ms, and tells every hundred stretches how many times it took, the least, the most and their sum. The board was started from its boot ROM's serial loader with our firmware, all of it in RAM. At U-Boot's prompt cargo xtask board-pulses switched the block on and set it; then the brain's image was loaded with loady; then cargo xtask board-brain started it, with cargo xtask pulse-watch taking the meter's reports beside the load and beside the brain. The Mac is a MacBook Pro (M4 Pro); the board's console goes through a Debug Probe."
+log = { first = "9c4774f13c8cddb00180740130cd6c840fc5815ce57df2802f84ff13b5f3756b", last = "f2b857266a21474a85762d390ddde7e7faef717921526d2301878812efe023c8" }
+toolchain = { tentzhen = "bb1e2e8", riscv64-elf-gcc = "16.2.0", rustc = "1.98.1 (48a229cea 2026-09-01) for the Pico, 1.101.0-nightly (41089d07a 2026-10-27) for the brain and the Mac's tool", picotool = "2.3.1", python = "3.15.2" }
+
+[[device]]
+part = "VISIONFIVE-2"
+revision = "v1.3B"
+
+[[device]]
+part = "PICO-2-W"
+firmware_sha256 = "bd18fe900949e3648fada240ea3e4def1c6fdead46dde4752636744991fb45d7"
+
+[results]
+flash_written = false
+accepted = "yes. The build tool's exit status was 0 for the measurement, for both watches and for the brain's run, which went to its end as planned"
+first_stage_sha256 = "a33d6e12d7d3578b71512f5d3c8d3d5ffd9a857100cb02715e1015738e49112f"
+second_stage_sha256 = "564c78df8a0b1104e3f3f38c225b18e295cd3a9d37edcb1d511a6053d005e1bf"
+image_sha256 = "e7027649692306009ab26191bbbebc0986a36463dc54e73b8b40500481acf66c"
+image_from = "the firmware of record 2027-01-01-vf2-pico2w-brain-side-stands-timed, by its sha256. The brain's image built again from commit bb1e2e8 before the run came out the same bytes as the file that was there. The Pico's program was built from that commit, and the Mac's tool ran at it"
+meter_alive = "before anything was sent to the board the meter told 3 reports with no pulse in any stretch, its pin high"
+before = "the firmware had left the block's clock off, its reset held and GPIO63 not driving: 0x130201e4 read 00000000, 0x13020304 1fff9fff, 0x13020314 20006000 and 0x1304003c 01000101"
+clock = "49499111 Hz by the meter's count of microseconds. A pulse took 1.00 counts more than the number written, by the slowest and the fastest of the four rates"
+rates = "50000 counts: 1010.1394 us a pulse on average, 1385 times, each 1010 to 1011 us. 10000 counts: 202.0441 us, 7716 times, each 201 to 203 us. 2500 counts: 50.5262 us, 31468 times, each 50 to 51 us. 1000 counts: 20.2226 us, 78918 times, each 20 to 21 us. The first number was half the second each time"
+read_back = "at the first rate the block's three words read back as written: 000061a8 0000c350 00000009"
+set_again = "the rate of 2500 counts written again ten times while the block ran, both numbers and then the count to 0, as its maker's driver writes one: 314638 times, each 50 to 101 us. 7 were 4 us or more from the first of their report. The second report after each had pulses in it"
+moved = "the second number alone written ten times, to 2600 and back to 2500 by turns, with the count left running: 308568 times, each 50 to 53 us, and no stretch without two pulses"
+left_on = "at 2500 counts: 50.5262 us a pulse on average, 31464 times, each 50 to 51 us"
+beside_the_load = "while U-Boot took the brain's image: 250 reports, one after another, 3933259 times, each 50 to 51 us, 50.5262 us on average. No stretch had no two pulses, and no time was 4 us or more from the first of its report"
+beside_the_brain = "from 5 seconds before the tool that starts the brain began to 84 seconds after it ended: 313 reports, one after another, 4924480 times, each 50 to 51 us, 50.5263 us on average. No stretch had no two pulses, and no time was 4 us or more from the first of its report"
+brain = "started by bootm from RAM after one word of the reset controller was written, which left the pulse block's bit as it was. The screen said that a key stopped it 484 ms after the key was sent, and a massage went on to its end, through cups, kneading, knots, long strokes, lotion, warmth. The longest turns by the brain's own count: the panel's 153 us of its 2000, the guard's 316 us of its 2000"
+seen = "the times of a watch add up to 99.3 % of its length to its last report's arrival: 198732728 us of 200062 ms beside the load, 248815626 us of 250478 ms beside the brain. What fell between two stretches was not seen, and the pulses were not counted"
+times_are = "the Pico's own, by its timer, to the microsecond it gives. Nothing here holds its crystal to a better clock, so the block's clock is by that crystal. How long the meter takes to look at its pin once is not measured, and a time is right to that as well. The meter times from rise to rise: how long the pin is high in a pulse was not measured"
+by_the_mac = "the Pico was loaded at 09:15:03Z and its ports came by 09:15:05Z. The board's firmware went from 09:15:38Z to 09:18:26Z. The measurement ran from 09:18:33Z to 09:19:16Z. The watch beside the load began at 09:19:42Z, the image went from 09:19:46Z to 09:22:56Z, and that watch ended at 09:23:03Z. The watch beside the brain began at 09:23:15Z, the tool that starts the brain ran from 09:23:20Z to 09:26:03Z, and that watch ended at 09:27:27Z. Each is to the second"
+writes = "at U-Boot's prompt in the four recordings: version, bdinfo, 17 md.l, 77 mw.l, loady, iminfo, crc32, fdt and bootm, and no other command. The mw.l wrote the block's clock, its reset, three words of GPIO63's, the block's own four, and the timer's reset; nothing was put back"
+not_tried = "a part of the brain setting the rate; another rate than 2500 counts beside the brain; the block's other seven outputs; how long the pin is high; a driver or a motor on the pin; what the pin does when the board is reset or the brain is stopped; a second run; another board or another Pico; a clock better than the Pico's crystal"
