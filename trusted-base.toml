@@ -624,7 +624,8 @@ pin rose in the run (tested against the same pretend board; it ran on the board 
 two counts were the same: record 2027-01-02-vf2-pico2w-counted) (pulsed.rs, brain.rs), \
 and tells what the meter's pin did report by report, how many times it rose and what it read, \
 whether pulses come or not (tested on reports made by hand and against that pretend board; it \
-ran on the boards for a part of the run it is for: the same record) (pin.rs), \
+ran on the boards for the run it is for, once, and the pin did not rise from a press of the \
+reset until a brain had run: record 2027-01-02-vf2-pico2w-pin-from-reset) (pin.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
 line's mark, and holds each client's lines to its name and what the description's view of the \
 console is to give it, on QEMU and, for step 4, over the board's \
