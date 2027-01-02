@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use tentzhen_jh7110_pulses::{Sent, Told};
 use tentzhen_line_adapter::{Status, Word};
 use tentzhen_massage::body::Make;
 use tentzhen_menu::outside::{AppDiary, TableDiary};
@@ -333,6 +334,10 @@ pub struct Sitting {
     taken: Option<usize>,
     /// Whether the port carries the kernel's reports too, which no terminal can take.
     reports: bool,
+    /// What the table's part told of how many pulses went out, each time it told it whole: it
+    /// tells it among the screen's bytes, on the kernel that prints ([`Sitting::counts`]).
+    pub(crate) counts: Vec<Option<Sent>>,
+    told: Told,
     /// How long each look waits for the port to give something.
     waits: Duration,
     /// The table, when it is at this computer's end of the brain's line.
@@ -402,7 +407,16 @@ impl Sitting {
             taken: None,
             waits: Duration::from_millis(1),
             far: None,
+            counts: Vec::new(),
+            told: Told::default(),
         }
+    }
+
+    /// Whether the table's part can tell how many pulses went out: on the kernel that prints,
+    /// where the screen is all that the build tool has. Each byte of a count has its highest bit
+    /// set, which no byte of the screen's has, and is the count's, and not the terminal's.
+    pub(crate) fn counting(&self) -> bool {
+        self.reports && matches!(self.eyes, Eyes::Screen(_))
     }
 
     /// Takes what the port gave, and what the parts wrote.
@@ -415,7 +429,8 @@ impl Sitting {
             }
             Eyes::Screen(clock) => self.now = clock(self.port.raw().len()),
         }
-        if self.reports {
+        let counting = self.counting();
+        if self.reports && !counting {
             return Ok(());
         }
         let raw = self.port.raw();
@@ -426,7 +441,20 @@ impl Sitting {
         });
         if let Some(from) = from {
             for byte in &raw[from..] {
-                self.terminal.take(*byte)?;
+                if !(counting && Told::is_ours(*byte)) {
+                    self.terminal.take(*byte)?;
+                    continue;
+                }
+                match self.told.take(*byte) {
+                    Ok(Some(count)) => self.counts.push(count),
+                    Ok(None) => {}
+                    Err(byte) => {
+                        return Err(format!(
+                            "among the screen's bytes came {byte:#04x}, which is not as the \
+                             table's part tells how many pulses went out\n{self}"
+                        ));
+                    }
+                }
             }
             self.taken = Some(raw.len());
         }

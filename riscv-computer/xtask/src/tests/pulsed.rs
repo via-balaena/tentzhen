@@ -11,11 +11,11 @@ use std::time::Duration;
 
 use tentzhen_pulse_meter::{Report, hello};
 
-use super::pulses::{BOOTS, Both, BrainIs, Sets, Wrong, goes, on};
+use super::pulses::{BOOTS, Both, BrainIs, Sets, Tells, Wrong, goes, on_kernel};
 use super::stop::Kept;
-use crate::pulsed::{self, Set, began, rate_of, times_at};
+use crate::pulsed::{self, Counted, Set, began, rate_of, times_at};
 use crate::pulses::{Meter, Rate};
-use crate::{Result, uimage};
+use crate::{Kernel, Result, uimage};
 
 const IMAGE: &[u8] = b"the pulsed brain's image, as the build left it";
 
@@ -28,12 +28,17 @@ fn tried(test: &str, both: Both) -> (Result<Set>, Both) {
 fn tried_keeping(test: &str, both: Both, log: &str) -> (Result<Set>, Both) {
     let [(board, its_board), (meter, its_meter)] = [(); 2].map(|()| UnixStream::pair().unwrap());
     let (done, clock) = (Arc::new(AtomicBool::new(false)), both.clock.clone());
+    // The image is on the kernel that prints, if its table part tells how many pulses went out.
+    let kernel = match both.tells {
+        Tells::Not => Kernel::Verified,
+        _ => Kernel::Debug,
+    };
     let over = done.clone();
     let ends = std::thread::spawn(move || goes(both, its_board, its_meter, &over));
-    let mut meter = Meter::over(on(test, meter, log));
+    let mut meter = Meter::over(on_kernel(test, meter, log, Kernel::Verified));
     let screen = clock.clone();
     let found = pulsed::run(
-        on(test, board, "brain-pulsed.raw"),
+        on_kernel(test, board, "brain-pulsed.raw", kernel),
         &mut meter,
         IMAGE,
         &|| clock.looked_at(),
@@ -63,12 +68,26 @@ const TYPED: [&str; 7] = [
 
 /// The block is made to stand still: its control is written to nothing.
 const STILL: (u64, u32) = (0x120d_000c, 0);
+/// The pulses are ended whole: the count at which the pin goes high is written to one that the
+/// block never comes to.
+const NO_MORE: (u64, u32) = (0x120d_0004, u32::MAX);
 
-/// A rate as the table part's driver writes it: the control to nothing, the count at which the
-/// pin goes high, the count at which it goes low, the count to nothing, and the control to run.
-fn rate(counts: u32) -> [(u64, u32); 5] {
+/// The block is made to stand still with its pin low, whatever it did: its control to nothing,
+/// one count with the pin to go low at it and high never, and its control to nothing again.
+const LOW: [(u64, u32); 6] = [
+    STILL,
+    NO_MORE,
+    (0x120d_0008, 0),
+    (0x120d_0000, 0),
+    (0x120d_000c, 0x9),
+    STILL,
+];
+
+/// A rate as the table part's driver begins it, with the block standing still: the count at
+/// which the pin goes high, the count at which it goes low, the count to nothing, and the
+/// control to run.
+fn rate(counts: u32) -> [(u64, u32); 4] {
     [
-        STILL,
         (0x120d_0004, counts / 2),
         (0x120d_0008, counts),
         (0x120d_0000, 0),
@@ -110,13 +129,18 @@ fn apart(one: Duration, other: Duration) -> Duration {
 const LOOK: Duration = Duration::from_micros(1);
 
 /// What was written in a run that went right, all of it by the table part: the block made to
-/// stand still, each rate once, and the block made to stand still again.
+/// stand still with its pin low; each rate once, with the pulses of the rate before it ended
+/// whole and the block made to stand still first; and the last rate's pulses ended whole, and
+/// the block made to stand still.
 fn written() -> Vec<(u64, u32)> {
-    let mut wrote = vec![STILL];
-    for counts in [50_000, 10_000, 2_500, 1_000] {
+    let mut wrote = LOW.to_vec();
+    for (at, counts) in [50_000, 10_000, 2_500, 1_000].into_iter().enumerate() {
+        if at > 0 {
+            wrote.extend([NO_MORE, STILL]);
+        }
         wrote.extend(rate(counts));
     }
-    wrote.push(STILL);
+    wrote.extend([NO_MORE, STILL]);
     wrote
 }
 
@@ -133,7 +157,8 @@ fn is_as_the_pretend_kept_it(found: &Set, both: &Both) -> usize {
     let keys: Vec<u8> = both.keyed.iter().map(|(_, key)| *key).collect();
     assert_eq!(keys, b"c\r ");
     let (begins, stops) = (both.keyed[1].0, both.keyed[2].0);
-    let (set, still) = (at[5], at[21]);
+    // The first rate's last write, which begins it, and the write that ends the last rate's.
+    let (set, still) = (at[9], at[28]);
 
     // The meter said its name when it was opened, and each time it was had to begin again:
     // before its first report, once the reports it told unread were read, at the key that
@@ -217,6 +242,15 @@ fn is_as_the_pretend_kept_it(found: &Set, both: &Both) -> usize {
     let at_a_rate: usize = (0..4).map(|rate| wholly(rate).len()).sum();
     assert_eq!(found.between, last - first - at_a_rate);
     assert!((1..=3).contains(&found.between), "{found:?}");
+    // The stretches without two pulses are all in the reports that were at no one rate. The
+    // 12 ms from one rate's pulses to the next's are in three stretches of 8 ms at the most,
+    // and may be in two that each have two pulses besides.
+    let at_none = (first + 1..last).filter(|at| wholly_at(&run[*at]).is_none());
+    let gaps: u32 = at_none.map(|at| run[at].silent).sum();
+    assert_eq!(found.gaps, gaps);
+    assert!(gaps <= 9, "{found:?}");
+    let silent: u32 = run[first + 1..=last].iter().map(|r| r.silent).sum();
+    assert_eq!(silent, gaps);
 
     // When they ended.
     assert_eq!(found.ended, kept.ended_since(stops));
@@ -238,10 +272,12 @@ fn is_as_the_pretend_kept_it(found: &Set, both: &Both) -> usize {
 /// through the four rates, each for four seconds, and end at the key that stops the run.
 ///
 /// U-Boot is typed what starts an image and no more, and writes nothing. The table part's
-/// writes are the block made to stand still at its first turn; each rate written whole once,
-/// the first within two rounds of the key and the others four seconds apart to a round; and the
-/// block made to stand still within two rounds of the key that stops the run. No rate is
-/// written twice.
+/// writes are the block made to stand still with its pin low at its first turn; each rate begun
+/// once, the first within two rounds of the key; the pulses of each ended whole four seconds
+/// after those of the one before, to a round, and the next rate begun a round later, once the
+/// block was made to stand still; and the last rate's pulses ended whole within two rounds of
+/// the key that stops the run, with the block made to stand still a round later. No rate is
+/// begun twice.
 ///
 /// What the tool says of when the pulses began and ended is what the pretend itself kept, to
 /// the number, and when they did is within it. What it says of each rate is what the meter told
@@ -261,27 +297,35 @@ fn a_part_of_the_brain_sets_the_pulses_rate_and_they_end_when_the_run_does() {
     let first_turn = Duration::from_nanos((both.started.unwrap() + BOOTS) / 1_000);
     assert!(apart(at[0], first_turn) <= LOOK);
     let (begins, stops) = (both.keyed[1].0, both.keyed[2].0);
-    for written in at[1..6].windows(2) {
-        assert_eq!(written[0], written[1], "a rate is written at one moment");
-    }
-    let (set, still) = (at[1], at[21]);
+    // What the part does in one turn takes microseconds.
+    let turn = 5 * LOOK;
+    assert!(at[5] - at[0] <= turn && at[9] - at[6] <= turn);
+    let (set, still) = (at[9], at[28]);
     assert!(
-        begins <= set && set - begins <= 2 * round + LOOK,
+        begins <= set && set - begins <= 2 * round + turn,
         "{begins:?} {set:?}"
     );
     assert!(
-        stops <= still && still - stops <= 2 * round + LOOK,
+        stops <= still && still - stops <= 2 * round + turn,
         "{stops:?} {still:?}"
     );
     // The table part takes a turn each 12 ms: the first turn that is 4 s into the run is
-    // 4.008 s in, the first that is 8 s in 8.004, and the first that is 12 s in 12.
+    // 4.008 s in, the first that is 8 s in 8.004, and the first that is 12 s in 12. At that
+    // turn the pulses are ended whole, and at the next the block is made to stand still and
+    // the next rate is begun.
     for (rate, ms) in [(1, 4_008), (2, 8_004), (3, 12_000)] {
-        let after = at[1 + 5 * rate] - set;
+        let ends = 10 + 6 * (rate - 1);
+        let after = at[ends] - set;
         assert!(
-            apart(after, Duration::from_millis(ms)) <= LOOK,
+            apart(after, Duration::from_millis(ms)) <= turn,
             "{rate} {after:?}"
         );
+        let next = at[ends + 1] - at[ends];
+        assert!(apart(next, round) <= turn, "{rate} {next:?}");
+        assert!(at[ends + 5] - at[ends + 1] <= turn, "{rate}");
     }
+    // And the block is made to stand still a turn after the last rate's pulses are ended.
+    assert!(apart(at[29] - still, round) <= turn);
 
     // What the meter told is kept, as far as the tool read it.
     let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../target/xtask-tests");
@@ -289,7 +333,168 @@ fn a_part_of_the_brain_sets_the_pulses_rate_and_they_end_when_the_run_does() {
     let all: String = both.told.iter().map(|(_, line)| line.as_str()).collect();
     assert!(all.starts_with(&recording));
     assert_eq!(recording.matches(hello().as_str()).count(), 5);
+    // On the kernel that does not print, nothing is told of how many pulses went out.
+    assert_eq!(found.counted, None);
     assert_eq!(found.lines().len(), 12);
+}
+
+/// A board as `board-pulses` leaves it, with the image on the kernel that prints in its RAM,
+/// whose table part tells so of how many pulses went out.
+fn counting(tells: Tells) -> Both {
+    let mut both = board(Wrong::Nothing, BrainIs::Pulsed(Sets::Right));
+    both.tells = tells;
+    both
+}
+
+/// How many pulses went out in the run, by the pretend's own record: how many rises its
+/// meter's looks had found when the first rate was begun, with the pin low, and how many when
+/// the block was last made to stand still, a turn after the last pulse.
+fn went_out(both: &Both) -> u64 {
+    both.rose_at[29] - both.rose_at[9]
+}
+
+/// On the kernel that prints, the table part tells among the screen's bytes how many pulses
+/// went out, and the run goes as it does on the other kernel: the screen is read with those
+/// bytes taken out of it.
+///
+/// What the part tells is one number, and is the number that the meter counted, which is the
+/// pretend's own. It is what the rates give, too: each rate was held from the write that began
+/// it to the one that ended its pulses whole, a pulse takes one count more than the number
+/// written, at 20 ns a count, and a rate that is ended has as many rises as it had whole
+/// pulses, or one more.
+#[test]
+fn the_brain_tells_how_many_pulses_went_out_and_the_meter_counted_as_many() {
+    let test = "the_brain_tells_how_many_pulses_went_out";
+    let (found, both) = tried(test, counting(Tells::Right));
+    let found = found.unwrap();
+    assert_eq!(both.lines, TYPED);
+    is_as_the_pretend_kept_it(&found, &both);
+    let sent = went_out(&both);
+    let brain = tentzhen_jh7110_pulses::Sent {
+        least: sent,
+        most: sent,
+    };
+    assert_eq!(found.counted, Some(Counted { meter: sent, brain }));
+
+    let at = &both.wrote_at;
+    let mut whole = 0;
+    for (rate, counts) in [50_000, 10_000, 2_500, 1_000].into_iter().enumerate() {
+        let (begun, ended) = (at[9 + 6 * rate], at[10 + 6 * rate]);
+        whole += (ended - begun).as_nanos() / (20 * (counts + 1));
+    }
+    assert!(
+        (whole..=whole + 4).contains(&u128::from(sent)),
+        "{whole} {sent}"
+    );
+    // About 4,000 at the first rate, 20,000 at the second and 80,000 at the third, and the
+    // last rate's until the key.
+    assert!(sent > 104_000, "{sent}");
+
+    let lines = found.lines();
+    assert_eq!(lines.len(), 13);
+    assert_eq!(
+        lines[11],
+        format!(
+            "of how many pulses went out in the run the table's part told that {sent} pulses \
+             went out, by the block's own count, and the meter's pin rose {sent} times, by its \
+             chip's own count: the same"
+        )
+    );
+}
+
+/// A table part that tells another number than the meter counted, or none, is said so, and
+/// the run is refused. One that tells a least and a most with the meter's count within them is
+/// said so, and is not.
+///
+/// - Nothing told, or a number that is not nothing, before any pulse went out: no key is
+///   sent. Nor is one after a byte that is no part of a count.
+/// - One more or one fewer than went out, that it does not know, or nothing, once the pulses
+///   have ended: what it told is said beside what the meter counted.
+/// - Two under and two over: the run is found as it went, with both numbers.
+#[test]
+fn a_count_that_is_not_the_meter_s_is_said_and_one_that_holds_it_is_told_as_it_is() {
+    let test = |name: &str| format!("a_count_that_is_not_the_meter_s_{name}");
+    let no_key = |name: &str, tells: Tells, told: &str| {
+        let (said, both) = wrong(&test(name), counting(tells));
+        let begins = format!(
+            "the table's part was to tell that no pulse went out since it had the block stand \
+             still, and {told}; no key was sent\n"
+        );
+        assert!(said.starts_with(&begins), "{name}: {said}");
+        assert!(said.contains(LEFT_RUNNING), "{name}: {said}");
+        // The key that says every tool is clean is the one key that was sent.
+        assert_eq!(both.keyed.len(), 1, "{name}");
+    };
+    let differs = |name: &str, tells: Tells, told: &dyn Fn(u64) -> String| {
+        let (said, both) = wrong(&test(name), counting(tells));
+        let sent = went_out(&both);
+        let begins = format!(
+            "of how many pulses went out in the run the table's part {} once they had ended, \
+             and the meter's pin rose {sent} times, by its chip's own count\n",
+            told(sent)
+        );
+        assert!(said.starts_with(&begins), "{name}: {said}");
+        assert!(said.contains(LEFT_RUNNING), "{name}: {said}");
+        assert_eq!(both.keyed.len(), 3, "{name}");
+    };
+    std::thread::scope(|scope| {
+        scope.spawn(|| no_key("nothing", Tells::Nothing, "told nothing"));
+        scope.spawn(|| {
+            no_key(
+                "one_from_the_first",
+                Tells::MoreFromTheFirst(1),
+                "told that 1 pulses went out",
+            )
+        });
+        scope.spawn(|| {
+            differs("one_more", Tells::More(1), &|sent| {
+                format!("told that {} pulses went out", sent + 1)
+            })
+        });
+        scope.spawn(|| {
+            differs("one_fewer", Tells::Fewer(1), &|sent| {
+                format!("told that {} pulses went out", sent - 1)
+            })
+        });
+        scope.spawn(|| {
+            differs("not_known", Tells::NotKnown, &|_| {
+                "told that it does not know how many pulses went out".into()
+            })
+        });
+        scope.spawn(|| differs("silent", Tells::Silent, &|_| "told nothing".into()));
+        scope.spawn(|| {
+            // A byte with its highest bit set that is no part of a count: the run is ended
+            // where the tool reads it, before any key.
+            let (said, both) = wrong(&test("stray"), counting(Tells::Stray));
+            let begins = "among the screen's bytes came 0x93, which is not as the table's part \
+                          tells how many pulses went out\n";
+            assert!(said.starts_with(begins), "{said}");
+            assert!(said.contains(LEFT_RUNNING), "{said}");
+            assert!(both.keyed.is_empty());
+        });
+        scope.spawn(|| {
+            let (found, both) = tried(&test("between"), counting(Tells::Between(2)));
+            let found = found.unwrap();
+            is_as_the_pretend_kept_it(&found, &both);
+            let sent = went_out(&both);
+            let brain = tentzhen_jh7110_pulses::Sent {
+                least: sent - 2,
+                most: sent + 2,
+            };
+            assert_eq!(found.counted, Some(Counted { meter: sent, brain }));
+            assert_eq!(
+                found.lines()[11],
+                format!(
+                    "of how many pulses went out in the run the table's part told that {} to \
+                     {} pulses went out, by the block's own count, and the meter's pin rose \
+                     {sent} times, by its chip's own count, which is within that: the part was \
+                     held up as it ended a rate",
+                    sent - 2,
+                    sent + 2
+                )
+            );
+        });
+    });
 }
 
 /// A brain that is slow to start, and a part that is late to set the first rate, are told as
@@ -431,7 +636,7 @@ fn a_run_whose_pulses_do_not_end_at_the_start_or_come_before_the_key_is_refused(
                 );
                 assert!(said.contains(LEFT_RUNNING), "{said}");
                 // The part whose block's pulses are not the ones on the pin wrote its one word.
-                assert_eq!(both.wrote.len(), usize::from(wrong_with == Wrong::Busy));
+                assert_eq!(both.wrote.len(), 6 * usize::from(wrong_with == Wrong::Busy));
                 not_sent(&both);
             });
         }
@@ -481,8 +686,9 @@ fn a_run_whose_pulses_do_not_end_at_the_start_or_come_before_the_key_is_refused(
 }
 
 /// A run whose pulses do not begin at the key, are not at the four rates in their order, are
-/// not held as long as they are to be, end with the run on, or go on or come again once the
-/// run is over, is refused, and says which. So is one whose run was over by itself.
+/// not held as long as they are to be, end with the run on, stand still and go on at the rate
+/// they were at, or go on or come again once the run is over, is refused, and says which. So is
+/// one whose run was over by itself.
 #[test]
 fn a_run_whose_pulses_are_not_the_four_rates_from_one_key_to_the_other_is_refused() {
     let test = |name: &str| format!("a_run_is_not_set_{name}");
@@ -503,7 +709,7 @@ fn a_run_whose_pulses_are_not_the_four_rates_from_one_key_to_the_other_is_refuse
                 "no pulse came in 2.4 s after the key that begins a run: the table's part set \
                  no rate\n",
             );
-            assert_eq!(both.wrote, [STILL]);
+            assert_eq!(both.wrote, LOW);
         });
         scope.spawn(|| {
             begins_with(
@@ -540,6 +746,28 @@ fn a_run_whose_pulses_are_not_the_four_rates_from_one_key_to_the_other_is_refuse
                 "the pulses ended with the run on, at 10000 counts: \"",
             );
         });
+        // Two turns with none, 24 ms, which holds two or three of the meter's stretches whole
+        // wherever it falls, and then the same rate again: in the second rate, and in the last,
+        // each two seconds in, when a report has been wholly at it. If a fourth stretch was
+        // left with one pulse, the pulses are said to have ended.
+        for (name, ms, counts) in [
+            ("pauses_at_6_s", 6_000, 10_000),
+            ("pauses_at_14_s", 14_000, 1_000),
+        ] {
+            scope.spawn(move || {
+                let (said, _) = wrong(&test(name), pulsed(Sets::Pauses(ms)));
+                let stood = format!(
+                    "the pulses stood still and went on at {counts} counts, which is no change \
+                     of rate: \""
+                );
+                let ended = format!("the pulses ended with the run on, at {counts} counts: \"");
+                assert!(
+                    said.starts_with(&stood) || said.starts_with(&ended),
+                    "{name}: {said}"
+                );
+                assert!(said.contains(LEFT_RUNNING), "{name}: {said}");
+            });
+        }
         scope.spawn(|| {
             let stopped = Sets::Stopped {
                 at: 6_000,
@@ -764,8 +992,10 @@ fn what_is_said_of_pulses_that_a_part_of_the_brain_set() {
         ],
         held: [6, 5, 5],
         between: 3,
+        gaps: 6,
         ended: (8, 21),
         after: (false, true),
+        counted: None,
     };
     assert_eq!(
         set.lines(),
@@ -785,8 +1015,10 @@ fn what_is_said_of_pulses_that_a_part_of_the_brain_set() {
              50 to 51 us; the next rate came 5 reports after this one",
             "at 1000 counts, which is to give 18 to 22 us: 119500 times between two pulses, \
              each 20 to 21 us",
-            "3 reports were at no one rate, where the rate was changed; no stretch of the run \
-             was without two pulses once they had begun",
+            "3 reports were at no one rate, where the rate was changed, and 6 stretches of \
+             theirs were without two pulses: the pulses of one rate are ended whole a turn of \
+             the part's before those of the next begin. No other stretch of the run was without \
+             two pulses once they had begun",
             "the pulses ended 8 to 21 ms after the key that stops the run was sent",
             "in the 3 reports after that no pulse came, and the meter's pin read low",
             "the brain still runs, with its pulses off: the board is to be reset before the \
@@ -795,7 +1027,23 @@ fn what_is_said_of_pulses_that_a_part_of_the_brain_set() {
     );
     let both = Set {
         still: (true, true),
+        counted: Some(Counted {
+            meter: 104_321,
+            brain: tentzhen_jh7110_pulses::Sent {
+                least: 104_321,
+                most: 104_321,
+            },
+        }),
         ..set
     };
-    assert!(both.lines()[2].ends_with("the meter's pin read high and low"));
+    let lines = both.lines();
+    assert!(lines[2].ends_with("the meter's pin read high and low"));
+    assert_eq!(lines.len(), 13);
+    assert_eq!(
+        lines[11],
+        "of how many pulses went out in the run the table's part told that 104321 pulses went \
+         out, by the block's own count, and the meter's pin rose 104321 times, by its chip's \
+         own count: the same"
+    );
+    assert!(lines[12].starts_with("the brain still runs, with its pulses off"));
 }

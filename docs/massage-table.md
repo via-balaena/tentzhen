@@ -778,10 +778,10 @@ by a test, and a program that is fetched is neither.
 
 ## A table with no controllers, step by step
 
-**Begun 2027-01-02. Steps 1 and 2 are written, and `tested` on a pretend board, and of step 3 the
-meter's half, `tested` on a made-up pin. Nothing of them has run on the boards, and the rest is not
-written.** Jon, that day, once the pulses had been measured: "can we figure all of these out in one
-arc?"; and then: "let's start now and everything can just be in one big pr".
+**Begun 2027-01-02. Steps 1, 2 and 3 are written, and `tested` on a pretend board and a made-up pin.
+Nothing of them has run on the boards, and step 4 is not written.** Jon, that day, once the pulses
+had been measured: "can we figure all of these out in one arc?"; and then: "let's start now and
+everything can just be in one big pr".
 
 The controllers above stay the plan until Jon says otherwise. These steps find out what a table
 without them would rest on, one measurement at a time, so that the choice is made on what was seen.
@@ -794,7 +794,7 @@ through the plug is a matter of the plug, and is not a step here.
 |---|---|---|---|
 | 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | both halves are written and `tested` on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. Neither has run on the boards |
 | 2 | A part of the brain sets the pulses' rate | a partition that holds the pulse block's page | written and `tested` on a pretend board: the driver, the system, and its trial. It has not run on the boards |
-| 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | the meter's half is written and `tested` on a made-up pin: it counts every rise. It has run on no chip. The brain's half is not written |
+| 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | written and `tested`: the meter counts every rise, on a made-up pin; the table part counts its own pulses, against a model of the block; and the trial holds the one count to the other, on a pretend board. None of it has run on a chip |
 | 4 | What pin 35 does from the board's reset until the brain runs | the meter | not written; step 1's trial tells what the pin reads once the chip has started again |
 | later | The pulses end when the brain is pulled out of the dock | a part on the table | not chosen |
 | later | A sensor's voltage is read | a converter chip on a bus of the brain's | not chosen |
@@ -978,15 +978,16 @@ the words that the guard will write.
 board. It has run on no chip.
 
 - **The driver** is `riscv-computer/jh7110-pulses`. It writes the four words of the block's first
-  output, and reads none. A rate is written as the pulse measurement wrote one from U-Boot's prompt:
-  the control to nothing, the two numbers, the count to nothing, and the control to run. Asked for
-  the rate that is set, it writes nothing: the same rate written again while the block ran gave
-  times of up to twice a pulse's (`measured`, record `2027-01-02-vf2-pico2w-pulses`). It is `tested`
-  against a model of the block, written from the maker's driver and from what the measurement found,
-  a pulse of one count more than the number written
-  (`a_rate_is_written_with_the_block_standing_still_and_its_pulses_are_that_far_apart`,
-  `the_rate_that_is_set_is_not_written_again`,
-  `another_rate_is_written_as_the_first_was_and_none_is_one_write`, in that crate).
+  output, and reads one of them, the count (step 3). A rate is begun as the pulse measurement wrote
+  one from U-Boot's prompt, with the block standing still: the two numbers, the count to nothing,
+  and the control to run. Asked for the rate that is set, it does nothing: the same rate written
+  again while the block ran gave times of up to twice a pulse's (`measured`, record
+  `2027-01-02-vf2-pico2w-pulses`). Since step 3 it ends every pulse whole, which puts a gap where a
+  rate is changed ("The brain's half", below). It is `tested` against a model of the block, written
+  from the maker's driver, from what the measurement found, a pulse of one count more than the
+  number written, and from the file of the open design that is named below
+  (`a_rate_is_begun_with_the_block_standing_still`, `the_same_asked_again_does_nothing`,
+  `the_pin_goes_high_a_count_after_the_first_half_of_each_pulse`, in that crate).
 - **The system** is `brain-pulsed`: the brain with its pretend table beside it, for the board alone.
   Its table part maps the pulse block's first page besides, and no other part does. Its policy is
   the board's, word for word, and after it that page, which the table part alone may read and write
@@ -1005,7 +1006,9 @@ board. It has run on no chip.
   that is nothing. With one on it is four rates, of 50,000, 10,000, 2,500 and 1,000 counts to a
   pulse, each for four seconds from when the run began, and round again. Those are the four that
   were measured from U-Boot's prompt. The rates and the four seconds are this plan's, for the trial
-  alone: a rate jumps to the next with no ramp, which is no way to move a motor.
+  alone: a rate jumps to the next with no ramp, which is no way to move a motor. Since step 3 the
+  last pulse of one rate and the first of the next are a turn of the part's apart, 12 ms, or a
+  little more.
 - **The two trials are apart.** This system's guard feeds no watchdog, and the watched system's
   table part sets no pulses. A brain with both is not written.
 
@@ -1023,9 +1026,10 @@ brain-pulsed` built in the board's memory. It loads nothing, and has U-Boot writ
    after the key was sent.
 5. It reads reports until three have been wholly at the last rate. Each is to be wholly at one of
    the four rates, in their order, or at none where a rate changes, for two reports in a row at the
-   most. None may have a stretch without two pulses. Each rate is to be wholly there for three
-   reports, and from its first report to the first that is wholly at the next there may be seven at
-   the most.
+   most. A report that is at no rate may have three stretches without two pulses, and the first
+   report after it that is wholly at a rate is then to be at the next one; no other report may have
+   such a stretch. Each rate is to be wholly there for three reports, and from its first report to
+   the first that is wholly at the next there may be seven at the most.
 6. It sends the key that stops the run. The meter tells when the pulses ended, as a least and a most
    after that key, and what its pin read in the three reports after, which are to have no pulse.
 
@@ -1039,9 +1043,9 @@ gave 1,010 to 1,011, 201 to 203, 50 to 51 and 20 to 21 (`measured`, the same rec
 A run is refused, and says which, if the pulses that were left on go on once the image is started,
 if any comes before the key, if none comes after it, if the rates are not the four in their order,
 if one is not wholly there for three reports or is held for more than seven, if the pulses end with
-the run on, if the run is over by itself, or if the pulses go on or come again once the run is
-stopped. Whatever is refused once the image was started, the tool says last that the brain still
-runs and that the board is to be reset.
+the run on, if they stand still and go on at the rate they were at, if the run is over by itself, or
+if the pulses go on or come again once the run is stopped. Whatever is refused once the image was
+started, the tool says last that the brain still runs and that the board is to be reset.
 
 All of that is `tested` on the pretend board (`riscv-computer/xtask/src/tests/pulsed.rs`:
 `a_part_of_the_brain_sets_the_pulses_rate_and_they_end_when_the_run_does`,
@@ -1079,8 +1083,17 @@ that the pretend stops by itself).
 - How long a rate was held, but to one of the meter's reports. On the Pico a report took 800 ms
   (`measured`, the same record: 250 reports in 200,062 ms). A rate that is held for less than four
   seconds is refused only if it is not wholly there for three reports.
-- Whether a pulse was lost or added where a rate was changed. The meter times pulses and does not
-  count them: that is step 3.
+- Whether a pulse was lost or added where a rate was changed. This trial times pulses and does not
+  count them: step 3's does.
+- A pause in the pulses that lies across the end of one of the meter's stretches and holds no
+  stretch whole, as one of less than 16 ms may. What falls between two stretches is not timed
+  (`what_falls_between_two_stretches_is_not_timed`). So the some 12 ms at a change of rate may be in
+  no report, and so may a pause of that length within a rate. One of 24 ms within a rate is refused
+  once a report has been wholly at that rate
+  (`a_run_whose_pulses_are_not_the_four_rates_from_one_key_to_the_other_is_refused`). Before that,
+  in the reports where the rate changes, it is taken for the change: the tool asks only that the
+  first report that is wholly at a rate, after one with a stretch without two pulses, be at the next
+  rate (`by`, in `riscv-computer/xtask/src/pulsed.rs`).
 - The key's way in apart from the part's own time. The least and most after each key hold both.
 - That a partition's writes do what U-Boot's did. The pretend block takes both alike.
 - What the pin does while the block stands still. The tool tells what the meter read, high or low,
@@ -1092,8 +1105,10 @@ that the pretend stops by itself).
   stopped leaves its output as it was, high or low by where in a pulse the stop fell, and one that
   is started again from a stop that left it high gives no rise in its first pulse (`ptc_spec.pdf`
   and `rtl/verilog/ptc_top.v`, in the copy at `freecores/ptc` on GitHub, ab84924, read 2027-01-02;
-  nothing is taken from them). Whether the chip's block is that design inside is `unknown`, and step
-  3 is to measure both before it counts on either.
+  nothing is taken from them). Whether the chip's block is that design inside is `unknown`. Step 3's
+  driver goes by that file without either having been measured: it has the pin low whenever the
+  block stands still. Its trial is the measurement. The pin's level while the block stands still is
+  told, and a first pulse with no rise makes the two counts differ.
 - A line that gives late what the brain wrote. The pretend's line gives it at once, so no test
   notices a tool that waits less for the line to go quiet than this one does, and how long this
   lab's serial adapter holds back what the board sent was not measured. The tool goes by the screen
@@ -1131,13 +1146,14 @@ itself:
   many). At the fastest rate here, some 50,000 pulses a second, the chip's count goes round in 1.3
   s. A turn watches the pin for 8 ms, and how long the USB takes between two is not measured.
 - **What a report tells.** Each report's line ends with how many times the pin rose from when the
-  meter last began to that report's end, watched or not (`every_rise_is_counted_watched_or_not`: of
-  forty short pulses, 5 to 12 come while the pin is not looked at, and each report says forty).
-  Anything the computer sends begins the count again with the reports
-  (`what_the_computer_sends_begins_the_count_again`). The meter's first line now says `tentzhen
-  pulse meter 2`, and the build tool writes nothing with the meter that did not count
-  (`with_no_pulses_nothing_is_written`). `cargo xtask pulse-watch` prints the count of its last
-  report.
+  meter first told its name to that report's end, watched or not
+  (`every_rise_is_counted_watched_or_not`: of forty short pulses, 5 to 12 come while the pin is not
+  looked at, and each report says forty). What the computer sends begins the reports again and
+  leaves the count as it is (`what_the_computer_sends_leaves_the_count_as_it_is`): how many rises
+  there were between two reports is what the later one has more. The meter's first line now says
+  `tentzhen pulse meter 2`, and the build tool writes nothing with the meter that did not count
+  (`with_no_pulses_nothing_is_written`). `cargo xtask pulse-watch` prints how many there were from
+  the end of its first report to the end of its last.
 
 **What the count can't show, and what no test here sees:**
 
@@ -1150,17 +1166,107 @@ itself:
   which the chip's library sets to 150 MHz (`rp235x-hal` 0.4.0, `PLL_SYS_150MHZ`). By the numbers
   the brain writes, a pulse at the fastest rate here is low for half of its 20 µs and high for the
   rest; how long the pin is high was not measured.
-- When the count begins. It begins in the meter's own turn, once the meter has taken what the
-  computer sent, and not at the moment the computer sent it. So a trial that is to count all of a
-  run's pulses begins the meter while the pin is still.
+- When a report ends, to the moment. So a trial that is to count all of a run's pulses takes one
+  report from before the run and one from after it, both with the pin still.
 - A pulse that comes while the meter is away, in the build tool's tests. Their pretend board counts
-  the rises that its meter's looks found, and its time stands still while the meter does not look.
-  So they show that the tool reads the count (`pulses_that_go_on_are_watched_report_by_report`), and
-  no more than that.
+  the rises that its meter's looks found. Its time goes on between two looks only while its table
+  part writes or reads the block, a tenth of a microsecond for each. So they show that the tool
+  reads the count (`pulses_that_go_on_are_watched_report_by_report`), and not that the chip's
+  counter misses none.
 
 **What already exists.** The counter is the chip's own, through its library's mode for it
 (`rp235x-hal` 0.4.0, `pwm`, `CountRisingEdge`). Nothing else was looked for: the measurement's own
 search is above.
+
+**Step 3: the brain's half**, written 2027-01-02, and `tested` against a model of the block and on
+the pretend board. It has run on no chip. The block counts no pulses. What it has is its count,
+which says how far into a pulse it is. The table part makes a count of pulses out of that and its
+own clock (`riscv-computer/jh7110-pulses`, and the table part in
+`riscv-computer/brain/src/main.rs`):
+
+- **Every pulse is whole.** To end the pulses, or to change their rate, the driver writes the count
+  at which the pin goes high to one that the block never comes to, and leaves the block counting:
+  the pulse that is out goes to its end, and no other begins. The block is made to stand still at a
+  later turn, and only then is another rate begun
+  (`pulses_end_whole_and_the_block_stands_still_a_pulse_later`,
+  `a_change_of_rate_has_a_gap_and_the_count_is_of_both`). Before its first turn the part has the
+  block count once with its pin to go low at once and high never, so that the pin is low whatever
+  went before (`the_block_is_made_to_stand_still_with_its_pin_low_first`). What the pin does at each
+  of the two numbers is from the open design's file (step 2, "What this trial can't show"). What the
+  chip's does is `unknown`.
+- **The count.** The part reads the block's count, with its own clock read before and after. The
+  clock says how many of the block's counts can have gone by since the rate began, to within a few.
+  If one number alone among those leaves the count that was read, that many went by, and so the pin
+  went high so many times (`the_count_is_the_pin_s_own_wherever_in_a_pulse_the_pulses_end`,
+  `the_count_is_the_pin_s_own_for_a_part_that_takes_no_time`,
+  `the_pin_goes_high_a_count_after_the_first_half_of_each_pulse`). It looks before the write that
+  ends the pulses and after it, and puts the write off while the count is just short of where the
+  pin goes high. A part that is held up between its looks, or as it begins a rate, tells a least and
+  a most (`a_part_that_is_held_up_as_it_ends_the_pulses_tells_a_least_and_a_most`,
+  `a_part_that_is_held_up_as_it_begins_a_rate_tells_a_least_and_a_most`). A count that the block
+  cannot have come to is told as not known
+  (`a_count_that_the_block_cannot_have_come_to_is_told_as_not_known`).
+- **The block's clock** is taken to be 49.5 MHz by the part's clock, which is the chip's timer of 24
+  MHz: 33 sixteenths of it. By the Pico's crystal the block's was 49,499,111 Hz (`measured`, record
+  `2027-01-02-vf2-pico2w-pulses`). Whether the two are made from one crystal, so that the number is
+  theirs exactly, is `unknown`. A look in which no number leaves the count that was read, with time
+  enough for one alone, says that it is not: from then on the part tells that it does not know its
+  count. A clock that is out by whole pulses at that look is not found
+  (`a_clock_that_is_not_what_the_part_was_told_is_found_unless_it_is_out_by_whole_pulses`).
+- **How the count is told.** On the kernel that prints, the part sends one byte each turn through
+  the kernel's console while no pulses are wanted and the block stands still: how many pulses went
+  out since its first turn, as a least and how much more the most is. Each byte has its highest bit
+  set (`a_count_is_told_a_byte_at_a_time_and_read_back_among_text`,
+  `a_count_that_is_told_otherwise_is_refused`). The build tool takes those bytes out of the
+  screen's, whose terminal takes no byte of that kind (`Terminal::take`, in
+  `riscv-computer/xtask/src/brain.rs`). On the proved kernel, which prints nothing, the count is
+  told to nobody. A table would have it go to the guard, and that is not written.
+
+**Its trial** is `cargo xtask board-counted`: `board-pulsed` with the image that `cargo xtask
+board-debug brain-pulsed` built. It does what that trial does, and besides:
+
+1. Before the key that begins a run, the part is to have told that no pulse went out since it had
+   the block stand still. If it told anything else, or nothing, no key is sent.
+2. Once the pulses have ended and three reports more have none, what the part told last is held to
+   how many times the meter's pin rose from the meter's last report before that key to its last
+   report of all. If the part told one number and the meter counted as many, both are printed as the
+   same. If it told a least and a most with the meter's count within them, both are printed, and
+   that the part was held up. Anything else is refused, with both.
+
+That is `tested` on the pretend board (`riscv-computer/xtask/src/tests/pulsed.rs`). With the brain's
+own driver in the pretend table part, what the part tells is the number that the meter counted,
+which is the pretend's own from the write that began the first rate to the last write of all, more
+than 104,000 (`the_brain_tells_how_many_pulses_went_out_and_the_meter_counted_as_many`). A part that
+tells nothing before the key, or one pulse; and one that tells one more or one fewer once the pulses
+have ended, that it does not know, or nothing, is refused and said as it is; one that tells two
+under and two over is told as that
+(`a_count_that_is_not_the_meter_s_is_said_and_one_that_holds_it_is_told_as_it_is`).
+
+**What it can't show, and what no test here sees:**
+
+- Anything of the chip. That the block's count reads back, whole, while it runs: the maker's driver
+  writes that register and never reads it, and that it reads at all is from the open design's file.
+  That the pin does at the two numbers what that file has. That a partition's writes do what
+  U-Boot's did. The first run tells, by whether the two counts are the same and by what the meter's
+  pin reads while the block stands still.
+- The kernel a table would run. The count is told on the kernel that prints, which is not the proved
+  one. How long a byte through that kernel's console holds the brain's parts up was not measured.
+- Two writers on one port. The screen's bytes go out by the panel's own driver of the port and the
+  count's by the kernel. Whether one can lose a byte of the other's was not looked into. A lost byte
+  of a count is a count that is refused, or another number.
+- A block that does otherwise than the model. The pretend board's block and the driver's model are
+  written from one reading of the open design's file, and the pretend's clock is exact. So the
+  trial's tests show that the tool holds the two counts together, and the driver's that its sums are
+  right by that reading.
+- A wide least and most. The trial refuses none, however far apart the two are: it prints them.
+- Which count is wrong, when they differ. A rise that the meter took from noise and a pulse that the
+  part did not count give the same two numbers.
+- What the part in the brain's program does. As in step 2, the pretend table part is written a
+  second time from a reading of it; the program is built for both of the board's kernels, and its
+  new lines have run on nothing.
+
+**What already exists.** The maker's driver, which counts nothing. No other way of counting this
+block's pulses was searched for.
 
 ## The simulation
 

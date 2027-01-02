@@ -25,8 +25,11 @@
 //!
 //! For the trial of a part that sets the chip's pulses the table part has a role in which it holds
 //! the pulse block's page too, on the board alone (`brain_pulsed`, in `tentzhen-system`): it has
-//! the block stand still at its first turn, and at the end of each turn sets it to what the run
-//! that is on, or none, is to have (`tentzhen_menu::stands::pulses`).
+//! the block stand still before its first turn, and at the end of each turn sets it to what the
+//! run that is on, or none, is to have (`tentzhen_menu::stands::pulses`). The block's driver
+//! counts the pulses that went out (`tentzhen-jh7110-pulses`), and on a kernel that prints the
+//! part tells that count through the kernel's console, a byte a turn, each with its top bit set,
+//! which no byte of the panel's screen has.
 //!
 //! For the Takeover the app's partition has other threads (`tentzhen-system`, `brain`): four that
 //! each try one thing the app is not allowed, and one that is the app until its hands are on
@@ -168,9 +171,9 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, top: u
         abi::ROLE_TABLE_PULSES if uart == 0 && page != 0 && clock != 0 => {
             let at = page + abi::table::PULSES * abi::CHANNEL_STRIDE;
             // SAFETY: the description maps the pulse block's first page there, uncached, to be
-            // written, for the partition's life (`tentzhen_system::brain_pulsed`).
-            match unsafe { Pulsed::still(at) } {
-                Some(pulsed) => table(page, clock, stack, Some(pulsed)),
+            // read and written, for the partition's life (`tentzhen_system::brain_pulsed`).
+            match unsafe { PulseBlock::at(at) } {
+                Some(block) => table(page, clock, stack, Some(block)),
                 None => say(format_args!(
                     "tentzhen-brain: no pulse block on this machine"
                 )),
@@ -365,45 +368,120 @@ impl Fed {
     }
 }
 
-/// The chip's pulse block, in the table part that sets it (`tentzhen-jh7110-pulses`).
+/// How many counts the chip's pulse block makes in a second of the part's clock: 49.5 MHz. By
+/// another crystal it was 49,499,111 Hz on the board (record `2027-01-02-vf2-pico2w-pulses`),
+/// which is that to 18 parts in a million, and 49.5 MHz is 33 sixteenths of the 24 MHz of the
+/// part's clock. `unknown`: that the two are made from one crystal, so that this is theirs
+/// exactly. The count of the pulses finds out if it is not (`tentzhen-jh7110-pulses`).
 #[sel4::sel4_cfg(PLAT_STAR64)]
-struct Pulsed(tentzhen_jh7110_pulses::Pulses<tentzhen_jh7110_pulses::Mmio>);
+const PULSE_HZ: u64 = 49_500_000;
+
+/// The chip's pulse block, where the description maps it.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct PulseBlock(tentzhen_jh7110_pulses::Mmio);
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl PulseBlock {
+    /// # Safety
+    ///
+    /// The description maps the pulse block's first page at `at`, uncached, to be read and
+    /// written, for the partition's life.
+    unsafe fn at(at: u64) -> Option<Self> {
+        // SAFETY: the caller's.
+        Some(Self(unsafe {
+            tentzhen_jh7110_pulses::Mmio::new(at as *mut u8)
+        }))
+    }
+}
+
+/// The block's registers and the part's clock, as the block's driver has them.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct Held<'a>(&'a mut tentzhen_jh7110_pulses::Mmio, &'a mut Clock);
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl tentzhen_jh7110_pulses::Block for Held<'_> {
+    fn count(&mut self) -> u32 {
+        self.0.count()
+    }
+
+    fn write(&mut self, offset: usize, value: u32) {
+        self.0.write(offset, value);
+    }
+
+    fn now(&mut self) -> u64 {
+        self.1.now()
+    }
+}
+
+/// The chip's pulse block, in the table part that sets it (`tentzhen-jh7110-pulses`), and what
+/// that part tells of how many pulses it made.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct Pulsed {
+    registers: tentzhen_jh7110_pulses::Mmio,
+    pulses: tentzhen_jh7110_pulses::Pulses,
+    telling: tentzhen_jh7110_pulses::Telling,
+}
 
 #[sel4::sel4_cfg(PLAT_STAR64)]
 impl Pulsed {
-    /// Has the block stand still, whatever it did before.
-    ///
-    /// # Safety
-    ///
-    /// The description maps the pulse block's first page at `at`, uncached, to be written, for
-    /// the partition's life.
-    unsafe fn still(at: u64) -> Option<Self> {
-        // SAFETY: the caller's.
-        let registers = unsafe { tentzhen_jh7110_pulses::Mmio::new(at as *mut u8) };
-        Some(Self(tentzhen_jh7110_pulses::Pulses::stopped(registers)))
+    /// Has the block stand still with its pin low, whatever it did before.
+    fn still(block: PulseBlock, clock: &mut Clock) -> Self {
+        let mut registers = block.0;
+        let pulses =
+            tentzhen_jh7110_pulses::Pulses::stopped(&mut Held(&mut registers, clock), PULSE_HZ);
+        Self {
+            registers,
+            pulses,
+            telling: tentzhen_jh7110_pulses::Telling::default(),
+        }
     }
 
     /// Has it make pulses of so many counts of its clock, or stand still.
-    fn set(&mut self, counts: Option<u32>) {
-        self.0.set(counts);
+    fn set(&mut self, clock: &mut Clock, counts: Option<u32>) {
+        self.pulses
+            .set(&mut Held(&mut self.registers, clock), counts);
+    }
+
+    /// Sends a byte of how many pulses went out, if there is one to send, on a kernel that
+    /// prints: of the count that is being told, or, with `may` and the block standing still,
+    /// of a count that is not the one told last.
+    fn tell(&mut self, may: bool) {
+        let sent = (may && self.pulses.still()).then(|| self.pulses.sent());
+        if let Some(byte) = self.telling.next(sent) {
+            say_byte(byte);
+        }
     }
 }
 
 /// QEMU's machine has no such block, and no description for it gives a table part that role:
 /// there is none of these.
 #[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+enum PulseBlock {}
+
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+impl PulseBlock {
+    /// # Safety
+    ///
+    /// None to keep: nothing is reached.
+    unsafe fn at(_: u64) -> Option<Self> {
+        None
+    }
+}
+
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
 enum Pulsed {}
 
 #[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
 impl Pulsed {
-    /// # Safety
-    ///
-    /// None to keep: nothing is reached.
-    unsafe fn still(_: u64) -> Option<Self> {
-        None
+    fn still(block: PulseBlock, _: &mut Clock) -> Self {
+        match block {}
     }
 
-    fn set(&mut self, _: Option<u32>) {
+    fn set(&mut self, _: &mut Clock, _: Option<u32>) {
+        match *self {}
+    }
+
+    fn tell(&mut self, _: bool) {
         match *self {}
     }
 }
@@ -714,11 +792,14 @@ fn taken(page: u64, reached: u64, mut stack: Stack) -> ! {
     }
 }
 
-/// The pretend table. With `pulsed` it holds the chip's pulse block, and at the end of each turn
-/// sets it to what the run that is on, or none, is to have.
-fn table(page: u64, clock: u64, mut stack: Stack, mut pulsed: Option<Pulsed>) -> ! {
+/// The pretend table. With `block` it holds the chip's pulse block: it has it stand still before
+/// its first turn, at the end of each turn sets it to what the run that is on, or none, is to
+/// have, and then sends a byte of how many pulses went out, if it has one to send and the
+/// kernel prints: it begins to tell a count only while none is to go out.
+fn table(page: u64, clock: u64, mut stack: Stack, block: Option<PulseBlock>) -> ! {
     // SAFETY: the description maps the clock's registers here, to be read.
     let mut rounds = Rounds::by(unsafe { Clock::watched(clock) });
+    let mut pulsed = block.map(|block| Pulsed::still(block, &mut rounds.clock));
     let mut pages = TablePages {
         said: Pages::at(page, abi::table::SAID),
         answer: Pages::at(page, abi::table::ANSWER),
@@ -732,7 +813,9 @@ fn table(page: u64, clock: u64, mut stack: Stack, mut pulsed: Option<Pulsed>) ->
             note(&mut part.diary.turns, took, &mut stack);
             part.turn(now, &mut pages);
             if let Some(pulsed) = &mut pulsed {
-                pulsed.set(pulses(part.diary.run, part.diary.since, now));
+                let counts = pulses(part.diary.run, part.diary.since, now);
+                pulsed.set(&mut rounds.clock, counts);
+                pulsed.tell(counts.is_none());
             }
             let _ = leave(&mut diary, &part.diary);
             rounds.done();
@@ -801,6 +884,16 @@ fn say(line: core::fmt::Arguments) {
 /// On a kernel that doesn't print, nothing.
 #[sel4::sel4_cfg(not(PRINTING))]
 fn say(_: core::fmt::Arguments) {}
+
+/// A byte through the kernel's console, on a kernel that prints.
+#[sel4::sel4_cfg(PRINTING)]
+fn say_byte(byte: u8) {
+    sel4::debug_put_char(byte);
+}
+
+/// On a kernel that doesn't print, nothing.
+#[sel4::sel4_cfg(not(PRINTING))]
+fn say_byte(_: u8) {}
 
 fn halt() -> ! {
     loop {

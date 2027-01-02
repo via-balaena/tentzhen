@@ -240,10 +240,14 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
-        "board-pulsed" => match (args.next(), args.next()) {
+        "board-pulsed" | "board-counted" => match (args.next(), args.next()) {
             (Some(board), Some(meter)) => {
                 let [board, meter] = [&board, &meter].map(std::path::Path::new);
-                xtask::pulsed::board(board, meter).map(|lines| print(&lines))
+                let found = match command.as_str() {
+                    "board-pulsed" => xtask::pulsed::board(board, meter),
+                    _ => xtask::pulsed::counted(board, meter),
+                };
+                found.map(|lines| print(&lines))
             }
             _ => {
                 eprintln!("{USAGE}");

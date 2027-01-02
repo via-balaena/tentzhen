@@ -545,8 +545,8 @@ pub struct Watched {
     pub odd: usize,
     /// The reports whose least and most are further apart than [`STEADY`].
     pub unsteady: usize,
-    /// How many times the pin rose from when the meter began again to the end of the last
-    /// report, by the meter's chip's own count, watched or not.
+    /// How many times the pin rose from the end of the first report to the end of the last, by
+    /// the meter's chip's own count, watched or not.
     pub rises: u64,
 }
 
@@ -565,7 +565,10 @@ impl Watched {
             unsteady: (told.iter())
                 .filter(|report| report.most - report.least > STEADY)
                 .count(),
-            rises: told.last().map_or(0, |report| report.rises),
+            rises: match (told.first(), told.last()) {
+                (Some(first), Some(last)) => last.rises.saturating_sub(first.rises),
+                _ => 0,
+            },
         })
     }
 
@@ -588,7 +591,8 @@ impl Watched {
                 self.silent, self.odd, self.unsteady
             ),
             format!(
-                "the pin rose {} times in all, by the meter's chip's own count, watched or not",
+                "from the end of the first report to the end of the last the pin rose {} times, \
+                 by the meter's chip's own count, watched or not",
                 self.rises
             ),
         ]

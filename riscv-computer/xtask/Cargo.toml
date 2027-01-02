@@ -44,6 +44,10 @@ tentzhen-turns = { path = "../turns" }
 # The simulated well, played as the pump guard's controller on QEMU (src/guard.rs): its tank, its
 # controller and its Modbus answers, without its search for settings, which is CortenForge's.
 tentzhen-well = { path = "../../crates/well", default-features = false }
+# How the brain's table part tells, among its screen's bytes, how many pulses went out, for the
+# build tool to read it back (src/brain.rs, src/pulsed.rs); and the part's own driver for the
+# chip's pulse block, for the pretend board whose table part sets it (src/tests/pulses.rs).
+tentzhen-jh7110-pulses = { path = "../jh7110-pulses" }
 
 [dev-dependencies]
 # The made-up chip that the trial's own tests have, for its run with the board's brain
@@ -53,7 +57,5 @@ tentzhen-controller-trial = { path = "../../firmware/controller-trial", features
 # (src/tests/line.rs).
 tentzhen-ns16550 = { path = "../ns16550" }
 # The brain's own driver for the chip's watchdog, for the pretend board whose brain's guard feeds
-# one, and its driver for the chip's pulse block, for the one whose table part sets it
-# (src/tests/pulses.rs).
+# one (src/tests/pulses.rs).
 tentzhen-jh7110-watchdog = { path = "../jh7110-watchdog" }
-tentzhen-jh7110-pulses = { path = "../jh7110-pulses" }

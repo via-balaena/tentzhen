@@ -97,6 +97,64 @@ pub(super) enum BrainIs {
     Pulsed(Sets),
 }
 
+/// What the pretend brain's table part tells of how many pulses went out.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Tells {
+    /// Nothing: the image is on the kernel that does not print.
+    Not,
+    /// What the brain's program has it tell, on the kernel that prints. So are the others, but
+    /// for what is said of each.
+    Right,
+    /// Nothing, ever.
+    Nothing,
+    /// So many more than its driver counted, from the first.
+    MoreFromTheFirst(u64),
+    /// So many more than its driver counted, once any went out.
+    More(u64),
+    /// So many fewer than its driver counted, once any went out.
+    Fewer(u64),
+    /// A least that is so many under what its driver counted, and a most that is so many over,
+    /// once any went out.
+    Between(u64),
+    /// That it does not know, once any went out.
+    NotKnown,
+    /// Nothing, once any went out.
+    Silent,
+    /// A byte that is no part of a count, at its first turn, and then what it is to.
+    Stray,
+}
+
+impl Tells {
+    /// What this table part has to tell, where the brain's program has `sent` to tell.
+    fn of(self, sent: Option<Option<block::Sent>>) -> Option<Option<block::Sent>> {
+        let any = matches!(sent, Some(Some(sent)) if sent.most > 0);
+        let moved = |under: u64, over: u64, more: u64| {
+            sent.map(|sent| {
+                sent.map(|sent| block::Sent {
+                    least: sent.least.saturating_sub(under) + more,
+                    most: sent.most + over + more,
+                })
+            })
+        };
+        match self {
+            Tells::Not | Tells::Nothing => None,
+            Tells::Right => sent,
+            Tells::MoreFromTheFirst(more) => moved(0, 0, more),
+            Tells::More(more) if any => moved(0, 0, more),
+            Tells::Fewer(fewer) if any => sent.map(|sent| {
+                sent.map(|sent| block::Sent {
+                    least: sent.least - fewer,
+                    most: sent.most - fewer,
+                })
+            }),
+            Tells::Between(by) if any => moved(by, by, 0),
+            Tells::NotKnown if any => Some(None),
+            Tells::Silent if any => None,
+            _ => sent,
+        }
+    }
+}
+
 /// What the pretend brain's table part does with the pulse block.
 #[derive(Clone, Copy, Debug, PartialEq)]
 pub(super) enum Sets {
@@ -114,6 +172,9 @@ pub(super) enum Sets {
     Holds(u64),
     /// It has the block stand still so long into a run, in milliseconds.
     EndsAt(u64),
+    /// So long into a run, in milliseconds, it asks for no pulses at two turns, and then goes on
+    /// as it is to.
+    Pauses(u64),
     /// It goes on with the pulses when the run is over.
     GoesOn,
     /// It has the block stand still when the run is over, and sets a rate so long after, in
@@ -169,6 +230,7 @@ impl Sets {
             }),
             Sets::Holds(ms) => run.then(|| RATES[(into / ms) as usize % RATES.len()]),
             Sets::EndsAt(ms) => right.filter(|_| into < ms),
+            Sets::Pauses(ms) => right.filter(|_| !(ms..ms + 24).contains(&into)),
             Sets::GoesOn => right.or(was),
             Sets::Again(ms) => stray(ran && into >= ms),
             Sets::EarlyAt(ms) => stray(!ran && now >= ms),
@@ -258,6 +320,8 @@ pub(super) struct Both {
     /// Every word that was written, in order, and when each was.
     pub(super) wrote: Vec<(u64, u32)>,
     pub(super) wrote_at: Vec<Duration>,
+    /// How many rises its meter's looks had found at each of those writes.
+    pub(super) rose_at: Vec<u64>,
     /// Each read of the watchdog's count, and when it was.
     pub(super) counted: Vec<(u32, Duration)>,
     /// Each line that the meter told, and when it had.
@@ -303,6 +367,8 @@ pub(super) struct Both {
     /// what is wrong with the brain that it is the image of.
     pub(super) image: Option<u32>,
     pub(super) brain: BrainIs,
+    /// What the table part of the brain whose image it is tells of how many pulses went out.
+    pub(super) tells: Tells,
     /// Every line that was typed at U-Boot, and every Ctrl-C, in order.
     pub(super) lines: Vec<String>,
     /// When U-Boot started the image, in picoseconds, if it did.
@@ -357,6 +423,7 @@ impl Both {
             words,
             wrote: Vec::new(),
             wrote_at: Vec::new(),
+            rose_at: Vec::new(),
             counted: Vec::new(),
             told: Vec::new(),
             high_at: 0,
@@ -387,6 +454,7 @@ impl Both {
             unheard: 0,
             image: None,
             brain: BrainIs::Right,
+            tells: Tells::Not,
             lines: Vec::new(),
             started: None,
             keyed: Vec::new(),
@@ -615,6 +683,7 @@ impl Words for Both {
         }
         self.wrote.push((at, value));
         self.wrote_at.push(self.at());
+        self.rose_at.push(self.rose);
         self.settle();
         match at {
             stop::LOAD | stop::CONTROL | stop::CLEAR | stop::LOCK => {
@@ -712,14 +781,47 @@ impl Registers for Wires {
     }
 }
 
-/// What the pretend table part's driver wrote of the pulse block's words, by offset, kept until
-/// it is handed to the chip.
-#[derive(Clone, Default)]
-struct Block(Rc<RefCell<Vec<(usize, u32)>>>);
+/// How long each thing takes that the pretend table part does with the pulse block, a write,
+/// a read of its count or a look at the part's clock, in picoseconds. The board's own is not
+/// measured.
+const ACT: u64 = 100_000;
 
-impl block::Registers for Block {
+/// The pulse block as the pretend table part holds it, with that part's clock, which is the
+/// pretend's own. The pretend's time goes on with each thing the part does, so its meter is
+/// away from its pin for that long.
+struct Held<'a>(&'a mut Both);
+
+impl block::Block for Held<'_> {
+    fn count(&mut self) -> u32 {
+        self.0.now += ACT;
+        let count = self.0.read(pulses::BLOCK + block::COUNT as u64);
+        count.expect("the block gives its count")
+    }
+
     fn write(&mut self, offset: usize, value: u32) {
-        self.0.borrow_mut().push((offset, value));
+        self.0.now += ACT;
+        let took = self.0.write(pulses::BLOCK + offset as u64, value);
+        assert!(took.is_some(), "the block took no write at {offset:#x}");
+    }
+
+    fn now(&mut self) -> u64 {
+        self.0.now += ACT;
+        self.0.now / 1_000
+    }
+}
+
+/// A block that is not there: what is written to it goes nowhere.
+struct Nowhere;
+
+impl block::Block for Nowhere {
+    fn count(&mut self) -> u32 {
+        0
+    }
+
+    fn write(&mut self, _: usize, _: u32) {}
+
+    fn now(&mut self) -> u64 {
+        0
     }
 }
 
@@ -744,8 +846,10 @@ struct Brain {
     table_pages: TablePages<Page>,
     wires: Wires,
     dog: Option<Watchdog<Wires>>,
-    block: Block,
-    pulsed: Option<block::Pulses<Block>>,
+    pulsed: Option<block::Pulses>,
+    telling: block::Telling,
+    /// Whether it has sent its stray byte, if it sends one.
+    strayed: bool,
     /// Whether a run was on, and whether the panel was given a key that the tool did not send.
     ran: bool,
     stopped: bool,
@@ -794,8 +898,9 @@ impl Brain {
             table_pages: TablePages { said, answer },
             wires: Wires::default(),
             dog: None,
-            block: Block::default(),
             pulsed: None,
+            telling: block::Telling::default(),
+            strayed: false,
             ran: false,
             stopped: false,
             began,
@@ -851,22 +956,29 @@ impl Brain {
         self.app.turn(&mut self.app_pages);
         self.table.turn(now, &mut self.table_pages);
         if let BrainIs::Pulsed(sets) = both.brain {
-            self.sets(both, sets, now, keys);
+            self.sets(both, sets, now, keys, out);
         }
         self.rounds += 1;
     }
 
     /// The table part with the pulse block, after its turn at `now`, in milliseconds: before
     /// its first the block was made to stand still, and now it is set to what `sets` has it
-    /// set to. What the driver wrote is handed to the chip.
-    fn sets(&mut self, both: &mut Both, sets: Sets, now: u64, keys: &mut Vec<u8>) {
-        let first = self.pulsed.is_none();
-        let pulsed = self
-            .pulsed
-            .get_or_insert_with(|| block::Pulses::stopped(self.block.clone()));
-        if first && sets == Sets::NotStillFirst {
-            self.block.0.borrow_mut().clear();
-        }
+    /// set to, through the brain's own driver, which is given the pretend's chip and its time.
+    /// Then, on a kernel that prints, a byte of how many pulses went out is sent, if there is
+    /// one to send, as the brain's program has its table part send one.
+    fn sets(
+        &mut self,
+        both: &mut Both,
+        sets: Sets,
+        now: u64,
+        keys: &mut Vec<u8>,
+        out: &mut Vec<u8>,
+    ) {
+        let hz = 1_000_000_000_000 / both.tick;
+        let pulsed = self.pulsed.get_or_insert_with(|| match sets {
+            Sets::NotStillFirst => block::Pulses::stopped(&mut Nowhere, hz),
+            _ => block::Pulses::stopped(&mut Held(both), hz),
+        });
         let diary = &self.table.diary;
         let (run, since) = (diary.run, diary.since);
         let cleaned = both
@@ -874,12 +986,26 @@ impl Brain {
             .first()
             .map(|(at, _)| (both.at() - *at).as_millis() as u64);
         let want = sets.wants((run, since, now), self.ran, pulsed.counts(), cleaned);
-        if sets == Sets::Rewrites && want.is_some() {
-            // As if it were set to nothing: the driver then writes the rate whole.
-            pulsed.set(None);
-            self.block.0.borrow_mut().clear();
+        if let (Sets::Rewrites, Some(counts)) = (sets, want.filter(|_| pulsed.counts() == want)) {
+            // Over the rate that runs, as the chip maker's driver writes one.
+            for (offset, value) in [
+                (block::CONTROL, 0),
+                (block::HIGH_AT, counts / 2),
+                (block::LOW_AT, counts),
+                (block::COUNT, 0),
+                (block::CONTROL, block::RUNS),
+            ] {
+                block::Block::write(&mut Held(both), offset, value);
+            }
         }
-        pulsed.set(want);
+        pulsed.set(&mut Held(both), want);
+        let sent = (want.is_none() && pulsed.still()).then(|| pulsed.sent());
+        if both.tells == Tells::Stray && !std::mem::replace(&mut self.strayed, true) {
+            out.push(0x93);
+        }
+        if let Some(byte) = self.telling.next(both.tells.of(sent)) {
+            out.push(byte);
+        }
         self.ran |= run;
         let key = match sets {
             Sets::Stopped { at, .. } if run && now.saturating_sub(since) >= at => Some(b' '),
@@ -892,11 +1018,6 @@ impl Brain {
             && !std::mem::replace(&mut self.stopped, true)
         {
             keys.push(key);
-        }
-        let wrote = std::mem::take(&mut *self.block.0.borrow_mut());
-        for (offset, value) in wrote {
-            let took = both.write(pulses::BLOCK + offset as u64, value);
-            assert!(took.is_some(), "the block took no write at {offset:#x}");
         }
     }
 
@@ -941,8 +1062,11 @@ impl Chip for Looks<'_> {
             let brain = self.brain.get_or_insert_with(|| {
                 let loader = "\r\n## Booting kernel from Legacy Image at a0000000 ...\r\n";
                 self.out.extend(loader.bytes());
-                self.out
-                    .extend(last_before_threads(Kernel::Verified).bytes());
+                let kernel = match self.both.tells {
+                    Tells::Not => Kernel::Verified,
+                    _ => Kernel::Debug,
+                };
+                self.out.extend(last_before_threads(kernel).bytes());
                 Brain::new(match self.both.brain {
                     BrainIs::SlowToStart | BrainIs::Pulsed(Sets::SlowToStart) => {
                         started + 8_000_000_000_000
@@ -1170,9 +1294,14 @@ fn sends(board: &mut UnixStream, mut bytes: &[u8]) {
 
 /// A conversation over `stream`, whose bytes are kept as `log` in the test's folder.
 pub(super) fn on(test: &str, stream: UnixStream, log: &str) -> Conversation {
+    on_kernel(test, stream, log, Kernel::Verified)
+}
+
+/// The same, with a board whose image is on `kernel`.
+pub(super) fn on_kernel(test: &str, stream: UnixStream, log: &str, kernel: Kernel) -> Conversation {
     let to = stream.try_clone().unwrap();
     let log = log_in(test).with_file_name(log);
-    Conversation::over(None, to, stream, Kernel::Verified, log)
+    Conversation::over(None, to, stream, kernel, log)
 }
 
 /// The measurement on `both`, and the board after it.
@@ -1628,9 +1757,14 @@ fn pulses_that_go_on_are_watched_report_by_report() {
         last = ms;
         assert_eq!(Report::read(told).unwrap().number as usize, number);
     }
-    // A stretch has one rise more than it has times between two, and a rise that falls between
-    // two stretches is counted as well: there is one look between two.
-    let (times, stretches) = (u64::from(seen.all.times), 6 * u64::from(WINDOWS));
+    // From the end of the first report to the end of the last. A stretch has one rise more
+    // than it has times between two, and a rise that falls between two stretches is counted
+    // as well: there is one look between two.
+    let first = Report::read(lines[0].split_once(' ').unwrap().1).unwrap();
+    let (times, stretches) = (
+        u64::from(seen.all.times - first.times),
+        5 * u64::from(WINDOWS),
+    );
     let counted = times + stretches..=times + 2 * stretches;
     assert!(counted.contains(&seen.rises), "{} {times}", seen.rises);
     assert_eq!(seen.lines().len(), 4);
@@ -1716,7 +1850,8 @@ fn what_a_run_found_is_said_so() {
             "3180000 times between two pulses, 50.0200 us each on average, each 49 to 51 us",
             "reports with a stretch that had no two pulses: 1; with a time 4 us or more from \
              their first: 2; with times more than 3 us apart: 3",
-            "the pin rose 3200345 times in all, by the meter's chip's own count, watched or not",
+            "from the end of the first report to the end of the last the pin rose 3200345 times, \
+             by the meter's chip's own count, watched or not",
         ]
     );
     let _ = (NEVER, with_byte);

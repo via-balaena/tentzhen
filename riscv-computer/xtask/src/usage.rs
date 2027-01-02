@@ -52,7 +52,7 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            board-debug alone: board-watched runs it
            brain-pulsed, the brain for one trial alone, in which its table part sets the rate
            of the chip's own pulses while a run is on, is for board and board-debug alone:
-           board-pulsed runs it
+           board-pulsed runs the one, and board-counted the other
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
@@ -173,6 +173,12 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            at each rate. It loads nothing, and has U-Boot write nothing; it types nothing if
            the pulses that come to the meter are not as board-pulses leaves them. The brain
            still runs after it: the board is to be reset before the meter loses its power
+  board-counted <serial port> <the meter's serial port>
+           the same with the image that `board-debug brain-pulsed` built, on the kernel that
+           prints: the table part tells how many pulses went out, by the block's own count,
+           among the bytes of the screen, and that is held to how many times the meter's pin
+           rose in the run, by its chip's own count. It prints both, and fails if the meter's
+           is not the part's, or not within the least and the most that the part told
   pulse-watch <the meter's serial port> <seconds>
            with the Pico 2 W that runs pico/pulse-meter on that port: take what it tells of the
            pulses on its pin for so many seconds, and print how steady they were and how many
@@ -248,7 +254,7 @@ pub const USAGE: &str = "usage: cargo xtask <command>
 
 /// Whether the command names no system of ours, so that its first word is a serial port. The first
 /// asks the chip, and no system of ours is in it. The next two are the brain's alone, and so are
-/// `board-watched` and `board-pulsed`. The others ask a Pico.
+/// `board-watched`, `board-pulsed` and `board-counted`. The others ask a Pico.
 pub fn names_no_system(command: &str) -> bool {
     matches!(
         command,
@@ -264,6 +270,7 @@ pub fn names_no_system(command: &str) -> bool {
             | "board-stop"
             | "board-watched"
             | "board-pulsed"
+            | "board-counted"
             | "pulse-watch"
     )
 }

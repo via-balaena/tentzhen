@@ -182,9 +182,10 @@ makes of the board's timer, which has counted there (jh7110-timer), and which th
 starts there and two of its other parts read, the driver by which one brain's guard starts the \
 chip's watchdog and feeds it, written from the chip maker's two drivers and run on no chip \
 (jh7110-watchdog; docs/massage-table.md, "A table with no controllers, step by step"), the \
-driver by which one brain's table part sets the rate of the chip's own pulses, written from the \
-chip maker's driver and what the pulse measurement found, and run on no chip (jh7110-pulses; the \
-same section), the pump \
+driver by which one brain's table part sets the rate of the chip's own pulses and counts them, \
+written from the chip maker's driver, what the pulse measurement found and the file of the open \
+design that the maker's driver names its registers after, and run on no chip (jh7110-pulses; \
+the same section), the pump \
 side's own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
@@ -221,7 +222,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 5297
+lines = 5553
 
 [[entry]]
 id = "nine-p-layout"
@@ -460,14 +461,14 @@ begins its reports again. What falls between two stretches it does not time. How
 to look at its pin once is not measured, and a time is right to that and a microsecond. And that \
 it counts every rise of that pin, watched or not, by a counter of the chip's own that is set to \
 count the pin's rises and is asked each turn, before it can have gone round: the count is of \
-what the chip's pin takes for a rise. What is in pico/ ran on a Pico 2 W for one run, before it \
+what the chip's pin takes for a rise, and goes on when the reports begin again. What is in pico/ ran on a Pico 2 W for one run, before it \
 counted (record 2027-01-02-vf2-pico2w-pulses). As it is now it has run on no chip."""
 code = [
     "firmware/pulse-meter/src/lib.rs",
     "pico/pulse-meter/src/main.rs",
     "pico/pulse-meter/build.rs",
 ]
-lines = 309
+lines = 310
 
 [[entry]]
 id = "touch-rules"
@@ -652,7 +653,7 @@ code = [
     "riscv-computer/xtask/src/watched.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 9857
+lines = 9985
 
 [[entry]]
 id = "board-firmware"
@@ -773,6 +774,6 @@ code = [
 ]
 
 [count]
-unproved = 29917
+unproved = 30302
 proved = 457
 proof = 2445

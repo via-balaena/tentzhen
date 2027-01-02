@@ -6,7 +6,9 @@
 //! part makes the block stand still at its first turn. While a run is on it has the block make
 //! pulses at four rates, one after another, each for four seconds, from when the run began; and
 //! when the run is over it makes the block stand still again (`tentzhen_menu::stands::pulses`).
-//! The rates are the four that were measured from U-Boot's prompt ([`crate::pulses`]).
+//! The rates are the four that were measured from U-Boot's prompt ([`crate::pulses`]). The
+//! pulses of one rate are ended whole a turn of the part's before those of the next begin
+//! (`tentzhen-jh7110-pulses`), so a change of rate has some 12 ms without a pulse in it.
 //!
 //! So the pulses that `board-pulses` left on are to end while the image is started; to begin
 //! at the key that begins a run, at the first rate; to go through the four in their order; and
@@ -15,12 +17,17 @@
 //!
 //! What this cannot tell: how long a rate was held, but to one of the meter's reports, which is
 //! 0.8 s, and a rate that is held for less than it is to be is refused only if it is not wholly
-//! there for three reports; and whether a pulse was lost or added where a rate was changed,
-//! since the meter times pulses and does not count them.
+//! there for three reports; and, on the kernel that does not print, whether a pulse was lost
+//! or added where a rate was changed, since the pulses are timed there and not counted.
+//!
+//! On the kernel that prints, the table part tells how many pulses went out, by the block's own
+//! count, among the screen's bytes. That is held to how many times the meter's pin rose in the
+//! run, by the meter's chip's own count ([`Counted`], `board-counted`).
 
 use std::path::Path;
 use std::time::{Duration, Instant};
 
+use tentzhen_jh7110_pulses::Sent;
 use tentzhen_menu::panel::PICK;
 use tentzhen_menu::stands::{HOLDS, RATES};
 use tentzhen_pulse_meter::{Report, WINDOW, WINDOWS};
@@ -47,6 +54,10 @@ pub const BEGINS: usize = 3;
 pub const WHOLLY: usize = 3;
 /// How many reports in a row may be at no one rate, where the rate is changed.
 pub const BETWEEN: usize = 2;
+/// How many stretches of a report in which the rate is changed may be without two pulses. The
+/// pulses of one rate are ended whole a turn of the table part's before those of the next
+/// begin (`tentzhen-jh7110-pulses`): 12 ms and a pulse's time, and a stretch is 8 ms.
+pub const GAP: u32 = 3;
 /// How many reports there may be from the first of a rate to the first that is wholly at the
 /// next, at the most. A rate is held for five, the change falls within one, and the first
 /// rate's are counted from the report in which the pulses began. There is no least: a rate
@@ -96,15 +107,42 @@ pub struct Set {
     /// the most it can have been ([`began`]).
     pub began: (u64, u64),
     /// What the reports that were wholly at each rate found, how many reports there were from
-    /// the first of each rate to the first that was wholly at the next, and how many were at no
-    /// one rate.
+    /// the first of each rate to the first that was wholly at the next, how many were at no
+    /// one rate, and how many stretches of those were without two pulses.
     pub rates: [Rate; RATES.len()],
     pub held: [usize; RATES.len() - 1],
     pub between: usize,
+    pub gaps: u32,
     /// How long after the key that stops the run the pulses ended, in milliseconds
     /// ([`ended`]), and the meter's pin in the reports after.
     pub ended: (u64, u64),
     pub after: (bool, bool),
+    /// On the kernel that prints: how many pulses went out in the run, by both counts.
+    pub counted: Option<Counted>,
+}
+
+/// How many pulses went out in a run. `meter` is how many times the meter's pin rose from the
+/// end of its last report before the key that begins a run to the end of its last report after
+/// the pulses ended, by its chip's own count. `brain` is what the table's part told once the
+/// pulses had ended: the least and the most that went out since it first had the block stand
+/// still, by the block's own count, having told that none had before the key. The meter's is
+/// within the part's.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub struct Counted {
+    pub meter: u64,
+    pub brain: Sent,
+}
+
+/// What the table's part told last of how many pulses went out, in words.
+fn told(count: Option<&Option<Sent>>) -> String {
+    match count {
+        None => "told nothing".into(),
+        Some(None) => "told that it does not know how many pulses went out".into(),
+        Some(Some(Sent { least, most })) if least == most => {
+            format!("told that {least} pulses went out")
+        }
+        Some(Some(Sent { least, most })) => format!("told that {least} to {most} pulses went out"),
+    }
 }
 
 /// The least and the most that a time between two pulses may be found to be at `counts` of the
@@ -205,9 +243,11 @@ impl Set {
         }
         lines.extend([
             format!(
-                "{} reports were at no one rate, where the rate was changed; no stretch of the \
-                 run was without two pulses once they had begun",
-                self.between
+                "{} reports were at no one rate, where the rate was changed, and {} stretches \
+                 of theirs were without two pulses: the pulses of one rate are ended whole a \
+                 turn of the part's before those of the next begin. No other stretch of the run \
+                 was without two pulses once they had begun",
+                self.between, self.gaps
             ),
             format!(
                 "the pulses ended {} to {} ms after the key that stops the run was sent",
@@ -217,10 +257,23 @@ impl Set {
                 "in the {AFTER} reports after that no pulse came, and the meter's pin read {}",
                 pin(self.after)
             ),
+        ]);
+        if let Some(Counted { meter, brain }) = &self.counted {
+            lines.push(format!(
+                "of how many pulses went out in the run the table's part {}, by the block's own \
+                 count, and the meter's pin rose {meter} times, by its chip's own count{}",
+                told(Some(&Some(*brain))),
+                match brain.least == brain.most {
+                    true => ": the same",
+                    false => ", which is within that: the part was held up as it ended a rate",
+                }
+            ));
+        }
+        lines.push(
             "the brain still runs, with its pulses off: the board is to be reset before the \
              meter loses its power"
                 .into(),
-        ]);
+        );
         lines
     }
 }
@@ -234,8 +287,11 @@ impl Set {
 /// the image is started, and by the screen someone lies down on the pretend table and every
 /// tool is said to be clean. By then the pulses are to have ended, and not to have come again.
 /// The key that begins a run is sent, and the pulses are to begin, to go through the four rates
-/// in their order, each held as long as it is to be, with no stretch without two pulses. The
-/// key that stops the run is sent, and the pulses are to end and not to come again.
+/// in their order, each held as long as it is to be, with no stretch without two pulses but
+/// where the rate is changed ([`GAP`]). The key that stops the run is sent, and the pulses are
+/// to end and not to come again. On the kernel that prints, the table part is to have told that
+/// no pulse went out before the first key, and to tell how many did once they have ended, which
+/// is held to the meter's count ([`Counted`]).
 pub fn run(
     board: Conversation,
     meter: &mut Meter,
@@ -358,6 +414,27 @@ fn by(
     if !s.terminal.says("every tool is clean") {
         return Err(format!("the menu is gone, and no key was sent\n{s}"));
     }
+    // On the kernel that prints, the table's part has told by now that no pulse went out since
+    // it had the block stand still. The meter's count at the end of its last report is what
+    // the run's pulses are counted from: the meter's count goes on when it begins again.
+    let from_count = match s.counting() {
+        false => None,
+        true => {
+            runs(s, waits)?;
+            let none = Sent { least: 0, most: 0 };
+            if s.counts.last() != Some(&Some(none)) {
+                return Err(format!(
+                    "the table's part was to tell that no pulse went out since it had the block \
+                     stand still, and {}; no key was sent\n{s}",
+                    told(s.counts.last())
+                ));
+            }
+            Some((
+                s.counts.len(),
+                stood.last().map_or(0, |report| report.rises),
+            ))
+        }
+    };
 
     // The key that begins a run. The meter begins again once it is sent, so its stretches from
     // here on are all after it.
@@ -391,7 +468,9 @@ fn by(
     let mut wholly: [Vec<Report>; RATES.len()] = Default::default();
     let mut held = [0; RATES.len() - 1];
     let (mut at, mut since) = (0, number - 1);
-    let (mut odd, mut between) = (0, 0);
+    let (mut odd, mut between, mut gaps) = (0, 0, 0);
+    // Whether a report since the last that was at a rate had a stretch without two pulses.
+    let mut gap = false;
     while at + 1 < RATES.len() || wholly[at].len() < WHOLLY {
         if number == RUN {
             return Err(format!(
@@ -404,8 +483,17 @@ fn by(
         let report = meter.report(number)?;
         number += 1;
         s.look()?;
-        if report.silent > 0 {
+        // A stretch without two pulses is where the rate is changed, and nowhere else: the
+        // first report after it that is wholly at a rate is to be at the next one.
+        let again = gap && rate_of(&report, left) == Some(at);
+        if report.silent > GAP || again {
             return Err(match runs(s, waits)? {
+                true if again => format!(
+                    "the pulses stood still and went on at {} counts, which is no change of \
+                     rate: {:?}\n{s}",
+                    RATES[at],
+                    report.line().as_str()
+                ),
                 true => format!(
                     "the pulses ended with the run on, at {} counts: {:?}\n{s}",
                     RATES[at],
@@ -429,10 +517,12 @@ fn by(
                         RATES[at], held[at]
                     ));
                 }
-                (at, since) = (rate, number - 1);
+                (at, since, gap) = (rate, number - 1, false);
             }
             _ => {
                 (odd, between) = (odd + 1, between + 1);
+                gap |= report.silent > 0;
+                gaps += report.silent;
                 if odd > BETWEEN {
                     return Err(format!(
                         "the pulses are not at the rates in their order: after {} counts, {:?}",
@@ -482,6 +572,29 @@ fn by(
             "the pulses ended and came again, within {AFTER} reports"
         ));
     }
+    // What the table's part told once the pulses had ended, and what the meter counted.
+    let counted = match from_count {
+        None => None,
+        Some((before, from)) => {
+            runs(s, waits)?;
+            let to = after.last().map_or(0, |report| report.rises);
+            let meter = to.saturating_sub(from);
+            match s.counts[before..].last() {
+                Some(Some(brain)) if brain.least <= meter && meter <= brain.most => Some(Counted {
+                    meter,
+                    brain: *brain,
+                }),
+                count => {
+                    return Err(format!(
+                        "of how many pulses went out in the run the table's part {} once they \
+                         had ended, and the meter's pin rose {meter} times, by its chip's own \
+                         count\n{s}",
+                        told(count)
+                    ));
+                }
+            }
+        }
+    };
     let mut rates = wholly.iter().zip(RATES);
     Ok(Set {
         left_on,
@@ -496,8 +609,10 @@ fn by(
         }),
         held,
         between,
+        gaps,
         ended: ended(pulsing, silent, took),
         after: levels(&after),
+        counted,
     })
 }
 
@@ -507,7 +622,17 @@ fn by(
 /// the board's port gave is kept as `brain-pulsed.raw` beside the image, and the meter's as
 /// `pulsed-meter.raw`.
 pub fn board(board: &Path, meter: &Path) -> Result<Vec<String>> {
-    let kernel = Kernel::Verified;
+    board_on(Kernel::Verified, board, meter)
+}
+
+/// The same with the image as `cargo xtask board-debug brain-pulsed` last built it, on the
+/// kernel that prints: the table's part tells how many pulses went out among the screen's
+/// bytes, which is held to what the meter counted.
+pub fn counted(board: &Path, meter: &Path) -> Result<Vec<String>> {
+    board_on(Kernel::Debug, board, meter)
+}
+
+fn board_on(kernel: Kernel, board: &Path, meter: &Path) -> Result<Vec<String>> {
     let (env, _) = Env::new()?;
     let dir = System::BrainPulsed.dir(&env, kernel, Machine::Star64);
     let image = crate::image_in(&dir)?;

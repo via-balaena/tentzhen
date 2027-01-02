@@ -546,10 +546,10 @@ fn the_chip_s_count_may_go_round() {
     assert_eq!(rises(&reports), [150_000, 150_000]);
 }
 
-/// What the computer sends begins the count again too: the rises before it are in no report
-/// after it.
+/// What the computer sends begins the reports again, and the count goes on: the rises before it
+/// are in every report after it.
 #[test]
-fn what_the_computer_sends_begins_the_count_again() {
+fn what_the_computer_sends_leaves_the_count_as_it_is() {
     // Five pulses in the first report's time, and three more 2.5 s on.
     let first =
         |ns: u64| (8_500_000..58_500_000).contains(&ns) && (ns - 8_500_000) % 10_000_000 < 1_000;
@@ -580,11 +580,11 @@ fn what_the_computer_sends_begins_the_count_again() {
     let lines = out.lines();
     assert_eq!(lines[3], format!("{NAME} {WINDOW} {WINDOWS}\n"));
     assert!(
-        lines[4].starts_with("p 0 ") && lines[4].ends_with(" l 3\n"),
+        lines[4].starts_with("p 0 ") && lines[4].ends_with(" l 8\n"),
         "{lines:?}"
     );
     assert!(
-        lines[5].starts_with("p 1 ") && lines[5].ends_with(" l 3\n"),
+        lines[5].starts_with("p 1 ") && lines[5].ends_with(" l 8\n"),
         "{lines:?}"
     );
 }

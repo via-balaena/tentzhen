@@ -12,12 +12,13 @@
 //!
 //! Besides the times it tells how many times the pin rose, by a count of the chip's own that
 //! misses none, whether the pin was being watched or not: each report has how many there were
-//! from when the meter last began to that report's end.
+//! from when the meter first told its name to that report's end. So how many there were between
+//! two reports is what the one has more than the other.
 //!
 //! Anything the computer sends begins the reports again: the line that is being told is told
 //! to its end, then the name, and then a report that is the first, of stretches that all began
 //! after that. So a computer that changes what is on the pin can have a report that is wholly of
-//! after the change, with no clock of its own in it.
+//! after the change, with no clock of its own in it. The count of the pin's rises goes on.
 //!
 //! It drives no pin.
 
@@ -79,8 +80,8 @@ pub struct Report {
     pub silent: u32,
     /// Whether the pin read high at the end.
     pub high: bool,
-    /// How many times the pin rose from when the meter last began to the end of this report, by
-    /// the chip's own count, watched or not.
+    /// How many times the pin rose from when the meter first told its name to the end of this
+    /// report, by the chip's own count, watched or not.
     pub rises: u64,
 }
 
@@ -203,8 +204,8 @@ pub struct Meter {
     report: Report,
     /// The stretches of the report so far.
     windows: u32,
-    /// The pin's rises since it last began, and what the chip's count read when they were last
-    /// added up.
+    /// The pin's rises since the meter first told its name, and what the chip's count read when
+    /// they were last added up.
     rises: u64,
     counted: u16,
 }
@@ -212,8 +213,9 @@ pub struct Meter {
 impl Meter {
     /// One turn. With a port that nobody has open it does nothing, and begins again when one does.
     /// With something to tell it gives the port what the port takes. Once the computer has sent
-    /// anything it begins again with its name. Otherwise it watches the pin for one stretch, and
-    /// after the last of a report has that to tell.
+    /// anything it begins again with its name, and its count of the pin's rises goes on.
+    /// Otherwise it watches the pin for one stretch, and after the last of a report has that to
+    /// tell.
     pub fn turn(&mut self, chip: &mut impl Chip, port: &mut impl Port) {
         if !port.open() {
             *self = Self::default();
@@ -229,6 +231,8 @@ impl Meter {
             *self = Self {
                 named: true,
                 counted: self.counted,
+                // What came before its name was first told is not counted.
+                rises: if self.named { self.rises } else { 0 },
                 ..Self::default()
             };
             self.tell(hello());
