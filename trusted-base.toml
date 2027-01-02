@@ -418,6 +418,27 @@ code = [
 lines = 111
 
 [[entry]]
+id = "loader"
+assumes = """
+The brain's routine that loads a controller's program down a serial line through the loader in the \
+boot ROM of the Pico's chip, and a stand-in for that loader, ours, which nothing proves \
+(firmware/loader, pico/loader-stand-in; docs/massage-table.md, "Nothing kept on the table"), and \
+the chip's library that the stand-in's program is built on, rp235x-hal: that the routine sends \
+what the chip's datasheet has the ROM's loader take, reads all of it back, and ends the load at \
+any answer it did not expect; that the stand-in answers as the datasheet has the ROM's loader \
+answer; and that the radio's switch is held low from the stand-in's first act. Both were written \
+from one reading of the datasheet, so what was misread is wrong in both, and their tests, which \
+run on a computer with the one as the other's far end, can't find it. What is in pico/ has been \
+built and has run on no chip. Neither has met the ROM's loader, and no machine has either in it."""
+code = [
+    "firmware/loader/src/lib.rs",
+    "firmware/loader/src/rom.rs",
+    "pico/loader-stand-in/src/main.rs",
+    "pico/loader-stand-in/build.rs",
+]
+lines = 419
+
+[[entry]]
 id = "touch-rules"
 assumes = """
 The guard's rules for a machine that touches people, ours, which nothing proves (firmware/touch; \
@@ -693,6 +714,6 @@ code = [
 ]
 
 [count]
-unproved = 27200
+unproved = 27619
 proved = 457
 proof = 2445

@@ -468,6 +468,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "loader-stand-in"
+version = "0.0.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "rp235x-hal",
+ "tentzhen-loader",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -982,6 +991,10 @@ dependencies = [
  "usb-device",
  "usbd-serial",
 ]
+
+[[package]]
+name = "tentzhen-loader"
+version = "0.0.0"
 
 [[package]]
 name = "tentzhen-memory-trial"

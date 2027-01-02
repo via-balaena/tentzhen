@@ -1,0 +1,17 @@
+[package]
+name = "loader-stand-in"
+version = "0.0.0"
+description = "A stand-in on a Raspberry Pi Pico 2 W for the serial loader in its chip's boot ROM, which the board doesn't bring out: it takes a program down a serial line as the chip's datasheet has that loader do, and has the chip start it"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# As the line adapter: the chip's own library with no operating system, on a RISC-V core, and for
+# its reasons (docs/machine-dock.md, "A Pico 2 W as the adapter"). No driver of the radio's is to be
+# here, and a test holds the list as it is (tentzhen-repo, `the_loader_stand_in_has_no_radio_in_it`).
+# It has no USB: the line is all it has.
+[dependencies]
+embedded-hal = "=1.0.0"
+rp235x-hal = { version = "=0.4.0", features = ["rt", "critical-section-impl"] }
+tentzhen-loader = { path = "../../firmware/loader" }

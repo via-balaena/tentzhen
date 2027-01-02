@@ -584,6 +584,45 @@ program from outside:
   that works is `unknown` and was not tried, as is that a controller already running stays quiet
   through the bytes meant for the next one's loader. How a controller with nothing kept in it learns
   its name is not planned either. Pins tied high or low on its board would do.
+- **The brain's end of that loader is written, and so is a stand-in for the loader. Neither has met
+  the ROM.** The routine (`firmware/loader`) waits for the loader's word, knocks, writes the program
+  32 bytes at a time, reads all of it back, and only then has it started. An answer it did not
+  expect ends the load (`tested`, on a computer: the tests of `tentzhen-loader`, among them
+  `the_bytes_on_the_wire_are_the_datasheets`, whose bytes were written out by hand from 5.8.2 and
+  5.8.3, and `an_answer_that_is_another_byte_ends_it_wherever_it_comes`). Its far end in those tests
+  is the stand-in, written from the same reading of the datasheet: what was misread is wrong in
+  both, and no test here can find it. Its three waits are chosen, not measured: half a second for
+  the loader's word, 20 ms for an answer, a quarter of a second of quiet after the start. Nothing on
+  the brain runs it yet. The program that is to drive one of the brain's ports with it is not
+  written.
+- **Those tests can't tell two loaders from one.** Two that are let out of reset in the same moment
+  take the same program and answer with the same bytes, which on the tests' wire is what one says
+  (`two_that_wake_together_are_not_told_from_one`). One that wakes in the middle of another's load
+  is noticed, except where its word falls on zeros being read back. Then the load ends well, and the
+  second is left a loader with nothing in it (`one_that_wakes_in_the_middle_of_a_load_ends_it`,
+  `one_that_wakes_unheard_is_left_with_nothing_in_it`). So that only one is awake has to be held by
+  the reset lines, below the routine. On the tests' wire a low from either of two senders is what
+  the wire carries. What two of the chip's pins give when they drive one wire against each other was
+  not modelled, and is `unknown`.
+- **A stand-in on the Pico 2 W we have, for the brain's half.** `pico/loader-stand-in` lies at the
+  top of the chip's memory, takes what it is sent from the memory's first byte as the ROM's loader
+  does, and has the ROM start it. It is built, and has run on no chip: that it starts, that it keeps
+  up at 1,000,000 baud, and that the ROM then starts what it took in are `unknown`. It differs from
+  the datasheet's loader in three things, each on purpose. It has 448 kB of room, not 520. It starts
+  the chip again only if what it took in has a block begun and ended, because a ROM that finds no
+  program in the memory goes on to the next place it starts from (5.8.3), which on a Pico 2 W is its
+  flash (`only_what_has_a_block_begun_and_ended_is_started`). Its look is less than the ROM's own,
+  so a program that the ROM refuses would still end in the flash's. And it gives the ROM its room
+  alone to look through, since the ROM looks through all it is given and the stand-in has a block of
+  its own (5.1.5.1; `the_words_for_the_start_are_the_datasheets`). Its radio is off first, and its
+  text is held whole (`the_loader_stand_in_has_no_radio_in_it`). Run with the brain, it would show
+  the brain's half: that one of its ports makes the speed, and that the routine gets a program down
+  a wire. The ROM's own loader it can't show. That takes the board with no flash.
+- **What there is already for the host's end.** One RP2350 that loads another by this loader is
+  among the chip maker's examples in C (`raspberrypi/pico-examples`, its README: `uart_boot`, "A
+  bootloader which boots a separate RP2350 using the UART boot interface"), and the board's maker
+  has theirs in CircuitPython (above). No Rust crate for it was found (one search, 2027-01-02).
+  Neither was read beyond its README, and no code of theirs is here.
 
 **What this doesn't stop** is a brain gone wrong that loads something bad today. The ROM can check
 a signature, but not for the cores that this plan's programs run on: it "does not implement secure
@@ -1081,4 +1120,9 @@ source says is read by no test, and `docs/sourcing.md` still doesn't know whethe
 put anything into the chip. **The section as changed has not been read again.** On 2027-01-02 a
 question of Jon's found that the part on the loader's speed, which that reading had added, had
 looked at one of the chip's six serial ports. It now names the three that may make that speed, and
-is as unread as the rest.
+is as unread as the rest. The loading routine and its stand-in, added that day, were read by their
+author alone. Their code was broken on purpose, one change at a time: 51 changes to the routine and
+the stand-in's part of it, and 15 to the stand-in's program and what it is built from. A test failed
+at each, but for one of the 15, which the build refused before any test ran. That search changes
+code that is there. It finds no check that was never written, and nothing that the routine and the
+stand-in misread together.
