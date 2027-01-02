@@ -24,5 +24,5 @@ fn a_command_whose_first_word_is_a_serial_port_names_no_system() {
             ports.push(command);
         }
     }
-    assert_eq!(ports.len(), 12, "{ports:?}");
+    assert_eq!(ports.len(), 13, "{ports:?}");
 }

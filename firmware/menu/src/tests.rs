@@ -1094,6 +1094,44 @@ fn a_guard_that_is_to_stop_for_good_stops_when_a_run_begins_and_not_before() {
     assert!(!falls(&nobody.shown) && nobody.shown.place == Place::Nobody);
 }
 
+/// A table part that is to set the chip's pulses in a trial has them stand still while no run is
+/// on, whenever that is; and while one is on, sets the four rates in their order, each for four
+/// seconds from when the run began, and round again.
+#[test]
+fn the_pulses_stand_still_with_no_run_on_and_go_through_four_rates_while_one_is() {
+    use crate::stands::{HOLDS, RATES, pulses};
+    assert_eq!((RATES, HOLDS), ([50_000, 10_000, 2_500, 1_000], 4_000));
+    for (since, now) in [
+        (0, 0),
+        (0, 3_999),
+        (0, 4_000),
+        (1_000, 9_000),
+        (5, 1_000_000),
+    ] {
+        assert_eq!(pulses(false, since, now), None, "{since} {now}");
+    }
+    let since = 61_234;
+    for (after, counts) in [
+        (0, 50_000),
+        (1, 50_000),
+        (3_999, 50_000),
+        (4_000, 10_000),
+        (7_999, 10_000),
+        (8_000, 2_500),
+        (11_999, 2_500),
+        (12_000, 1_000),
+        (15_999, 1_000),
+        (16_000, 50_000),
+        (20_000, 10_000),
+        (16_000 * 1_000 + 8_000, 2_500),
+    ] {
+        assert_eq!(pulses(true, since, since + after), Some(counts), "{after}");
+    }
+    // A run that began at nothing, and a time before the run began, which no clock gives.
+    assert_eq!(pulses(true, 0, 4_000), Some(10_000));
+    assert_eq!(pulses(true, 9_000, 100), Some(50_000));
+}
+
 /// A part that is to stand still in a trial does so once in a run, when it finds the carriage far
 /// from the middle of its rail after it has found it near, for two seconds from that turn, and
 /// goes on after. Which part is by how many runs have begun: the panel in the first ten, the guard

@@ -209,16 +209,7 @@ fn by(s: &mut Sitting, meter: &mut Meter, time: &dyn Fn() -> Duration) -> Result
             false => e,
         });
     }
-    // The meter was left unread since its first report, which was numbered 0.
-    let started = meter.begin_past(UNREAD)?;
-    if (1..)
-        .zip(&started)
-        .any(|(number, report)| report.number != number)
-    {
-        return Err(
-            "the meter's reports while the image was started do not follow one another".into(),
-        );
-    }
+    let started = unread(meter)?;
     if let Some(at) = silent(&started) {
         return Err(format!(
             "the pulses ended while the image was started, before the guard was watched: {:?}",
@@ -298,6 +289,21 @@ fn by(s: &mut Sitting, meter: &mut Meter, time: &dyn Fn() -> Duration) -> Result
         low: after.iter().any(|report| !report.high),
         asks,
     })
+}
+
+/// What the meter told while it was left unread, since its first report, which was numbered 0:
+/// [`UNREAD`] reports at the most, which are to follow one another. The meter begins again.
+pub(crate) fn unread(meter: &mut Meter) -> Result<Vec<Report>> {
+    let started = meter.begin_past(UNREAD)?;
+    let follow = (1..)
+        .zip(&started)
+        .all(|(number, report)| report.number == number);
+    match follow {
+        true => Ok(started),
+        false => {
+            Err("the meter's reports while the image was started do not follow one another".into())
+        }
+    }
 }
 
 /// How many `C` the board's line ends with, once it has been listened to for a second more

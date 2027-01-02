@@ -53,5 +53,7 @@ tentzhen-controller-trial = { path = "../../firmware/controller-trial", features
 # (src/tests/line.rs).
 tentzhen-ns16550 = { path = "../ns16550" }
 # The brain's own driver for the chip's watchdog, for the pretend board whose brain's guard feeds
-# one (src/tests/pulses.rs).
+# one, and its driver for the chip's pulse block, for the one whose table part sets it
+# (src/tests/pulses.rs).
 tentzhen-jh7110-watchdog = { path = "../jh7110-watchdog" }
+tentzhen-jh7110-pulses = { path = "../jh7110-pulses" }

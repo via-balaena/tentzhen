@@ -1,0 +1,11 @@
+[package]
+name = "tentzhen-jh7110-pulses"
+version = "0.0.0"
+description = "The JH7110's pulse block, the VisionFive 2's chip: its first output, set by one partition"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Nothing: it goes into a partition on seL4, with no standard library.
+[dependencies]

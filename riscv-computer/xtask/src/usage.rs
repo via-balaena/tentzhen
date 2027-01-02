@@ -4,7 +4,7 @@
 pub const USAGE: &str = "usage: cargo xtask <command>
            [step0 | step1 | step3 | step4 | step4-turned | guard1 | guard1-takeover |
             guard1-breached | brain | brain-taken | brain-reached | brain-line |
-            brain-line-stands | brain-watched],
+            brain-line-stands | brain-watched | brain-pulsed],
        step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
@@ -50,6 +50,9 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            brain-watched, the brain for one trial alone, in which its guard feeds the chip's
            own watchdog and stops for good on purpose once a run has begun, is for board and
            board-debug alone: board-watched runs it
+           brain-pulsed, the brain for one trial alone, in which its table part sets the rate
+           of the chip's own pulses while a run is on, is for board and board-debug alone:
+           board-pulsed runs it
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
@@ -160,6 +163,16 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            it types nothing if no pulses come to the meter, and starts nothing if the watchdog
            is on already. A watchdog that is not fed starts the chip again: what was loaded
            into the board is gone then, and it is to be loaded again
+  board-pulsed <serial port> <the meter's serial port>
+           with U-Boot at its prompt, the chip's pulses on, as board-pulses leaves them, the
+           image that `board brain-pulsed` built in the board's memory, and the meter on the
+           other port: start the image, whose table part has the chip's pulse block stand
+           still, send the key that begins a run, watch the pulses go through four rates for
+           four seconds each, and send the key that stops the run, about half a minute in all.
+           It prints when the pulses began and ended after each key, and what the meter found
+           at each rate. It loads nothing, and has U-Boot write nothing; it types nothing if
+           the pulses that come to the meter are not as board-pulses leaves them. The brain
+           still runs after it: the board is to be reset before the meter loses its power
   pulse-watch <the meter's serial port> <seconds>
            with the Pico 2 W that runs pico/pulse-meter on that port: take what it tells of the
            pulses on its pin for so many seconds, and print how steady they were. It asks the
@@ -234,8 +247,8 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            target/xtask/firmware/u-boot/u-boot.itb); it loads nothing; whatever system is named";
 
 /// Whether the command names no system of ours, so that its first word is a serial port. The first
-/// asks the chip, and no system of ours is in it. The next two are the brain's alone, and so is
-/// `board-watched`. The others ask a Pico.
+/// asks the chip, and no system of ours is in it. The next two are the brain's alone, and so are
+/// `board-watched` and `board-pulsed`. The others ask a Pico.
 pub fn names_no_system(command: &str) -> bool {
     matches!(
         command,
@@ -250,6 +263,7 @@ pub fn names_no_system(command: &str) -> bool {
             | "board-pulses"
             | "board-stop"
             | "board-watched"
+            | "board-pulsed"
             | "pulse-watch"
     )
 }

@@ -84,6 +84,11 @@ pub const TIMER_PADDR: u64 = 0x1305_0000;
 /// holds every register its driver reads or writes, its lock at 0xc00 among them
 /// (`tentzhen-jh7110-watchdog`): for the brain's guard that feeds it ([`brain_watched`]).
 pub const WATCHDOG_PADDR: u64 = 0x1307_0000;
+/// Where the board's chip has the block that makes pulses by itself (`pwm@120d0000`, `reg = <0x00
+/// 0x120d0000 0x00 0x10000>`, in the same tree), whose first page holds the four registers of its
+/// first output that its driver writes (`tentzhen-jh7110-pulses`): for the brain's table part that
+/// sets it ([`brain_pulsed`]).
+pub const PULSES_PADDR: u64 = 0x120d_0000;
 
 /// Where seL4 maps physical address 0, and from there all of physical memory, for itself: its
 /// window onto memory, on 64-bit RISC-V with three levels of page table (`PPTR_BASE`, with
@@ -1839,7 +1844,7 @@ pub fn brain(
     places: &Places,
     app: BrainApp,
 ) -> Result<(InputSpec, BrainLayout), String> {
-    brain_with(image, sizes, places, app, false, false, false)
+    brain_with(image, sizes, places, app, false, false, Holds::Nothing)
 }
 
 /// [`brain`] with the honest app, for the board alone, whose chip has the watchdog: the guard holds
@@ -1854,7 +1859,47 @@ pub fn brain_watched(
     sizes: &Sizes,
     places: &Places,
 ) -> Result<(InputSpec, BrainLayout), String> {
-    brain_with(image, sizes, places, BrainApp::Honest, false, false, true)
+    brain_with(
+        image,
+        sizes,
+        places,
+        BrainApp::Honest,
+        false,
+        false,
+        Holds::Watchdog,
+    )
+}
+
+/// [`brain`] with the honest app, for the board alone, whose chip has the block that makes pulses:
+/// the table part holds that block's first page besides ([`PULSES_PADDR`]), to be written, after
+/// its other pages and before its clock ([`abi::table::PULSES`]), and no other part maps it. Its
+/// role is the one in which it has the block stand still at its first turn and sets its rate while
+/// a run is on ([`abi::ROLE_TABLE_PULSES`]): this system is for the trial of that alone
+/// (`docs/massage-table.md`, "A table with no controllers, step by step"). Nothing else differs,
+/// so what each other part may reach is the same.
+pub fn brain_pulsed(
+    image: &Image,
+    sizes: &Sizes,
+    places: &Places,
+) -> Result<(InputSpec, BrainLayout), String> {
+    brain_with(
+        image,
+        sizes,
+        places,
+        BrainApp::Honest,
+        false,
+        false,
+        Holds::Pulses,
+    )
+}
+
+/// What of the board's chip one part of a brain holds besides its pages and the clock: the guard
+/// the watchdog, or the table part the pulse block.
+#[derive(Clone, Copy, PartialEq)]
+enum Holds {
+    Nothing,
+    Watchdog,
+    Pulses,
 }
 
 /// The same brain with the machine at the end of a serial line (`docs/machine-dock.md`, "The brain,
@@ -1868,7 +1913,15 @@ pub fn brain_on_a_line(
     sizes: &Sizes,
     places: &Places,
 ) -> Result<(InputSpec, BrainLayout), String> {
-    brain_with(image, sizes, places, BrainApp::Honest, true, false, false)
+    brain_with(
+        image,
+        sizes,
+        places,
+        BrainApp::Honest,
+        true,
+        false,
+        Holds::Nothing,
+    )
 }
 
 /// [`brain_on_a_line`], for the trial of what fails on the brain's side (`docs/machine-dock.md`,
@@ -1880,7 +1933,15 @@ pub fn brain_on_a_line_stands(
     sizes: &Sizes,
     places: &Places,
 ) -> Result<(InputSpec, BrainLayout), String> {
-    brain_with(image, sizes, places, BrainApp::Honest, true, true, false)
+    brain_with(
+        image,
+        sizes,
+        places,
+        BrainApp::Honest,
+        true,
+        true,
+        Holds::Nothing,
+    )
 }
 
 fn brain_with(
@@ -1890,7 +1951,7 @@ fn brain_with(
     app: BrainApp,
     on_a_line: bool,
     stands: bool,
-    watched: bool,
+    holds: Holds,
 ) -> Result<(InputSpec, BrainLayout), String> {
     let mut b = Builder {
         objects: Vec::new(),
@@ -1898,7 +1959,11 @@ fn brain_with(
     let uart = b.frame("uart", Some(UART_PADDR), no_fill());
     let line = on_a_line.then(|| b.frame("line", Some(LINE_PADDR), no_fill()));
     let clock = b.frame("clock", Some(places.clock), no_fill());
-    let watchdog = watched.then(|| b.frame("watchdog", Some(WATCHDOG_PADDR), no_fill()));
+    let device = |held, name, at| (holds == held).then_some((name, at));
+    let watchdog = device(Holds::Watchdog, "watchdog", WATCHDOG_PADDR);
+    let watchdog = watchdog.map(|(name, at)| b.frame(name, Some(at), no_fill()));
+    let pulses = device(Holds::Pulses, "pulses", PULSES_PADDR);
+    let pulses = pulses.map(|(name, at)| b.frame(name, Some(at), no_fill()));
     // By their names the policy tells whose the last two are.
     let [said, answer] = match on_a_line {
         true => ["guard_said", "guard_answer"],
@@ -2022,7 +2087,7 @@ fn brain_with(
     let role = match (line, stands) {
         (Some(_), true) => abi::ROLE_LINE_GUARD_STANDS,
         (Some(_), false) => abi::ROLE_LINE_GUARD,
-        (None, _) if watched => abi::ROLE_GUARD_WATCHED,
+        (None, _) if holds == Holds::Watchdog => abi::ROLE_GUARD_WATCHED,
         (None, _) => abi::ROLE_GUARD,
     };
     let threads = vec![thread("main", role, last(&guard_pages))];
@@ -2068,13 +2133,26 @@ fn brain_with(
     let (_, _, app_at) = partition(&mut b, parts[2], image, threads, None, &app_pages, app_in)?;
     let mut every = vec![panel, guard, app_at];
     if let (Some(&diary), Some(&(table_in, _))) = (diaries.get(3), turns.get(3)) {
-        let mut pages = placed(vec![
+        let mut pages = vec![
             (abi::table::SAID, page(said, false)),
             (abi::table::ANSWER, page(answer, true)),
             (abi::table::DIARY, page(diary, true)),
-        ])?;
+        ];
+        if let Some(frame) = pulses {
+            let device = Extra {
+                frame,
+                write: true,
+                cached: false,
+            };
+            pages.push((abi::table::PULSES, device));
+        }
+        let mut pages = placed(pages)?;
         pages.push(clock_page(false));
-        let threads = vec![thread("main", abi::ROLE_TABLE, last(&pages))];
+        let role = match pulses {
+            Some(_) => abi::ROLE_TABLE_PULSES,
+            None => abi::ROLE_TABLE,
+        };
+        let threads = vec![thread("main", role, last(&pages))];
         let (_, _, table) = partition(&mut b, parts[3], image, threads, None, &pages, table_in)?;
         every.push(table);
     }

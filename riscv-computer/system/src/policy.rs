@@ -225,6 +225,13 @@ pub const BRAIN_WATCHED_STAR64: &str = concat!(
     include_str!("../brain-star64-policy.toml"),
     include_str!("../brain-watched-star64-policy.toml")
 );
+/// The brain's whose table part sets the chip's pulses, on the board: [`BRAIN_STAR64`]'s, and
+/// after it the pulse block's page, which the table part alone may read and write
+/// (`brain-pulsed-star64-policy.toml`, which holds what is added and no more).
+pub const BRAIN_PULSED_STAR64: &str = concat!(
+    include_str!("../brain-star64-policy.toml"),
+    include_str!("../brain-pulsed-star64-policy.toml")
+);
 /// The brain's Takeover's control's: [`BRAIN`]'s, but that the app may write the guard's page for
 /// the machine.
 pub const BRAIN_REACHED: &str = include_str!("../brain-reached-policy.toml");

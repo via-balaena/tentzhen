@@ -776,9 +776,8 @@ by a test, and a program that is fetched is neither.
 
 ## A table with no controllers, step by step
 
-**Begun 2027-01-02. Step 1 is written, both halves, and `tested` on a pretend board. Nothing of it
-has run on the boards, and the other steps are not written.** Jon, that day, once the pulses had
-been
+**Begun 2027-01-02. Steps 1 and 2 are written, and `tested` on a pretend board. Nothing of them has
+run on the boards, and the other steps are not written.** Jon, that day, once the pulses had been
 measured: "can we figure all of these out in one arc?"; and then: "let's start now and everything
 can just be in one big pr".
 
@@ -792,7 +791,7 @@ through the plug is a matter of the plug, and is not a step here.
 | step | what is to be shown | with what | where it stands |
 |---|---|---|---|
 | 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | both halves are written and `tested` on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. Neither has run on the boards |
-| 2 | A part of the brain sets the pulses' rate | a partition that holds the pulse block's page | not written |
+| 2 | A part of the brain sets the pulses' rate | a partition that holds the pulse block's page | written and `tested` on a pretend board: the driver, the system, and its trial. It has not run on the boards |
 | 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | not written |
 | 4 | What pin 35 does from the board's reset until the brain runs | the meter | not written; step 1's trial tells what the pin reads once the chip has started again |
 | later | The pulses end when the brain is pulled out of the dock | a part on the table | not chosen |
@@ -972,6 +971,141 @@ the pulses while its processor runs on (US11502629), and there are motor drivers
 input of their own. None was opened, and none is said to be a chip's own watchdog ending that chip's
 own pulses. U-Boot has a `wdt` command, and this build has it. It is not used: the trial is to write
 the words that the guard will write.
+
+**Step 2: a part of the brain sets the rate.** Written 2027-01-02, and `tested` on the pretend
+board. It has run on no chip.
+
+- **The driver** is `riscv-computer/jh7110-pulses`. It writes the four words of the block's first
+  output, and reads none. A rate is written as the pulse measurement wrote one from U-Boot's prompt:
+  the control to nothing, the two numbers, the count to nothing, and the control to run. Asked for
+  the rate that is set, it writes nothing: the same rate written again while the block ran gave
+  times of up to twice a pulse's (`measured`, record `2027-01-02-vf2-pico2w-pulses`). It is `tested`
+  against a model of the block, written from the maker's driver and from what the measurement found,
+  a pulse of one count more than the number written
+  (`a_rate_is_written_with_the_block_standing_still_and_its_pulses_are_that_far_apart`,
+  `the_rate_that_is_set_is_not_written_again`,
+  `another_rate_is_written_as_the_first_was_and_none_is_one_write`, in that crate).
+- **The system** is `brain-pulsed`: the brain with its pretend table beside it, for the board alone.
+  Its table part maps the pulse block's first page besides, and no other part does. Its policy is
+  the board's, word for word, and after it that page, which the table part alone may read and write
+  (`riscv-computer/system/brain-pulsed-star64-policy.toml`;
+  `the_pulsed_brain_is_the_board_s_with_the_pulse_block_s_page_for_the_table_part_alone`). A part
+  that may write the block may step whatever pin 35 is wired to, at any rate, whatever the guard
+  says. Here that part is the pretend table's, which stands where a machine's own controller would,
+  and is believed as one is. By where the maker's driver has them, the page holds the words of four
+  of the block's eight outputs, and the driver here writes the first's alone: nothing but that
+  driver keeps the part from the other three. What pins those are on under this firmware, if any,
+  was not looked at.
+- **What the table part does with it** (`riscv-computer/brain/src/main.rs`): it has the block stand
+  still before its first turn, and at the end of each turn sets it to what the run that is on, or
+  none, is to have (`pulses`, in `firmware/menu/src/stands.rs`;
+  `the_pulses_stand_still_with_no_run_on_and_go_through_four_rates_while_one_is`). With no run on
+  that is nothing. With one on it is four rates, of 50,000, 10,000, 2,500 and 1,000 counts to a
+  pulse, each for four seconds from when the run began, and round again. Those are the four that
+  were measured from U-Boot's prompt. The rates and the four seconds are this plan's, for the trial
+  alone: a rate jumps to the next with no ramp, which is no way to move a motor.
+- **The two trials are apart.** This system's guard feeds no watchdog, and the watched system's
+  table part sets no pulses. A brain with both is not written.
+
+**Its trial** is `cargo xtask board-pulsed` (`riscv-computer/xtask/src/pulsed.rs`), with U-Boot at
+its prompt, the pulses on as `board-pulses` leaves them, and the image that `cargo xtask board
+brain-pulsed` built in the board's memory. It loads nothing, and has U-Boot write nothing:
+
+1. It types nothing unless the meter's first report has steady pulses 45 to 56 µs apart, which is a
+   tenth either way of what `board-pulses` left on the board.
+2. It starts the image. By the brain's screen it waits until someone lies on the pretend table, and
+   says that every tool is clean, so that the next key begins a run.
+3. It reads what the meter told meanwhile. The pulses are to have ended, and none may come after
+   that. Three reports more, 2.4 seconds, are to have none either.
+4. It sends the key that begins a run. The meter tells when the pulses began, as a least and a most
+   after the key was sent.
+5. It reads reports until three have been wholly at the last rate. Each is to be wholly at one of
+   the four rates, in their order, or at none where a rate changes, for two reports in a row at the
+   most. None may have a stretch without two pulses. Each rate is to be wholly there for three
+   reports, and from its first report to the first that is wholly at the next there may be seven at
+   the most.
+6. It sends the key that stops the run. The meter tells when the pulses ended, as a least and a most
+   after that key, and what its pin read in the three reports after, which are to have no pulse.
+
+What a time between two pulses may be at each rate is worked out from what the meter found before
+the image was started: a microsecond more either way for what the meter cannot tell, times one count
+more than the number written over 2,501, and a microsecond more either way again. With 50 to 51 µs
+found, that is 978 to 1,041, 194 to 209, 48 to 53 and 18 to 22 µs. From U-Boot's prompt the board
+gave 1,010 to 1,011, 201 to 203, 50 to 51 and 20 to 21 (`measured`, the same record;
+`a_report_is_at_a_rate_if_all_its_times_are_what_that_rate_gives`).
+
+A run is refused, and says which, if the pulses that were left on go on once the image is started,
+if any comes before the key, if none comes after it, if the rates are not the four in their order,
+if one is not wholly there for three reports or is held for more than seven, if the pulses end with
+the run on, if the run is over by itself, or if the pulses go on or come again once the run is
+stopped. Whatever is refused once the image was started, the tool says last that the brain still
+runs and that the board is to be reset.
+
+All of that is `tested` on the pretend board (`riscv-computer/xtask/src/tests/pulsed.rs`:
+`a_part_of_the_brain_sets_the_pulses_rate_and_they_end_when_the_run_does`,
+`nothing_is_started_with_no_pulses_pulses_at_another_rate_or_another_image`,
+`a_run_whose_pulses_do_not_end_at_the_start_or_come_before_the_key_is_refused`,
+`a_run_whose_pulses_are_not_the_four_rates_from_one_key_to_the_other_is_refused`,
+`a_brain_that_is_slow_to_start_and_a_first_rate_that_comes_late_are_told_as_they_are`,
+`the_pulses_began_between_the_last_stretch_without_two_and_the_first_with_two`,
+`pulses_are_as_they_were_left_if_they_are_steady_and_that_far_apart`,
+`the_pin_is_told_as_every_report_found_it` and
+`what_is_said_of_pulses_that_a_part_of_the_brain_set`). On it the brain's own four parts take their
+turns, and the pretend table part sets the pretend block through the brain's own driver. What that
+part does with the driver is written there a second time, from a reading of the brain's program. The
+program itself is built for seL4 on both of the board's kernels, under its policy
+(`the_brain_is_built_for_the_board_under_the_board_s_policy`), and what its table part does in this
+role has run on nothing. The tests hold the tool's least and most after each key to the pretend's
+own record, to the number. What they do not notice, by changes made to the tool one at a time: the
+order of the look at the clock, the key and the meter's beginning again at each of the two keys,
+since the pretend's time stands still between them; how long the board's line is to be quiet; and a
+pin that is read in the first of three reports alone, since the pretend's pin reads the same in all
+three.
+
+**What writing it showed.** The tool's first tests found it refusing two wrong runs for the wrong
+reason, by the brain's screen: a part that ended its pulses with the run on was told as a run that
+was over by itself, and a run that the pretend stopped by itself as pulses that went on after the
+key that stops one. The tool looked at the board's line once for each of the meter's reports, a look
+takes one read of the port's, and a brain with a run on writes more than that in the time. So the
+screen it judged by fell seconds behind the brain. It now asks whether a run is on only once the
+line has given all it has: it listens until fifty listens in a row have brought nothing, which is 50
+ms at the bench (the fourth test above, with a part that ends its pulses with the run on, and a run
+that the pretend stops by itself).
+
+**What this trial can't show:**
+
+- How long a rate was held, but to one of the meter's reports. On the Pico a report took 800 ms
+  (`measured`, the same record: 250 reports in 200,062 ms). A rate that is held for less than four
+  seconds is refused only if it is not wholly there for three reports.
+- Whether a pulse was lost or added where a rate was changed. The meter times pulses and does not
+  count them: that is step 3.
+- The key's way in apart from the part's own time. The least and most after each key hold both.
+- That a partition's writes do what U-Boot's did. The pretend block takes both alike.
+- What the pin does while the block stands still. The tool tells what the meter read, high or low,
+  and holds it to nothing. The maker's driver names the block's registers and the nine bits of its
+  control as the specification of an open design names them, the OpenCores PTC core, and by that
+  design's own file a control of nothing lets go of the pin (`ptc_spec.pdf` and
+  `rtl/verilog/ptc_top.v`, in the copy at `freecores/ptc` on GitHub, ab84924, read 2027-01-02;
+  nothing is taken from them). Whether the chip's block is that design inside is `unknown`. If it
+  is, nothing drives the pin while the block stands still as this driver has it, which a motor's
+  driver is not to be left with.
+- A line that gives late what the brain wrote. The pretend's line gives it at once, so no test
+  notices a tool that waits less for the line to go quiet than this one does, and how long this
+  lab's serial adapter holds back what the board sent was not measured. The tool goes by the screen
+  for one thing: whether a run is on when its pulses end, and before the key that stops it.
+- A guard's say over the pulses. Here the table part is believed, and the guard can end no pulse but
+  by what step 1 tries.
+- How near a rate is to the one that was asked for, but to a thirtieth at the slowest and a tenth at
+  the fastest. With 50 to 51 µs found beforehand the tool takes any time from 978 to 1,041 µs for
+  the first rate, and from 18 to 22 for the last, as above. It tells what it found at each.
+- How long the pin is high in a pulse. The meter times from one pulse to the next.
+- A motor. There is no ramp, no pin for its direction and none that switches its driver on.
+
+**What already exists.** For the block, the maker's driver above, in C. One search for a driver of
+it in Rust, for seL4 or for its driver framework, gave none (2027-01-02; none of its results was
+opened). By that search's summaries there are two things near it: a newer driver for Linux, in C,
+that names the block as an OpenCores design which StarFive's chips use, and a layer for pulse
+drivers in Rust in Linux, with a driver for another maker's chip.
 
 ## The simulation
 

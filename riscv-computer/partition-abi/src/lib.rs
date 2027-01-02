@@ -207,6 +207,11 @@ pub const ROLE_LINE_GUARD_STANDS: u64 = 25;
 /// turn in which a run begins, for the trial of that (`tentzhen_system::brain_watched`,
 /// `tentzhen_menu::stands::falls`). It is otherwise [`ROLE_GUARD`], and for the board alone.
 pub const ROLE_GUARD_WATCHED: u64 = 26;
+/// The table part that holds the chip's pulse block besides ([`table::PULSES`]): it has the
+/// block stand still at its first turn, and from then on sets it to what the run that is on, or
+/// none, is to have (`tentzhen_menu::stands::pulses`), for the trial of that
+/// (`tentzhen_system::brain_pulsed`). It is otherwise [`ROLE_TABLE`], and for the board alone.
+pub const ROLE_TABLE_PULSES: u64 = 27;
 /// What the watched guard gives the watchdog to count, in milliseconds. The watchdog starts the
 /// chip again when that has gone by twice with no feed, which is then as long as the guard
 /// itself gives a panel whose count stands still (`tentzhen_menu::guard::PANEL_STILL`), and
@@ -267,4 +272,7 @@ pub mod table {
     pub const SAID: u64 = 0;
     pub const ANSWER: u64 = 1;
     pub const DIARY: u64 = 2;
+    /// The chip's pulse block, for the table part that sets it ([`super::ROLE_TABLE_PULSES`]):
+    /// after its diary, and before the clock, which is the last of a part's.
+    pub const PULSES: u64 = 3;
 }

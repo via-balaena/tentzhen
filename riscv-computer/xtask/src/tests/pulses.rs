@@ -12,10 +12,11 @@ use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 
+use tentzhen_jh7110_pulses as block;
 use tentzhen_jh7110_watchdog::{Registers, Watchdog, counts};
 use tentzhen_menu::outside::{AppPages, AppPart, TablePages, TablePart};
 use tentzhen_menu::parts::{GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart};
-use tentzhen_menu::stands::falls;
+use tentzhen_menu::stands::{RATES, falls, pulses as to_be_set};
 use tentzhen_partition_abi as abi;
 use tentzhen_pulse_meter::{Chip, Meter as Program, Port, Report, WINDOW, WINDOWS, hello};
 
@@ -91,6 +92,89 @@ pub(super) enum BrainIs {
     /// Its guard goes on as [`BrainIs::NeverFalls`], and at so many turns its panel is given
     /// the key that begins a run, which the build tool did not send.
     KeyedAt(u64),
+    /// It is the brain whose table part holds the pulse block, and does this with it. Its guard
+    /// holds no watchdog, and goes on.
+    Pulsed(Sets),
+}
+
+/// What the pretend brain's table part does with the pulse block.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) enum Sets {
+    /// What the brain's program has it do.
+    Right,
+    /// It leaves the block as it finds it at its first turn.
+    NotStillFirst,
+    /// It never sets a rate.
+    Nothing,
+    /// It sets the first rate, and no other.
+    OneRate,
+    /// It sets the second rate where the third is to be, and the third where the second is.
+    Swapped,
+    /// It holds each rate for so long, in milliseconds, and not for four seconds.
+    Holds(u64),
+    /// It has the block stand still so long into a run, in milliseconds.
+    EndsAt(u64),
+    /// It goes on with the pulses when the run is over.
+    GoesOn,
+    /// It has the block stand still when the run is over, and sets a rate so long after, in
+    /// milliseconds.
+    Again(u64),
+    /// With no run on and none before, it sets a rate from so long after its first turn, in
+    /// milliseconds.
+    EarlyAt(u64),
+    /// With no run on and none before, it sets a rate from so long after the panel was given
+    /// its first key, in milliseconds.
+    AfterClean(u64),
+    /// It writes the rate again at every turn, as the chip maker's driver writes one.
+    Rewrites,
+    /// It is right, and the brain takes eight seconds from U-Boot's last line to its parts'
+    /// first turns.
+    SlowToStart,
+    /// It sets the first rate so long after the run began, in milliseconds, and each of the
+    /// others as long after it is due.
+    Late(u64),
+    /// It never sets a rate, and so long after the panel was given its first key, in
+    /// milliseconds, the panel is given the key that begins a run, which the build tool did not
+    /// send.
+    Keyed(u64),
+    /// It is right, or goes on with the pulses when the run is over, and so long into a run, in
+    /// milliseconds, the panel is given a key that stops it, which the build tool did not send.
+    Stopped { at: u64, goes_on: bool },
+}
+
+impl Sets {
+    /// What this table part has the block set to at `now` of its clock, with a run on since
+    /// `since` or none since then. `ran` is whether a run was on before, `was` what the block
+    /// was last set to, and `cleaned` how long ago the panel was given its first key.
+    fn wants(
+        self,
+        (run, since, now): (bool, u64, u64),
+        ran: bool,
+        was: Option<u32>,
+        cleaned: Option<u64>,
+    ) -> Option<u32> {
+        let right = to_be_set(run, since, now);
+        let into = now.saturating_sub(since);
+        let stray = |so: bool| right.or(so.then_some(RATES[2]));
+        match self {
+            Sets::Right | Sets::NotStillFirst | Sets::Rewrites | Sets::SlowToStart => right,
+            Sets::Late(ms) => to_be_set(run && into >= ms, since + ms, now),
+            Sets::Stopped { goes_on, .. } => right.or(was.filter(|_| goes_on)),
+            Sets::Nothing | Sets::Keyed(_) => None,
+            Sets::OneRate => run.then_some(RATES[0]),
+            Sets::Swapped => right.map(|counts| match counts {
+                counts if counts == RATES[1] => RATES[2],
+                counts if counts == RATES[2] => RATES[1],
+                counts => counts,
+            }),
+            Sets::Holds(ms) => run.then(|| RATES[(into / ms) as usize % RATES.len()]),
+            Sets::EndsAt(ms) => right.filter(|_| into < ms),
+            Sets::GoesOn => right.or(was),
+            Sets::Again(ms) => stray(ran && into >= ms),
+            Sets::EarlyAt(ms) => stray(!ran && now >= ms),
+            Sets::AfterClean(ms) => stray(!ran && cleaned.is_some_and(|ago| ago >= ms)),
+        }
+    }
 }
 
 #[derive(Clone, Copy, Debug, PartialEq)]
@@ -335,6 +419,11 @@ impl Both {
 
     /// As a run that went right leaves it.
     pub(super) fn left_on(wrong: Wrong) -> Self {
+        Self::left_at(wrong, STAYS)
+    }
+
+    /// As a run that went right leaves it, but that a pulse takes `counts`.
+    pub(super) fn left_at(wrong: Wrong, counts: u32) -> Self {
         let mut both = Self::new(wrong);
         both.words.insert(CLOCK_AT, CLOCK_ON);
         let asserted = both.words[&RESETS_ASSERTED_AT] & !RESET;
@@ -342,7 +431,7 @@ impl Both {
         both.words.insert(DRIVES_AT, 0x0001_0101);
         both.words.insert(CARRIES_AT, CARRIES_PULSES << 24);
         both.words.insert(pad_at(PIN), PAD_LISTENS);
-        (both.high_at, both.low_at, both.control) = (STAYS / 2, STAYS, RUNS);
+        (both.high_at, both.low_at, both.control) = (counts / 2, counts, RUNS);
         both
     }
 
@@ -616,12 +705,27 @@ impl Registers for Wires {
     }
 }
 
+/// What the pretend table part's driver wrote of the pulse block's words, by offset, kept until
+/// it is handed to the chip.
+#[derive(Clone, Default)]
+struct Block(Rc<RefCell<Vec<(usize, u32)>>>);
+
+impl block::Registers for Block {
+    fn write(&mut self, offset: usize, value: u32) {
+        self.0.borrow_mut().push((offset, value));
+    }
+}
+
 /// The brain on the pretend chip, once U-Boot has started its image: its four parts, which are
 /// the brain's own, a turn each in a round of 12 ms of the pretend's time. The guard holds the
 /// watchdog through the brain's own driver, and does with it what the brain's program has its
 /// guard do (`brain/src/main.rs`, read and not run): it starts it and feeds it before its first
 /// turn, feeds it after each turn, and stops for good after the turn in which a run has begun.
-/// It is not seL4 and not the chip: each part has its whole turn at one moment.
+/// Or the table part holds the pulse block through the brain's own driver, and does with it
+/// what the brain's program has its table part do, read likewise: it has the block stand still
+/// before its first turn, and after each turn sets it to what the run that is on, or none, is
+/// to have ([`Brain::sets`]). It is not seL4 and not the chip: each part has its whole turn at
+/// one moment.
 struct Brain {
     panel: Box<PanelPart>,
     panel_pages: PanelPages<Page>,
@@ -633,6 +737,11 @@ struct Brain {
     table_pages: TablePages<Page>,
     wires: Wires,
     dog: Option<Watchdog<Wires>>,
+    block: Block,
+    pulsed: Option<block::Pulses<Block>>,
+    /// Whether a run was on, and whether the panel was given a key that the tool did not send.
+    ran: bool,
+    stopped: bool,
     /// When its parts take their first turns, in picoseconds, and how many rounds they have had.
     began: u64,
     rounds: u64,
@@ -678,6 +787,10 @@ impl Brain {
             table_pages: TablePages { said, answer },
             wires: Wires::default(),
             dog: None,
+            block: Block::default(),
+            pulsed: None,
+            ran: false,
+            stopped: false,
             began,
             rounds: 0,
         }
@@ -700,10 +813,12 @@ impl Brain {
         if both.brain == BrainIs::KeyedAt(self.rounds) {
             keys.push(tentzhen_menu::panel::PICK[0]);
         }
-        let keys = keys.drain(..).map(Ok);
-        self.panel.turn(now, keys, &mut self.panel_pages, &mut sent);
+        let given = keys.drain(..).map(Ok);
+        self.panel
+            .turn(now, given, &mut self.panel_pages, &mut sent);
         out.extend(sent.0);
-        if self.rounds == 0 && both.brain != BrainIs::Unwatched {
+        let watched = !matches!(both.brain, BrainIs::Unwatched | BrainIs::Pulsed(_));
+        if self.rounds == 0 && watched {
             self.wires.0.borrow_mut().control = both.dog_control;
             let mut dog = Watchdog::start(self.wires.clone(), counts(abi::WATCHDOG_MS));
             dog.feed();
@@ -718,6 +833,7 @@ impl Brain {
             self.hands(both);
             let stops = match both.brain {
                 BrainIs::NeverFalls | BrainIs::Unwatched | BrainIs::KeyedAt(_) => false,
+                BrainIs::Pulsed(_) => false,
                 BrainIs::FallsAt(turns) => self.rounds + 1 >= turns,
                 BrainIs::Right | BrainIs::SlowToStart => falls(&self.guard.guard.shown()),
             };
@@ -727,7 +843,54 @@ impl Brain {
         }
         self.app.turn(&mut self.app_pages);
         self.table.turn(now, &mut self.table_pages);
+        if let BrainIs::Pulsed(sets) = both.brain {
+            self.sets(both, sets, now, keys);
+        }
         self.rounds += 1;
+    }
+
+    /// The table part with the pulse block, after its turn at `now`, in milliseconds: before
+    /// its first the block was made to stand still, and now it is set to what `sets` has it
+    /// set to. What the driver wrote is handed to the chip.
+    fn sets(&mut self, both: &mut Both, sets: Sets, now: u64, keys: &mut Vec<u8>) {
+        let first = self.pulsed.is_none();
+        let pulsed = self
+            .pulsed
+            .get_or_insert_with(|| block::Pulses::stopped(self.block.clone()));
+        if first && sets == Sets::NotStillFirst {
+            self.block.0.borrow_mut().clear();
+        }
+        let diary = &self.table.diary;
+        let (run, since) = (diary.run, diary.since);
+        let cleaned = both
+            .keyed
+            .first()
+            .map(|(at, _)| (both.at() - *at).as_millis() as u64);
+        let want = sets.wants((run, since, now), self.ran, pulsed.counts(), cleaned);
+        if sets == Sets::Rewrites && want.is_some() {
+            // As if it were set to nothing: the driver then writes the rate whole.
+            pulsed.set(None);
+            self.block.0.borrow_mut().clear();
+        }
+        pulsed.set(want);
+        self.ran |= run;
+        let key = match sets {
+            Sets::Stopped { at, .. } if run && now.saturating_sub(since) >= at => Some(b' '),
+            Sets::Keyed(ms) if cleaned.is_some_and(|ago| ago >= ms) => {
+                Some(tentzhen_menu::panel::PICK[0])
+            }
+            _ => None,
+        };
+        if let Some(key) = key
+            && !std::mem::replace(&mut self.stopped, true)
+        {
+            keys.push(key);
+        }
+        let wrote = std::mem::take(&mut *self.block.0.borrow_mut());
+        for (offset, value) in wrote {
+            let took = both.write(pulses::BLOCK + offset as u64, value);
+            assert!(took.is_some(), "the block took no write at {offset:#x}");
+        }
     }
 
     /// Hands the chip what the guard's driver wrote. A write to a watchdog without its clocks
@@ -774,7 +937,9 @@ impl Chip for Looks<'_> {
                 self.out
                     .extend(last_before_threads(Kernel::Verified).bytes());
                 Brain::new(match self.both.brain {
-                    BrainIs::SlowToStart => started + 8_000_000_000_000,
+                    BrainIs::SlowToStart | BrainIs::Pulsed(Sets::SlowToStart) => {
+                        started + 8_000_000_000_000
+                    }
                     _ => started + BOOTS,
                 })
             });
@@ -854,7 +1019,8 @@ impl Port for Usb {
 ///
 /// The pretend's time goes on as fast as this computer makes it, which is faster than the build
 /// tool's own. So once the watchdog has its clocks and U-Boot has given its prompt, and once the
-/// watchdog counts and the meter has told a line, it is the tool's turn: the time stands still
+/// watchdog counts, or the brain whose table part sets the pulses was started, and the meter has
+/// told a line, it is the tool's turn: the time stands still
 /// until the tool is heard from, by a key, by a byte to the meter or by a look at the clock,
 /// [`TURN`] at the most. A tool that is slow to be run is then no watchdog left unfed, and the
 /// time that the tool looks at is the time of what it has just been given.
@@ -910,7 +1076,9 @@ pub(super) fn goes(
             both.told
                 .extend(port.lines().into_iter().map(|line| (at, line)));
             let counts = both.dog_control & stop::COUNTS != 0 && both.restarted.is_none();
-            if std::mem::take(&mut port.told) && counts {
+            // And once the brain whose table part sets the pulses was started.
+            let pulsed = matches!(both.brain, BrainIs::Pulsed(_)) && both.started.is_some();
+            if std::mem::take(&mut port.told) && (counts || pulsed) {
                 both.clock.looked.store(false, Ordering::Relaxed);
                 (turn, since) = (true, Instant::now());
             }

@@ -646,6 +646,7 @@ version = "0.0.0"
 dependencies = [
  "sel4",
  "tentzhen-goldfish-rtc",
+ "tentzhen-jh7110-pulses",
  "tentzhen-jh7110-timer",
  "tentzhen-jh7110-watchdog",
  "tentzhen-massage",
@@ -698,6 +699,10 @@ dependencies = [
  "tentzhen-partition-abi",
  "tentzhen-pump-guard",
 ]
+
+[[package]]
+name = "tentzhen-jh7110-pulses"
+version = "0.0.0"
 
 [[package]]
 name = "tentzhen-jh7110-timer"
@@ -960,6 +965,7 @@ dependencies = [
  "tentzhen-controller",
  "tentzhen-controller-trial",
  "tentzhen-dock",
+ "tentzhen-jh7110-pulses",
  "tentzhen-jh7110-timer",
  "tentzhen-jh7110-watchdog",
  "tentzhen-line-adapter",
