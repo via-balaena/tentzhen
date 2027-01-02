@@ -486,11 +486,15 @@ second port makes 1,500,000 and 750,000 baud and misses the speeds between (<a h
 and 5 each have a divider before them that it lacks, counted in 256ths, of half a PLL's clock
 (JH7110 manual, preliminary V2, tables 5, 149, 153, 155 and 157; its datasheet, 2.9.2: "Use the
 fraction in SYSTOP_CRG"; that the low eight bits are the fraction is a comment in its maker's
-Linux driver, <code>clk-starfive-jh7110-gen.c</code> at 6d6aee0; read 2027-01-02). With the PLLs as Linux
-v6.18 takes them when nothing tells it, that is 594 or 500 MHz, and 1,000,000 baud comes of a
-division by 12.375 and the port's own by 3, or of 15.625 and 2 (computed). None of it was tried:
-those ports were not switched on, and what the firmware leaves their clock's source at was not
-read, nor which of the header's pins they can have. The RP2350 datasheet's way round is a slower
+Linux driver, <code>clk-starfive-jh7110-gen.c</code> at 6d6aee0, and U-Boot v2026.10's driver takes the eight
+above them as the whole part; read 2027-01-02). By U-Boot v2026.10's tree for boards with this
+chip (<code>jh7110-common.dtsi</code>) that PLL is PLL2, which its table has at 1,188 or at 1,228.8 MHz. At
+the first a division by 12.375 gives 48 MHz, of which the port's own divider makes 1,000,000 baud
+at 3, and the 1,500,000 of today's line at 2. At the second both come out 0.006% low (computed).
+The chip's pin switch has these ports' signals beside the second port's, so the header's pins in
+use today can carry them. Ports 4 and 5 have the two signals that hold a sender back, and port 3
+doesn't (Linux v6.18, <code>jh7110-pinfunc.h</code>). None of it was tried: those ports were not switched on,
+and which speed PLL2 has on the board was not read. The RP2350 datasheet's way round is a slower
 crystal on the controller's board, with the speed scaled to it (5.8.1): 9 MHz for 750,000
 (computed). Neither is planned. And the loader has no check of what arrived but to read it back
 (5.8.2, 5.8.3).</li>
