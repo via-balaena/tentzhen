@@ -29,6 +29,7 @@ use std::sync::{Arc, Mutex};
 use std::thread;
 use std::time::{Duration, Instant, SystemTime};
 
+use tentzhen_jh7110_pulses::{Sent, Told};
 use tentzhen_line_adapter::{Status, Word};
 use tentzhen_massage::body::Make;
 use tentzhen_menu::outside::{AppDiary, TableDiary};
@@ -322,7 +323,7 @@ pub enum Eyes {
 
 /// A run, with the build tool at the terminal.
 pub struct Sitting {
-    port: Conversation,
+    pub(crate) port: Conversation,
     eyes: Eyes,
     /// The time by the eyes' clock when the run was looked at last.
     pub(crate) now: u64,
@@ -333,6 +334,10 @@ pub struct Sitting {
     taken: Option<usize>,
     /// Whether the port carries the kernel's reports too, which no terminal can take.
     reports: bool,
+    /// What the table's part told of how many pulses went out, each time it told it whole: it
+    /// tells it among the screen's bytes, on the kernel that prints ([`Sitting::counts`]).
+    pub(crate) counts: Vec<Option<Sent>>,
+    told: Told,
     /// How long each look waits for the port to give something.
     waits: Duration,
     /// The table, when it is at this computer's end of the brain's line.
@@ -402,11 +407,20 @@ impl Sitting {
             taken: None,
             waits: Duration::from_millis(1),
             far: None,
+            counts: Vec::new(),
+            told: Told::default(),
         }
     }
 
+    /// Whether the table's part can tell how many pulses went out: on the kernel that prints,
+    /// where the screen is all that the build tool has. Each byte of a count has its highest bit
+    /// set, which no byte of the screen's has, and is the count's, and not the terminal's.
+    pub(crate) fn counting(&self) -> bool {
+        self.reports && matches!(self.eyes, Eyes::Screen(_))
+    }
+
     /// Takes what the port gave, and what the parts wrote.
-    fn look(&mut self) -> Result<()> {
+    pub(crate) fn look(&mut self) -> Result<()> {
         self.port.listen(Instant::now() + self.waits)?;
         match &mut self.eyes {
             Eyes::Memory { ram, .. } => {
@@ -415,7 +429,8 @@ impl Sitting {
             }
             Eyes::Screen(clock) => self.now = clock(self.port.raw().len()),
         }
-        if self.reports {
+        let counting = self.counting();
+        if self.reports && !counting {
             return Ok(());
         }
         let raw = self.port.raw();
@@ -426,7 +441,20 @@ impl Sitting {
         });
         if let Some(from) = from {
             for byte in &raw[from..] {
-                self.terminal.take(*byte)?;
+                if !(counting && Told::is_ours(*byte)) {
+                    self.terminal.take(*byte)?;
+                    continue;
+                }
+                match self.told.take(*byte) {
+                    Ok(Some(count)) => self.counts.push(count),
+                    Ok(None) => {}
+                    Err(byte) => {
+                        return Err(format!(
+                            "among the screen's bytes came {byte:#04x}, which is not as the \
+                             table's part tells how many pulses went out\n{self}"
+                        ));
+                    }
+                }
             }
             self.taken = Some(raw.len());
         }
@@ -486,9 +514,9 @@ impl Sitting {
         self.port.send(&[key])
     }
 
-    /// From the start to where hands press on someone, by keys alone, each on what the screen says.
-    /// A helper says yes to `cups` too, or not.
-    fn sits_down(&mut self, cups: bool) -> Result<()> {
+    /// From the start to the menu with someone on the table and every tool said to be clean, by
+    /// keys alone, each on what the screen says: the next key may begin a run.
+    pub(crate) fn lies_down(&mut self) -> Result<()> {
         self.until("every part takes turns", 10_000, Self::is_up)?;
         // The guard is to see the table empty, and then someone lies down.
         self.until("the menu", 5_000, |s| {
@@ -501,7 +529,13 @@ impl Sitting {
         }
         self.until("the tools are clean", 2_000, |s| {
             s.terminal.says("every tool is clean") && !s.terminal.says("c every tool is clean")
-        })?;
+        })
+    }
+
+    /// From the start to where hands press on someone, by keys alone, each on what the screen says.
+    /// A helper says yes to `cups` too, or not.
+    fn sits_down(&mut self, cups: bool) -> Result<()> {
+        self.lies_down()?;
         if cups {
             self.pass(700)?;
             self.key(CUPS)?;

@@ -218,6 +218,20 @@ pub const BRAIN_STAR64: &str = include_str!("../brain-star64-policy.toml");
 /// The brain's with its machine at the end of a serial line, on the board: [`BRAIN_STAR64`]'s, but
 /// that there is no table, and that the guard has the line's port and the table's time.
 pub const BRAIN_LINE_STAR64: &str = include_str!("../brain-line-star64-policy.toml");
+/// The brain's whose guard feeds the chip's watchdog, on the board: [`BRAIN_STAR64`]'s, and after
+/// it the watchdog's page, which the guard alone may read and write
+/// (`brain-watched-star64-policy.toml`, which holds what is added and no more).
+pub const BRAIN_WATCHED_STAR64: &str = concat!(
+    include_str!("../brain-star64-policy.toml"),
+    include_str!("../brain-watched-star64-policy.toml")
+);
+/// The brain's whose table part sets the chip's pulses, on the board: [`BRAIN_STAR64`]'s, and
+/// after it the pulse block's page, which the table part alone may read and write
+/// (`brain-pulsed-star64-policy.toml`, which holds what is added and no more).
+pub const BRAIN_PULSED_STAR64: &str = concat!(
+    include_str!("../brain-star64-policy.toml"),
+    include_str!("../brain-pulsed-star64-policy.toml")
+);
 /// The brain's Takeover's control's: [`BRAIN`]'s, but that the app may write the guard's page for
 /// the machine.
 pub const BRAIN_REACHED: &str = include_str!("../brain-reached-policy.toml");

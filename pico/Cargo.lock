@@ -468,6 +468,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "loader-stand-in"
+version = "0.0.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "rp235x-hal",
+ "tentzhen-loader",
+]
+
+[[package]]
 name = "lock_api"
 version = "0.4.14"
 source = "registry+https://github.com/rust-lang/crates.io-index"
@@ -682,6 +691,17 @@ source = "registry+https://github.com/rust-lang/crates.io-index"
 checksum = "00f528c9ee4b908f08eb962dc889d0131b4f10de6eecd9e83c18fbaee1bef229"
 dependencies = [
  "unicode-ident",
+]
+
+[[package]]
+name = "pulse-meter"
+version = "0.0.0"
+dependencies = [
+ "embedded-hal 1.0.0",
+ "rp235x-hal",
+ "tentzhen-line-adapter",
+ "tentzhen-pulse-meter",
+ "usb-device",
 ]
 
 [[package]]
@@ -984,7 +1004,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-loader"
+version = "0.0.0"
+
+[[package]]
 name = "tentzhen-memory-trial"
+version = "0.0.0"
+
+[[package]]
+name = "tentzhen-pulse-meter"
 version = "0.0.0"
 
 [[package]]

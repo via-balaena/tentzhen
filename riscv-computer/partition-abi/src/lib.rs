@@ -201,6 +201,22 @@ pub const ROLE_LINE_GUARD: u64 = 23;
 /// (`tentzhen_system::brain_on_a_line_stands`).
 pub const ROLE_PANEL_STANDS: u64 = 24;
 pub const ROLE_LINE_GUARD_STANDS: u64 = 25;
+/// The guard that holds the chip's watchdog besides ([`guard::WATCHDOG`]): it starts it, and
+/// feeds it at the end of each of its turns, so that a chip whose guard runs no more starts
+/// again. In the one system that gives this role it stops for good on purpose, at the end of the
+/// turn in which a run begins, for the trial of that (`tentzhen_system::brain_watched`,
+/// `tentzhen_menu::stands::falls`). It is otherwise [`ROLE_GUARD`], and for the board alone.
+pub const ROLE_GUARD_WATCHED: u64 = 26;
+/// The table part that holds the chip's pulse block besides ([`table::PULSES`]): it has the
+/// block stand still at its first turn, and from then on sets it to what the run that is on, or
+/// none, is to have (`tentzhen_menu::stands::pulses`), for the trial of that
+/// (`tentzhen_system::brain_pulsed`). It is otherwise [`ROLE_TABLE`], and for the board alone.
+pub const ROLE_TABLE_PULSES: u64 = 27;
+/// What the watched guard gives the watchdog to count, in milliseconds. The watchdog starts the
+/// chip again when that has gone by twice with no feed, which is then as long as the guard
+/// itself gives a panel whose count stands still (`tentzhen_menu::guard::PANEL_STILL`), and
+/// eight of the guard's turns.
+pub const WATCHDOG_MS: u32 = 50;
 /// How long after a turn of a part's began its next may, in nanoseconds: more than a partition's
 /// time in the schedule, so that it takes one turn each time it runs, and 3 ms less than from there
 /// to where its time in the next round begins, for a turn that began up to so late
@@ -236,6 +252,9 @@ pub mod guard {
     pub const SAID: u64 = 5;
     pub const DIARY: u64 = 6;
     pub const PERSON: u64 = 7;
+    /// The chip's watchdog, for the guard that feeds it ([`super::ROLE_GUARD_WATCHED`]): after
+    /// the person's pages, and before the clock, which is the last of a part's.
+    pub const WATCHDOG: u64 = PERSON + super::PERSON_PAGES;
 }
 
 /// The app's. The person's pages are the last.
@@ -253,4 +272,7 @@ pub mod table {
     pub const SAID: u64 = 0;
     pub const ANSWER: u64 = 1;
     pub const DIARY: u64 = 2;
+    /// The chip's pulse block, for the table part that sets it ([`super::ROLE_TABLE_PULSES`]):
+    /// after its diary, and before the clock, which is the last of a part's.
+    pub const PULSES: u64 = 3;
 }

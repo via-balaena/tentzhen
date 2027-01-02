@@ -16,7 +16,9 @@ bench = false
 [dependencies]
 sel4 = { workspace = true }
 tentzhen-goldfish-rtc = { path = "../goldfish-rtc" }
+tentzhen-jh7110-pulses = { path = "../jh7110-pulses" }
 tentzhen-jh7110-timer = { path = "../jh7110-timer" }
+tentzhen-jh7110-watchdog = { path = "../jh7110-watchdog" }
 tentzhen-ns16550 = { path = "../ns16550" }
 tentzhen-partition-abi = { path = "../partition-abi" }
 # The parts themselves, the pretend person, and what goes in a page, which the repo's workspace

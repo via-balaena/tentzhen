@@ -1,0 +1,21 @@
+# What the policy of the brain whose table part sets the chip's pulses adds to the board's
+# (brain-star64-policy.toml), after which it is read, the two as one file
+# (`policy::BRAIN_PULSED_STAR64`, in system/src/policy.rs): the pulse block's page, which the
+# table part alone reads and writes (docs/massage-table.md, "A table with no controllers, step by
+# step").
+#
+# The block's first output is on a pin of the board's header. So a part that may write it may
+# step whatever that pin is wired to, at any rate, whatever the guard says. Here that part is the
+# table's, which stands where a machine's own controller would, and is trusted as one is.
+
+# The pulse block's page: the first page of the chip's pulse block, which holds the four
+# registers of its first output, and those of its next three.
+[[label]]
+name = "pulses"
+objects = ["pulses"]
+devices = ["/soc/pwm@120d0000"]
+
+[[allow]]
+from = "table"
+to = "pulses"
+auth = ["Read", "Write"]

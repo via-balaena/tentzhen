@@ -18,6 +18,19 @@
 //! For the trial of what fails on the brain's side the panel and the guard have a second role each,
 //! in which they stand still on purpose when that trial has them do so (`tentzhen_menu::stands`).
 //!
+//! For the trial of the chip's watchdog the guard has a role in which it holds the watchdog's page
+//! too, on the board alone (`brain_watched`, in `tentzhen-system`): it starts the watchdog, feeds
+//! it at the end of each of its turns, and stops for good on purpose once a run has begun
+//! (`tentzhen_menu::stands::falls`), after which the watchdog is to start the chip again.
+//!
+//! For the trial of a part that sets the chip's pulses the table part has a role in which it holds
+//! the pulse block's page too, on the board alone (`brain_pulsed`, in `tentzhen-system`): it has
+//! the block stand still before its first turn, and at the end of each turn sets it to what the
+//! run that is on, or none, is to have (`tentzhen_menu::stands::pulses`). The block's driver
+//! counts the pulses that went out (`tentzhen-jh7110-pulses`), and on a kernel that prints the
+//! part tells that count through the kernel's console, a byte a turn, each with its top bit set,
+//! which no byte of the panel's screen has.
+//!
 //! For the Takeover the app's partition has other threads (`tentzhen-system`, `brain`): four that
 //! each try one thing the app is not allowed, and one that is the app until its hands are on
 //! someone and is then taken over (`tentzhen_menu::wild`).
@@ -41,7 +54,7 @@ use tentzhen_menu::parts::{
     GuardPages, GuardPart, PERSON_PAGES, PanelPages, PanelPart, SENDS, Turns,
 };
 use tentzhen_menu::screen::Out;
-use tentzhen_menu::stands::{Part, Still};
+use tentzhen_menu::stands::{Part, Still, falls, pulses};
 use tentzhen_menu::wild::Wild;
 use tentzhen_ninep::page::Words;
 use tentzhen_ns16550::{Later, Uart};
@@ -53,6 +66,11 @@ use tentzhen_partition_abi as abi;
 use tentzhen_goldfish_rtc as _;
 #[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
 use tentzhen_jh7110_timer as _;
+// And QEMU's machine has no such watchdog, and no such pulse block.
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+use tentzhen_jh7110_pulses as _;
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+use tentzhen_jh7110_watchdog as _;
 
 sel4::sel4_cfg_if! {
     if #[sel4_cfg(PLAT_QEMU_RISCV_VIRT)] {
@@ -63,6 +81,9 @@ sel4::sel4_cfg_if! {
 }
 
 const _: () = assert!(abi::PERSON_PAGES == PERSON_PAGES as u64);
+// Left unfed, the watchdog starts the chip again after as long as the guard itself gives a panel
+// whose count stands still.
+const _: () = assert!(2 * abi::WATCHDOG_MS as u64 == tentzhen_menu::guard::PANEL_STILL);
 
 /// How many words a page of memory has.
 const WORDS: usize = 1_024;
@@ -129,7 +150,16 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, top: u
             let still = (role == abi::ROLE_PANEL_STANDS).then(|| Still::new(Part::Panel));
             panel(uart, page, clock, stack, still)
         }
-        abi::ROLE_GUARD if uart == 0 && page != 0 && clock != 0 => guard(page, clock, stack),
+        abi::ROLE_GUARD if uart == 0 && page != 0 && clock != 0 => guard(page, clock, stack, None),
+        abi::ROLE_GUARD_WATCHED if uart == 0 && page != 0 && clock != 0 => {
+            let at = page + abi::guard::WATCHDOG * abi::CHANNEL_STRIDE;
+            // SAFETY: the description that gives this role maps the watchdog's first page there,
+            // uncached, to be read and written, in this partition alone, for its life.
+            match unsafe { Fed::started(at) } {
+                Some(fed) => guard(page, clock, stack, Some(fed)),
+                None => say(format_args!("tentzhen-brain: no watchdog on this machine")),
+            }
+        }
         abi::ROLE_LINE_GUARD | abi::ROLE_LINE_GUARD_STANDS
             if uart != 0 && page != 0 && clock != 0 =>
         {
@@ -137,7 +167,18 @@ extern "C" fn partition_main(a0: u64, a1: u64, a2: u64, a3: u64, a4: u64, top: u
             line_guard(uart, page, clock, stack, still)
         }
         abi::ROLE_APP if uart == 0 && page != 0 && clock == 0 => app(page, stack),
-        abi::ROLE_TABLE if uart == 0 && page != 0 && clock != 0 => table(page, clock, stack),
+        abi::ROLE_TABLE if uart == 0 && page != 0 && clock != 0 => table(page, clock, stack, None),
+        abi::ROLE_TABLE_PULSES if uart == 0 && page != 0 && clock != 0 => {
+            let at = page + abi::table::PULSES * abi::CHANNEL_STRIDE;
+            // SAFETY: the description maps the pulse block's first page there, uncached, to be
+            // read and written, for the partition's life (`tentzhen_system::brain_pulsed`).
+            match unsafe { PulseBlock::at(at) } {
+                Some(block) => table(page, clock, stack, Some(block)),
+                None => say(format_args!(
+                    "tentzhen-brain: no pulse block on this machine"
+                )),
+            }
+        }
         abi::ROLE_APP_TAKEN if uart == 0 && page != 0 => taken(page, args[abi::ARG_REACHED], stack),
         abi::ROLE_TAKEOVER_STORE if page != 0 => store(page),
         abi::ROLE_TAKEOVER_LOAD if page != 0 => load(page),
@@ -277,6 +318,171 @@ impl Clock {
 
     fn now(&mut self) -> u64 {
         self.0.ticks() * 1_000 / (tentzhen_jh7110_timer::HZ / 1_000_000)
+    }
+}
+
+/// The chip's watchdog, started, in the guard that feeds it (`tentzhen-jh7110-watchdog`): left
+/// unfed for twice [`abi::WATCHDOG_MS`], it starts the chip again.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct Fed(tentzhen_jh7110_watchdog::Watchdog<tentzhen_jh7110_watchdog::Mmio>);
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl Fed {
+    /// Starts the watchdog, and feeds it at once, so that its count is the one given here
+    /// whatever it counted from before.
+    ///
+    /// # Safety
+    ///
+    /// The description maps the watchdog's first page at `at`, uncached, to be read and written,
+    /// for the partition's life.
+    unsafe fn started(at: u64) -> Option<Self> {
+        // SAFETY: the caller's.
+        let registers = unsafe { tentzhen_jh7110_watchdog::Mmio::new(at as *mut u8) };
+        let count = tentzhen_jh7110_watchdog::counts(abi::WATCHDOG_MS);
+        let mut fed = Self(tentzhen_jh7110_watchdog::Watchdog::start(registers, count));
+        fed.feed();
+        Some(fed)
+    }
+
+    fn feed(&mut self) {
+        self.0.feed();
+    }
+}
+
+/// QEMU's machine has no such watchdog, and no description for it gives a guard that role: there
+/// is none of these.
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+enum Fed {}
+
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+impl Fed {
+    /// # Safety
+    ///
+    /// None to keep: nothing is reached.
+    unsafe fn started(_: u64) -> Option<Self> {
+        None
+    }
+
+    fn feed(&mut self) {
+        match *self {}
+    }
+}
+
+/// How many counts the chip's pulse block makes in a second of the part's clock: 49.5 MHz. By
+/// another crystal it was 49,499,111 Hz on the board (record `2027-01-02-vf2-pico2w-pulses`),
+/// which is that to 18 parts in a million, and 49.5 MHz is 33 sixteenths of the 24 MHz of the
+/// part's clock. `unknown`: that the two are made from one crystal, so that this is theirs
+/// exactly. The count of the pulses finds out if it is not (`tentzhen-jh7110-pulses`).
+#[sel4::sel4_cfg(PLAT_STAR64)]
+const PULSE_HZ: u64 = 49_500_000;
+
+/// The chip's pulse block, where the description maps it.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct PulseBlock(tentzhen_jh7110_pulses::Mmio);
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl PulseBlock {
+    /// # Safety
+    ///
+    /// The description maps the pulse block's first page at `at`, uncached, to be read and
+    /// written, for the partition's life.
+    unsafe fn at(at: u64) -> Option<Self> {
+        // SAFETY: the caller's.
+        Some(Self(unsafe {
+            tentzhen_jh7110_pulses::Mmio::new(at as *mut u8)
+        }))
+    }
+}
+
+/// The block's registers and the part's clock, as the block's driver has them.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct Held<'a>(&'a mut tentzhen_jh7110_pulses::Mmio, &'a mut Clock);
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl tentzhen_jh7110_pulses::Block for Held<'_> {
+    fn count(&mut self) -> u32 {
+        self.0.count()
+    }
+
+    fn write(&mut self, offset: usize, value: u32) {
+        self.0.write(offset, value);
+    }
+
+    fn now(&mut self) -> u64 {
+        self.1.now()
+    }
+}
+
+/// The chip's pulse block, in the table part that sets it (`tentzhen-jh7110-pulses`), and what
+/// that part tells of how many pulses it made.
+#[sel4::sel4_cfg(PLAT_STAR64)]
+struct Pulsed {
+    registers: tentzhen_jh7110_pulses::Mmio,
+    pulses: tentzhen_jh7110_pulses::Pulses,
+    telling: tentzhen_jh7110_pulses::Telling,
+}
+
+#[sel4::sel4_cfg(PLAT_STAR64)]
+impl Pulsed {
+    /// Has the block stand still with its pin low, whatever it did before.
+    fn still(block: PulseBlock, clock: &mut Clock) -> Self {
+        let mut registers = block.0;
+        let pulses =
+            tentzhen_jh7110_pulses::Pulses::stopped(&mut Held(&mut registers, clock), PULSE_HZ);
+        Self {
+            registers,
+            pulses,
+            telling: tentzhen_jh7110_pulses::Telling::default(),
+        }
+    }
+
+    /// Has it make pulses of so many counts of its clock, or stand still.
+    fn set(&mut self, clock: &mut Clock, counts: Option<u32>) {
+        self.pulses
+            .set(&mut Held(&mut self.registers, clock), counts);
+    }
+
+    /// Sends a byte of how many pulses went out, if there is one to send, on a kernel that
+    /// prints: of the count that is being told, or, with `may` and the block standing still,
+    /// of a count that is not the one told last.
+    fn tell(&mut self, may: bool) {
+        let sent = (may && self.pulses.still()).then(|| self.pulses.sent());
+        if let Some(byte) = self.telling.next(sent) {
+            say_byte(byte);
+        }
+    }
+}
+
+/// QEMU's machine has no such block, and no description for it gives a table part that role:
+/// there is none of these.
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+enum PulseBlock {}
+
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+impl PulseBlock {
+    /// # Safety
+    ///
+    /// None to keep: nothing is reached.
+    unsafe fn at(_: u64) -> Option<Self> {
+        None
+    }
+}
+
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+enum Pulsed {}
+
+#[sel4::sel4_cfg(PLAT_QEMU_RISCV_VIRT)]
+impl Pulsed {
+    fn still(block: PulseBlock, _: &mut Clock) -> Self {
+        match block {}
+    }
+
+    fn set(&mut self, _: &mut Clock, _: Option<u32>) {
+        match *self {}
+    }
+
+    fn tell(&mut self, _: bool) {
+        match *self {}
     }
 }
 
@@ -428,7 +634,11 @@ fn guard_pages(page: u64) -> GuardPages<Pages> {
     }
 }
 
-fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
+/// The guard. With `fed`, it has started the chip's watchdog, and feeds it at the end of each of
+/// its turns: a guard that takes no more turns feeds it no more. That one is for a trial alone,
+/// and stops for good on purpose at the end of the turn in which a run has begun, having fed the
+/// watchdog a last time.
+fn guard(page: u64, clock: u64, mut stack: Stack, mut fed: Option<Fed>) -> ! {
     // SAFETY: the description maps the clock's registers here, to be read, and on the board to be
     // written too, in this partition alone.
     let mut rounds = Rounds::by(unsafe { Clock::started(clock) });
@@ -446,6 +656,12 @@ fn guard(page: u64, clock: u64, mut stack: Stack) -> ! {
             part.turn(now, &mut pages);
             let _ = leave(&mut diary, &part.diary);
             rounds.done();
+            if let Some(fed) = &mut fed {
+                fed.feed();
+                if falls(&part.guard.shown()) {
+                    halt()
+                }
+            }
         }
         a_while();
     }
@@ -576,9 +792,14 @@ fn taken(page: u64, reached: u64, mut stack: Stack) -> ! {
     }
 }
 
-fn table(page: u64, clock: u64, mut stack: Stack) -> ! {
+/// The pretend table. With `block` it holds the chip's pulse block: it has it stand still before
+/// its first turn, at the end of each turn sets it to what the run that is on, or none, is to
+/// have, and then sends a byte of how many pulses went out, if it has one to send and the
+/// kernel prints: it begins to tell a count only while none is to go out.
+fn table(page: u64, clock: u64, mut stack: Stack, block: Option<PulseBlock>) -> ! {
     // SAFETY: the description maps the clock's registers here, to be read.
     let mut rounds = Rounds::by(unsafe { Clock::watched(clock) });
+    let mut pulsed = block.map(|block| Pulsed::still(block, &mut rounds.clock));
     let mut pages = TablePages {
         said: Pages::at(page, abi::table::SAID),
         answer: Pages::at(page, abi::table::ANSWER),
@@ -591,6 +812,11 @@ fn table(page: u64, clock: u64, mut stack: Stack) -> ! {
         if let Some((now, took)) = rounds.due() {
             note(&mut part.diary.turns, took, &mut stack);
             part.turn(now, &mut pages);
+            if let Some(pulsed) = &mut pulsed {
+                let counts = pulses(part.diary.run, part.diary.since, now);
+                pulsed.set(&mut rounds.clock, counts);
+                pulsed.tell(counts.is_none());
+            }
             let _ = leave(&mut diary, &part.diary);
             rounds.done();
         }
@@ -658,6 +884,16 @@ fn say(line: core::fmt::Arguments) {
 /// On a kernel that doesn't print, nothing.
 #[sel4::sel4_cfg(not(PRINTING))]
 fn say(_: core::fmt::Arguments) {}
+
+/// A byte through the kernel's console, on a kernel that prints.
+#[sel4::sel4_cfg(PRINTING)]
+fn say_byte(byte: u8) {
+    sel4::debug_put_char(byte);
+}
+
+/// On a kernel that doesn't print, nothing.
+#[sel4::sel4_cfg(not(PRINTING))]
+fn say_byte(_: u8) {}
 
 fn halt() -> ! {
     loop {

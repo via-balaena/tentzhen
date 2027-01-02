@@ -3439,6 +3439,203 @@ pub fn size(start: &[u8]) -> Result<usize, Refused> {
         assert_eq!(config.matches("rustflags").count(), 1);
     }
 
+    /// The stand-in for the ROM's loader keeps the radio off ([`radio_is_off_first_in`]), and what
+    /// it is sent goes into memory that the linker gives to nothing. The stand-in's room is from
+    /// the first byte of the chip's memory to where its program begins; what the program keeps
+    /// while it runs is above the program, and ends with the first 512 kB. It gives the boot ROM
+    /// that room alone to look for a program in, so its own block is not found. Its text is held
+    /// whole, so nothing can be put beside what is read here. It has run on no chip. Not seen here:
+    /// that the linker finds this script before any other of that name, and what the chip's
+    /// library does with the serial port.
+    #[test]
+    fn the_loader_stand_in_has_no_radio_in_it() {
+        depend_on_these_alone([
+            (
+                "pico/loader-stand-in",
+                vec!["embedded-hal", "rp235x-hal", "tentzhen-loader"],
+            ),
+            ("firmware/loader", vec![]),
+        ]);
+        for dir in ["pico/loader-stand-in", "firmware/loader"] {
+            assert_eq!(
+                dependencies_of(dir, "dev-dependencies"),
+                Vec::<String>::new(),
+                "{dir}"
+            );
+        }
+        let main = radio_is_off_first_in(
+            "pico/loader-stand-in/src/main.rs",
+            ("fn main() -> !", 3),
+            "_radio",
+            &["firmware/loader/src/lib.rs", "firmware/loader/src/rom.rs"],
+        );
+        let whole = " #![no_std] #![no_main]  use embedded_hal::digital::PinState; use rp235x_hal as hal; use tentzhen_loader::rom::{ROOM, Rom, START, Then}; use tentzhen_loader::{BAUD, FIRST};  use hal::Clock; use hal::fugit::RateExtU32; use hal::gpio::{FunctionUart, Pin, PullNone, PullUp}; use hal::uart::{DataBits, StopBits, UartConfig, UartPeripheral}; use hal::watchdog::ScratchRegister;  #[unsafe(link_section = \".start_block\")] #[used] static IMAGE: hal::block::ImageDef = hal::block::ImageDef::secure_exe();  const CRYSTAL: u32 = 12_000_000;  #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop { core::hint::spin_loop(); } }  #[hal::entry] fn main() -> ! { let mut chip = hal::pac::Peripherals::take().unwrap(); let sio = hal::Sio::new(chip.SIO); let pins = hal::gpio::Pins::new( chip.IO_BANK0, chip.PADS_BANK0, sio.gpio_bank0, &mut chip.RESETS, ); let _radio = pins.gpio23.into_push_pull_output_in_state(PinState::Low);  let mut watchdog = hal::Watchdog::new(chip.WATCHDOG); let clocks = hal::clocks::init_clocks_and_plls( CRYSTAL, chip.XOSC, chip.CLOCKS, chip.PLL_SYS, chip.PLL_USB, &mut chip.RESETS, &mut watchdog, ) .ok() .unwrap();  let tx: Pin<_, FunctionUart, PullNone> = pins.gpio4.reconfigure(); let rx: Pin<_, FunctionUart, PullUp> = pins.gpio5.reconfigure(); let wires = hal::uart::Pins::default().tx(tx).rx(rx); let format = UartConfig::new(BAUD.Hz(), DataBits::Eight, None, StopBits::One); let line = UartPeripheral::new(chip.UART1, wires, &mut chip.RESETS) .enable(format, clocks.peripheral_clock.freq()) .ok() .unwrap();  let memory = unsafe { core::slice::from_raw_parts_mut(FIRST as *mut u8, ROOM) }; loop { let (mut rom, ready) = Rom::begin(memory); line.write_full_blocking(&ready); let then = loop { let mut byte = [0]; if !matches!(line.read_raw(&mut byte), Ok(1)) { continue; } let (says, then) = rom.hear(byte[0], memory); line.write_full_blocking(says.bytes()); if then != Then::Listen { break then; } }; while line.uart_is_busy() {} if then == Then::Start { break; } }  let registers = [ ScratchRegister::Scratch2, ScratchRegister::Scratch3, ScratchRegister::Scratch4, ScratchRegister::Scratch5, ScratchRegister::Scratch6, ScratchRegister::Scratch7, ]; for (register, word) in registers.into_iter().zip(START) { watchdog.write_scratch(register, word); } chip.PSM.wdsel().write(|w| unsafe { w.bits(0x01ff_ffff); w.rosc().clear_bit(); w.xosc().clear_bit() }); let watchdog = unsafe { hal::pac::WATCHDOG::steal() }; loop { watchdog.ctrl().modify(|_, w| w.trigger().set_bit()); } }";
+        assert_eq!(main, whole);
+        assert_eq!(main.to_lowercase().matches("radio").count(), 1);
+        // The pins' type and the kinds of pin, the chip's half of them, the radio's switch, and
+        // the line's two.
+        assert_eq!(main.to_lowercase().matches("gpio").count(), 6);
+        // The attribute that places what the boot ROM reads, the memory for what is taken in, the
+        // register that says what a start by the watchdog starts again, and the watchdog taken a
+        // second time to make that start.
+        assert_eq!(main.matches("unsafe").count(), 4);
+        assert_eq!(main.matches("from_raw_parts").count(), 1);
+        assert_eq!(
+            main.matches("memory").count(),
+            3,
+            "made, emptied and written to"
+        );
+        assert_eq!(
+            main.matches("START").count(),
+            2,
+            "named, and written to the watchdog"
+        );
+
+        // The room, then 32 kB of program, then 32 kB for what it keeps, to the end of 512 kB.
+        let (first, room, kb) = (0x2000_0000_u32, 0x7_0000_u32, 1024_u32);
+        assert_eq!(first + room, 0x2007_0000);
+        assert_eq!(first + room + 32 * kb, 0x2007_8000);
+        assert_eq!(first + room + 64 * kb, first + 512 * kb);
+        let logic = code_of("firmware/loader/src/lib.rs");
+        assert_eq!(
+            logic.matches("pub const FIRST: u32 = 0x2000_0000;").count(),
+            1
+        );
+        let rom = code_of("firmware/loader/src/rom.rs");
+        assert_eq!(rom.matches("pub const ROOM: usize = 0x7_0000;").count(), 1);
+        let start = "pub const START: [u32; 6] = [ FIRST, ROOM as u32, MAGIC, MAGIC ^ \
+                     MAGIC.wrapping_neg(), 3, MAGIC, ];";
+        assert_eq!(rom.matches(start).count(), 1);
+        let script = fs::read_to_string(root().join("pico/line-adapter/rp235x_riscv.x")).unwrap();
+        let build = code_of("pico/loader-stand-in/build.rs");
+        let theirs = [
+            "    FLASH : ORIGIN = 0x20000000, LENGTH = 64K\n",
+            "    RAM : ORIGIN = 0x20010000, LENGTH = 448K\n",
+        ];
+        for line in theirs {
+            assert_eq!(script.matches(line).count(), 1, "{line}");
+        }
+        for once in [
+            "const THEIRS: [&str; 2] = [ \"    FLASH : ORIGIN = 0x20000000, LENGTH = 64K\\n\", \
+             \"    RAM : ORIGIN = 0x20010000, LENGTH = 448K\\n\", ];",
+            "const OURS: [&str; 2] = [ \"    FLASH : ORIGIN = 0x20070000, LENGTH = 32K\\n\", \
+             \"    RAM : ORIGIN = 0x20078000, LENGTH = 32K\\n\", ];",
+            "let script = \"../line-adapter/rp235x_riscv.x\";",
+            "for (theirs, ours) in THEIRS.into_iter().zip(OURS) {",
+            "assert_eq!(text.matches(theirs).count(), 1, \"the script has that line\");",
+            "text = text.replace(theirs, ours);",
+            "fs::write(out.join(\"rp235x_riscv.x\"), text).expect(\"the script is written\");",
+        ] {
+            assert_eq!(build.matches(once).count(), 1, "{once}");
+        }
+        assert!(script.contains("PROVIDE(_stack_start = ORIGIN(RAM) + LENGTH(RAM));\n"));
+    }
+
+    /// The pulse meter keeps the radio off ([`radio_is_off_first_in`]), and drives no other pin:
+    /// the one it reads is pulled high and given to one of the chip's pulse blocks, which was
+    /// set to count that pin's rises before, and the pin's own switch is set never to drive
+    /// straight after, before the count begins. Its ports are the line adapter's, and its
+    /// linker's script is the adapter's, unchanged. Its unsafe code is the attribute that places
+    /// what the boot ROM reads. Its text is held whole, so nothing can be put beside what is
+    /// read here. Not seen here: what the chip's library does with a pin by itself, what the
+    /// chip's block does with its pin, which the chip's datasheet says, nor that it enables no
+    /// interrupt.
+    #[test]
+    fn the_pulse_meter_has_no_radio_in_it() {
+        depend_on_these_alone([
+            (
+                "pico/pulse-meter",
+                vec![
+                    "embedded-hal",
+                    "rp235x-hal",
+                    "tentzhen-line-adapter",
+                    "tentzhen-pulse-meter",
+                    "usb-device",
+                ],
+            ),
+            ("firmware/pulse-meter", vec![]),
+        ]);
+        for dir in ["pico/pulse-meter", "firmware/pulse-meter"] {
+            assert_eq!(
+                dependencies_of(dir, "dev-dependencies"),
+                Vec::<String>::new(),
+                "{dir}"
+            );
+        }
+        let main = radio_is_off_first_in(
+            "pico/pulse-meter/src/main.rs",
+            ("fn main() -> !", 3),
+            "_radio",
+            &[
+                "firmware/pulse-meter/src/lib.rs",
+                "firmware/line-adapter/src/lib.rs",
+                "firmware/line-adapter/src/ports.rs",
+            ],
+        );
+        let whole = " #![no_std] #![no_main]  use embedded_hal::digital::{InputPin, PinState}; use rp235x_hal as hal; use tentzhen_line_adapter::{PIECE, Usb, ports::Ports}; use tentzhen_pulse_meter::{Chip, Meter, Port};  use hal::gpio::bank0::Gpio5; use hal::gpio::{FunctionPwm, OutputEnableOverride, Pin, PullUp}; use hal::pwm::{CountRisingEdge, Pwm2, Slice, Slices}; use usb_device::bus::UsbBusAllocator;  #[unsafe(link_section = \".start_block\")] #[used] static IMAGE: hal::block::ImageDef = hal::block::ImageDef::secure_exe();  const CRYSTAL: u32 = 12_000_000;  #[panic_handler] fn panic(_: &core::panic::PanicInfo) -> ! { loop { core::hint::spin_loop(); } }  struct Watched { timer: hal::Timer<hal::timer::CopyableTimer0>, pin: Pin<Gpio5, FunctionPwm, PullUp>, counter: Slice<Pwm2, CountRisingEdge>, }  impl Chip for Watched { fn now(&mut self) -> u32 { self.timer.get_counter_low() }  fn high(&mut self) -> bool { self.pin.as_input().is_high().unwrap_or(false) }  fn rises(&mut self) -> u16 { self.counter.get_counter() } }  struct To<'a, U: Usb>(&'a mut U);  impl<U: Usb> Port for To<'_, U> { fn open(&self) -> bool { self.0.open() }  fn asked(&mut self) -> bool { self.0.take(&mut [0; PIECE]) > 0 }  fn give(&mut self, bytes: &[u8]) -> usize { self.0.give(bytes) } }  #[hal::entry] fn main() -> ! { let mut chip = hal::pac::Peripherals::take().unwrap(); let sio = hal::Sio::new(chip.SIO); let pins = hal::gpio::Pins::new( chip.IO_BANK0, chip.PADS_BANK0, sio.gpio_bank0, &mut chip.RESETS, ); let _radio = pins.gpio23.into_push_pull_output_in_state(PinState::Low);  let mut watchdog = hal::Watchdog::new(chip.WATCHDOG); let clocks = hal::clocks::init_clocks_and_plls( CRYSTAL, chip.XOSC, chip.CLOCKS, chip.PLL_SYS, chip.PLL_USB, &mut chip.RESETS, &mut watchdog, ) .ok() .unwrap(); let mut counter = Slices::new(chip.PWM, &mut chip.RESETS) .pwm2 .into_mode::<CountRisingEdge>(); counter.set_div_int(1); counter.set_div_frac(0); counter.set_top(u16::MAX); let mut pin = counter.input_from(pins.gpio5.into_pull_type::<PullUp>()); pin.set_output_enable_override(OutputEnableOverride::Disable); counter.enable(); let mut watched = Watched { timer: hal::Timer::new_timer0(chip.TIMER0, &mut chip.RESETS, &clocks), pin, counter, };  let bus = UsbBusAllocator::new(hal::usb::UsbBus::new( chip.USB, chip.USB_DPRAM, clocks.usb_clock, true, &mut chip.RESETS, )); let mut ports = Ports::named(&bus, \"Tentzhen pulse meter\").ok().unwrap();  let mut meter = Meter::default(); loop { ports.poll(); meter.turn(&mut watched, &mut To(&mut ports.line)); } }";
+        assert_eq!(main, whole);
+        assert_eq!(main.to_lowercase().matches("radio").count(), 1);
+        // Where the pin's type is from, twice over, and where it is kept; the kinds of pin; the
+        // pins' type; the chip's half of them; the radio's switch; and the pin that is read.
+        assert_eq!(main.to_lowercase().matches("gpio").count(), 8);
+        // One pin is made to drive, the radio's. The pulse block is set to count rises, and
+        // the pin that is read is pulled high.
+        assert_eq!(main.matches("into_").count(), 3);
+        // In this order: the block is set to count its pin's rises, by ones and all the way
+        // round; it is given its one pin, pulled high; that pin's own switch is set never to
+        // drive, which giving it to the block had set back; and the count begins.
+        let counts = "let mut counter = Slices::new(chip.PWM, &mut chip.RESETS) .pwm2 \
+                      .into_mode::<CountRisingEdge>(); counter.set_div_int(1); \
+                      counter.set_div_frac(0); counter.set_top(u16::MAX); let mut pin = \
+                      counter.input_from(pins.gpio5.into_pull_type::<PullUp>()); \
+                      pin.set_output_enable_override(OutputEnableOverride::Disable); \
+                      counter.enable();";
+        for once in [
+            counts,
+            "pin: Pin<Gpio5, FunctionPwm, PullUp>, counter: Slice<Pwm2, CountRisingEdge>, }",
+            "fn high(&mut self) -> bool { self.pin.as_input().is_high().unwrap_or(false) }",
+            "fn rises(&mut self) -> u16 { self.counter.get_counter() }",
+        ] {
+            assert_eq!(main.matches(once).count(), 1, "{once}");
+        }
+        for (name, times) in [
+            // The radio's switch is the one output. The other three are the setting that keeps
+            // the read pin from driving: where it is from, what sets it, and what it is set to.
+            ("output", 4),
+            // Those three, and what begins the count.
+            ("enable", 4),
+            // The pulse block: the kind of pin that is its own, where that is from and in the
+            // read pin's type; where its types are from, twice over; in the count's type; and
+            // where it is taken from the chip, twice over.
+            ("pwm", 7),
+            ("set_high", 0),
+            ("set_low", 0),
+            ("toggle", 0),
+            ("uart", 0),
+            ("steal", 0),
+            ("interrupt", 0),
+            ("irq", 0),
+            ("output_to", 0),
+            ("channel", 0),
+            ("duty", 0),
+        ] {
+            let found = main.to_lowercase().matches(name).count();
+            assert_eq!(found, times, "{name}");
+        }
+        assert_eq!(main.matches("unsafe").count(), 1);
+        assert_eq!(
+            code_of("pico/pulse-meter/build.rs"),
+            code_of("pico/controller-trial/build.rs")
+        );
+        let build = code_of("pico/pulse-meter/build.rs");
+        for once in [
+            "let script = \"../line-adapter/rp235x_riscv.x\";",
+            "fs::copy(script, out.join(\"rp235x_riscv.x\")).expect(\"the script is copied\");",
+        ] {
+            assert_eq!(build.matches(once).count(), 1, "{once}");
+        }
+    }
+
     /// The brain's panel, guard and apps are for partitions on seL4, and speak to a machine in the
     /// dock's words, so their crate depends on those, on the pages the parts leave things in for
     /// each other, and on the massage table's own crates: its parts by name, the guard's rules, its

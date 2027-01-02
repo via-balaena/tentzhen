@@ -12,6 +12,10 @@
 //! The part has done that turn whole. From then it does nothing at all for [`FOR`], and then goes on
 //! as if nothing had been. The machine knows when it said that word, so it can say how long after
 //! it was still driven.
+//!
+//! For the trial of the chip's watchdog a guard stops for good instead ([`falls`]). And for the
+//! trial of a part that sets the chip's pulses, a table part is given what to set them to
+//! ([`pulses`]).
 
 use tentzhen_dock::Readings;
 
@@ -42,6 +46,33 @@ pub fn stands(part: Part, run: u32) -> bool {
         2 => true,
         _ => false,
     }
+}
+
+/// Whether a guard that is to stop for good on purpose stops now, having done its turn: it does
+/// once a run is live. That is for the trial of the chip's watchdog, which is to start the chip
+/// again when the guard runs no more (`docs/massage-table.md`, "A table with no controllers, step
+/// by step"). No brain that is for use has such a guard: the brain's program takes this only in
+/// one role, which one system's description alone gives (`tentzhen_system::brain_watched`).
+pub fn falls(shown: &Shown) -> bool {
+    shown.live.is_some()
+}
+
+/// The rates that a table part which holds the chip's pulse block sets it to while a run is on,
+/// one after another, in counts of the block's clock to a pulse: the four that were measured
+/// from U-Boot's prompt (`docs/massage-table.md`, "Pulses from the brain's own chip").
+pub const RATES: [u32; 4] = [50_000, 10_000, 2_500, 1_000];
+/// How long each is held, in milliseconds.
+pub const HOLDS: u64 = 4_000;
+
+/// What a table part that holds the chip's pulse block is to set it to at `now`: nothing, so
+/// that it stands still, while no run is on; and while one is, which began at `since`, each of
+/// [`RATES`] for [`HOLDS`], round again after the last. That is for the trial of a part of the
+/// brain setting the pulses (`docs/massage-table.md`, "A table with no controllers, step by
+/// step"), and is no way to move a motor: no brain that is for use has such a part
+/// (`tentzhen_system::brain_pulsed`).
+pub fn pulses(run: bool, since: u64, now: u64) -> Option<u32> {
+    let held = now.saturating_sub(since) / HOLDS;
+    run.then(|| RATES[(held % RATES.len() as u64) as usize])
 }
 
 /// Whether what the machine says is the word that a part stands still on.

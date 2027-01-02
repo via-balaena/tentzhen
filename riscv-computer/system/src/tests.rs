@@ -2409,6 +2409,8 @@ fn star64() -> Platform {
                 &[0x1302_0000, 0x1023_0000, 0x1700_0000],
             ),
             node("/soc/timer@13050000", &[TIMER_PADDR]),
+            node("/soc/wdog@13070000", &[WATCHDOG_PADDR]),
+            node("/soc/pwm@120d0000", &[PULSES_PADDR]),
         ]),
     }
 }
@@ -6116,5 +6118,323 @@ fn the_brain_whose_parts_stand_still_is_the_line_s_but_for_two_roles() {
                 .collect();
             assert!(!roles.is_empty() && !roles.iter().any(|role| [24, 25].contains(role)));
         }
+    }
+}
+
+/// The brain whose guard feeds the chip's watchdog is the board's, but that its guard maps the
+/// watchdog's first page besides, to be read and written, after the pages of the person and
+/// before its clock, and is told the role in which it feeds it. No other part maps that page. Its
+/// policy is the board's, and after it the page's label and the guard's leave to read and write
+/// it; neither policy holds the other's description. No other description of the brain gives that
+/// role, or has that page.
+#[test]
+fn the_watched_brain_is_the_board_s_with_the_watchdog_s_page_for_the_guard_alone() {
+    let policy = policy::load(policy::BRAIN_WATCHED_STAR64).unwrap();
+    let on_chip = policy::load(policy::BRAIN_STAR64).unwrap();
+    let shown = |p: &policy::Policy| {
+        let labels: Vec<String> = p.label.iter().map(|l| format!("{l:?}")).collect();
+        let allows: Vec<String> = p.allow.iter().map(|a| format!("{a:?}")).collect();
+        (labels, allows)
+    };
+    let ((mut labels, mut allows), chip_s) = (shown(&policy), shown(&on_chip));
+    let added = (
+        labels.split_off(chip_s.0.len()),
+        allows.split_off(chip_s.1.len()),
+    );
+    assert_eq!((&labels, &allows), (&chip_s.0, &chip_s.1));
+    let clock = labels
+        .iter()
+        .find(|label| label.contains("name: \"clock\""));
+    let watchdog = clock
+        .unwrap()
+        .replace("\"clock\"", "\"watchdog\"")
+        .replace("/soc/timer@13050000", "/soc/wdog@13070000");
+    assert_eq!(added.0, [watchdog]);
+    assert_eq!(
+        added.1,
+        ["Allow { from: \"guard\", to: \"watchdog\", auth: [Read, Write] }"]
+    );
+
+    let sizes = Sizes::new(false);
+    let (spec, layout) = brain_watched(&image(), &sizes, &STAR64).unwrap();
+    let (chip, chip_layout) = brain(&image(), &sizes, &STAR64, BrainApp::Honest).unwrap();
+    assert_eq!(policy::check(&spec, &policy, &star64()), Ok(()));
+    assert_eq!(mapped_by(&spec, "watchdog"), [("guard", true)]);
+    let at = |spec: &InputSpec, name: &str| named(spec, name).paddr().map(|at| at.0);
+    assert_eq!(at(&spec, "watchdog"), Some(0x1307_0000));
+    assert_eq!(at(&spec, "clock"), at(&chip, "clock"));
+
+    // Each part maps what the board's maps, where the board's maps it. The guard maps the
+    // watchdog's page besides, where the board's guard has its clock, which is the place its
+    // program looks for it at, and its clock at the next place.
+    let maps = |spec: &InputSpec, part: &str| -> Vec<(u64, String, bool, bool)> {
+        let maps = mappings_of(spec, &format!("{part}_vspace")).into_iter();
+        maps.map(|(at, cap)| {
+            let name = object(spec, cap.object).name.clone().unwrap();
+            (at, name, cap.rights.write, cap.cached)
+        })
+        .collect()
+    };
+    let [panel, guard, app, table] = chip_layout.pages;
+    let place = guard + 18 * 2 * PAGE;
+    assert_eq!(
+        (abi::guard::WATCHDOG, abi::CHANNEL_STRIDE, place),
+        (18, 2 * PAGE, chip_layout.clocks[1])
+    );
+    for part in BRAIN_PARTS {
+        let mut was = maps(&chip, part);
+        if part == "guard" {
+            let last = was.pop().unwrap();
+            assert_eq!(last, (place, "clock".into(), true, false));
+            was.push((place, "watchdog".into(), true, false));
+            was.push((place + 2 * PAGE, "clock".into(), true, false));
+        }
+        assert_eq!(maps(&spec, part), was, "{part}");
+    }
+    assert_eq!(layout.pages, [panel, guard, app, table]);
+    let clocks = chip_layout.clocks;
+    assert_eq!(
+        layout.clocks,
+        [clocks[0], place + 2 * PAGE, clocks[2], clocks[3]]
+    );
+    assert_eq!((layout.uart, layout.line), (chip_layout.uart, 0));
+
+    // The guard is told that it is the one that feeds the watchdog, and no other part is told
+    // anything new.
+    let told = |spec: &InputSpec, part: &str| {
+        let Object::Tcb(tcb) = named(spec, &format!("{part}_tcb_main")) else {
+            panic!()
+        };
+        let args = [abi::ARG_ROLE, abi::ARG_UART, abi::ARG_PAGE, abi::ARG_CLOCK];
+        args.map(|arg| tcb.extra.gprs[arg].0)
+    };
+    assert_eq!(abi::ROLE_GUARD_WATCHED, 26);
+    assert_eq!(told(&spec, "guard"), [26, 0, guard, place + 2 * PAGE]);
+    assert_eq!(told(&chip, "guard"), [19, 0, guard, place]);
+    for part in ["panel", "app", "table"] {
+        assert_eq!(told(&spec, part), told(&chip, part), "{part}");
+    }
+    assert_eq!(spec.domain_schedule, chip.domain_schedule);
+    // Nothing else is new: the same objects by name, in their order, but the page.
+    let names = |spec: &InputSpec| -> Vec<Option<String>> {
+        let names = spec.objects.iter().map(|o| o.name.clone());
+        names
+            .filter(|name| name.as_deref() != Some("watchdog"))
+            .collect()
+    };
+    assert_eq!(names(&spec), names(&chip));
+    assert_eq!(spec.objects.len(), chip.objects.len() + 1);
+
+    // Neither policy holds the other's description, nor this one's with the page another part's,
+    // or at another device.
+    let under = |spec, policy| policy::check(spec, policy, &star64()).unwrap_err();
+    assert_eq!(under(&chip, &policy), "watchdog: watchdog names no object");
+    assert_eq!(under(&spec, &on_chip), "watchdog: in no label");
+    let turned = |from: &str, to: &str| {
+        assert_eq!(
+            policy::BRAIN_WATCHED_STAR64.matches(from).count(),
+            1,
+            "{from}"
+        );
+        let policy = policy::load(&policy::BRAIN_WATCHED_STAR64.replace(from, to)).unwrap();
+        policy::check(&spec, &policy, &star64()).unwrap_err()
+    };
+    let guard_s = "from = \"guard\"\nto = \"watchdog\"\nauth = [\"Read\", \"Write\"]";
+    assert_eq!(
+        turned(guard_s, &guard_s.replace("guard", "app")),
+        "{\"in the policy, used by nothing\": [(\"app\", Write, \"watchdog\"), \
+         (\"app\", Read, \"watchdog\")], \"not in the policy\": [(\"guard\", Write, \
+         \"watchdog\"), (\"guard\", Read, \"watchdog\")]}"
+    );
+    assert_eq!(
+        turned(guard_s, &guard_s.replace(", \"Write\"", "")),
+        "{\"not in the policy\": [(\"guard\", Write, \"watchdog\")]}"
+    );
+    assert_eq!(
+        turned("/soc/wdog@13070000", "/soc/clock-controller"),
+        "watchdog: at 0x13070000..0x13071000, outside RAM and the devices watchdog names"
+    );
+
+    // No other description of the brain gives the role, or has the page: not the board's or
+    // QEMU's, whatever its app, neither of the line's, and not the one whose table part sets the
+    // pulses.
+    let mut others = other_brains(&sizes);
+    others.push(brain_pulsed(&image(), &sizes, &STAR64).unwrap().0);
+    assert!(others.len() >= 7);
+    for other in &others {
+        let roles = roles_of(other);
+        assert!(!roles.is_empty() && !roles.contains(&26));
+        let named_so = |o: &NamedObject<Data>| o.name.as_deref() == Some("watchdog");
+        assert!(!other.objects.iter().any(named_so));
+    }
+}
+
+/// The brain's descriptions but the two in which a part holds a block of the chip's: the board's
+/// and QEMU's, whatever its app, and both of the line's.
+fn other_brains(sizes: &Sizes) -> Vec<InputSpec> {
+    let mut others = vec![
+        brain_on_a_line(&image(), sizes, &STAR64).unwrap().0,
+        brain_on_a_line_stands(&image(), sizes, &STAR64).unwrap().0,
+    ];
+    for app in [BrainApp::Honest, BrainApp::Taken, BrainApp::Reaches] {
+        for platform in [&VIRT, &STAR64] {
+            others.extend(brain(&image(), sizes, platform, app).map(|(spec, _)| spec));
+        }
+    }
+    others
+}
+
+/// The role that each thread of a description is told.
+fn roles_of(spec: &InputSpec) -> Vec<u64> {
+    let roles = spec.objects.iter().filter_map(|o| match &o.object {
+        Object::Tcb(tcb) => Some(tcb.extra.gprs[abi::ARG_ROLE].0),
+        _ => None,
+    });
+    roles.collect()
+}
+
+/// The brain whose table part sets the chip's pulses is the board's brain, but for one page and
+/// one role: the table part maps the first page of the chip's pulse block, to be written, where
+/// the board's has its clock, and its clock one place on; it is told that it is the one that sets
+/// the pulses; and its policy is the board's with that page added, for the table part alone.
+/// Every other part maps what it maps on the board, where it maps it there, and is told the same.
+/// Neither policy holds the other's description. No other description of the brain gives that
+/// role, or has that page.
+#[test]
+fn the_pulsed_brain_is_the_board_s_with_the_pulse_block_s_page_for_the_table_part_alone() {
+    let policy = policy::load(policy::BRAIN_PULSED_STAR64).unwrap();
+    let on_chip = policy::load(policy::BRAIN_STAR64).unwrap();
+    let shown = |p: &policy::Policy| {
+        let labels: Vec<String> = p.label.iter().map(|l| format!("{l:?}")).collect();
+        let allows: Vec<String> = p.allow.iter().map(|a| format!("{a:?}")).collect();
+        (labels, allows)
+    };
+    let ((mut labels, mut allows), chip_s) = (shown(&policy), shown(&on_chip));
+    let added = (
+        labels.split_off(chip_s.0.len()),
+        allows.split_off(chip_s.1.len()),
+    );
+    assert_eq!((&labels, &allows), (&chip_s.0, &chip_s.1));
+    let clock = labels
+        .iter()
+        .find(|label| label.contains("name: \"clock\""));
+    let pulses = clock
+        .unwrap()
+        .replace("\"clock\"", "\"pulses\"")
+        .replace("/soc/timer@13050000", "/soc/pwm@120d0000");
+    assert_eq!(added.0, [pulses]);
+    assert_eq!(
+        added.1,
+        ["Allow { from: \"table\", to: \"pulses\", auth: [Read, Write] }"]
+    );
+
+    let sizes = Sizes::new(false);
+    let (spec, layout) = brain_pulsed(&image(), &sizes, &STAR64).unwrap();
+    let (chip, chip_layout) = brain(&image(), &sizes, &STAR64, BrainApp::Honest).unwrap();
+    assert_eq!(policy::check(&spec, &policy, &star64()), Ok(()));
+    assert_eq!(mapped_by(&spec, "pulses"), [("table", true)]);
+    let at = |spec: &InputSpec, name: &str| named(spec, name).paddr().map(|at| at.0);
+    assert_eq!(at(&spec, "pulses"), Some(0x120d_0000));
+    assert_eq!(at(&spec, "clock"), at(&chip, "clock"));
+
+    let maps = |spec: &InputSpec, part: &str| -> Vec<(u64, String, bool, bool)> {
+        let maps = mappings_of(spec, &format!("{part}_vspace")).into_iter();
+        maps.map(|(at, cap)| {
+            let name = object(spec, cap.object).name.clone().unwrap();
+            (at, name, cap.rights.write, cap.cached)
+        })
+        .collect()
+    };
+    let [panel, guard, app, table] = chip_layout.pages;
+    let place = table + 3 * 2 * PAGE;
+    assert_eq!(
+        (abi::table::PULSES, abi::CHANNEL_STRIDE, place),
+        (3, 2 * PAGE, chip_layout.clocks[3])
+    );
+    for part in BRAIN_PARTS {
+        let mut was = maps(&chip, part);
+        if part == "table" {
+            let last = was.pop().unwrap();
+            assert_eq!(last, (place, "clock".into(), false, false));
+            was.push((place, "pulses".into(), true, false));
+            was.push((place + 2 * PAGE, "clock".into(), false, false));
+        }
+        assert_eq!(maps(&spec, part), was, "{part}");
+    }
+    assert_eq!(layout.pages, [panel, guard, app, table]);
+    let clocks = chip_layout.clocks;
+    assert_eq!(
+        layout.clocks,
+        [clocks[0], clocks[1], clocks[2], place + 2 * PAGE]
+    );
+    assert_eq!((layout.uart, layout.line), (chip_layout.uart, 0));
+
+    // The table part is told that it is the one that sets the pulses, and no other part is told
+    // anything new.
+    let told = |spec: &InputSpec, part: &str| {
+        let Object::Tcb(tcb) = named(spec, &format!("{part}_tcb_main")) else {
+            panic!()
+        };
+        let args = [abi::ARG_ROLE, abi::ARG_UART, abi::ARG_PAGE, abi::ARG_CLOCK];
+        args.map(|arg| tcb.extra.gprs[arg].0)
+    };
+    assert_eq!(abi::ROLE_TABLE_PULSES, 27);
+    assert_eq!(told(&spec, "table"), [27, 0, table, place + 2 * PAGE]);
+    assert_eq!(told(&chip, "table"), [21, 0, table, place]);
+    for part in ["panel", "guard", "app"] {
+        assert_eq!(told(&spec, part), told(&chip, part), "{part}");
+    }
+    assert_eq!(spec.domain_schedule, chip.domain_schedule);
+    // Nothing else is new: the same objects by name, in their order, but the page.
+    let names = |spec: &InputSpec| -> Vec<Option<String>> {
+        let names = spec.objects.iter().map(|o| o.name.clone());
+        names
+            .filter(|name| name.as_deref() != Some("pulses"))
+            .collect()
+    };
+    assert_eq!(names(&spec), names(&chip));
+    assert_eq!(spec.objects.len(), chip.objects.len() + 1);
+
+    // Neither policy holds the other's description, nor this one's with the page another part's,
+    // only to be read, or at another device.
+    let under = |spec, policy| policy::check(spec, policy, &star64()).unwrap_err();
+    assert_eq!(under(&chip, &policy), "pulses: pulses names no object");
+    assert_eq!(under(&spec, &on_chip), "pulses: in no label");
+    let turned = |from: &str, to: &str| {
+        assert_eq!(
+            policy::BRAIN_PULSED_STAR64.matches(from).count(),
+            1,
+            "{from}"
+        );
+        let policy = policy::load(&policy::BRAIN_PULSED_STAR64.replace(from, to)).unwrap();
+        policy::check(&spec, &policy, &star64()).unwrap_err()
+    };
+    let table_s = "from = \"table\"\nto = \"pulses\"\nauth = [\"Read\", \"Write\"]";
+    assert_eq!(
+        turned(table_s, &table_s.replace("table", "app")),
+        "{\"in the policy, used by nothing\": [(\"app\", Write, \"pulses\"), \
+         (\"app\", Read, \"pulses\")], \"not in the policy\": [(\"table\", Write, \
+         \"pulses\"), (\"table\", Read, \"pulses\")]}"
+    );
+    assert_eq!(
+        turned(table_s, &table_s.replace(", \"Write\"", "")),
+        "{\"not in the policy\": [(\"table\", Write, \"pulses\")]}"
+    );
+    assert_eq!(
+        turned("/soc/pwm@120d0000", "/soc/clock-controller"),
+        "pulses: at 0x120d0000..0x120d1000, outside RAM and the devices pulses names"
+    );
+
+    // No other description of the brain gives the role, or has the page: not the board's or
+    // QEMU's, whatever its app, neither of the line's, and not the one whose guard feeds the
+    // watchdog.
+    let mut others = other_brains(&sizes);
+    others.push(brain_watched(&image(), &sizes, &STAR64).unwrap().0);
+    assert!(others.len() >= 7);
+    for other in &others {
+        let roles = roles_of(other);
+        assert!(!roles.is_empty() && !roles.contains(&27));
+        let named_so = |o: &NamedObject<Data>| o.name.as_deref() == Some("pulses");
+        assert!(!other.objects.iter().any(named_so));
     }
 }

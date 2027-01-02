@@ -1,0 +1,11 @@
+[package]
+name = "tentzhen-jh7110-watchdog"
+version = "0.0.0"
+description = "The JH7110's watchdog, the VisionFive 2's chip, started and fed by one partition"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+# Nothing: it goes into a partition on seL4, with no standard library.
+[dependencies]

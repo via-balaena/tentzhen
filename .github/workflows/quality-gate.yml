@@ -75,9 +75,10 @@ jobs:
               # partitions run, the simulated well (crates/well), which the build tool plays as the
               # guard's controller, and the brain's parts with the pretend massage table
               # (firmware/menu, dock, pages, touch, masseur, massage, massage-parts), which the
-              # brain's partitions run, and what the line adapter and the controller's trial say
-              # (firmware/line-adapter, controller-trial, and the controller it tries), which the
-              # build tool reads; their manifests take their edition from the root
+              # brain's partitions run, and what the line adapter, the controller's trial and the
+              # pulse meter say (firmware/line-adapter, controller-trial, the controller it tries,
+              # and pulse-meter), which the build tool reads; their manifests take their edition
+              # from the root
               # Cargo.toml; Cargo reads a .cargo folder in each folder above it, and
               # .gitattributes changes the bytes git checks out. That they read nothing else in
               # the repo is `unknown`.
@@ -87,6 +88,7 @@ jobs:
                   firmware/pages/* | firmware/touch/* | firmware/masseur/* | \
                   firmware/massage/* | firmware/massage-parts/* | firmware/line-adapter/* | \
                   firmware/controller/* | firmware/controller-trial/* | \
+                  firmware/pulse-meter/* | \
                   Cargo.toml | \
                   .github/* | .cargo/* | .gitattributes) qemu=true ;;
               esac

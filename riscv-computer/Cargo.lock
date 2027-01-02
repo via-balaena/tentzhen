@@ -646,7 +646,9 @@ version = "0.0.0"
 dependencies = [
  "sel4",
  "tentzhen-goldfish-rtc",
+ "tentzhen-jh7110-pulses",
  "tentzhen-jh7110-timer",
+ "tentzhen-jh7110-watchdog",
  "tentzhen-massage",
  "tentzhen-menu",
  "tentzhen-ninep",
@@ -699,7 +701,15 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-jh7110-pulses"
+version = "0.0.0"
+
+[[package]]
 name = "tentzhen-jh7110-timer"
+version = "0.0.0"
+
+[[package]]
+name = "tentzhen-jh7110-watchdog"
 version = "0.0.0"
 
 [[package]]
@@ -765,6 +775,10 @@ dependencies = [
 
 [[package]]
 name = "tentzhen-partition-abi"
+version = "0.0.0"
+
+[[package]]
+name = "tentzhen-pulse-meter"
 version = "0.0.0"
 
 [[package]]
@@ -951,7 +965,9 @@ dependencies = [
  "tentzhen-controller",
  "tentzhen-controller-trial",
  "tentzhen-dock",
+ "tentzhen-jh7110-pulses",
  "tentzhen-jh7110-timer",
+ "tentzhen-jh7110-watchdog",
  "tentzhen-line-adapter",
  "tentzhen-massage",
  "tentzhen-menu",
@@ -959,6 +975,7 @@ dependencies = [
  "tentzhen-ns16550",
  "tentzhen-pages",
  "tentzhen-partition-abi",
+ "tentzhen-pulse-meter",
  "tentzhen-pump-guard",
  "tentzhen-system",
  "tentzhen-turns",

@@ -26,6 +26,8 @@ fn main() -> ExitCode {
         Some("brain-reached") => System::BrainReached,
         Some("brain-line") => System::BrainOnALine,
         Some("brain-line-stands") => System::BrainOnALineStands,
+        Some("brain-watched") => System::BrainWatched,
+        Some("brain-pulsed") => System::BrainPulsed,
         Some(_) => {
             eprintln!("{USAGE}");
             return ExitCode::FAILURE;
@@ -208,6 +210,66 @@ fn main() -> ExitCode {
                 return ExitCode::FAILURE;
             }
         },
+        "board-pulses" => match (args.next(), args.next()) {
+            (Some(board), Some(meter)) => {
+                let [board, meter] = [&board, &meter].map(std::path::Path::new);
+                xtask::pulses::board(board, meter).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
+        "board-stop" => match (args.next(), args.next()) {
+            (Some(board), Some(meter)) => {
+                let [board, meter] = [&board, &meter].map(std::path::Path::new);
+                xtask::stop::board(board, meter).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
+        "board-watched" => match (args.next(), args.next()) {
+            (Some(board), Some(meter)) => {
+                let [board, meter] = [&board, &meter].map(std::path::Path::new);
+                xtask::watched::board(board, meter).map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
+        "board-pulsed" | "board-counted" => match (args.next(), args.next()) {
+            (Some(board), Some(meter)) => {
+                let [board, meter] = [&board, &meter].map(std::path::Path::new);
+                let found = match command.as_str() {
+                    "board-pulsed" => xtask::pulsed::board(board, meter),
+                    _ => xtask::pulsed::counted(board, meter),
+                };
+                found.map(|lines| print(&lines))
+            }
+            _ => {
+                eprintln!("{USAGE}");
+                return ExitCode::FAILURE;
+            }
+        },
+        "pulse-watch" | "pin-watch" => {
+            match (args.next(), args.next().map(|seconds| seconds.parse())) {
+                (Some(meter), Some(Ok(seconds))) => {
+                    let meter = std::path::Path::new(&meter);
+                    let seen = match command.as_str() {
+                        "pulse-watch" => xtask::pulses::watch(meter, seconds),
+                        _ => xtask::pin::watch(meter, seconds),
+                    };
+                    seen.map(|lines| print(&lines))
+                }
+                _ => {
+                    eprintln!("{USAGE}");
+                    return ExitCode::FAILURE;
+                }
+            }
+        }
         "board-brain" => match args.next() {
             Some(port) => {
                 xtask::brain::board(std::path::Path::new(&port)).map(|seen| print(&seen.lines()))

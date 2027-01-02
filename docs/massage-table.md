@@ -498,15 +498,33 @@ program from outside:
 - **The ROM has a loader for this:** "a minimal interface for bootstrapping a flashless RP2350 from
   a simple host, such as another microcontroller", on two of the flash's pins at 1 Mbaud (5.8). A
   Pico 2 W doesn't bring those pins out (its datasheet, 2.1 and 3.2), and its flash is soldered on.
-  So that loader needs another board with this chip, and no flash on it. Which is `unknown`, and was
-  not searched for. The other ways into a Pico 2 W's memory, USB as on the bench and its debug port
-  (its datasheet, chapter 1), were not weighed for the table.
-- **That loader's speed is one the brain's port doesn't make.** It is "fixed at 1 Mbaud", and the
-  host has to be within 3% of it (5.8, 5.8.1). The brain's second port makes 1,500,000 and 750,000
-  baud and misses the speeds between (`machine-dock.md`, "Open"). The datasheet's way round is a
-  slower crystal on the controller's board, with the speed scaled to it (5.8.1): 9 MHz for 750,000
-  (computed). Not planned. And the loader has no check of what arrived but to read it back (5.8.2,
-  5.8.3).
+  So that loader needs another board with this chip, and no flash on it. One is sold by a small
+  maker, 8086 Consultancy, through Lectronz (found 2027-01-02 in one search; not bought, and what is
+  on it is known here from its listing alone, which is not kept). The same maker has a library that
+  loads "a flashless RP235x" by this loader (`8086net/CircuitPython_UARTboot`, its README). And one
+  RP2350 has loaded another this way down ten metres of RS-485, with a start that takes "a second or
+  so" (Hackaday, "Exploring The RP2350's UART-Bootloader", 2025-05-11, on Thomas Pfister's account,
+  which was not read here). The other ways into a Pico 2 W's memory, USB as on the bench and its
+  debug port (its datasheet, chapter 1), were not weighed for the table.
+- **That loader's speed is one the brain's second port doesn't make. Three other ports of its chip
+  may.** It is "fixed at 1 Mbaud", and the host has to be within 3% of it (5.8, 5.8.1). The brain's
+  second port makes 1,500,000 and 750,000 baud and misses the speeds between (`machine-dock.md`,
+  "Open"), with its own whole-number divider; whether it has a finer one was not read. Ports 3, 4
+  and 5 each have a divider before them that it lacks, counted in 256ths, of half a PLL's clock
+  (JH7110 manual, preliminary V2, tables 5, 149, 153, 155 and 157; its datasheet, 2.9.2: "Use the
+  fraction in SYSTOP_CRG"; that the low eight bits are the fraction is a comment in its maker's
+  Linux driver, `clk-starfive-jh7110-gen.c` at 6d6aee0, and U-Boot v2026.10's driver takes the eight
+  above them as the whole part; read 2027-01-02). By U-Boot v2026.10's tree for boards with this
+  chip (`jh7110-common.dtsi`) that PLL is PLL2, which its table has at 1,188 or at 1,228.8 MHz. At
+  the first a division by 12.375 gives 48 MHz, of which the port's own divider makes 1,000,000 baud
+  at 3, and the 1,500,000 of today's line at 2. At the second both come out 0.006% low (computed).
+  The chip's pin switch has these ports' signals beside the second port's, so the header's pins in
+  use today can carry them. Ports 4 and 5 have the two signals that hold a sender back, and port 3
+  doesn't (Linux v6.18, `jh7110-pinfunc.h`). None of it was tried: those ports were not switched on,
+  and which speed PLL2 has on the board was not read. The RP2350 datasheet's way round is a slower
+  crystal on the controller's board, with the speed scaled to it (5.8.1): 9 MHz for 750,000
+  (computed). Neither is planned. And the loader has no check of what arrived but to read it back
+  (5.8.2, 5.8.3).
 - **On the bench it is done by hand today:** a person holds the Pico's button, its ROM clears the
   memory and takes the program from the Mac over USB, and the flash isn't started
   (`machine-dock.md`, "The trial of the Pico alone"). So the Pico 2 W stays the board to develop on.
@@ -559,10 +577,52 @@ program from outside:
   bench's trial program has the ROM start it again from the memory after each reset
   (`machine-dock.md`, "The trial of the Pico alone"): whether a controller on the table may do that,
   against the rule above, is not decided.
-- **Whether the ROM's loader can share a wire** is `unknown`: it has no names, every chip is to
-  answer each command with an echo (5.8.2), and five would answer at once. How a controller with
-  nothing kept in it learns its name is not planned either. Pins tied high or low on its board would
-  do.
+- **The ROM's loader has no names, so only one controller may be in it at a time.** Every chip is to
+  answer each command with an echo (5.8.2), and five would answer at once. A chip held in reset by
+  its RUN pin drives neither of the loader's two pins, which are pulled up (9.3). So the brain could
+  hold all but one there and load them in turn, which takes a way to each one's RUN pin. Whether
+  that works is `unknown` and was not tried, as is that a controller already running stays quiet
+  through the bytes meant for the next one's loader. How a controller with nothing kept in it learns
+  its name is not planned either. Pins tied high or low on its board would do.
+- **The brain's end of that loader is written, and so is a stand-in for the loader. Neither has met
+  the ROM.** The routine (`firmware/loader`) waits for the loader's word, knocks, writes the program
+  32 bytes at a time, reads all of it back, and only then has it started. An answer it did not
+  expect ends the load (`tested`, on a computer: the tests of `tentzhen-loader`, among them
+  `the_bytes_on_the_wire_are_the_datasheets`, whose bytes were written out by hand from 5.8.2 and
+  5.8.3, and `an_answer_that_is_another_byte_ends_it_wherever_it_comes`). Its far end in those tests
+  is the stand-in, written from the same reading of the datasheet: what was misread is wrong in
+  both, and no test here can find it. Its three waits are chosen, not measured: half a second for
+  the loader's word, 20 ms for an answer, a quarter of a second of quiet after the start. Nothing on
+  the brain runs it yet. The program that is to drive one of the brain's ports with it is not
+  written.
+- **Those tests can't tell two loaders from one.** Two that are let out of reset in the same moment
+  take the same program and answer with the same bytes, which on the tests' wire is what one says
+  (`two_that_wake_together_are_not_told_from_one`). One that wakes in the middle of another's load
+  is noticed, except where its word falls on zeros being read back. Then the load ends well, and the
+  second is left a loader with nothing in it (`one_that_wakes_in_the_middle_of_a_load_ends_it`,
+  `one_that_wakes_unheard_is_left_with_nothing_in_it`). So that only one is awake has to be held by
+  the reset lines, below the routine. On the tests' wire a low from either of two senders is what
+  the wire carries. What two of the chip's pins give when they drive one wire against each other was
+  not modelled, and is `unknown`.
+- **A stand-in on the Pico 2 W we have, for the brain's half.** `pico/loader-stand-in` lies at the
+  top of the chip's memory, takes what it is sent from the memory's first byte as the ROM's loader
+  does, and has the ROM start it. It is built, and has run on no chip: that it starts, that it keeps
+  up at 1,000,000 baud, and that the ROM then starts what it took in are `unknown`. It differs from
+  the datasheet's loader in three things, each on purpose. It has 448 kB of room, not 520. It starts
+  the chip again only if what it took in has a block begun and ended, because a ROM that finds no
+  program in the memory goes on to the next place it starts from (5.8.3), which on a Pico 2 W is its
+  flash (`only_what_has_a_block_begun_and_ended_is_started`). Its look is less than the ROM's own,
+  so a program that the ROM refuses would still end in the flash's. And it gives the ROM its room
+  alone to look through, since the ROM looks through all it is given and the stand-in has a block of
+  its own (5.1.5.1; `the_words_for_the_start_are_the_datasheets`). Its radio is off first, and its
+  text is held whole (`the_loader_stand_in_has_no_radio_in_it`). Run with the brain, it would show
+  the brain's half: that one of its ports makes the speed, and that the routine gets a program down
+  a wire. The ROM's own loader it can't show. That takes the board with no flash.
+- **What there is already for the host's end.** One RP2350 that loads another by this loader is
+  among the chip maker's examples in C (`raspberrypi/pico-examples`, its README: `uart_boot`, "A
+  bootloader which boots a separate RP2350 using the UART boot interface"), and the board's maker
+  has theirs in CircuitPython (above). No Rust crate for it was found (one search, 2027-01-02).
+  Neither was read beyond its README, and no code of theirs is here.
 
 **What this doesn't stop** is a brain gone wrong that loads something bad today. The ROM can check
 a signature, but not for the cores that this plan's programs run on: it "does not implement secure
@@ -605,6 +665,795 @@ of five takes on the line is not computed. Whether five listeners on one wire ho
 1,500,000 baud across a table is `unknown` and has to be measured: Modbus allows 32 devices on a
 line without a repeater, with line drivers that a Pico doesn't have, and the speeds its guide
 requires are 9,600 and 19,200 (the same guide, 3.2 and 3.4.1).
+
+## Pulses from the brain's own chip
+
+**Measured once on the boards, 2027-01-02 (record `2027-01-02-vf2-pico2w-pulses`): the chip's own
+pulses came as evenly beside a running brain as without one, to the meter's microsecond.** Jon, that
+day, of a table with no controllers between the brain and its motors: "trying to take away areas
+where things could hide/make the schematic more pure"; and then: "let's settle the motors with one
+measurement of pulse timing from the brain."
+
+Each controller above is a program that nothing proves, with a memory of its own. Without them the
+brain's own pins would be on the motors' drivers. No such table is planned here. One question comes
+before any of it. A driver of the kind that takes a pulse for each step of its motor moves the motor
+as evenly as the pulses come, and none is chosen. Can the brain make them come evenly?
+
+**Not from a program of the brain's.** Its parts take turns. The panel and the guard each run for
+one of the kernel's ticks and wait five; the app and the table run two and wait four
+(`riscv-computer/system/brain-star64-policy.toml`). A tick is 2 ms (`TICK`,
+`riscv-computer/system/src/lib.rs`). So a round is 12 ms, and the guard is stopped for 10 of them. A
+part that made the pulses itself would make none while it waits. That the board keeps such turns, to
+within 6 microseconds, is `measured` for step 3's schedule (record
+`2026-12-27-vf2-step3-turns-on-the-board`), and for the brain's it is not.
+
+**From a block of the chip that makes them by itself.** The chip has eight pulse outputs with a
+32-bit count (JH7110 datasheet, V1.63, 2.9.10). Its maker's Linux driver sets one with two numbers:
+a pulse's length in counts of a clock, and that length less the time the pin is to be high
+(`pwm-starfive-ptc.c`, at 6d6aee0 of the maker's branch `JH7110_VisionFive2_devel`; nothing is taken
+from it but where the registers are and what their bits are). By that arithmetic the pin is low up
+to the first number and high from there to the second, where the count begins again. The block's own
+paper was not read. Once it is set, no program is in the way. Where the block is in the chip's
+memory is from Linux v6.18 (`jh7110.dtsi`, `pwm@120d0000`, a node that is marked disabled there);
+its clock's switch and its reset are from the chip's manual (preliminary V2, tables 122, 194 and
+198); and the number that puts its first output on a pin is from Linux v6.18 (`jh7110-pinfunc.h`).
+All were read 2027-01-02. Four things no paper that was read could settle: how fast its clock is on
+this board, whether a pulse takes the count that was written or one more, what the pin does while
+the rate is changed, and whether the block is as those papers say at all.
+
+**The measurement** is `cargo xtask board-pulses` (`riscv-computer/xtask/src/pulses.rs`), with
+U-Boot at its prompt and no seL4. It switches the block on, puts its first output on pin 35 of the
+header, and has a meter time the pulses: at four rates, the slowest a fiftieth of the fastest; then
+ten times while the same rate is written again as the maker's driver writes one, which begins the
+count again; then ten times while the second number alone is moved up and back down, with the count
+left running. It leaves the pulses on. Then the brain is started from the same prompt as before
+(`board-brain`), and `cargo xtask pulse-watch` takes the meter's reports while the brain's parts
+take their turns. That second run is the one that answers the question: the pulses are to come as
+evenly beside a running brain as without one.
+
+It writes nothing unless the block is held in reset, the pin is not in use, and the meter reads its
+pin high and still. If anything goes wrong after that it puts every word back. Both are `tested`
+against a pretend board (`nothing_is_written_where_a_run_is_not_to_begin`,
+`what_goes_wrong_after_the_first_write_has_every_word_put_back`). That board's block does what the
+paragraph above says, so it and the tool are from one reading, and what was misread is wrong in
+both.
+
+**What it found,** in one run on 2027-01-02 (`measured`, record `2027-01-02-vf2-pico2w-pulses`;
+every time is by the Pico's own count of microseconds):
+
+- The block's words are where the papers have them: they read back as they were written, and pulses
+  came at each of the four rates. Its clock is 49,499,111 Hz by the meter's crystal, and a pulse
+  takes one count more than the number written.
+- At one rate, every time from a pulse to the next was within two microseconds of the rest: 1010 to
+  1011 µs, 201 to 203, 50 to 51, and 20 to 21.
+- Written again as the maker's driver writes a rate, which sets the count to 0, a time of up to 101
+  µs came where the rest were 50 to 51. With the second number alone moved and the count left
+  running, every time was from 50 to 53 µs, which are the two rates' own, and no stretch was without
+  pulses. That was so in four more runs of the measurement that day, and not in a sixth: there the
+  pulses ended at the second move, back down to 2,500, and did not come again through the eight
+  moves that were left, 17 reports, until the tool set the rate anew with the block standing still
+  (`measured`, record `2027-01-02-vf2-pico2w-pin-from-reset`, `moved`; lab log 198). Why is
+  `unknown`: the count was not read while they were gone. So a rate is not to be changed by moving
+  the second number down with the count left running. The brain's driver does not: it writes both
+  numbers with the block standing still (`a_rate_is_begun_with_the_block_standing_still`, in
+  `riscv-computer/jh7110-pulses`).
+- Beside the brain, from before it was started until after its massage had gone to its end, 313
+  reports one after another held 4,924,480 times, each 50 to 51 µs: as in the 250 reports taken
+  while U-Boot took the image in. None was 4 µs from the first of its report, and no stretch was
+  without pulses.
+
+So the pulses came as evenly beside a running brain as without one, to the meter's microsecond, in
+what the meter saw: its times add up to 99.3 % of the watch, and the rest fell between two
+stretches. It is one run, on one board, at one rate beside the brain.
+
+**The meter** is the Pico 2 W, with the wire from pin 35 on its GP5, where the line's trials had it
+(`machine-dock.md`, "A Pico 2 W as the adapter"), and a ground. Its program only listens: it drives
+no pin but the radio's switch, which it holds low (`pico/pulse-meter`;
+`the_pulse_meter_has_no_radio_in_it`). So no wire can join two pins that both drive. It takes the
+time from one rise of the pin to the next by the chip's count of microseconds, in stretches of 8 ms,
+and every hundred stretches tells how many it took, the least, the most and the sum
+(`firmware/pulse-meter`, `tested` on a made-up pin: `a_steady_train_is_told_as_it_is`,
+`one_long_time_among_many_is_found`). It ran on the Pico 2 W for that one run, as it then was: the
+record has its program's sha256. Since then it has been given a count of every rise as well (step 3,
+below), and as it is now it ran on the Pico once more (record `2027-01-02-vf2-pico2w-counted`).
+
+**What it can't show:**
+
+- A time is right to a microsecond and to how long the meter takes to look at its pin once, which is
+  not measured. What comes between two stretches is not timed
+  (`what_falls_between_two_stretches_is_not_timed`), and in that run it was not seen at all: the
+  pulses were not counted, and one that went missing there was missed.
+- The meter's clock is its own crystal, which nothing here holds to a better one. The rate it finds
+  for the block's clock is by that crystal.
+- How long the pin is high in a pulse. The meter times from one rise to the next.
+- A part of the brain setting the rate. That takes a partition that holds the block's page: step 2,
+  below. It could set the rate in its own turn only: once in a round of 12 ms at the most.
+- How many pulses went out. A motor that is moved by counting its steps needs that, and nothing in
+  that run read it back: step 3, below.
+- The rest of a table with no controllers: what the brain's pins do on a motor's driver before the
+  brain has started, a wire for each motor through the plug, a reader for the sensors that give a
+  voltage (a search of the chip's datasheet for a converter that reads one on a pin found none), and
+  letting go in order once the brain is pulled out ("Letting go"). What of these is being tried is
+  in the steps below. The controllers above stay the plan until Jon says otherwise.
+
+**What already exists.** For the block, Linux's driver above. None in Rust was looked for: the tool
+has U-Boot write the block's four words. For the meter, a logic analyser is the usual tool, and a
+Pico can be made one: sigrok-pico, for the Pico's first chip, and a fork of it for this one that
+calls itself work in progress (one search, 2027-01-02; neither was opened). Not used here: each of
+the Pico's programs in this repo holds the radio's switch low from its first act and is held whole
+by a test, and a program that is fetched is neither.
+
+## A table with no controllers, step by step
+
+**Begun 2027-01-02. Steps 1 to 4 are written, and `tested` on a pretend board and a made-up pin.
+Five trials ran on the boards that day, once each (`measured`). In step 3's the brain's count of its
+pulses was the meter's (record `2027-01-02-vf2-pico2w-counted`). In the first half of step 1's the
+chip's watchdog, fed no more from U-Boot's prompt, ended the pulses 7.98 to 8.04 s after the last
+feed (record `2027-01-02-vf2-pico2w-watchdog-stop`). In the second half the brain's guard fed it on
+seL4, and the pulses ended 96 to 119 ms after the key at which that guard stops (record
+`2027-01-02-vf2-pico2w-watchdog-guard`). In step 2's a part of the brain, on the kernel that does
+not print, took the pulses through its four rates from one key to the other (record
+`2027-01-02-vf2-pico2w-rates`). In step 4's the pin did not rise from a press of the board's reset
+until a brain had run, and read high (record `2027-01-02-vf2-pico2w-pin-from-reset`).** Jon, that
+day, once the pulses had been measured: "can we figure all of these out in one arc?"; and then:
+"let's start now and everything can just be in one big pr".
+
+The controllers above stay the plan until Jon says otherwise. These steps find out what a table
+without them would rest on, one measurement at a time, so that the choice is made on what was seen.
+The pulse measurement left open what such a table needs besides even pulses ("What it can't show",
+above). Four of those can be tried with what is on the bench now: the VisionFive 2, the Pico 2 W as
+the meter, and the wire from pin 35. Two need a part that is not on it. A wire for each motor
+through the plug is a matter of the plug, and is not a step here.
+
+| step | what is to be shown | with what | where it stands |
+|---|---|---|---|
+| 1 | The pulses end when the brain's guard runs no more | the chip's own watchdog, which the guard feeds | both halves are written and `tested` on a pretend board: the trial at U-Boot's prompt, and the guard's own feeding on seL4. Each ran on the boards once (`measured`). Fed no more from U-Boot's prompt, the watchdog ended the pulses 7.98 to 8.04 s after the last feed (record `2027-01-02-vf2-pico2w-watchdog-stop`). Fed by the brain's guard on seL4, the pulses went on, and ended 96 to 119 ms after the key at which that guard stops (record `2027-01-02-vf2-pico2w-watchdog-guard`). Each time the chip started again in its boot ROM |
+| 2 | A part of the brain sets the pulses' rate | a partition that holds the pulse block's page | written and `tested` on a pretend board: the driver, the system, and its trial. Its own trial ran on the boards once, on the kernel that does not print: the pulses stood still until the key that begins a run, went through the four rates in their order, and ended at the key that stops it (`measured`, record `2027-01-02-vf2-pico2w-rates`). Its steps ran once before that on the kernel that prints, within step 3's trial (record `2027-01-02-vf2-pico2w-counted`) |
+| 3 | The brain knows how many pulses went out | the block's own count, read by that part, against a meter that counts every pulse | written and `tested`: the meter counts every rise, on a made-up pin; the table part counts its own pulses, against a model of the block; and the trial holds the one count to the other, on a pretend board. Run on the boards once: the table part told 264,635 pulses and the meter's chip counted 264,635 (`measured`, record `2027-01-02-vf2-pico2w-counted`), on the kernel that prints |
+| 4 | What pin 35 does from the board's reset until the brain runs | the meter | written and `tested` on a pretend board: a tool that tells what the pin did, report by report. Its run was made on the boards once (`measured`, record `2027-01-02-vf2-pico2w-pin-from-reset`): from a press of the reset, through the firmware's load and a brain's start and sitting, the pin did not rise, and read high. Pulses that were on at the press ended at it, with some of their last times cut short. At a second press, with no pulses on, the pin did not rise either. From the boot ROM's asking to U-Boot's prompt it did not rise in five runs (that record and records `2027-01-02-vf2-pico2w-counted`, `2027-01-02-vf2-pico2w-watchdog-stop`, `2027-01-02-vf2-pico2w-watchdog-guard` and `2027-01-02-vf2-pico2w-rates`). Once the chip had started again by its watchdog, in step 1's trial, the pin read high and did not rise |
+| later | The pulses end when the brain is pulled out of the dock | a part on the table | not chosen |
+| later | A sensor's voltage is read | a converter chip on a bus of the brain's | not chosen |
+
+**Step 1: the stop.** The chip's pulses go on whatever its programs do. That is what makes them
+even, and it is also what is wrong with them: a brain that hangs leaves them coming. With
+controllers on the table, each is to let go by itself when the guard falls silent ("On the table:
+its controllers"). With none, something in the brain's own chip has to end the pulses when the guard
+runs no more.
+
+The chip has a watchdog: a count that goes down, which a program begins again in time, and which
+starts the whole chip again if no program does. What was read of it, 2027-01-02:
+
+- Where it is, 0x13070000: Linux v6.18, `jh7110.dtsi`, `watchdog@13070000`.
+- Its words, their bits, its key, and the order they are written in to start it, to feed it and to
+  stop it: Linux v6.18's `drivers/watchdog/starfive-wdt.c` and U-Boot v2026.10's
+  `drivers/watchdog/starfive_wdt.c`, which agree. Nothing is taken from them but those. Both say
+  that it takes its count twice over to start the chip again (`double_timeout`). By how Linux's
+  driver works out the time that is left (`starfive_wdt_get_timeleft`), the first time it has
+  counted to nothing it begins again, and the second time it starts the chip again, if its control
+  is set to.
+- Its two clocks' switches, 0x130201e8 and 0x130201ec, and its two resets, bits 13 and 14 of the
+  word at 0x13020304: the chip's manual, preliminary V2, tables 123, 124, 194 and 198.
+- How fast it counts: with the board's oscillator, by Linux v6.18's `clk-starfive-jh7110-sys.c`, and
+  that is 24 MHz by the board's device tree (`jh7110-common.dtsi`). So a count of 96,000,000 is four
+  seconds, and eight until the chip starts again.
+- What U-Boot does with it on this board: its driver switches the two clocks on and releases the two
+  resets when it is made ready, which U-Boot does for every watchdog as it starts (`initr_watchdog`
+  in `drivers/watchdog/wdt-uclass.c`, and `starfive_wdt_probe`, both at v2026.10). By that file it
+  starts a watchdog only where it is built to or the device tree asks, and it feeds only one that it
+  started itself. U-Boot's own words as it starts on this board are "Not starting
+  watchdog@13070000", in this lab's recordings of it, which are not in the repo. That the two resets
+  are released under this firmware is `measured` (records `2026-12-26-vf2-guard1-timer-in-reset` and
+  `2027-01-02-vf2-pico2w-pulses`: the word read 1fff9fff). The clocks were not read.
+- Not read: the watchdog's own paper. Not known from any paper that was read: what the chip's start
+  by its watchdog does to the block that makes the pulses and to the pin, and what the board does
+  after it. What one run showed of that is below.
+
+**The trial** is `cargo xtask board-stop` (`riscv-computer/xtask/src/stop.rs`), with U-Boot at its
+prompt, no seL4, and the pulses on as `board-pulses` leaves them. It loads and starts nothing. It
+does four things, in about a minute:
+
+1. It takes the count's rate. The watchdog counts from the most there is, not set to start the chip
+   again, and its count is read twice, three seconds apart by this computer's clock. Then it is
+   stopped. If the rate is not the papers' within a tenth, the trial ends there: a watchdog whose
+   rate is not known is not set to start the chip again.
+2. It starts the watchdog as the maker's drivers start it, with four seconds to count and set to
+   start the chip again.
+3. It feeds it once in each of thirty reports of the meter's, 24 seconds, which is three times what
+   the papers give an unfed one. Each report is to have pulses in every stretch.
+4. It feeds it once more, and no more. The meter tells when the pulses ended, and what its pin read
+   in the three reports after. The board's own line tells whether the chip's boot ROM asks for a
+   program, as it does after a reset.
+
+When the pulses ended is given as a least and a most after the last feed. The meter begins its
+reports again once that feed is done, so the stretches that it counts are all after the feed, and
+each is no shorter than its program makes it: that gives the least. The most is by this computer's
+clock, from before that feed was begun until the report with the first stretch without pulses was
+got. The trial says whether the two hold the time that the papers give, which is the count twice
+over at the rate that was found.
+
+It writes nothing unless steady pulses come to the meter, and none of the watchdog's words if the
+watchdog is on already. If anything goes wrong while U-Boot still answers, it stops the watchdog and
+puts back every word that it changed; if U-Boot answers no more, it says so, and says what the
+board's line gave. A chip that has started again has lost what was loaded into it, so the firmware
+is loaded again before anything else is asked of the board.
+
+All of that is `tested` against the pretend board of the pulse measurement, which now has a watchdog
+(`riscv-computer/xtask/src/tests/stop.rs`; among them
+`a_watchdog_that_is_fed_lets_the_pulses_go_on_and_one_that_is_not_ends_them`,
+`a_count_at_another_rate_is_not_set_to_start_the_chip_again`,
+`a_rate_is_within_a_tenth_of_the_papers_to_the_count`,
+`a_watchdog_that_counts_once_over_is_told_apart` and
+`pulses_that_end_with_u_boot_still_there_are_said`). That watchdog does what the two drivers say, so
+it and the tool are from one reading, and what was misread is wrong in both. The pretend's time goes
+faster than the tool's, so it waits for the tool where the tool's turn is; the boards do not. It
+keeps its own record of when the tool looked at its clock, of when each word was written and of when
+the meter told each line, and the tests hold the rate that the tool found, how far apart its feeds
+were, and its least and most to that record, to the number.
+
+**What the boards showed,** in one run on 2027-01-02 (`measured`, record
+`2027-01-02-vf2-pico2w-watchdog-stop`; lab log 166 to 172):
+
+- **The count's rate.** The watchdog's count went down 23,903,085 to 24,090,445 a second by the
+  Mac's clock. The papers give 24,000,000.
+- **Fed, the pulses went on.** With four seconds to count and a feed in each of thirty reports, 24 s
+  in all, every stretch had pulses, each 50 to 51 µs apart.
+- **Fed no more, they ended** 7.98 to 8.04 s after the last feed. The count twice over takes 7.97 to
+  8.03 s at the rate that was found.
+- **The chip started again.** The board's line gave the boot ROM's own first line, and then its
+  asking for a program.
+- **The pin after that** did not rise, in the 3 reports that the trial takes and in 12 more, and
+  read high at the end of each. Whether it was driven high or let go is not told: the meter pulls
+  its pin up.
+
+That is one run, with the build tool feeding from U-Boot's prompt, and eight seconds from the last
+feed to the stop.
+
+**What the trial can't show:**
+
+- That the guard feeds the watchdog. Here the build tool does, by typing at U-Boot. The second half,
+  below, has the guard do it.
+- That the pulses end soon enough. Eight seconds is what this trial counts, so that a feed that is
+  typed at U-Boot a line at a time is never late. What the guard gives it is a tenth of a second,
+  below.
+- A brain that is pulled out of the dock. The watchdog is in the brain, and goes with it. What the
+  table's end of the wire does then is the first of the two later steps.
+- A chip that is not started again by its watchdog at all, for a reason the trial does not make: it
+  says so if it sees it, and says no more.
+- Anything of the meter's that the pulse measurement could not show, above.
+
+**The second half: the guard feeds it.** Written 2027-01-02, and `tested` on the pretend board. It
+ran on the boards once, that day ("What the boards showed of the guard", below).
+
+- **The driver** is `riscv-computer/jh7110-watchdog`. It starts the watchdog and feeds it, with the
+  words that the maker's drivers write, in their order. It reads the watchdog's control and writes
+  four of its words, and no other, and it has nothing that stops a watchdog. It is `tested` against
+  a model written from the same reading (`starting_stops_it_sets_it_and_has_it_count_last`,
+  `feeding_clears_it_and_gives_it_its_count_once_more`,
+  `a_watchdog_that_is_not_fed_starts_the_chip_again_at_twice_its_count`, in that crate).
+- **The system** is `brain-watched`: the brain with its pretend table beside it, for the board
+  alone. Its guard maps the watchdog's first page besides, and no other part does. Its policy is the
+  board's, word for word, and after it that page, which the guard alone may read and write
+  (`riscv-computer/system/brain-watched-star64-policy.toml`;
+  `the_watched_brain_is_the_board_s_with_the_watchdog_s_page_for_the_guard_alone`). A part that may
+  write the watchdog may end every other part's run, and may keep the chip from being started again.
+  Here that part is the guard, which every run rests on already.
+- **What the guard does with it** (`riscv-computer/brain/src/main.rs`): it starts the watchdog with
+  50 ms to count, feeds it at once, and feeds it at the end of each of its turns, which come once in
+  12 ms. Left unfed, the watchdog is then to start the chip again after 100 ms by its papers. That
+  is as long as the guard itself gives a panel whose count stands still. The two numbers are this
+  plan's, from no measurement, and Jon has not chosen them.
+- **For the trial alone**, that guard stops for good on purpose at the end of the turn in which a
+  run has begun (`falls`, in `firmware/menu/src/stands.rs`;
+  `a_guard_that_is_to_stop_for_good_stops_when_a_run_begins_and_not_before`). No other description
+  of the brain gives the role in which it does, and no brain for use is to have it.
+
+**Its trial** is `cargo xtask board-watched` (`riscv-computer/xtask/src/watched.rs`), with U-Boot at
+its prompt, the pulses on as `board-pulses` leaves them, and the image that `cargo xtask board
+brain-watched` built in the board's memory. It loads nothing:
+
+1. It types nothing unless steady pulses come to the meter.
+2. It has U-Boot look at the image and the timer, as for every brain, and then give the watchdog its
+   two clocks and release its two resets, since the guard's partition holds neither. It writes none
+   of the watchdog's own words. If the watchdog is on already, or is not reported out of reset,
+   every word is put back and nothing is started.
+3. It starts the image. By the brain's screen it has someone lie down on the pretend table, and says
+   that every tool is clean, so that the next key begins a run.
+4. It reads what the meter told meanwhile, and thirty reports more, 24 seconds, in which it does
+   nothing. None of them may have a stretch without pulses. The guard is feeding the watchdog all
+   that time.
+5. It sends the key that begins a run, at which this guard stops. The meter tells when the pulses
+   ended, as a least and a most after the key was sent, and what its pin read in the three reports
+   after. The board's line tells whether the chip's boot ROM asks for a program: it does if the
+   line ends with two `C` or more, since the brain's own screen can end with one.
+
+The trial says whether its least and most hold what the papers give, which is 90 to 162 ms after the
+key: the watchdog's 50 ms twice over, a tenth either way for its rate, and at the most 50 ms more
+for the key's way to the guard. A run whose pulses end before the key, go on after it, or end and
+come again is refused, and says which.
+
+All of that is `tested` on the pretend board (`riscv-computer/xtask/src/tests/watched.rs`:
+`the_guard_feeds_the_watchdog_and_the_pulses_end_once_it_has_stopped`,
+`nothing_is_started_with_no_pulses_another_image_or_a_watchdog_that_is_on_or_held`,
+`a_run_whose_pulses_end_early_or_go_on_or_come_again_is_refused`,
+`a_watchdog_that_bites_at_once_and_a_pin_that_reads_low_after_are_told_as_they_are` and
+`the_pulses_end_when_the_papers_say_if_90_to_162_ms_is_within_what_was_found`). On it the brain's
+own four parts take their turns, and the pretend guard feeds the pretend watchdog through the
+brain's own driver. What that guard does with the driver, and when it stops, is written there a
+second time, from a reading of the brain's program. The program itself is built for seL4 on both of
+the board's kernels, under its policy (`the_brain_is_built_for_the_board_under_the_board_s_policy`),
+and what its guard does in this role ran on the board once (below). As with the first half, the
+tests hold the tool's least and most to the pretend's own record, to the number.
+
+**What the boards showed of the guard,** in one run on 2027-01-02, with the brain on the verified
+kernel (`measured`, record `2027-01-02-vf2-pico2w-watchdog-guard`; lab log 175 to 183):
+
+- **The watchdog was as U-Boot leaves it.** Its two clocks read on, its two resets read released,
+  and it was not on. The tool wrote none of its words.
+- **With the guard feeding, the pulses went on**: while the image was started, and for 24 s more,
+  every stretch had pulses, each 50 to 51 µs apart.
+- **When the guard stopped, they ended** 96 to 119 ms after the key was sent. The papers give 90 to
+  162 ms.
+- **The chip started again.** The board's line ended with the boot ROM's own first line and its
+  asking for a program. After that the meter's pin did not rise, in 3 reports and 12 more, and read
+  high at the end of each.
+
+That is one run, and the guard stopped by the trial's own making.
+
+**What the second trial can't show:**
+
+- Which of two things happened when the pulses go on after the key: a guard that did not stop, or a
+  watchdog that started nothing again. It says that it was one of them.
+- How long the key takes to reach the guard. The 50 ms it is allowed is not measured.
+- The watchdog's rate. It is not taken here: the first trial takes it.
+- That a tenth of a second is soon enough for a table, or too soon for a brain whose guard is late
+  once. The number is this plan's.
+- A guard that goes on taking its turns and does wrong. The watchdog tells only that its turns have
+  ended, by whatever ends them: its own stop, a fault, or a kernel that runs it no more. The trial
+  makes the first of those alone.
+- What the pin does from the chip's start until a brain runs again, which is step 4, and a brain
+  that is pulled out of the dock.
+
+**What already exists.** For the watchdog, the two drivers above, in C. A search for one in Rust,
+for seL4 or for its driver framework gave Linux's driver and its patches, and no other (one search,
+2027-01-02; none of its results was opened). A watchdog in the path of a motor's pulses is an old
+idea: by the summaries of one search that day, there is a patent on a drive whose watchdog blocks
+the pulses while its processor runs on (US11502629), and there are motor drivers with a watchdog
+input of their own. None was opened, and none is said to be a chip's own watchdog ending that chip's
+own pulses. U-Boot has a `wdt` command, and this build has it. It is not used: the trial is to write
+the words that the guard will write.
+
+**Step 2: a part of the brain sets the rate.** Written 2027-01-02, and `tested` on the pretend
+board. Its own trial ran on the boards once, that day, on the kernel that does not print ("What the
+boards showed of the rates", below). Its steps ran once before that, within step 3's trial and on
+the kernel that prints ("What the boards showed", further below).
+
+- **The driver** is `riscv-computer/jh7110-pulses`. It writes the four words of the block's first
+  output, and reads one of them, the count (step 3). A rate is begun as the pulse measurement wrote
+  one from U-Boot's prompt, with the block standing still: the two numbers, the count to nothing,
+  and the control to run. Asked for the rate that is set, it does nothing: the same rate written
+  again while the block ran gave times of up to twice a pulse's (`measured`, record
+  `2027-01-02-vf2-pico2w-pulses`). Since step 3 it ends every pulse whole, which puts a gap where a
+  rate is changed ("The brain's half", below). It is `tested` against a model of the block, written
+  from the maker's driver, from what the measurement found, a pulse of one count more than the
+  number written, and from the file of the open design that is named below
+  (`a_rate_is_begun_with_the_block_standing_still`, `the_same_asked_again_does_nothing`,
+  `the_pin_goes_high_a_count_after_the_first_half_of_each_pulse`, in that crate).
+- **The system** is `brain-pulsed`: the brain with its pretend table beside it, for the board alone.
+  Its table part maps the pulse block's first page besides, and no other part does. Its policy is
+  the board's, word for word, and after it that page, which the table part alone may read and write
+  (`riscv-computer/system/brain-pulsed-star64-policy.toml`;
+  `the_pulsed_brain_is_the_board_s_with_the_pulse_block_s_page_for_the_table_part_alone`). A part
+  that may write the block may step whatever pin 35 is wired to, at any rate, whatever the guard
+  says. Here that part is the pretend table's, which stands where a machine's own controller would,
+  and is believed as one is. By where the maker's driver has them, the page holds the words of four
+  of the block's eight outputs, and the driver here writes the first's alone: nothing but that
+  driver keeps the part from the other three. What pins those are on under this firmware, if any,
+  was not looked at.
+- **What the table part does with it** (`riscv-computer/brain/src/main.rs`): it has the block stand
+  still before its first turn, and at the end of each turn sets it to what the run that is on, or
+  none, is to have (`pulses`, in `firmware/menu/src/stands.rs`;
+  `the_pulses_stand_still_with_no_run_on_and_go_through_four_rates_while_one_is`). With no run on
+  that is nothing. With one on it is four rates, of 50,000, 10,000, 2,500 and 1,000 counts to a
+  pulse, each for four seconds from when the run began, and round again. Those are the four that
+  were measured from U-Boot's prompt. The rates and the four seconds are this plan's, for the trial
+  alone: a rate jumps to the next with no ramp, which is no way to move a motor. Since step 3 the
+  last pulse of one rate and the first of the next are a turn of the part's apart, 12 ms, or a
+  little more.
+- **The two trials are apart.** This system's guard feeds no watchdog, and the watched system's
+  table part sets no pulses. A brain with both is not written.
+
+**Its trial** is `cargo xtask board-pulsed` (`riscv-computer/xtask/src/pulsed.rs`), with U-Boot at
+its prompt, the pulses on as `board-pulses` leaves them, and the image that `cargo xtask board
+brain-pulsed` built in the board's memory. It loads nothing, and has U-Boot write nothing:
+
+1. It types nothing unless the meter's first report has steady pulses 45 to 56 µs apart, which is a
+   tenth either way of what `board-pulses` left on the board.
+2. It starts the image. By the brain's screen it waits until someone lies on the pretend table, and
+   says that every tool is clean, so that the next key begins a run.
+3. It reads what the meter told meanwhile. The pulses are to have ended, and none may come after
+   that. Three reports more, 2.4 seconds, are to have none either.
+4. It sends the key that begins a run. The meter tells when the pulses began, as a least and a most
+   after the key was sent.
+5. It reads reports until three have been wholly at the last rate. Each is to be wholly at one of
+   the four rates, in their order, or at none where a rate changes, for two reports in a row at the
+   most. A report that is at no rate may have three stretches without two pulses, and the first
+   report after it that is wholly at a rate is then to be at the next one; no other report may have
+   such a stretch. Each rate is to be wholly there for three reports, and from its first report to
+   the first that is wholly at the next there may be seven at the most.
+6. It sends the key that stops the run. The meter tells when the pulses ended, as a least and a most
+   after that key, and what its pin read in the three reports after, which are to have no pulse.
+
+What a time between two pulses may be at each rate is worked out from what the meter found before
+the image was started: a microsecond more either way for what the meter cannot tell, times one count
+more than the number written over 2,501, and a microsecond more either way again. With 50 to 51 µs
+found, that is 978 to 1,041, 194 to 209, 48 to 53 and 18 to 22 µs. From U-Boot's prompt the board
+gave 1,010 to 1,011, 201 to 203, 50 to 51 and 20 to 21 (`measured`, the same record;
+`a_report_is_at_a_rate_if_all_its_times_are_what_that_rate_gives`).
+
+A run is refused, and says which, if the pulses that were left on go on once the image is started,
+if any comes before the key, if none comes after it, if the rates are not the four in their order,
+if one is not wholly there for three reports or is held for more than seven, if the pulses end with
+the run on, if they stand still and go on at the rate they were at, if the run is over by itself, or
+if the pulses go on or come again once the run is stopped. Whatever is refused once the image was
+started, the tool says last that the brain still runs and that the board is to be reset.
+
+All of that is `tested` on the pretend board (`riscv-computer/xtask/src/tests/pulsed.rs`:
+`a_part_of_the_brain_sets_the_pulses_rate_and_they_end_when_the_run_does`,
+`nothing_is_started_with_no_pulses_pulses_at_another_rate_or_another_image`,
+`a_run_whose_pulses_do_not_end_at_the_start_or_come_before_the_key_is_refused`,
+`a_run_whose_pulses_are_not_the_four_rates_from_one_key_to_the_other_is_refused`,
+`a_brain_that_is_slow_to_start_and_a_first_rate_that_comes_late_are_told_as_they_are`,
+`the_pulses_began_between_the_last_stretch_without_two_and_the_first_with_two`,
+`pulses_are_as_they_were_left_if_they_are_steady_and_that_far_apart`,
+`the_pin_is_told_as_every_report_found_it` and
+`what_is_said_of_pulses_that_a_part_of_the_brain_set`). On it the brain's own four parts take their
+turns, and the pretend table part sets the pretend block through the brain's own driver. What that
+part does with the driver is written there a second time, from a reading of the brain's program. The
+program itself is built for seL4 on both of the board's kernels, under its policy
+(`the_brain_is_built_for_the_board_under_the_board_s_policy`), and what its table part does in this
+role ran on the board twice: in step 3's run, on the kernel that prints, and in this trial's own, on
+the one that does not (below). The tests hold the tool's least and most after each key to the
+pretend's own record, to the number. What they do not notice, by changes made to the tool one at a
+time: the order of the look at the clock, the key and the meter's beginning again at each of the two
+keys, since the pretend's time stands still between them; how long the board's line is to be quiet;
+and a pin that is read in the first of three reports alone, since the pretend's pin reads the same
+in all three.
+
+**What writing it showed.** The tool's first tests found it refusing two wrong runs for the wrong
+reason, by the brain's screen: a part that ended its pulses with the run on was told as a run that
+was over by itself, and a run that the pretend stopped by itself as pulses that went on after the
+key that stops one. The tool looked at the board's line once for each of the meter's reports, a look
+takes one read of the port's, and a brain with a run on writes more than that in the time. So the
+screen it judged by fell seconds behind the brain. It now asks whether a run is on only once the
+line has given all it has: it listens until fifty listens in a row have brought nothing, which is 50
+ms at the bench (the fourth test above, with a part that ends its pulses with the run on, and a run
+that the pretend stops by itself).
+
+**What the boards showed of the rates,** in one run on 2027-01-02, with the brain on the kernel that
+does not print (`measured`, record `2027-01-02-vf2-pico2w-rates`; lab log 184 to 191):
+
+- **The part had the block stand still.** The pulses that `board-pulses` left on went on through the
+  first two of the meter's reports while the image was started. Then they ended: for 2.4 s more none
+  came, and the meter's pin read low.
+- **A key began them.** The pulses began 0 to 15 ms after the key that begins a run was sent.
+- **The four rates came in their order**: 1,010 to 1,011 µs, 201 to 203, 50 to 51 and 20 to 21,
+  which are the times that U-Boot's writes gave. Three reports were at no one rate, where the rate
+  changed, and two stretches of theirs were without two pulses. Once the pulses had begun, no
+  other stretch was.
+- **A key ended them.** The pulses ended 8 to 27 ms after the key that stops the run was sent. In
+  three reports after that, and in twelve more, the pin did not rise, and read low.
+
+That is one run. No count was taken in it: step 3's trial does that, on the kernel that prints.
+
+**What this trial can't show:**
+
+- How long a rate was held, but to one of the meter's reports. On the Pico a report took 800 ms
+  (`measured`, the same record: 250 reports in 200,062 ms). A rate that is held for less than four
+  seconds is refused only if it is not wholly there for three reports.
+- Whether a pulse was lost or added where a rate was changed. This trial times pulses and does not
+  count them: step 3's does.
+- A pause in the pulses that lies across the end of one of the meter's stretches and holds no
+  stretch whole, as one of less than 16 ms may. What falls between two stretches is not timed
+  (`what_falls_between_two_stretches_is_not_timed`). So the some 12 ms at a change of rate may be in
+  no report, and so may a pause of that length within a rate. One of 24 ms within a rate is refused
+  once a report has been wholly at that rate
+  (`a_run_whose_pulses_are_not_the_four_rates_from_one_key_to_the_other_is_refused`). Before that,
+  in the reports where the rate changes, it is taken for the change: the tool asks only that the
+  first report that is wholly at a rate, after one with a stretch without two pulses, be at the next
+  rate (`by`, in `riscv-computer/xtask/src/pulsed.rs`).
+- The key's way in apart from the part's own time. The least and most after each key hold both.
+- That a partition's writes do what U-Boot's did, on the pretend board: its block takes both alike.
+  On the boards the part's writes gave the times that U-Boot's gave, at each of the four rates
+  (above).
+- What the pin does while the block stands still. The tool tells what the meter read, high or low,
+  and holds it to nothing. Something drives the pin then: the pulse measurement set it to drive
+  always, whatever the block says of its output (`board-pulses`, the pin's byte in the word at
+  0x1304003c), and no part of the brain has that word. The maker's driver names the block's
+  registers and the nine bits of its control as the specification of an open design names them, the
+  OpenCores PTC core, and by that design's own file a block that is stopped leaves its output as it
+  was, high or low by where in a pulse the stop fell, and one that is started again from a stop that
+  left it high gives no rise in its first pulse (`ptc_spec.pdf` and `rtl/verilog/ptc_top.v`, in the
+  copy at `freecores/ptc` on GitHub, ab84924, read 2027-01-02; nothing is taken from them). Whether
+  the chip's block is that design inside is `unknown`. Step 3's driver goes by that file: it has the
+  pin low whenever the block stands still. In its run on the boards the meter's pin read low while
+  the block stood still, before the run and after it, and the two counts were the same (`measured`,
+  record `2027-01-02-vf2-pico2w-counted`). In step 2's own run it read low then too (record
+  `2027-01-02-vf2-pico2w-rates`).
+- A line that gives late what the brain wrote. The pretend's line gives it at once, so no test
+  notices a tool that waits less for the line to go quiet than this one does, and how long this
+  lab's serial adapter holds back what the board sent was not measured. The tool goes by the screen
+  for one thing: whether a run is on when its pulses end, and before the key that stops it.
+- A guard's say over the pulses. Here the table part is believed, and the guard can end no pulse but
+  by what step 1 tries.
+- How near a rate is to the one that was asked for, but to a thirtieth at the slowest and a tenth at
+  the fastest. With 50 to 51 µs found beforehand the tool takes any time from 978 to 1,041 µs for
+  the first rate, and from 18 to 22 for the last, as above. It tells what it found at each.
+- How long the pin is high in a pulse. The meter times from one pulse to the next.
+- A motor. There is no ramp, no pin for its direction and none that switches its driver on.
+
+**What already exists.** For the block, the maker's driver above, in C. One search for a driver of
+it in Rust, for seL4 or for its driver framework, gave none (2027-01-02; none of its results was
+opened). By that search's summaries there are two things near it: a newer driver for Linux, in C,
+that names the block as an OpenCores design which StarFive's chips use, and a layer for pulse
+drivers in Rust in Linux, with a driver for another maker's chip.
+
+**Step 3: how many pulses went out. The meter's half**, written 2027-01-02 and `tested` on a made-up
+pin. It ran on the Pico that day, in step 3's run (`measured`, record
+`2027-01-02-vf2-pico2w-counted`). To say whether the brain's count of its own pulses is right,
+something else has to count them, and the meter did not: between two stretches it looks after its
+USB, and a pulse that came then was not seen ("What it can't show", above). Now the meter's chip
+counts them by itself:
+
+- **The chip's own counter.** GP5 is the second pin of one of the RP2350's pulse blocks, and one of
+  such a block's modes is "Count once with each rising edge detected on the B pin", in which "the B
+  pin becomes an input" (RP2350 datasheet, build-date 2026-11-19, 12.5.2.5, read 2027-01-02). The
+  program sets the block to that, gives it the pin, sets the pin's own switch never to drive, and
+  begins the count, in that order (`pico/pulse-meter/src/main.rs`, held word for word by
+  `the_pulse_meter_has_no_radio_in_it`). The switch is set after the pin is given, because the
+  chip's library sets it back when it gives a pin to a block (`rp235x-hal` 0.4.0, `src/gpio/pin.rs`,
+  `set_function`, read that day). The pin's level is read as before, for the times.
+- **A count that does not go round.** The chip's count is of 16 bits. The meter asks for it each
+  turn and adds what came since (`the_chip_s_count_may_go_round`: 150,000 rises are told as that
+  many). At the fastest rate here, some 50,000 pulses a second, the chip's count goes round in 1.3
+  s. A turn watches the pin for 8 ms, and how long the USB takes between two is not measured.
+- **What a report tells.** Each report's line ends with how many times the pin rose from when the
+  meter first told its name to that report's end, watched or not
+  (`every_rise_is_counted_watched_or_not`: of forty short pulses, 5 to 12 come while the pin is not
+  looked at, and each report says forty). What the computer sends begins the reports again and
+  leaves the count as it is (`what_the_computer_sends_leaves_the_count_as_it_is`): how many rises
+  there were between two reports is what the later one has more. The meter's first line now says
+  `tentzhen pulse meter 2`, and the build tool writes nothing with the meter that did not count
+  (`with_no_pulses_nothing_is_written`). `cargo xtask pulse-watch` prints how many there were from
+  the end of its first report to the end of its last.
+
+**What the count can't show, and what no test here sees:**
+
+- That the chip counts as its datasheet says, and that the pin still reads once it is the block's.
+  No test sees either. In the program's first run on the Pico, in each of 264 reports with pulses
+  on, the count was 4 to 9 more than the times between two pulses and one more for each stretch,
+  which are rises that fell between two stretches, and never fewer; and the pin's level was told at
+  each report's end (`measured`, record `2027-01-02-vf2-pico2w-counted`, `meter_count`).
+- A pulse from noise. The count is of what the chip's pin takes for a rise. The datasheet asks that
+  what is counted be high, and low, for longer than one period of the chip's system clock each,
+  which the chip's library sets to 150 MHz (`rp235x-hal` 0.4.0, `PLL_SYS_150MHZ`). By the numbers
+  the brain writes, a pulse at the fastest rate here is low for half of its 20 µs and high for the
+  rest; how long the pin is high was not measured.
+- When a report ends, to the moment. So a trial that is to count all of a run's pulses takes one
+  report from before the run and one from after it, both with the pin still.
+- A pulse that comes while the meter is away, in the build tool's tests. Their pretend board counts
+  the rises that its meter's looks found. Its time goes on between two looks only while its table
+  part writes or reads the block, a tenth of a microsecond for each. So they show that the tool
+  reads the count (`pulses_that_go_on_are_watched_report_by_report`), and not that the chip's
+  counter misses none.
+
+**What already exists.** The counter is the chip's own, through its library's mode for it
+(`rp235x-hal` 0.4.0, `pwm`, `CountRisingEdge`). Nothing else was looked for: the measurement's own
+search is above.
+
+**Step 3: the brain's half**, written 2027-01-02, and `tested` against a model of the block and on
+the pretend board. It ran on the boards once, that day ("What the boards showed", below). The block
+counts no pulses. What it has is its count, which says how far into a pulse it is. The table part
+makes a count of pulses out of that and its own clock (`riscv-computer/jh7110-pulses`, and the table
+part in `riscv-computer/brain/src/main.rs`):
+
+- **Every pulse is whole.** To end the pulses, or to change their rate, the driver writes the count
+  at which the pin goes high to one that the block never comes to, and leaves the block counting:
+  the pulse that is out goes to its end, and no other begins. The block is made to stand still at a
+  later turn, and only then is another rate begun
+  (`pulses_end_whole_and_the_block_stands_still_a_pulse_later`,
+  `a_change_of_rate_has_a_gap_and_the_count_is_of_both`). Before its first turn the part has the
+  block count once with its pin to go low at once and high never, so that the pin is low whatever
+  went before (`the_block_is_made_to_stand_still_with_its_pin_low_first`). What the pin does at each
+  of the two numbers is from the open design's file (step 2, "What this trial can't show"). In one
+  run on the chip the pin read low while the block stood still, and the two counts were the same
+  ("What the boards showed", below).
+- **The count.** The part reads the block's count, with its own clock read before and after. The
+  clock says how many of the block's counts can have gone by since the rate began, to within a few.
+  If one number alone among those leaves the count that was read, that many went by, and so the pin
+  went high so many times (`the_count_is_the_pin_s_own_wherever_in_a_pulse_the_pulses_end`,
+  `the_count_is_the_pin_s_own_for_a_part_that_takes_no_time`,
+  `the_pin_goes_high_a_count_after_the_first_half_of_each_pulse`). It looks before the write that
+  ends the pulses and after it, and puts the write off while the count is just short of where the
+  pin goes high. A part that is held up between its looks, or as it begins a rate, tells a least and
+  a most (`a_part_that_is_held_up_as_it_ends_the_pulses_tells_a_least_and_a_most`,
+  `a_part_that_is_held_up_as_it_begins_a_rate_tells_a_least_and_a_most`). A count that the block
+  cannot have come to is told as not known
+  (`a_count_that_the_block_cannot_have_come_to_is_told_as_not_known`).
+- **The block's clock** is taken to be 49.5 MHz by the part's clock, which is the chip's timer of 24
+  MHz: 33 sixteenths of it. By the Pico's crystal the block's was 49,499,111 Hz (`measured`, record
+  `2027-01-02-vf2-pico2w-pulses`). Whether the two are made from one crystal, so that the number is
+  theirs exactly, is `unknown`. A look in which no number leaves the count that was read, with time
+  enough for one alone, says that it is not: from then on the part tells that it does not know its
+  count. A clock that is out by whole pulses at that look is not found
+  (`a_clock_that_is_not_what_the_part_was_told_is_found_unless_it_is_out_by_whole_pulses`).
+- **How the count is told.** On the kernel that prints, the part sends one byte each turn through
+  the kernel's console while no pulses are wanted and the block stands still: how many pulses went
+  out since its first turn, as a least and how much more the most is. Each byte has its highest bit
+  set (`a_count_is_told_a_byte_at_a_time_and_read_back_among_text`,
+  `a_count_that_is_told_otherwise_is_refused`). The build tool takes those bytes out of the
+  screen's, whose terminal takes no byte of that kind (`Terminal::take`, in
+  `riscv-computer/xtask/src/brain.rs`). On the proved kernel, which prints nothing, the count is
+  told to nobody. A table would have it go to the guard, and that is not written.
+
+**Its trial** is `cargo xtask board-counted`: `board-pulsed` with the image that `cargo xtask
+board-debug brain-pulsed` built. It does what that trial does, and besides:
+
+1. Before the key that begins a run, the part is to have told that no pulse went out since it had
+   the block stand still. If it told anything else, or nothing, no key is sent.
+2. Once the pulses have ended and three reports more have none, what the part told last is held to
+   how many times the meter's pin rose from the meter's last report before that key to its last
+   report of all. If the part told one number and the meter counted as many, both are printed as the
+   same. If it told a least and a most with the meter's count within them, both are printed, and
+   that the part was held up. Anything else is refused, with both.
+
+That is `tested` on the pretend board (`riscv-computer/xtask/src/tests/pulsed.rs`). With the brain's
+own driver in the pretend table part, what the part tells is the number that the meter counted,
+which is the pretend's own from the write that began the first rate to the last write of all, more
+than 104,000 (`the_brain_tells_how_many_pulses_went_out_and_the_meter_counted_as_many`). A part that
+tells nothing before the key, or one pulse; and one that tells one more or one fewer once the pulses
+have ended, that it does not know, or nothing, is refused and said as it is; one that tells two
+under and two over is told as that
+(`a_count_that_is_not_the_meter_s_is_said_and_one_that_holds_it_is_told_as_it_is`).
+
+**What the boards showed,** in one run on 2027-01-02, with the brain on the kernel that prints
+(`measured`, record `2027-01-02-vf2-pico2w-counted`; lab log 158 to 165):
+
+- **The two counts were the same.** The table part told that 264,635 pulses went out, as one number
+  and not as a least and a most. The meter's pin rose 264,635 times from the meter's last report
+  before the key that begins a run to its last report of all. Before that key the part had told that
+  none went out.
+- **The pin was low while the block stood still.** The pulses that `board-pulses` had left on went
+  on while the image was started, and ended when the table part had the block stand still: for 2.4 s
+  no pulse came, and the meter's pin read low. It read low again in the three reports after the run.
+- **The four rates were as from U-Boot's prompt.** Each time between two pulses was 1,010 to 1,011,
+  201 to 203, 50 to 51 and 20 to 21 µs. The pulses began 6 to 18 ms after the key that begins a run
+  was sent, and ended 16 to 36 ms after the key that stops it.
+- **The changes of rate.** Three reports were at no one rate, and two stretches of theirs were
+  without two pulses. No other stretch of the run was, once the pulses had begun.
+- **The count's bytes.** The part told its two counts in 14 bytes, and the build tool refused no
+  byte of those or of the screen's.
+
+That is one run. It had no part that was held up, so no least and most was told; it was not on the
+kernel that does not print; and nothing on the bench says which count would be wrong if the two
+differed. What else was not tried is in the record (`not_tried`).
+
+**What it can't show, and what no test here sees:**
+
+- Anything of the chip. That the block's count reads back, whole, while it runs: the maker's driver
+  writes that register and never reads it, and that it reads at all is from the open design's file.
+  That the pin does at the two numbers what that file has. That a partition's writes do what
+  U-Boot's did. No test sees those. One run on the boards bears on them: above.
+- The kernel a table would run. The count is told on the kernel that prints, which is not the proved
+  one. How long a byte through that kernel's console holds the brain's parts up was not measured.
+- Two writers on one port. The screen's bytes go out by the panel's own driver of the port and the
+  count's by the kernel. Whether one can lose a byte of the other's was not looked into. A lost byte
+  of a count is a count that is refused, or another number. In the one run none was refused, and the
+  count that was read was the meter's.
+- A block that does otherwise than the model. The pretend board's block and the driver's model are
+  written from one reading of the open design's file, and the pretend's clock is exact. So the
+  trial's tests show that the tool holds the two counts together, and the driver's that its sums are
+  right by that reading.
+- A wide least and most. The trial refuses none, however far apart the two are: it prints them.
+- Which count is wrong, when they differ. A rise that the meter took from noise and a pulse that the
+  part did not count give the same two numbers.
+- What the part in the brain's program does. As in step 2, the pretend table part is written a
+  second time from a reading of it; the program is built for both of the board's kernels, and its
+  new lines have run once, on the board, on the kernel that prints.
+
+**What already exists.** The maker's driver, which counts nothing. No other way of counting this
+block's pulses was searched for.
+
+**Step 4: what the pin does before the brain runs**, written 2027-01-02, and `tested` on reports
+made by hand and on the pretend board. Its run was made on the boards that day, once ("What the
+boards showed of the pin", below). A motor's driver takes each rise of its step pin for a step. So
+what matters of a pin, from the board's reset until the brain's first turn, is whether it rises and
+at what level it stands, and the meter tells both: its chip counts every rise, and each report has
+what the pin read at its end.
+
+- **The tool** is `cargo xtask pin-watch`, with the meter's port and a number of seconds
+  (`riscv-computer/xtask/src/pin.rs`). It takes the meter's reports for so long, whether pulses come
+  or not, and prints what the pin did: the reports, one after another, in which it did not rise and
+  read the same at their ends are one line, and those in which it rose are one, with how many times
+  (`what_a_pin_did_is_told_span_by_span`). The meter's first report is what the others are counted
+  from, and what the pin did in it is not told. On the pretend board a pin that nothing has set does
+  not rise and reads high, and one with pulses on it is one line with all of its rises
+  (`a_pin_that_nothing_has_set_does_not_rise_and_reads_high`,
+  `a_pin_with_pulses_on_it_is_one_span_of_all_its_rises`). It asks the meter alone.
+- **The run it is for** was made once, in another order than was first written here. Each load in it
+  needs Jon's word, and the press of the board's reset is his. With the wire from pin 35 on the
+  meter, as in the pulse measurement, and the meter's program in the Pico: the firmware is loaded
+  and `board-pulses` leaves the chip's pulses on; `pin-watch` is started for some minutes, and sees
+  them, so that the watch itself shows the wire on the pin; Jon presses the board's reset; the
+  firmware is loaded into the board's memory again and U-Boot comes to its prompt; and a brain's
+  image is loaded and started, with no `board-pulses` since the press, so that nothing of ours has
+  set the pin since. As first written, the pulses were to be turned on only once the watch had
+  ended, after a second reset and load. What a table needs to see there is no rise, from the reset
+  on.
+- **The part up to U-Boot's prompt, by itself,** 2027-01-02 (`measured`, record
+  `2027-01-02-vf2-pico2w-counted`, `pin_before_u_boot`; lab log 160): from the boot ROM's asking for
+  a program, through the load of both stages of the firmware, to 18 seconds after U-Boot was at its
+  prompt, the pin did not rise in 237 reports, and read high at the end of each. The board was
+  already in its boot ROM when the watch began, and the pulses were turned on after it ended. Not in
+  it: the press of the reset, and a brain's start with no pulses turned on before. A second, a third
+  and a fourth run that day found the same (records `2027-01-02-vf2-pico2w-watchdog-stop`,
+  `2027-01-02-vf2-pico2w-watchdog-guard` and `2027-01-02-vf2-pico2w-rates`, `pin_before_u_boot`; lab
+  log 168, 177 and 185). The fourth began with a chip that its own watchdog had started again, and
+  not its reset button. A fifth is within the run below (lab log 196).
+- **What the trials above do to the pin, by their own making.** `board-pulses` sets pin 35 to carry
+  the block's output from U-Boot's prompt and leaves the pulses on, and they go on until the brain's
+  table part has the block stand still at its first turn. On the board they went on while U-Boot
+  took the brain's image and while the brain was started (`measured`, record
+  `2027-01-02-vf2-pico2w-pulses`). That is so that the wire and the meter are seen to work before a
+  trial counts on them, and a table could not have it. And no part of the brain sets the pin: the
+  pulsed brain's policy gives its table part the pulse block's page and no part the pin controller's
+  (`riscv-computer/system/brain-pulsed-star64-policy.toml`). So on a table with no controllers
+  something else has to switch the pin to the block, and only once the block stands still with its
+  pin low: the firmware, or a part of the brain that is given the pin controller's words, in which
+  that pin's bytes lie beside those of three other pins (`riscv-computer/xtask/src/pulses.rs`,
+  `PIN`). Which is not chosen, and is Jon's to choose.
+
+**What the boards showed of the pin,** in one run on 2027-01-02, with the brain of
+`docs/machine-dock.md` on the kernel that does not print, which holds neither the pulse block's page
+nor the watchdog's (`measured`, record `2027-01-02-vf2-pico2w-pin-from-reset`; lab log 194 to 205):
+
+- **The wire was on the pin.** In the watch's first 24 reports the pin rose 373,299 times: the
+  pulses that `board-pulses` had left on.
+- **At the press the pulses ended,** within one report. Of that report's times between two pulses,
+  14 were 4 µs or more under the 50 to 51 of the reports before it, and the least was 1 µs. Why
+  those came is `unknown`, and what a motor's driver would make of them is not told.
+- **From then on the pin did not rise,** in 1,175 reports, 940 s: through the boot ROM's asking, the
+  load of both stages of the firmware, the load of the brain's image, its start, a sitting to its
+  end, and six minutes more with the brain left running. It read high at the end of each.
+- **The reset put the block back.** Before the brain's start, by U-Boot's reads, the pulse block was
+  held in reset again. Before the starts of steps 1 and 2, which came after `board-pulses` with no
+  reset between, it was out of reset.
+- **A second press, with no pulses on.** With that brain left running, the pin did not rise in 187
+  reports that had the press among them, and read high at the end of each.
+- **The board's line** gave the boot ROM's first line twice at each press, with one of its asks
+  between. It gave it once when the chip's own watchdog had started the chip again, in step 1's two
+  trials. Why is `unknown`.
+
+That is one run, and each press was seen once.
+
+**What it can't show:**
+
+- Whether a pin that reads high is driven high or is let go. The meter pulls its pin up
+  (`pico/pulse-meter/src/main.rs`), and on the pretend board a pin that nothing drives reads high
+  for that. What a motor's driver would take such a pin for is not told.
+- A press with the pin as a table's would be: switched to a block that stands still, and low. The
+  first press came with pulses on, and the second with the block in reset and a pin that nothing of
+  ours had set since the first.
+- When in a report's 0.8 s the pin did a thing, and a fall that a rise undid within one report but
+  by that rise.
+- What the pin does while the board's power comes on. With wires between the two boards, the board
+  is to have power before the Pico does (`docs/machine-dock.md`, "The trial of the Pico alone",
+  "What it needs"), so the meter is not looking then. The run is from the reset button on.
+- A rise that is too short for the meter's chip to count (step 3, "What the count can't show").
+- Any pin but pin 35, and any firmware but the one that is loaded: what a pin does before the brain
+  runs is the firmware's doing as much as the chip's.
+
+**What already exists.** A logic analyser is the usual tool for this, as said of the pulse
+measurement above, and the meter is used for the reason given there. Nothing else was looked for.
 
 ## The simulation
 
@@ -1052,9 +1901,27 @@ program, its tests, the two records and the lab log; neither was given the reaso
 with 15 findings, and all were taken in some form. Among them: every message of the dock's but the
 brain's first question already names its machine; a pin that listens can be made to drive, so the
 wiring alone keeps no controller off the shared wire; the ROM's loader wants a speed that the
-brain's port doesn't make; letting go in its order, and a fault's stop, cross controllers that can't
-hear each other; with the power kept the ROM does what the last program left it before it empties
-anything; and a program that always told the full count passed every test, until one test held the
-program's whole text. Left as they were: that the program as built has its stack where the source
-says is read by no test, and `docs/sourcing.md` still doesn't know whether picotool's reads put
-anything into the chip. **The section as changed has not been read again.**
+brain's second port doesn't make; letting go in its order, and a fault's stop, cross controllers
+that can't hear each other; with the power kept the ROM does what the last program left it before it
+empties anything; and a program that always told the full count passed every test, until one test
+held the program's whole text. Left as they were: that the program as built has its stack where the
+source says is read by no test, and `docs/sourcing.md` still doesn't know whether picotool's reads
+put anything into the chip. **The section as changed has not been read again.** On 2027-01-02 a
+question of Jon's found that the part on the loader's speed, which that reading had added, had
+looked at one of the chip's six serial ports. It now names the three that may make that speed, and
+is as unread as the rest. The loading routine and its stand-in, added that day, were read by their
+author alone. Their code was broken on purpose, one change at a time: 51 changes to the routine and
+the stand-in's part of it, and 15 to the stand-in's program and what it is built from. A test failed
+at each, but for one of the 15, which the build refused before any test ran. That search changes
+code that is there. It finds no check that was never written, and nothing that the routine and the
+stand-in misread together.
+
+**The part on pulses from the brain's own chip, of 2027-01-02, was read by its author alone.** Its
+code was broken on purpose in the same way: 41 changes to the meter's logic, 68 to the build tool's
+part, and 15 to the meter's program and what it is built from. A test failed at each, but for one of
+the meter's, which changes nothing that a caller sees, and one of the tool's, which the build
+refuses. Eight were missed at first: three of the meter's, one of them by a test that ran on without
+end, and five of the tool's. Each now has a test, or a pretend board, of its own. The same limits
+hold: that search changes code that is there, and the tool and its pretend board are from one
+reading of the chip's papers. The tool then ran on the boards once, and went to its end (record
+`2027-01-02-vf2-pico2w-pulses`).

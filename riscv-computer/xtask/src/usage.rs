@@ -4,7 +4,7 @@
 pub const USAGE: &str = "usage: cargo xtask <command>
            [step0 | step1 | step3 | step4 | step4-turned | guard1 | guard1-takeover |
             guard1-breached | brain | brain-taken | brain-reached | brain-line |
-            brain-line-stands],
+            brain-line-stands | brain-watched | brain-pulsed],
        step 0's system if none is named
   build    build the system's image (step 0's: target/xtask/verified/image.elf; step 1's:
            target/xtask/verified/step1/image.elf)
@@ -47,6 +47,12 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            runs it
            brain-line-stands, the same brain for one trial alone, in which its panel and its
            guard stand still on purpose, is for board and board-debug alone: board-stands runs it
+           brain-watched, the brain for one trial alone, in which its guard feeds the chip's
+           own watchdog and stops for good on purpose once a run has begun, is for board and
+           board-debug alone: board-watched runs it
+           brain-pulsed, the brain for one trial alone, in which its table part sets the rate
+           of the chip's own pulses while a run is on, is for board and board-debug alone:
+           board-pulsed runs the one, and board-counted the other
   control  step 0's on a kernel with the FPU: the probe is to run
   debug    the same as test on a debug kernel: the initializer is to hold no endpoint or
            notification, step 1's partitions are each to say they are up, and the kernel is
@@ -122,6 +128,66 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            loads and starts nothing. It has U-Boot write the second port's registers and three
            words of the chip's clock and reset controller, 0x1302024c, 0x13020250 and
            0x13020300, and writes nothing if the firmware left that port out of reset
+  board-pulses <serial port> <the meter's serial port>
+           with U-Boot at its prompt, and on the other port the Pico 2 W that runs
+           pico/pulse-meter, whose GP5 has the wire from pin 35 of the board's header: switch on
+           the block of the chip that makes pulses by itself, have its first output on that pin,
+           and have the meter time the pulses, at four rates and then while the rate is set again
+           and while it is moved, for about a minute. It prints what the meter found, and leaves
+           the pulses on. It loads and starts nothing. It has U-Boot write that block's
+           registers, two words of the chip's clock and reset controller, 0x130201e4 and
+           0x13020304, and three that set the pin, 0x1304003c, 0x1304007c and 0x1304021c; it
+           writes nothing if the meter's pin is not high and still, if the firmware left that
+           block out of reset, or if the pin is in use; and if anything goes wrong it puts them
+           back
+  board-stop <serial port> <the meter's serial port>
+           with U-Boot at its prompt and the chip's pulses on, as board-pulses leaves them, and
+           the meter on the other port: start the chip's own watchdog, feed it for 24 seconds,
+           and then feed it no more, for about a minute in all. It prints whether the pulses
+           went on while the watchdog was fed, and when they ended once it was not. It loads and
+           starts nothing. It has U-Boot write the watchdog's registers, its two clocks'
+           switches, 0x130201e8 and 0x130201ec, and one word of the reset controller,
+           0x13020304; it writes nothing if no pulses come to the meter, and none of the
+           watchdog's words if the watchdog is on already. A watchdog that is not fed starts
+           the chip again: what was loaded into the board is gone then, and it is to be loaded
+           again
+  board-watched <serial port> <the meter's serial port>
+           with U-Boot at its prompt, the chip's pulses on, as board-pulses leaves them, the
+           image that `board brain-watched` built in the board's memory, and the meter on the
+           other port: start the image, whose guard feeds the chip's own watchdog, watch the
+           pulses for 24 seconds, then send the key that begins a run, at which that guard
+           stops for good, about a minute in all. It prints whether the pulses went on while
+           the guard fed the watchdog, and when they ended after the key. It loads nothing. It
+           has U-Boot write the watchdog's two clocks' switches, 0x130201e8 and 0x130201ec, and
+           one word of the reset controller, 0x13020304, and none of the watchdog's own words;
+           it types nothing if no pulses come to the meter, and starts nothing if the watchdog
+           is on already. A watchdog that is not fed starts the chip again: what was loaded
+           into the board is gone then, and it is to be loaded again
+  board-pulsed <serial port> <the meter's serial port>
+           with U-Boot at its prompt, the chip's pulses on, as board-pulses leaves them, the
+           image that `board brain-pulsed` built in the board's memory, and the meter on the
+           other port: start the image, whose table part has the chip's pulse block stand
+           still, send the key that begins a run, watch the pulses go through four rates for
+           four seconds each, and send the key that stops the run, about half a minute in all.
+           It prints when the pulses began and ended after each key, and what the meter found
+           at each rate. It loads nothing, and has U-Boot write nothing; it types nothing if
+           the pulses that come to the meter are not as board-pulses leaves them. The brain
+           still runs after it: the board is to be reset before the meter loses its power
+  board-counted <serial port> <the meter's serial port>
+           the same with the image that `board-debug brain-pulsed` built, on the kernel that
+           prints: the table part tells how many pulses went out, by the block's own count,
+           among the bytes of the screen, and that is held to how many times the meter's pin
+           rose in the run, by its chip's own count. It prints both, and fails if the meter's
+           is not the part's, or not within the least and the most that the part told
+  pulse-watch <the meter's serial port> <seconds>
+           with the Pico 2 W that runs pico/pulse-meter on that port: take what it tells of the
+           pulses on its pin for so many seconds, and print how steady they were and how many
+           times the pin rose. It asks the meter alone, and loads nothing
+  pin-watch <the meter's serial port> <seconds>
+           with the same meter: take what it tells for so many seconds, whether pulses come or
+           not, and print what its pin did report by report, how many times it rose and what
+           it read at each report's end. For a pin of the board's that nothing has set, from
+           the board's reset until a brain runs. It asks the meter alone, and loads nothing
   board-brain <serial port>
            with the brain's image, as board brain last built it, in the board's RAM at
            0xa0000000 and U-Boot at its prompt: start it, and work it by keys and its screen, for
@@ -192,8 +258,8 @@ pub const USAGE: &str = "usage: cargo xtask <command>
            target/xtask/firmware/u-boot/u-boot.itb); it loads nothing; whatever system is named";
 
 /// Whether the command names no system of ours, so that its first word is a serial port. The first
-/// asks the chip, and no system of ours is in it. The next two are the brain's alone. The others ask
-/// a Pico.
+/// asks the chip, and no system of ours is in it. The next two are the brain's alone, and so are
+/// `board-watched`, `board-pulsed` and `board-counted`. The others ask a Pico.
 pub fn names_no_system(command: &str) -> bool {
     matches!(
         command,
@@ -205,5 +271,12 @@ pub fn names_no_system(command: &str) -> bool {
             | "board-stands"
             | "adapter-test"
             | "controller-trial"
+            | "board-pulses"
+            | "board-stop"
+            | "board-watched"
+            | "board-pulsed"
+            | "board-counted"
+            | "pulse-watch"
+            | "pin-watch"
     )
 }

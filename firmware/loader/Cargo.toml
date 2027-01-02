@@ -1,0 +1,10 @@
+[package]
+name = "tentzhen-loader"
+version = "0.0.0"
+description = "How the brain puts a program into a controller that keeps none: it speaks to the serial loader in an RP2350's boot ROM, reads back every byte it wrote, and only then has it started. And a stand-in for that loader, as the chip's datasheet has it, for tests on a computer and for a Pico 2 W"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

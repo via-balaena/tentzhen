@@ -3,7 +3,14 @@
 # ../firmware that does, with its tests; what is here joins it to the chip.
 [workspace]
 resolver = "3"
-members = ["controller", "controller-trial", "line-adapter", "memory-trial"]
+members = [
+    "controller",
+    "controller-trial",
+    "line-adapter",
+    "loader-stand-in",
+    "memory-trial",
+    "pulse-meter",
+]
 
 [workspace.package]
 edition = "2024"

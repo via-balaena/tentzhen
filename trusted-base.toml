@@ -179,8 +179,19 @@ the pump guard's stage 1 partitions, for QEMU and for the board \
 the reader of QEMU's clock that its pump side uses there (goldfish-rtc), and three of the \
 brain's parts at once, the clock its pump side \
 makes of the board's timer, which has counted there (jh7110-timer), and which the brain's guard \
-starts there and two of its other parts read, the pump side's \
-own code, \
+starts there and two of its other parts read, the driver by which one brain's guard starts the \
+chip's watchdog and feeds it, written from the chip maker's two drivers and run on the board \
+once, where the pulses ended when that guard stopped (record \
+2027-01-02-vf2-pico2w-watchdog-guard) \
+(jh7110-watchdog; docs/massage-table.md, "A table with no controllers, step by step"), the \
+driver by which one brain's table part sets the rate of the chip's own pulses and counts them, \
+written from the chip maker's driver, what the pulse measurement found and the file of the open \
+design that the maker's driver names its registers after, and run on the board twice: on the \
+kernel that prints, where its count was a meter's (record 2027-01-02-vf2-pico2w-counted), and \
+on the one that does not, where its four rates came in their order (record \
+2027-01-02-vf2-pico2w-rates) \
+(jh7110-pulses; the same section), the pump \
+side's own code, \
 which that partition runs (firmware/pump-guard: Kani checks some of it to a bound, \
 docs/pump-guard.md, and the lines counted here include the Kani harnesses, which are in the one \
 file), step 4's partitions (riscv-computer/step4), a console and its two clients, with what they \
@@ -204,7 +215,9 @@ code = [
     "riscv-computer/turns/src/lib.rs",
     "riscv-computer/guard1/src/main.rs",
     "riscv-computer/goldfish-rtc/src/lib.rs",
+    "riscv-computer/jh7110-pulses/src/lib.rs",
     "riscv-computer/jh7110-timer/src/lib.rs",
+    "riscv-computer/jh7110-watchdog/src/lib.rs",
     "riscv-computer/ns16550/src/lib.rs",
     "riscv-computer/partition-abi/src/lib.rs",
     "firmware/pump-guard/src/lib.rs",
@@ -214,7 +227,7 @@ code = [
     "firmware/ninep/src/channel.rs",
     "firmware/console/src/lib.rs",
 ]
-lines = 5101
+lines = 5553
 
 [[entry]]
 id = "nine-p-layout"
@@ -285,7 +298,9 @@ The brain's own trusted parts, ours, which nothing proves (firmware/menu; docs/m
 files for the three kinds of machine it can move, and what it keeps for one that touches people; \
 the panel, with what each key does; the screen; the panel and the guard with the pages each \
 shares, as each runs in a partition of its own; the guard's end of a serial line to the machine \
-(cable.rs); when a panel or a guard stands still on purpose, in one trial's brain and no other \
+(cable.rs); when a panel or a guard stands still on purpose, in one trial's brain and no other, \
+and when a guard stops for good on purpose, in another trial's, and what a table part sets the \
+chip's pulses to, in a third's \
 (stands.rs); and how a thing is written in a page and read \
 from one that another part, which may be hostile, wrote (firmware/pages). Tests hold their rules, \
 with all the parts in one program on a computer, where nothing keeps the parts apart. That is \
@@ -304,7 +319,7 @@ code = [
     "firmware/menu/src/screen.rs",
     "firmware/pages/src/lib.rs",
 ]
-lines = 2154
+lines = 2163
 
 [[entry]]
 id = "pretend-machines"
@@ -418,6 +433,50 @@ code = [
 lines = 111
 
 [[entry]]
+id = "loader"
+assumes = """
+The brain's routine that loads a controller's program down a serial line through the loader in the \
+boot ROM of the Pico's chip, and a stand-in for that loader, ours, which nothing proves \
+(firmware/loader, pico/loader-stand-in; docs/massage-table.md, "Nothing kept on the table"), and \
+the chip's library that the stand-in's program is built on, rp235x-hal: that the routine sends \
+what the chip's datasheet has the ROM's loader take, reads all of it back, and ends the load at \
+any answer it did not expect; that the stand-in answers as the datasheet has the ROM's loader \
+answer; and that the radio's switch is held low from the stand-in's first act. Both were written \
+from one reading of the datasheet, so what was misread is wrong in both, and their tests, which \
+run on a computer with the one as the other's far end, can't find it. What is in pico/ has been \
+built and has run on no chip. Neither has met the ROM's loader, and no machine has either in it."""
+code = [
+    "firmware/loader/src/lib.rs",
+    "firmware/loader/src/rom.rs",
+    "pico/loader-stand-in/src/main.rs",
+    "pico/loader-stand-in/build.rs",
+]
+lines = 419
+
+[[entry]]
+id = "pulse-meter"
+assumes = """
+The pulse meter, ours, which nothing proves (firmware/pulse-meter, pico/pulse-meter; \
+docs/massage-table.md, "Pulses from the brain's own chip"), and the chip's library that its \
+program is built on, rp235x-hal, with the line adapter's two serial ports: that it takes the \
+time from one rise of its pin to the next by the chip's own count of microseconds, in stretches \
+of 8 ms, and tells how many it took, the least, the most and all together; that it drives no \
+pin but the radio's switch, which is held low from its first act; and that anything it is sent \
+begins its reports again. What falls between two stretches it does not time. How long it takes \
+to look at its pin once is not measured, and a time is right to that and a microsecond. And that \
+it counts every rise of that pin, watched or not, by a counter of the chip's own that is set to \
+count the pin's rises and is asked each turn, before it can have gone round: the count is of \
+what the chip's pin takes for a rise, and goes on when the reports begin again. What is in pico/ ran on a Pico 2 W for one run before it \
+counted (record 2027-01-02-vf2-pico2w-pulses), and for one as it is now, in which its count of a \
+run's pulses was the brain's own (record 2027-01-02-vf2-pico2w-counted)."""
+code = [
+    "firmware/pulse-meter/src/lib.rs",
+    "pico/pulse-meter/src/main.rs",
+    "pico/pulse-meter/build.rs",
+]
+lines = 310
+
+[[entry]]
 id = "touch-rules"
 assumes = """
 The guard's rules for a machine that touches people, ours, which nothing proves (firmware/touch; \
@@ -474,7 +533,7 @@ code = [
     "riscv-computer/system/src/policy.rs",
     "riscv-computer/system/src/platform.rs",
 ]
-lines = 2778
+lines = 2868
 
 [[entry]]
 id = "riscv-computer-build"
@@ -531,6 +590,42 @@ the port's pins drive once it has found the adapter's wire by listening, and put
 leaves the port on for that brain \
 (tested against a pretend board and adapter; what it found on the board is in docs/machine-dock.md, \
 "A Pico 2 W as the adapter") (wires.rs), \
+and from the same prompt switches on the block of the chip that makes pulses by itself, has \
+its first output on a pin, sets its rate, and holds what the pulse meter tells of the pulses, \
+and puts every word back if anything goes wrong, or leaves the pulses on (tested against a \
+pretend board whose block does what its papers say, joined to the meter's own loop; it ran \
+on the board once, record 2027-01-02-vf2-pico2w-pulses: docs/massage-table.md, "Pulses from \
+the brain's own chip") (pulses.rs), \
+and from the same prompt, with those pulses on, takes how fast the chip's watchdog counts, \
+starts it, feeds it for a while and then no more, and holds what the meter tells of when the \
+pulses ended, and stops it and puts every word back if anything goes wrong while U-Boot still \
+answers (tested against that pretend board, with a watchdog that does what the chip maker's \
+drivers say; it ran on the board once, and the pulses ended when the watchdog's papers say: \
+record 2027-01-02-vf2-pico2w-watchdog-stop; docs/massage-table.md, "A table with no \
+controllers, step by step") (stop.rs), \
+and from the same prompt has the watchdog given its clocks and taken out of reset, starts the \
+brain whose guard feeds it, works that brain by its screen to where a key begins a run, and \
+holds what the meter tells of the pulses before that key, at which that guard stops, and of when \
+they ended after it (tested against that pretend board with the brain's own parts on it, whose \
+guard feeds the pretend watchdog through the brain's own driver; it ran on the board once, \
+and the pulses ended when the watchdog's papers say: record \
+2027-01-02-vf2-pico2w-watchdog-guard) (watched.rs), \
+and from the same prompt, with those pulses on, starts the brain whose table part sets them, \
+works that brain by its screen to where a key begins a run, and holds what the meter tells of \
+the pulses to their end while the image starts, to the four rates in their order from the key \
+that begins a run, and to their end at the key that stops it (tested against that pretend \
+board with the brain's own parts on it, whose table part sets the pretend block through the \
+brain's own driver; it ran on the board once, on the kernel that does not print, and the \
+four rates came in their order between the two keys: record 2027-01-02-vf2-pico2w-rates) \
+(pulsed.rs), \
+and with that brain on the kernel that prints takes out of its screen's bytes those by which \
+its table part tells how many pulses went out, and holds that to how many times the meter's \
+pin rose in the run (tested against the same pretend board; it ran on the board once, and the \
+two counts were the same: record 2027-01-02-vf2-pico2w-counted) (pulsed.rs, brain.rs), \
+and tells what the meter's pin did report by report, how many times it rose and what it read, \
+whether pulses come or not (tested on reports made by hand and against that pretend board; it \
+ran on the boards for the run it is for, once, and the pin did not rise from a press of the \
+reset until a brain had run: record 2027-01-02-vf2-pico2w-pin-from-reset) (pin.rs), \
 and for step 4 and its control reads what the console's port gives line by line, by each \
 line's mark, and holds each client's lines to its name and what the description's view of the \
 console is to give it, on QEMU and, for step 4, over the board's \
@@ -565,14 +660,19 @@ code = [
     "riscv-computer/xtask/src/main.rs",
     "riscv-computer/xtask/src/stands.rs",
     "riscv-computer/xtask/src/ports.rs",
+    "riscv-computer/xtask/src/pin.rs",
+    "riscv-computer/xtask/src/pulsed.rs",
+    "riscv-computer/xtask/src/pulses.rs",
+    "riscv-computer/xtask/src/stop.rs",
     "riscv-computer/xtask/src/table.rs",
     "riscv-computer/xtask/src/trial.rs",
     "riscv-computer/xtask/src/turns.rs",
     "riscv-computer/xtask/src/uimage.rs",
     "riscv-computer/xtask/src/usage.rs",
+    "riscv-computer/xtask/src/watched.rs",
     "riscv-computer/xtask/src/wires.rs",
 ]
-lines = 8163
+lines = 10111
 
 [[entry]]
 id = "board-firmware"
@@ -693,6 +793,6 @@ code = [
 ]
 
 [count]
-unproved = 27200
+unproved = 30428
 proved = 457
 proof = 2445

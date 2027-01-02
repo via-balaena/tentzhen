@@ -1,0 +1,10 @@
+[package]
+name = "tentzhen-pulse-meter"
+version = "0.0.0"
+description = "What Tentzhen's pulse meter does, a Raspberry Pi Pico 2 W that times the pulses on one pin by its own crystal and tells a computer what it found, a report at a time"
+publish = false
+edition.workspace = true
+license.workspace = true
+repository.workspace = true
+
+[dependencies]

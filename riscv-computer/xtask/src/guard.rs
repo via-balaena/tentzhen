@@ -643,7 +643,9 @@ pub fn board_part(system: System, kernel: Kernel, part: Part) -> Result<()> {
             | System::BrainTaken
             | System::BrainReached
             | System::BrainOnALine
-            | System::BrainOnALineStands,
+            | System::BrainOnALineStands
+            | System::BrainWatched
+            | System::BrainPulsed,
             _,
         ) => Err(
             "board-guard runs the guard, its Takeover and the Takeover's control, and no other \

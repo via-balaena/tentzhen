@@ -2886,6 +2886,10 @@ dependencies = [
 ]
 
 [[package]]
+name = "tentzhen-loader"
+version = "0.0.0"
+
+[[package]]
 name = "tentzhen-massage"
 version = "0.0.0"
 dependencies = [
@@ -2943,6 +2947,10 @@ dependencies = [
  "tentzhen-dock",
  "tentzhen-ninep",
 ]
+
+[[package]]
+name = "tentzhen-pulse-meter"
+version = "0.0.0"
 
 [[package]]
 name = "tentzhen-pump-guard"

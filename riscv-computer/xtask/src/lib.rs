@@ -53,13 +53,18 @@ pub mod exchange;
 pub mod firmware;
 pub mod guard;
 pub mod joined;
+pub mod pin;
 pub mod ports;
+pub mod pulsed;
+pub mod pulses;
 pub mod stands;
+pub mod stop;
 pub mod table;
 pub mod trial;
 pub mod turns;
 pub mod uimage;
 pub mod usage;
+pub mod watched;
 pub mod wires;
 
 pub type Result<T> = std::result::Result<T, String>;
@@ -275,6 +280,16 @@ pub enum System {
     /// on the brain's side has them do so (`docs/machine-dock.md`, "The trial of the brain's
     /// side"). It is for that trial alone.
     BrainOnALineStands,
+    /// The brain with its table beside it, for the board alone, whose guard holds the chip's
+    /// watchdog too: it feeds it each turn, and stops for good on purpose once a run has begun
+    /// (`docs/massage-table.md`, "A table with no controllers, step by step"). It is for the
+    /// trial of that alone ([`watched`]).
+    BrainWatched,
+    /// The brain with its table beside it, for the board alone, whose table part holds the chip's
+    /// pulse block too: it has the block stand still at its first turn, and sets its rate while
+    /// a run is on (`docs/massage-table.md`, "A table with no controllers, step by step"). It is
+    /// for the trial of that alone ([`pulsed`]).
+    BrainPulsed,
 }
 
 impl System {
@@ -293,6 +308,8 @@ impl System {
             System::BrainReached => "brain-reached",
             System::BrainOnALine => "brain-line",
             System::BrainOnALineStands => "brain-line-stands",
+            System::BrainWatched => "brain-watched",
+            System::BrainPulsed => "brain-pulsed",
         }
     }
 
@@ -307,7 +324,9 @@ impl System {
             | System::BrainTaken
             | System::BrainReached
             | System::BrainOnALine
-            | System::BrainOnALineStands => "tentzhen-brain",
+            | System::BrainOnALineStands
+            | System::BrainWatched
+            | System::BrainPulsed => "tentzhen-brain",
         }
     }
 
@@ -331,6 +350,8 @@ impl System {
             (System::BrainReached, _) => policy::BRAIN_REACHED,
             // And this for the board alone ([`System::for_qemu`]).
             (System::BrainOnALine | System::BrainOnALineStands, _) => policy::BRAIN_LINE_STAR64,
+            (System::BrainWatched, _) => policy::BRAIN_WATCHED_STAR64,
+            (System::BrainPulsed, _) => policy::BRAIN_PULSED_STAR64,
         }
     }
 
@@ -384,6 +405,10 @@ impl System {
                 tentzhen_system::brain_on_a_line_stands(image, sizes, machine.places())
                     .map(|(spec, _)| (spec, vec![], vec![]))
             }
+            System::BrainWatched => tentzhen_system::brain_watched(image, sizes, machine.places())
+                .map(|(spec, _)| (spec, vec![], vec![])),
+            System::BrainPulsed => tentzhen_system::brain_pulsed(image, sizes, machine.places())
+                .map(|(spec, _)| (spec, vec![], vec![])),
         }
     }
 
@@ -416,7 +441,9 @@ impl System {
             | System::Brain
             | System::BrainTaken
             | System::BrainOnALine
-            | System::BrainOnALineStands => kernel != Kernel::WithFpu,
+            | System::BrainOnALineStands
+            | System::BrainWatched
+            | System::BrainPulsed => kernel != Kernel::WithFpu,
         }
     }
 
@@ -430,9 +457,16 @@ impl System {
     }
 
     /// Whether it is built for QEMU: the brain with a line isn't, since QEMU's machine has one
-    /// serial port.
+    /// serial port, nor the one whose guard feeds the chip's watchdog or the one whose table part
+    /// sets the chip's pulses, neither of which QEMU's machine has.
     pub fn for_qemu(self) -> bool {
-        !matches!(self, System::BrainOnALine | System::BrainOnALineStands)
+        !matches!(
+            self,
+            System::BrainOnALine
+                | System::BrainOnALineStands
+                | System::BrainWatched
+                | System::BrainPulsed
+        )
     }
 
     /// Whether it is one of the brain's, whose runs are [`brain`]'s.
@@ -444,6 +478,8 @@ impl System {
                 | System::BrainReached
                 | System::BrainOnALine
                 | System::BrainOnALineStands
+                | System::BrainWatched
+                | System::BrainPulsed
         )
     }
 
@@ -459,7 +495,9 @@ impl System {
             | System::BrainTaken
             | System::BrainReached
             | System::BrainOnALine
-            | System::BrainOnALineStands => false,
+            | System::BrainOnALineStands
+            | System::BrainWatched
+            | System::BrainPulsed => false,
             System::Guard1 | System::Guard1Takeover | System::Guard1Breached => true,
         }
     }
@@ -542,7 +580,9 @@ impl System {
             | System::BrainTaken
             | System::BrainReached
             | System::BrainOnALine
-            | System::BrainOnALineStands => None,
+            | System::BrainOnALineStands
+            | System::BrainWatched
+            | System::BrainPulsed => None,
         }
     }
 
